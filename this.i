@@ -1,0 +1,145 @@
+# heti — Intent Tree (this.i)
+#
+# Source of truth for heti's intentions and the decisions that follow from them (dev/methodology.md).
+# Code and docs are derived from this tree. Each consequential decision is recorded here, in its own
+# commit, before the code that implements it. IDs are opaque base32 [a-z2-7]{6,12} and survive renames.
+
+heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = goal:
+  id: q4m7tk
+  why: >
+    heti exists so any Bakobo process can participate in a KERI/ACDC verifiable ecosystem — prove and
+    verify — as an ergonomic party runtime over keripy, instead of each consumer (imbu, stewards,
+    cesrview) re-deriving that machinery from raw keripy. Chose a standalone OSS library, peer to
+    keripy, over folding it into imbu — rejected because open-loop verification
+    (imbu@kp5l4o) requires the verify path to be OSS-inspectable, and multiple non-imbu consumers
+    depend on it. Tradeoff: a separate repo + devops footprint and a later imbu-integration cost, for
+    an independent, testable, publishable foundation the ecosystem shares. imbu depends on heti;
+    imbu's authority/Decision layer never leaks down into it.
+  children:
+
+    The layering cut is ephemeral vs anchored, not prove vs verify = ++anchored decision:
+      id: z5n3rp
+      why: >
+        A raw signature answers only "does this verify right now?" — it cannot place a signing event in
+        time relative to a compromise or rotation, so it is EPHEMERAL evidence, defenceless against
+        retrograde attack (papers/was.md). ANCHORED signatures fix this with tamper-evident records
+        (KELs/TELs) that prove how a signing event relates to key-state changes, enabling historical
+        audit, survival across rotations, and retrograde immunity — KERI's whole reason to exist. So
+        heti's seam is evidentiary strength (anchoring), NOT prove-vs-verify and NOT AID-presence:
+        a bare Ed25519 keypair can be rendered as a non-transferable AID, yet it has no KEL and is
+        still only checkable "now"; and every signature is accountable in the moment, so accountability
+        is not the line either. L0 is the ephemeral tier (bare-key sign/verify); everything anchored
+        (KEL/TEL) sits above it. Tradeoff: verification complexity concentrates above the thin L0 floor,
+        deliberately.
+      children:
+
+        L1 splits into a keystore-free verify half and a party produce half = decision:
+          id: k7t2mq
+          why: >
+            Anchored VERIFY (replay anyone's KEL/TEL, place a signature in key-state time) needs no
+            secrets — keripy's verify primitives are keystore-free — while anchored PRODUCE (maintain
+            YOUR OWN KEL: rotation, anchoring) needs a keystore and an AID. Chose to factor L1 into a
+            keystore-free verify half and a keystore-holding produce half because even a full accountable
+            party (imbu) spends most verify-time in the verify half checking others' evidence, so the
+            split is good factoring independent of any external consumer. Rejected entangling verify with
+            the keystore, which would foreclose the keystore-free posture (@r5w4np) and repeat the
+            mistake imbu's Agent-seam warns against. Tradeoff: an enforced import boundary to maintain.
+
+        Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
+          id: r5w4np
+          why: >
+            The keystore-free verify half is boundary-enforced from day one — a structural import test
+            forbids it from importing keystore/party code — because it is the CONSUMABLE form of
+            open-loop verification (imbu@kp5l4o): a third party verifies imbu's assertions from artifact
+            + key state alone, without adopting KERI (e.g. calling imbu's API and independently checking
+            the answer). Chose to keep the boundary now but GATE the polished, public surface on the
+            first real external consumer — rejecting both (a) entangling verify with the keystore now
+            (expensive to undo, the Agent-seam lesson) and (b) building a public API for a persona that
+            is not yet concrete (YAGNI). Approved-by: Daniel Hardman, 2026-07-24. Tradeoff: the boundary
+            is tested from day one even though no external consumer ships in v1.
+
+        L0 has a dialect seam; only the KERI RFC-9421 dialect ships in v1 = decision:
+          id: t6h3vz
+          why: >
+            L0's sign/verify core is parameterized over "dialect" and "context"; v1 ships only the KERI
+            flavor of RFC 9421 (the signature base binds the AID via signify-resource, a timestamp, and
+            @method/@path, with a CESR-qualified signature — the convention keria and signify-ts run) in
+            an HTTP context. Chose to build one dialect but not foreclose a second (a plain-Ed25519 /
+            vanilla-RFC-9421 dialect and a KERI-to-non-KERI bridge) and other contexts (bare files),
+            because external parties who know Ed25519 + RFC 9421 but not the KERI flavor should be
+            reinterpretable through a KERI lens later, and the Agent-seam pattern shows a pre-shaped seam
+            makes the second implementation a swap, not a rewrite. Deferred to post-v1 (tracked in tick).
+            Tradeoff: a little indirection in v1 for a bridge nobody uses yet.
+
+    One OSS library, peer to keripy, with the L0 ephemeral-signature subpackage carved off the bottom = decision:
+      id: m4x7rc
+      why: >
+        One repository, one OSS library peer to keripy, with the L0 (ephemeral-signature) subpackage
+        carved off the bottom and enforced as a CODE boundary (an import test), split into separate
+        distributions only if lifecycles diverge. Chose a code-boundary guarantee over a
+        separate-distribution guarantee because keripy is a single package, so even a pure consumer
+        transitively installs it and a second distribution buys no smaller dependency tree today — only
+        ceremony. Rejected folding heti into imbu (open-loop requires the verify path be OSS-inspectable,
+        imbu@kp5l4o) and a prove-package/verify-package split (an IPEX verifier is itself a party).
+        Tradeoff: revisit the distribution split when a real consumer's footprint demands it.
+
+    A shared watcher returns evidence, not verdicts, and is poolable with a threshold = decision:
+      id: b6n4kq
+      why: >
+        A shared or remote watcher returns MATERIALS (events, witness receipts, TEL proofs), never a
+        boolean verdict, and the verify path takes a configurable watcher SET with a threshold rather
+        than a single source. Chose evidence-not-verdicts because a watcher that returns "valid: true"
+        becomes a trusted oracle and rebuilds the closed loop open-loop rejects (imbu@kp5l4o) — you then
+        trust it only for completeness/liveness ("did you hide a rotation or duplicity?"). Chose
+        poolable-with-threshold because a watcher is, by KERI's definition, the VERIFIER'S own chosen
+        monitor, so consulting several is not a phone-home. Tradeoff: consumers re-run cheap local crypto
+        over the returned materials rather than accepting a ready-made answer.
+      children:
+
+        v1 ships an in-process watcher only, behind the interface = decision:
+          id: w3r5nk
+          why: >
+            v1 ships only an in-process watcher behind the watcher interface; the remote shared-watcher
+            service is deferred to phase 2. Chose interface-first / one-impl because the shared service
+            only amortizes across OVERLAPPING identifier sets (the org case) and heti can operate without
+            it at first, mirroring imbu's InProcessAgent to RemoteAgent seam so the remote impl is a later
+            constructor swap, not a rewrite. Tradeoff: no cross-party key-state amortization in v1.
+
+    Caching has three freshness tiers keyed to mutability = decision:
+      id: j5r4mt
+      why: >
+        The verification cache is tiered by mutability — immutable (schemas, past key events, keyed by
+        SAID; cache forever), slowly-changing (current key state; freshness = the watcher's poll
+        cadence), and volatile (TEL revocation; an explicit per-verify recency policy). Chose to make
+        revocation freshness a FIRST-CLASS per-verify input rather than a buried default, because the
+        volatile tier is the one that silently accepts a revoked credential if it goes stale — so recency
+        must be a visible caller decision, not an implicit TTL. Tradeoff: a heavier verify signature
+        wherever revocation matters.
+
+    PAP is prove-side only; the verify path never touches it = decision:
+      id: n3q7vx
+      why: >
+        PAP support is a prove-side concern only — an L2 responder in the PAP "Agent" role, signing its
+        own envelopes and carrying the principal's signature as inner payload; the verify path never
+        speaks PAP. Chose to keep PAP off the verify path because a verifier consuming the resulting
+        KEL/TEL/ACDC checks KERI-native artifacts with no PAP-specific infrastructure, so coupling verify
+        to PAP would add a dependency that buys nothing. Tradeoff: prove and verify share L0/L1 but
+        diverge at L2.
+
+    Python with uv is the single tool surface = decision:
+      id: d5r7mk
+      why: >
+        heti is written in Python and uv is the single tool for the virtualenv, install/locking, tests,
+        and running. Chose Python because every consumer (imbu, stewards, cesrview) and the keripy
+        substrate are Python and interop is in-process, not over the wire; chose uv over pip+venv for
+        reproducible locking and one command surface across dev/test/run. Tradeoff: none material.
+
+    Strict TDD at 100% branch coverage of new code, enforced in CI = decision:
+      id: g7t4mp
+      why: >
+        heti follows strict TDD with 100% branch coverage of new code, enforced by a CI gate, tests
+        written before or alongside implementation. Chose 100% BRANCH (not line) coverage enforced by the
+        gate because heti is security substrate whose unhappy paths (an invalid signature, stale
+        revocation, missing evidence) are the point, and an untested branch there is a latent fail-open
+        bug; any gap requires an approved deviation node (methodology §7). Tradeoff: higher up-front test
+        cost, accepted for a substrate the whole ecosystem trusts.
