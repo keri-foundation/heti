@@ -1,0 +1,19 @@
+# tick ledger (managed as an orphan branch + worktree by the tick CLI)
+/.tick
+.tick.lock
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
