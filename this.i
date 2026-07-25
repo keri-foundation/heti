@@ -75,19 +75,23 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             L0 thin-wraps keripy's ending.py; heti owns only the dialect/context surface = decision:
               id: h4s6tz
               why: >
-                The KERI RFC-9421 dialect delegates signature-base assembly and the
-                Signature/Signature-Input (de)serialization to keripy's keri.end.ending
-                (siginput/signature/desiginput/designature) — the Python code path that defines the
-                keria/signify convention — rather than heti reimplementing the base builder. Chose to
-                reuse it because imbu's rule is "reuse, not reinvent, below the intent boundary," and a
-                hand-rolled base builder would risk byte-drift from the reference that only
+                The KERI RFC-9421 dialect reuses keripy's keri.end.ending as the reference for the
+                convention: signing delegates the whole signature base + signing to ending.siginput,
+                and both sides use ending.signature/designature/desiginput for the Signature and
+                Signature-Input headers. The one thing ending does NOT offer is a verify-side base
+                builder — siginput couples base assembly with signing and a freshly generated
+                `created` — so verify rebuilds the base by mirroring siginput's assembly, exactly as
+                keria's own Authenticater.verify does. Chose to reuse ending rather than hand-roll the
+                base builder because imbu's rule is "reuse, not reinvent, below the intent boundary,"
+                and an independent base builder would risk byte-drift from the reference that only
                 cross-implementation testing would catch. heti's own code is the ergonomic surface
-                above it: EphemeralKey (over Signer), sign_request/verify_request, and the
-                Dialect/Context seam (@t6h3vz) that keeps a second dialect a swap. Rejected owning the
-                base builder for control, because the control it buys is exactly the
-                divergence-from-reference risk we want to avoid. Tradeoff: heti's wire behavior is
-                coupled to ending.py, which covers only @method and @path — adding components like
-                @authority later means upstreaming to keripy or forking that logic.
+                above it: EphemeralKey (over Signer), sign_request/verify_request, and the Dialect seam
+                (@t6h3vz) that keeps a second dialect a swap. Rejected owning the base builder for
+                control, because the control it buys is exactly the divergence-from-reference risk we
+                want to avoid. Tradeoff: heti's wire behavior is coupled to ending.py, which covers
+                only @method and @path — adding components like @authority later means upstreaming to
+                keripy or forking that logic, and the verify base-rebuild must be kept in lockstep with
+                siginput.
               children:
 
                 L0 errors are a typed taxonomy with stable codes, all permanent = decision:
