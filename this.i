@@ -83,6 +83,19 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         imbu@kp5l4o) and a prove-package/verify-package split (an IPEX verifier is itself a party).
         Tradeoff: revisit the distribution split when a real consumer's footprint demands it.
 
+    heti depends on the Bakobo keripy fork, pinned to a commit = decision:
+      id: v7k2np
+      why: >
+        heti builds on keripy rather than reimplementing KERI/CESR primitives, and depends on the
+        Bakobo fork (github.com/bakobo/keripy) over upstream WebOfTrust/keripy so Bakobo controls when
+        upstream instability is absorbed and can carry fork-only changes its stack needs. Pinned to an
+        explicit commit (a uv git dependency at a fixed SHA), not a tracked branch, so CI is
+        reproducible build-to-build and a keripy change can never silently shift heti's behavior
+        between runs — SHA bumps are deliberate, reviewed events. Rejected an editable/path install
+        (unbuildable in CI) and a PyPI release (the fork is private and unpublished). Tradeoff: the
+        private repo means CI needs a clone credential, and staying current with keripy is a manual
+        bump rather than automatic.
+
     A shared watcher returns evidence, not verdicts, and is poolable with a threshold = decision:
       id: b6n4kq
       why: >
