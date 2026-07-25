@@ -124,6 +124,27 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 no producer consumer) and wrapping ending for vanilla (wrong flavor). Tradeoff: heti now
                 owns and must test a second, standards-conformant base builder; the taxonomy also gains
                 HETI_L0_MISSING_KEY, HETI_L0_MALFORMED_KEY, and HETI_L0_UNSUPPORTED_ALGORITHM (@x2r7mv).
+              children:
+
+                The KERI-lens bridge recovers the verkey inline or from an authoritative caller key = decision:
+                  id: c3m5wp
+                  why: >
+                    The bridge that lets a non-KERI Ed25519 party be seen through a KERI lens recovers
+                    the verifying key two pure ways: inline — the keyid carries the raw Ed25519 public
+                    key (base64url, the JWK 'x' / RFC 8037 form), which heti renders as a
+                    non-transferable AID (Verfer(raw, Ed25519N)) and returns as a pseudonymous identity
+                    (the hwk "pseudonymous inline keys" pattern from draft-hardt-httpbis-signature-key);
+                    or caller-supplied — an expected key passed in, authoritative when present (the
+                    preregistration case). Chose these two because both are pure and deterministic and
+                    so fit L0's no-I/O floor (@x2r7mv), whereas the dominant real-world pattern — keyid
+                    = a JWK thumbprint resolved from a JWKS directory (Cloudflare web-bot-auth) — is a
+                    network FETCH and therefore belongs above L0 (watcher-shaped, like @b6n4kq), not in
+                    the pure dialect. An inline-key identity is only pseudonymously bound; trust and
+                    authority binding is L1/imbu's job, which is exactly L0's remit. Rejected baking
+                    directory resolution into L0 (breaks the pure, permanent-error invariant) and
+                    caller-supplied-only (loses the self-contained pseudonymous case). Tradeoff:
+                    inline-key identities are pseudonymous by construction, not attributable on their
+                    own.
 
         L0 verify accepts only non-transferable AIDs; transferable AIDs route to L1 = decision:
           id: p3w5kq
