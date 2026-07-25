@@ -141,9 +141,9 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         explicit commit (a uv git dependency at a fixed SHA), not a tracked branch, so CI is
         reproducible build-to-build and a keripy change can never silently shift heti's behavior
         between runs — SHA bumps are deliberate, reviewed events. Rejected an editable/path install
-        (unbuildable in CI) and a PyPI release (the fork is private and unpublished). Tradeoff: the
-        private repo means CI needs a clone credential, and staying current with keripy is a manual
-        bump rather than automatic.
+        (unbuildable in CI) and a PyPI release (the fork isn't published to an index). Tradeoff:
+        staying current with keripy is a manual SHA bump rather than automatic, and a pinned commit
+        can lag fixes in the fork until someone bumps it.
 
     A shared watcher returns evidence, not verdicts, and is poolable with a threshold = decision:
       id: b6n4kq
