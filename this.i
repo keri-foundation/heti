@@ -144,6 +144,18 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         (unbuildable in CI) and a PyPI release (the fork isn't published to an index). Tradeoff:
         staying current with keripy is a manual SHA bump rather than automatic, and a pinned commit
         can lag fixes in the fork until someone bumps it.
+      children:
+
+        heti requires Python >=3.14, inherited from keripy = decision:
+          id: f3k7wq
+          why: >
+            heti's requires-python is >=3.14, matching the floor keripy (@v7k2np) sets at the pinned
+            commit (keri 2.0.0.dev6 declares Requires-Python >=3.14). Chose to inherit keripy's floor
+            rather than pin heti to an older interpreter, because heti's interop with keripy is
+            in-process (@d5r7mk) — the two share one runtime, so heti cannot support a Python keripy
+            won't run on. Rejected loosening the bound with environment markers or vendoring, which
+            would claim support heti can't actually deliver. Tradeoff: consumers must be on 3.14+, a
+            very recent interpreter, which narrows adoption until it is widespread.
 
     A shared watcher returns evidence, not verdicts, and is poolable with a threshold = decision:
       id: b6n4kq
