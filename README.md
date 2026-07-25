@@ -22,6 +22,27 @@ uv sync          # create the venv and install deps (incl. dev)
 uv run pytest    # run the suite with the 100% branch-coverage gate
 ```
 
+## Using L0 (ephemeral prove & verify over HTTP)
+
+L0 is the "easy floor": a bare Ed25519 key rendered as a non-transferable AID, applied to an HTTP
+request in the KERI flavor of RFC 9421 (the convention keria and signify-ts run). It answers only
+*"does this verify right now?"* — no key history, no temporal reasoning.
+
+```python
+from heti.l0 import EphemeralKey, sign_request, verify_request
+
+key = EphemeralKey.generate()                       # a bare Ed25519 key == a non-transferable AID
+headers = sign_request(key=key, method="POST", path="/things")
+#   → {"Signify-Resource", "Signify-Timestamp", "Signature-Input", "Signature"} — send these
+
+result = verify_request(method="POST", path="/things", headers=headers)
+#   raises a typed heti.l0.errors.HetiL0Error on any failure (all permanent); otherwise:
+assert result.aid == key.aid
+```
+
+Verify accepts only **non-transferable** AIDs — a transferable AID needs its key history, which is
+anchored (L1) territory, and raises `heti.l0.errors.TransferableAid`.
+
 ## Design
 
 - [`this.i`](this.i) — the intent tree (**source of truth**; read it before making design decisions).

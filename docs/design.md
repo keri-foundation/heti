@@ -50,6 +50,13 @@ immunity. Anchoring is KERI's whole reason to exist. (`this.i` `@z5n3rp`, marked
   (KERI now; a vanilla-RFC-9421 dialect and a KERI↔non-KERI bridge later) and **context** (HTTP now;
   bare files later) — one dialect ships in v1, the seam keeps the second a swap not a rewrite
   (`@t6h3vz`).
+  **Implemented in v1** as the `heti.l0` package: `EphemeralKey` over keripy's `Signer`, and
+  `sign_request`/`verify_request` thin-wrapping keripy's `keri.end.ending` (`@h4s6tz` — sign delegates
+  to `siginput`; verify parses with `desiginput`/`designature` and mirrors `siginput`'s base assembly).
+  Verify is gated to non-transferable AIDs, handing transferable ones off to L1 (`@p3w5kq`), and every
+  failure is a permanent typed `HETI_L0_*` error (`@x2r7mv`). v1 realizes the **dialect** seam
+  (`KeriRfc9421Dialect`); the separate **context** abstraction is deferred (YAGNI, `@r5w4np`) until a
+  non-HTTP context is concrete.
 
 - **L1 — anchored identity** *(two halves)*
   The KEL/TEL apparatus that ties a signing event to key-state sequence. It splits (`@k7t2mq`):
@@ -133,8 +140,9 @@ Now that the seam is settled, the hard design work is in the **anchored-verify**
 4. **Party construction / AID shape** — when a party is naked non-transferable + synchronous vs
    transferable + witnesses + mailbox for async IPEX; where the `imbu init` boundary cuts (produce-half
    keystore/AID in L1 vs mandate/controller/policy in imbu).
-5. **L0 dialect/context surface** — the v1 KERI-RFC-9421/HTTP embodiment, shaped so the vanilla
-   dialect, the bridge, and the file context slot in later.
+5. ~~**L0 dialect/context surface**~~ — **resolved & shipped** (`@h4s6tz`, `@p3w5kq`, `@x2r7mv`; see
+   §3 L0). v1 realizes the dialect seam over HTTP; the second dialect, the bridge, and a non-HTTP
+   context remain future work (tick `~5dzt`), with the context abstraction deliberately deferred.
 
 ## 9. Before committing
 
