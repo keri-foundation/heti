@@ -108,6 +108,23 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     stable code to branch on at the library boundary. Tradeoff: a class per failure
                     kind to define and keep consistent.
 
+            L0's dialect seam is realized as a Dialect protocol plus a second verify-only dialect = decision:
+              id: s4v6kd
+              why: >
+                The dialect seam @t6h3vz reserved is now real: a Dialect protocol (the shared verify
+                capability) with two implementations — the KERI flavor (@h4s6tz, thin-wrapping keripy's
+                ending) and a vanilla RFC-9421 flavor (VanillaRfc9421Dialect). The vanilla dialect is
+                verify-only — seam-proving, with no concrete non-KERI producer yet (@r5w4np) — and,
+                unlike the KERI dialect, OWNS its RFC-9421 signature-base builder and header codec,
+                because keripy's ending encodes the KERI/CESR flavor (self-quoting @signature-params, a
+                CESR qb64 Signature) which is not standards-vanilla, so there is nothing to wrap. Chose
+                to prove the seam with the smallest REAL second dialect, verified against RFC 9421's own
+                Appendix B ed25519 vector rather than a self-made one, so "a second dialect is a swap,
+                not a rewrite" is demonstrated, not asserted. Rejected making vanilla sign too (YAGNI,
+                no producer consumer) and wrapping ending for vanilla (wrong flavor). Tradeoff: heti now
+                owns and must test a second, standards-conformant base builder; the taxonomy also gains
+                HETI_L0_MISSING_KEY, HETI_L0_MALFORMED_KEY, and HETI_L0_UNSUPPORTED_ALGORITHM (@x2r7mv).
+
         L0 verify accepts only non-transferable AIDs; transferable AIDs route to L1 = decision:
           id: p3w5kq
           why: >
