@@ -3,10 +3,12 @@ name = "heti"
 version = "0.0.0"
 description = "Participate in a KERI/ACDC verifiable ecosystem — prove and verify."
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Bakobo" }]
-dependencies = []
+dependencies = [
+    "keri @ git+https://github.com/bakobo/keripy@de59bc7d834955c5b0273c62f6b8b6a0df150dc3",
+]
 
 [dependency-groups]
 dev = [
@@ -17,6 +19,10 @@ dev = [
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+# heti pins keripy to a git commit (@v7k2np); hatchling needs this to allow the direct reference.
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/heti"]
