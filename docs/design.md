@@ -54,9 +54,13 @@ immunity. Anchoring is KERI's whole reason to exist. (`this.i` `@z5n3rp`, marked
   `sign_request`/`verify_request` thin-wrapping keripy's `keri.end.ending` (`@h4s6tz` — sign delegates
   to `siginput`; verify parses with `desiginput`/`designature` and mirrors `siginput`'s base assembly).
   Verify is gated to non-transferable AIDs, handing transferable ones off to L1 (`@p3w5kq`), and every
-  failure is a permanent typed `HETI_L0_*` error (`@x2r7mv`). v1 realizes the **dialect** seam
-  (`KeriRfc9421Dialect`); the separate **context** abstraction is deferred (YAGNI, `@r5w4np`) until a
-  non-HTTP context is concrete.
+  failure is a permanent typed `HETI_L0_*` error (`@x2r7mv`). The **dialect** seam is proven by a
+  second, verify-only `VanillaRfc9421Dialect` (`@s4v6kd`) — standard RFC 9421 + Ed25519, owning its
+  own base builder (keripy's `ending` is the KERI flavor, nothing to wrap), conformance-pinned to RFC
+  9421's Appendix B.2.6 vector. Its **KERI-lens bridge** (`@c3m5wp`) recovers a non-KERI party's key
+  inline from `keyid` or from an authoritative caller key and renders it as a pseudonymous
+  non-transferable AID; the JWKS-directory key model is I/O and stays above L0. The separate
+  **context** abstraction is still deferred (YAGNI, `@r5w4np`) until a non-HTTP context is concrete.
 
 - **L1 — anchored identity** *(two halves)*
   The KEL/TEL apparatus that ties a signing event to key-state sequence. It splits (`@k7t2mq`):
@@ -141,8 +145,9 @@ Now that the seam is settled, the hard design work is in the **anchored-verify**
    transferable + witnesses + mailbox for async IPEX; where the `imbu init` boundary cuts (produce-half
    keystore/AID in L1 vs mandate/controller/policy in imbu).
 5. ~~**L0 dialect/context surface**~~ — **resolved & shipped** (`@h4s6tz`, `@p3w5kq`, `@x2r7mv`; see
-   §3 L0). v1 realizes the dialect seam over HTTP; the second dialect, the bridge, and a non-HTTP
-   context remain future work (tick `~5dzt`), with the context abstraction deliberately deferred.
+   §3 L0). v1 realizes the dialect seam over HTTP with **two** dialects — the KERI flavor and the
+   verify-only vanilla RFC-9421 dialect + KERI-lens bridge (`@s4v6kd`, `@c3m5wp`). A non-HTTP context
+   and a vanilla *producer* remain deferred future work.
 
 ## 9. Before committing
 

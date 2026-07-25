@@ -43,6 +43,17 @@ assert result.aid == key.aid
 Verify accepts only **non-transferable** AIDs — a transferable AID needs its key history, which is
 anchored (L1) territory, and raises `heti.l0.errors.TransferableAid`.
 
+A second dialect verifies parties that speak **standard RFC 9421 + Ed25519** but not the KERI flavor,
+and presents them through the same KERI lens:
+
+```python
+from heti.l0 import VanillaRfc9421Dialect
+
+result = VanillaRfc9421Dialect().verify(method="POST", path="/foo", headers=req_headers)
+#   key comes from the inline `keyid` (base64url Ed25519), or pass expected_key=<raw 32-byte key>
+#   if you hold it out of band. Either way result.aid is a pseudonymous non-transferable AID.
+```
+
 ## Design
 
 - [`this.i`](this.i) — the intent tree (**source of truth**; read it before making design decisions).
