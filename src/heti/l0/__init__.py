@@ -9,17 +9,21 @@ v1 embodiment is the KERI flavor of RFC 9421 over HTTP, thin-wrapping keripy's `
 from . import errors
 from .dialect import (
     DEFAULT_FIELDS,
+    Dialect,
     KeriRfc9421Dialect,
     VerifyResult,
     sign_request,
     verify_request,
 )
 from .keys import EphemeralKey
+from .vanilla import VanillaRfc9421Dialect
 
 __all__ = [
     "DEFAULT_FIELDS",
+    "Dialect",
     "EphemeralKey",
     "KeriRfc9421Dialect",
+    "VanillaRfc9421Dialect",
     "VerifyResult",
     "errors",
     "sign_request",
