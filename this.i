@@ -88,6 +88,21 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 divergence-from-reference risk we want to avoid. Tradeoff: heti's wire behavior is
                 coupled to ending.py, which covers only @method and @path — adding components like
                 @authority later means upstreaming to keripy or forking that logic.
+              children:
+
+                L0 errors are a typed taxonomy with stable codes, all permanent = decision:
+                  id: x2r7mv
+                  why: >
+                    Every L0 failure surfaces as a typed HetiL0Error subclass carrying a stable
+                    symbolic code (HETI_L0_*) and a complete-sentence, house-voice message, and every
+                    one is marked permanent. Chose a typed taxonomy over generic exceptions so
+                    consumers branch on the kind of failure without string-matching prose (the
+                    error-handling standard's first axis). Chose permanent-for-all because L0 is pure
+                    and deterministic — no network, filesystem, or external service — so no L0 failure
+                    is ever fixed by retrying, and signalling transience anywhere here would be a lie.
+                    Rejected surfacing keripy's ValueError/Exception directly, which gives consumers no
+                    stable code to branch on at the library boundary. Tradeoff: a class per failure
+                    kind to define and keep consistent.
 
     One OSS library, peer to keripy, with the L0 ephemeral-signature subpackage carved off the bottom = decision:
       id: m4x7rc
