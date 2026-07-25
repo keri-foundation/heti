@@ -104,6 +104,22 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     stable code to branch on at the library boundary. Tradeoff: a class per failure
                     kind to define and keep consistent.
 
+        L0 verify accepts only non-transferable AIDs; transferable AIDs route to L1 = decision:
+          id: p3w5kq
+          why: >
+            L0's verify path accepts only non-transferable (Ed25519N, "B...") resource AIDs, whose
+            verifying key is recoverable from the AID itself (Verfer(qb64=aid)) with no KEL — that
+            keyless recovery is the ephemeral floor. A transferable ("D...") AID's current key must be
+            established by replaying its KEL, which is anchored L1; so L0 rejects it with a typed
+            HETI_L0_TRANSFERABLE_AID error that hands off to L1 rather than "verifying now" against
+            whatever key the AID string encodes. Chose the explicit rejection over a silent
+            best-effort check because the latter would be an ephemeral verification wearing anchored
+            clothing — the exact retrograde-defenceless confusion @z5n3rp exists to prevent. Recorded
+            here too: L0 verify performs no timestamp-freshness check (the signify-timestamp is
+            self-asserted, as keria treats it) — freshness is L1's volatile tier (@j5r4mt), not L0's.
+            Tradeoff: callers holding transferable AIDs get an explicit L1 handoff, not an L0
+            convenience path.
+
     One OSS library, peer to keripy, with the L0 ephemeral-signature subpackage carved off the bottom = decision:
       id: m4x7rc
       why: >
