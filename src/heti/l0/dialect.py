@@ -15,6 +15,7 @@ The signed ``Signify-Timestamp`` is self-asserted and is **not** freshness-check
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
 
 from keri.core.coring import Prefixer, Verfer
 from keri.end import ending
@@ -44,6 +45,18 @@ class VerifyResult:
     aid: str                        # the non-transferable AID that signed
     covered: tuple[str, ...]        # the components the signature actually covers, in wire order
     timestamp: str | None           # the self-asserted Signify-Timestamp (not freshness-checked)
+
+
+@runtime_checkable
+class Dialect(Protocol):
+    """The shared L0 verify capability (@s4v6kd).
+
+    A dialect maps an HTTP request plus its signature headers to a :class:`VerifyResult`, or raises
+    a typed :class:`~heti.l0.errors.HetiL0Error`. Signing is a dialect-specific extension — only the
+    KERI dialect signs today — so it is not part of this shared protocol.
+    """
+
+    def verify(self, *, method: str, path: str, headers) -> VerifyResult: ...
 
 
 class KeriRfc9421Dialect:

@@ -63,3 +63,21 @@ class SignatureMismatch(HetiL0Error):
     """The signature doesn't verify against the request under the signer's key."""
 
     code = "HETI_L0_SIGNATURE_MISMATCH"
+
+
+class MissingKey(HetiL0Error):
+    """No verifying key is available — neither inline in keyid nor supplied by the caller."""
+
+    code = "HETI_L0_MISSING_KEY"
+
+
+class MalformedKey(HetiL0Error):
+    """The inline keyid isn't a decodable Ed25519 public key."""
+
+    code = "HETI_L0_MALFORMED_KEY"
+
+
+class UnsupportedAlgorithm(HetiL0Error):
+    """The signature's alg isn't one L0 supports (v1 verifies ed25519 only)."""
+
+    code = "HETI_L0_UNSUPPORTED_ALGORITHM"

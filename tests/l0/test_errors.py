@@ -15,6 +15,9 @@ _ALL = [
     (errors.UnsupportedComponent, "HETI_L0_UNSUPPORTED_COMPONENT"),
     (errors.TransferableAid, "HETI_L0_TRANSFERABLE_AID"),
     (errors.SignatureMismatch, "HETI_L0_SIGNATURE_MISMATCH"),
+    (errors.MissingKey, "HETI_L0_MISSING_KEY"),
+    (errors.MalformedKey, "HETI_L0_MALFORMED_KEY"),
+    (errors.UnsupportedAlgorithm, "HETI_L0_UNSUPPORTED_ALGORITHM"),
 ]
 
 
