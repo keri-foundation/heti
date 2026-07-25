@@ -70,6 +70,24 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             reinterpretable through a KERI lens later, and the Agent-seam pattern shows a pre-shaped seam
             makes the second implementation a swap, not a rewrite. Deferred to post-v1 (tracked in tick).
             Tradeoff: a little indirection in v1 for a bridge nobody uses yet.
+          children:
+
+            L0 thin-wraps keripy's ending.py; heti owns only the dialect/context surface = decision:
+              id: h4s6tz
+              why: >
+                The KERI RFC-9421 dialect delegates signature-base assembly and the
+                Signature/Signature-Input (de)serialization to keripy's keri.end.ending
+                (siginput/signature/desiginput/designature) — the Python code path that defines the
+                keria/signify convention — rather than heti reimplementing the base builder. Chose to
+                reuse it because imbu's rule is "reuse, not reinvent, below the intent boundary," and a
+                hand-rolled base builder would risk byte-drift from the reference that only
+                cross-implementation testing would catch. heti's own code is the ergonomic surface
+                above it: EphemeralKey (over Signer), sign_request/verify_request, and the
+                Dialect/Context seam (@t6h3vz) that keeps a second dialect a swap. Rejected owning the
+                base builder for control, because the control it buys is exactly the
+                divergence-from-reference risk we want to avoid. Tradeoff: heti's wire behavior is
+                coupled to ending.py, which covers only @method and @path — adding components like
+                @authority later means upstreaming to keripy or forking that logic.
 
     One OSS library, peer to keripy, with the L0 ephemeral-signature subpackage carved off the bottom = decision:
       id: m4x7rc
