@@ -199,6 +199,34 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             would claim support heti can't actually deliver. Tradeoff: consumers must be on 3.14+, a
             very recent interpreter, which narrows adoption until it is widespread.
 
+    heti's public API is async; hio is an internal, boundary-confined driver = decision:
+      id: y3f6nk
+      why: >
+        heti's public surface is asyncio-shaped: every I/O-bearing call (verify, and the produce/party
+        operations that fetch from witnesses) is `async def`. keripy's concurrency substrate is hio
+        (@v7k2np) — a cooperative, single-Doist, single-thread generator scheduler where Kevery event
+        verification is synchronous pure-compute and only witness I/O is Doer-based, and where LMDB/Hab
+        access is not thread-safe. heti bridges hio to asyncio internally and confines it: no hio type
+        (Doer/DoDoer/Doist/tymth, or a live Hab) ever crosses heti's public boundary — the surface
+        trades only bytes/dicts/dataclasses plus async — enforced structurally like the verify/keystore
+        import boundary (@r5w4np, @m4x7rc). Chose an async public shape because it is the single
+        irreversible commitment and the right direction: a synchronous core wraps trivially in async,
+        whereas a sync public API forces every caller to block and cannot be made async later without
+        breaking them; keripy also proves a witness fetch can be driven to completion synchronously
+        (Doist.do([QueryDoer], limit)), so what crosses the boundary is plain data, not a coroutine over
+        hio. Chose the no-hio-leak rule because it is what keeps the internal driver a two-way door:
+        behind the facade heti may run a single-process async-wrapped Doist now and later switch to hio
+        0.7's Boss/Crew multiprocessing (process-sharded Doists, LMDB-safe across processes) for
+        fleet-scale reflexive verification, or drop hio entirely should keripy gain a native async path,
+        with no consumer change. Rejected exposing hio-native Doers (leaks keripy's unusual cooperative
+        model into every consumer and forecloses the swap) and a synchronous public API (forfeits
+        fleet-scale I/O concurrency and is the bad one-way door). Process-sharding and free-threaded
+        (no-GIL 3.14t) multi-Doist are deferred future work the facade preserves without designing for
+        now (YAGNI) — the current build is GIL-enabled 3.14 and keripy/LMDB are not free-thread-safe.
+        Tradeoff: heti owns and must maintain the hio↔asyncio bridge — the first in the KERI ecosystem,
+        where keria instead serves HTTP via Falcon/WSGI over hio's own server — plus a structural test
+        guarding the boundary.
+
     A shared watcher returns evidence, not verdicts, and is poolable with a threshold = decision:
       id: b6n4kq
       why: >
