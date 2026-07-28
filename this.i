@@ -162,6 +162,36 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             Tradeoff: callers holding transferable AIDs get an explicit L1 handoff, not an L0
             convenience path.
 
+        A party is a wallet-holder; the wallet is the accountability line (working hypothesis) = decision:
+          id: w6k4tp
+          why: >
+            TENTATIVE — adopted as a working hypothesis to build around, to be confirmed or falsified by
+            experience, not locked. A "party" is exactly an actor that holds a WALLET (a keystore + a
+            transferable AID with witnesses + KEL/TEL — the produce half, @k7t2mq); everything else a
+            party can do bundles with the wallet. The wallet is a single threshold that coincides across
+            four capabilities: creating ANCHORED evidence, participating in IPEX (issue/present), holding
+            or issuing credentials, and being a COUNTERPARTY held to account under terms. Below the
+            wallet sit two non-party tiers: an OBSERVER (keystore-free verify half, @r5w4np — consumes
+            anchored and affidavit evidence, creates nothing, needs no AID) and an UNANCHORED ACTOR (a
+            naked non-transferable key, possibly long-lived and even reputationed — creates only
+            unanchored raw signatures = EPHEMERAL evidence in was.md's sense, retrograde-vulnerable;
+            cannot IPEX, cannot hold credentials, cannot even self-issue an affidavit ACDC because
+            issuance is itself anchored). "Ephemeral" here is ALWAYS evidentiary (testable only in the
+            present moment), never a statement about lifespan. Chose to make the wallet line and the
+            accountability/counterparty line the SAME line because the strong sense heti cares about —
+            "held to account under terms, durably, across time and rotations" — requires anchored
+            evidence: an unanchored actor can sign an assent, but that commitment is defenceless the
+            moment its key rotates or is exposed, so it is a producer of ephemeral claims, never a
+            counterparty. This nests the tiers cleanly (observer within unanchored-actor within party)
+            with nothing accountable below the wallet, which keeps imbu's authority layer — which adds
+            mandate/controller/policy ONTO a heti party — cleanly above heti (a party exists as a heti
+            object before imbu gives it a mandate). Rejected (for now) a ragged edge in which an
+            unanchored actor is a weak/ephemeral counterparty, because no such case is concrete yet;
+            THAT is the falsifier — if experience surfaces real accountability below the wallet, this
+            hypothesis is wrong and heti must model ephemeral accountability as a distinct tier.
+            Tradeoff: building around a hypothesis rather than a proven invariant; if it breaks, the
+            party/non-party boundary and any code keyed to "counterparty implies wallet" must be revisited.
+
     One OSS library, peer to keripy, with the L0 ephemeral-signature subpackage carved off the bottom = decision:
       id: m4x7rc
       why: >
