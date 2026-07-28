@@ -7,7 +7,7 @@ requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Bakobo" }]
 dependencies = [
-    "keri @ git+https://github.com/bakobo/keripy@de59bc7d834955c5b0273c62f6b8b6a0df150dc3",
+    "keri @ git+https://github.com/bakobo/keripy@366d81071aea7be5b8ad35acbed815e1255224d5",
 ]
 
 [dependency-groups]

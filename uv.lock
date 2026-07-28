@@ -273,7 +273,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "keri", git = "https://github.com/bakobo/keripy?rev=de59bc7d834955c5b0273c62f6b8b6a0df150dc3" }]
+requires-dist = [{ name = "keri", git = "https://github.com/bakobo/keripy?rev=366d81071aea7be5b8ad35acbed815e1255224d5" }]
 
 [package.metadata.requires-dev]
 dev = [
@@ -357,7 +357,7 @@ wheels = [
 [[package]]
 name = "keri"
 version = "2.0.0.dev6"
-source = { git = "https://github.com/bakobo/keripy?rev=de59bc7d834955c5b0273c62f6b8b6a0df150dc3#de59bc7d834955c5b0273c62f6b8b6a0df150dc3" }
+source = { git = "https://github.com/bakobo/keripy?rev=366d81071aea7be5b8ad35acbed815e1255224d5#366d81071aea7be5b8ad35acbed815e1255224d5" }
 dependencies = [
     { name = "apispec" },
     { name = "blake3" },
