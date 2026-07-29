@@ -184,8 +184,8 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             moment its key rotates or is exposed, so it is a producer of ephemeral claims, never a
             counterparty. This nests the tiers cleanly (observer within unanchored-actor within party)
             with nothing accountable below the wallet, which keeps imbu's authority layer — which adds
-            mandate/controller/policy ONTO a heti party — cleanly above heti (a party exists as a heti
-            object before imbu gives it a mandate). Rejected (for now) a ragged edge in which an
+            charter/controller/policy ONTO a heti party — cleanly above heti (a party exists as a heti
+            object before imbu gives it a charter). Rejected (for now) a ragged edge in which an
             unanchored actor is a weak/ephemeral counterparty, because no such case is concrete yet;
             THAT is the falsifier — if experience surfaces real accountability below the wallet, this
             hypothesis is wrong and heti must model ephemeral accountability as a distinct tier.

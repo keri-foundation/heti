@@ -107,7 +107,7 @@ mirroring imbu's `InProcessAgent → RemoteAgent` seam.
 ## 6. Relationships & boundaries
 
 - **imbu** — its `Agent` is built on L1 and consumes the L1 verify half; imbu keeps
-  **mandate / controller / policy + constraints enforcement + the full-disclosure `Decision`**
+  **charter / controller / policy + constraints enforcement + the full-disclosure `Decision`**
   proprietary. Hard rule: imbu's authority/Decision layer never leaks *down* into heti.
 - **Licensing / open-loop** — the verify path must be OSS-inspectable (open-loop *requires* it), so it
   cannot live inside imbu. heti is OSS, peer to keripy (`@m4x7rc`).
@@ -124,7 +124,7 @@ mirroring imbu's `InProcessAgent → RemoteAgent` seam.
 - **core** = the *animating essence / reanimation seed* — the passcode-encrypted keystore (keys + AID)
   the produce half maintains.
 - **Three constitutive tiers** (criterion = imbu's sameness rule): **core/tier-1** (keystore, KEL,
-  mandate, controller — never shared), **record/tier-2** (Decision log, credentials, TEL, address
+  charter, controller — never shared), **record/tier-2** (Decision log, credentials, TEL, address
   book), **workspace/tier-3** (working memory, caches incl. the verification cache — the only tier
   allowed to be shared/remote; the watcher lives here).
 
@@ -143,7 +143,7 @@ Now that the seam is settled, the hard design work is in the **anchored-verify**
 3. **Revocation-freshness API** — the concrete per-verify recency policy for the volatile tier.
 4. **Party construction / AID shape** — when a party is naked non-transferable + synchronous vs
    transferable + witnesses + mailbox for async IPEX; where the `imbu init` boundary cuts (produce-half
-   keystore/AID in L1 vs mandate/controller/policy in imbu).
+   keystore/AID in L1 vs charter/controller/policy in imbu).
 5. ~~**L0 dialect/context surface**~~ — **resolved & shipped** (`@h4s6tz`, `@p3w5kq`, `@x2r7mv`; see
    §3 L0). v1 realizes the dialect seam over HTTP with **two** dialects — the KERI flavor and the
    verify-only vanilla RFC-9421 dialect + KERI-lens bridge (`@s4v6kd`, `@c3m5wp`). A non-HTTP context
