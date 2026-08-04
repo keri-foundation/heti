@@ -36,12 +36,26 @@ headers = sign_request(key=key, method="POST", path="/things")
 #   → {"Signify-Resource", "Signify-Timestamp", "Signature-Input", "Signature"} — send these
 
 result = verify_request(method="POST", path="/things", headers=headers)
-#   raises a typed heti.l0.errors.HetiL0Error on any failure (all permanent); otherwise:
+#   raises heti.errors.HetiError on any failure; otherwise:
 assert result.aid == key.aid
 ```
 
+Every failure carries a stable [Bakobo error code](https://github.com/bakobo/dev/blob/main/standards/error-codes.md),
+and a caller branches on the code rather than on the prose — exactly, by prefix, or by glob:
+
+```python
+from heti.errors import HetiError
+
+try:
+    verify_request(method="POST", path="/things", headers=headers)
+except HetiError as err:
+    err.code                        # e.g. "e.proof.req-sig.f"
+    err.matches("e.input.")         # the request was unusable, whatever the leaf
+    err.retryable                   # always False at L0: it is pure, so nothing here retries
+```
+
 Verify accepts only **non-transferable** AIDs — a transferable AID needs its key history, which is
-anchored (L1) territory, and raises `heti.l0.errors.TransferableAid`.
+anchored (L1) territory, and raises `e.feature.unsupported.trans-aid.f`.
 
 A second dialect verifies parties that speak **standard RFC 9421 + Ed25519** but not the KERI flavor,
 and presents them through the same KERI lens:

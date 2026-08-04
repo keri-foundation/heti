@@ -168,7 +168,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 not a rewrite" is demonstrated, not asserted. Rejected making vanilla sign too (YAGNI,
                 no producer consumer) and wrapping ending for vanilla (wrong flavor). Tradeoff: heti now
                 owns and must test a second, standards-conformant base builder; the taxonomy also gains
-                HETI_L0_MISSING_KEY, HETI_L0_MALFORMED_KEY, and HETI_L0_UNSUPPORTED_ALGORITHM (@x2r7mv).
+                e.input.missing.key.f, e.input.format.key.f, and e.feature.unsupported.alg.f (@x2r7mv, @cohnne).
               children:
 
                 The KERI-lens bridge recovers the verkey inline or from an authoritative caller key = decision:
@@ -198,7 +198,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             verifying key is recoverable from the AID itself (Verfer(qb64=aid)) with no KEL — that
             keyless recovery is the ephemeral floor. A transferable ("D...") AID's current key must be
             established by replaying its KEL, which is anchored L1; so L0 rejects it with a typed
-            HETI_L0_TRANSFERABLE_AID error that hands off to L1 rather than "verifying now" against
+            e.feature.unsupported.trans-aid.f error that hands off to L1 rather than "verifying now" against
             whatever key the AID string encodes. Chose the explicit rejection over a silent
             best-effort check because the latter would be an ephemeral verification wearing anchored
             clothing — the exact retrograde-defenceless confusion @z5n3rp exists to prevent. Recorded
