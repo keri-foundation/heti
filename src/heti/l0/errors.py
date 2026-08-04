@@ -1,83 +1,126 @@
-"""L0 error taxonomy.
+"""The L0 error registry.
 
-Every L0 failure is a typed :class:`HetiL0Error` carrying a stable symbolic code and, because L0
-is pure and deterministic (no network, filesystem, or external service), every one is
-**permanent** — no L0 failure is ever fixed by retrying. See ``this.i`` @x2r7mv and the Bakobo
-error-handling standard. Messages are complete, plain sentences in the house voice, constructed at
-the raise site with the specific context.
+Every code here is ``e.<descriptor>[.<sub>...].f``: an error whose disposition is **final**, because
+L0 is pure and deterministic — no network, filesystem, or external service — so no L0 failure is ever
+fixed by retrying, and a retryable disposition anywhere here would be a lie (``this.i`` @x2r7mv,
+@cohnne). A caller that only wants "the request was unusable" matches ``e.input.``; one that wants
+"the signature was forged" matches ``e.proof.``; the leaves are there for whoever is diagnosing.
+
+Codes classify by meaning, never by origin, so both dialects raise the same code for the same
+obstacle and the titles are dialect-neutral. Entries are module-scope literals with a static title
+and a static detail template, per ``dev/standards/error-codes.md``.
 """
 
 from __future__ import annotations
 
+from heti.errors import ErrorCode, HetiError
 
-class HetiL0Error(Exception):
-    """Base for every L0 failure. All L0 failures are permanent."""
+__all__ = ["HetiError"]  # re-exported: what a consumer catches
 
-    code = "HETI_L0_ERROR"
-    permanent = True
+MISSING_SIG = ErrorCode(
+    "e.input.missing.sig.f",
+    "The request has no Signature header, so there is nothing to verify.",
+    hint="Sign the request and send the signature in a Signature header.",
+)
 
+MISSING_SIG_INPUT = ErrorCode(
+    "e.input.missing.sig-input.f",
+    "The request has no Signature-Input header, so I don't know which components were signed.",
+)
 
-class MissingSignature(HetiL0Error):
-    """No Signature header, so there is nothing to verify."""
+MISSING_SIG_LABEL = ErrorCode(
+    "e.input.missing.sig-label.f",
+    "The signature headers carry no entry for the label I need.",
+    detail='The signature headers carry no "{label}" entry, so there is no signature for me '
+           "to verify.",
+    args=("label",),
+)
 
-    code = "HETI_L0_MISSING_SIGNATURE"
+MISSING_RESOURCE = ErrorCode(
+    "e.input.missing.resource.f",
+    "The request has no Signify-Resource header, so I don't know whose signature to check.",
+)
 
+MISSING_KEY = ErrorCode(
+    "e.input.missing.key.f",
+    "The signature carries no keyid and you supplied no key, so I have nothing to verify against.",
+    hint="Pass the signer's public key as expected_key, or have the signer carry it inline in keyid.",
+)
 
-class MissingSignatureInput(HetiL0Error):
-    """No Signature-Input header (or no ``signify`` entry), so the covered set is unknown."""
+MISSING_COVERED_COMP = ErrorCode(
+    "e.input.missing.covered-comp.f",
+    "The request is missing something the signature covers, so I can't rebuild what was signed.",
+    detail='The signature covers "{component}", but the request carries no value for it, so I '
+           "can't rebuild what was signed.",
+    args=("component",),
+)
 
-    code = "HETI_L0_MISSING_SIGNATURE_INPUT"
+MALFORMED_SIG = ErrorCode(
+    "e.input.format.sig.f",
+    "I couldn't parse the Signature header.",
+    detail="I couldn't parse the Signature header; I expected {expected}.",
+    args=("expected",),
+)
 
+MALFORMED_SIG_INPUT = ErrorCode(
+    "e.input.format.sig-input.f",
+    "I couldn't parse the Signature-Input header.",
+    detail="I couldn't parse the Signature-Input header; I expected {expected}.",
+    args=("expected",),
+)
 
-class MissingResource(HetiL0Error):
-    """No Signify-Resource header, so the signer's AID is unknown."""
+MALFORMED_SIG_LABEL = ErrorCode(
+    "e.input.format.sig-label.f",
+    "The Signature-Input and Signature headers must carry exactly one matching signature label.",
+)
 
-    code = "HETI_L0_MISSING_RESOURCE"
+MALFORMED_SIG_VALUE = ErrorCode(
+    "e.input.format.sig-value.f",
+    "The Signature header's value isn't a byte sequence, so there is no signature to check.",
+    hint="RFC 9421 carries the signature as an RFC-8941 byte sequence, wrapped in colons.",
+)
 
+MALFORMED_RESOURCE = ErrorCode(
+    "e.input.format.resource.f",
+    "The Signify-Resource isn't a valid AID.",
+    detail='The Signify-Resource "{resource}" isn\'t a valid AID, so I can\'t recover a key to '
+           "verify against.",
+    args=("resource",),
+)
 
-class MalformedSignature(HetiL0Error):
-    """The Signature or Signature-Input header can't be parsed."""
+MALFORMED_KEY = ErrorCode(
+    "e.input.format.key.f",
+    "The signature names a key I can't read.",
+    detail='The keyid "{keyid}" isn\'t a base64url-encoded 32-byte Ed25519 public key.',
+    args=("keyid",),
+)
 
-    code = "HETI_L0_MALFORMED_SIGNATURE"
+UNSUPPORTED_COMP = ErrorCode(
+    "e.feature.unsupported.comp.f",
+    "The signature covers a derived component I can't handle.",
+    detail='I can\'t sign or verify "{component}"; among derived components I handle only '
+           "{supported}.",
+    args=("component", "supported"),
+)
 
+UNSUPPORTED_ALG = ErrorCode(
+    "e.feature.unsupported.alg.f",
+    "The signature uses an algorithm I don't verify.",
+    detail='This request is signed with "{alg}", but I verify only ed25519 signatures.',
+    args=("alg",),
+)
 
-class MalformedResource(HetiL0Error):
-    """The Signify-Resource isn't a valid AID."""
+TRANSFERABLE_AID = ErrorCode(
+    "e.feature.unsupported.trans-aid.f",
+    "The signer is a transferable AID, which I can't verify at this layer.",
+    detail='The Signify-Resource "{resource}" is a transferable AID, so verifying it needs its key '
+           "history, which this ephemeral layer doesn't replay.",
+    args=("resource",),
+    hint="Verify a transferable AID through heti's anchored (L1) path, which replays its KEL.",
+)
 
-    code = "HETI_L0_MALFORMED_RESOURCE"
-
-
-class UnsupportedComponent(HetiL0Error):
-    """A covered component L0 can't sign or reconstruct (only @method/@path among derived)."""
-
-    code = "HETI_L0_UNSUPPORTED_COMPONENT"
-
-
-class TransferableAid(HetiL0Error):
-    """The Signify-Resource is a transferable AID — that is anchored L1, not ephemeral L0."""
-
-    code = "HETI_L0_TRANSFERABLE_AID"
-
-
-class SignatureMismatch(HetiL0Error):
-    """The signature doesn't verify against the request under the signer's key."""
-
-    code = "HETI_L0_SIGNATURE_MISMATCH"
-
-
-class MissingKey(HetiL0Error):
-    """No verifying key is available — neither inline in keyid nor supplied by the caller."""
-
-    code = "HETI_L0_MISSING_KEY"
-
-
-class MalformedKey(HetiL0Error):
-    """The inline keyid isn't a decodable Ed25519 public key."""
-
-    code = "HETI_L0_MALFORMED_KEY"
-
-
-class UnsupportedAlgorithm(HetiL0Error):
-    """The signature's alg isn't one L0 supports (v1 verifies ed25519 only)."""
-
-    code = "HETI_L0_UNSUPPORTED_ALGORITHM"
+SIG_MISMATCH = ErrorCode(
+    "e.proof.req-sig.f",
+    "The signature doesn't match the request under the signer's key, so I can't treat the request "
+    "as authentic.",
+)

@@ -77,87 +77,87 @@ def test_verify_is_case_insensitive_about_header_names():
     assert verify_request(method="POST", path="/boot", headers=lowered).aid == key.aid
 
 
-def test_verify_rejects_a_tampered_method():
+def test_verify_rejects_a_tampered_method(raises_code):
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
-    with pytest.raises(errors.SignatureMismatch):
+    with raises_code(errors.SIG_MISMATCH):
         verify_request(method="GET", path="/boot", headers=headers)
 
 
-def test_verify_rejects_a_tampered_covered_header():
+def test_verify_rejects_a_tampered_covered_header(raises_code):
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
     headers["Signify-Timestamp"] = "2099-01-01T00:00:00.000000+00:00"
-    with pytest.raises(errors.SignatureMismatch):
+    with raises_code(errors.SIG_MISMATCH):
         verify_request(method="POST", path="/boot", headers=headers)
 
 
-def test_verify_requires_a_signature_input_header():
+def test_verify_requires_a_signature_input_header(raises_code):
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
     del headers["Signature-Input"]
-    with pytest.raises(errors.MissingSignatureInput):
+    with raises_code(errors.MISSING_SIG_INPUT):
         verify_request(method="POST", path="/boot", headers=headers)
 
 
-def test_verify_requires_a_signature_header():
+def test_verify_requires_a_signature_header(raises_code):
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
     del headers["Signature"]
-    with pytest.raises(errors.MissingSignature):
+    with raises_code(errors.MISSING_SIG):
         verify_request(method="POST", path="/boot", headers=headers)
 
 
-def test_verify_requires_a_resource_header():
+def test_verify_requires_a_resource_header(raises_code):
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
     del headers["Signify-Resource"]
-    with pytest.raises(errors.MissingResource):
+    with raises_code(errors.MISSING_RESOURCE):
         verify_request(method="POST", path="/boot", headers=headers)
 
 
-def test_verify_requires_a_signify_labelled_input():
+def test_verify_requires_a_signify_labelled_input(raises_code):
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
     headers["Signature-Input"] = headers["Signature-Input"].replace("signify=", "other=", 1)
-    with pytest.raises(errors.MissingSignatureInput):
+    with raises_code(errors.MISSING_SIG_LABEL):
         verify_request(method="POST", path="/boot", headers=headers)
 
 
-def test_verify_rejects_a_transferable_resource_aid():
+def test_verify_rejects_a_transferable_resource_aid(raises_code):
     # A transferable (D…) AID needs its KEL — that is anchored L1, not L0.
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
     headers["Signify-Resource"] = "D" + key.aid[1:]
-    with pytest.raises(errors.TransferableAid):
+    with raises_code(errors.TRANSFERABLE_AID):
         verify_request(method="POST", path="/boot", headers=headers)
 
 
-def test_verify_rejects_a_malformed_resource_aid():
+def test_verify_rejects_a_malformed_resource_aid(raises_code):
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
     headers["Signify-Resource"] = "not-a-valid-aid"
-    with pytest.raises(errors.MalformedResource):
+    with raises_code(errors.MALFORMED_RESOURCE):
         verify_request(method="POST", path="/boot", headers=headers)
 
 
-def test_verify_rejects_an_unparseable_signature_input():
+def test_verify_rejects_an_unparseable_signature_input(raises_code):
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
     headers["Signature-Input"] = "signify=(@@ this is not RFC-8941 @@"
-    with pytest.raises(errors.MalformedSignature):
+    with raises_code(errors.MALFORMED_SIG_INPUT):
         verify_request(method="POST", path="/boot", headers=headers)
 
 
-def test_verify_rejects_an_unparseable_signature():
+def test_verify_rejects_an_unparseable_signature(raises_code):
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
     headers["Signature"] = "this is not a signage"
-    with pytest.raises(errors.MalformedSignature):
+    with raises_code(errors.MALFORMED_SIG):
         verify_request(method="POST", path="/boot", headers=headers)
 
 
-def test_verify_rejects_an_unsupported_covered_component():
+def test_verify_rejects_an_unsupported_covered_component(raises_code):
     # keripy's siginput handles only @method/@path; a Signature-Input covering @authority
     # must be refused rather than silently under-covered.
     key = EphemeralKey.generate()
@@ -165,24 +165,41 @@ def test_verify_rejects_an_unsupported_covered_component():
     headers["Signature-Input"] = headers["Signature-Input"].replace(
         '"@method"', '"@method" "@authority"', 1
     )
-    with pytest.raises(errors.UnsupportedComponent):
+    with raises_code(errors.UNSUPPORTED_COMP):
         verify_request(method="POST", path="/boot", headers=headers)
 
 
-def test_verify_rejects_a_missing_covered_header():
+def test_verify_rejects_a_missing_covered_header(raises_code):
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
     del headers["Signify-Timestamp"]
-    with pytest.raises(errors.SignatureMismatch):
+    with raises_code(errors.MISSING_COVERED_COMP):
         verify_request(method="POST", path="/boot", headers=headers)
 
 
-def test_sign_rejects_an_unsupported_covered_component():
+def test_sign_rejects_an_unsupported_covered_component(raises_code):
     key = EphemeralKey.generate()
-    with pytest.raises(errors.UnsupportedComponent):
+    with raises_code(errors.UNSUPPORTED_COMP):
         sign_request(
             key=key,
             method="POST",
             path="/boot",
             fields=["@method", "@authority", "@path"],
         )
+
+
+def test_a_forged_signature_and_an_incomplete_request_are_different_failures(raises_code):
+    # The conflation @cohnne split: both used to raise SignatureMismatch, so a caller couldn't
+    # tell "this signature doesn't verify" from "you signed a header you didn't send."
+    key = EphemeralKey.generate()
+    forged = sign_request(key=key, method="POST", path="/boot")
+    forged["Signify-Timestamp"] = "2099-01-01T00:00:00.000000+00:00"
+    with raises_code(errors.SIG_MISMATCH) as caught:
+        verify_request(method="POST", path="/boot", headers=forged)
+    assert caught.value.matches("e.proof.")
+
+    incomplete = sign_request(key=key, method="POST", path="/boot")
+    del incomplete["Signify-Timestamp"]
+    with raises_code(errors.MISSING_COVERED_COMP) as caught:
+        verify_request(method="POST", path="/boot", headers=incomplete)
+    assert caught.value.matches("e.input.")

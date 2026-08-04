@@ -124,126 +124,138 @@ def test_alg_ed25519_is_accepted_when_present():
 
 # --- fail-closed unhappy paths ---
 
-def test_rejects_a_wrong_caller_key():
+def test_rejects_a_wrong_caller_key(raises_code):
     signer, other = _signer(), _signer(bytes(range(2, 34)))
     headers = _sign_vanilla(
         signer, method="GET", path="/a", headers={"Host": "h"},
         components=["@method", "@path", "@authority"], keyid="label",
     )
-    with pytest.raises(errors.SignatureMismatch):
+    with raises_code(errors.SIG_MISMATCH):
         VanillaRfc9421Dialect().verify(
             method="GET", path="/a", headers=headers, expected_key=other.verfer.raw
         )
 
 
-def test_rejects_a_tampered_method():
+def test_rejects_a_tampered_method(raises_code):
     signer = _signer()
     headers = _sign_vanilla(
         signer, method="POST", path="/a", headers={"Host": "h"},
         components=["@method", "@path", "@authority"], keyid=_inline_keyid(signer),
     )
-    with pytest.raises(errors.SignatureMismatch):
+    with raises_code(errors.SIG_MISMATCH):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
 
 
-def test_requires_a_signature_input_header():
-    with pytest.raises(errors.MissingSignatureInput):
+def test_requires_a_signature_input_header(raises_code):
+    with raises_code(errors.MISSING_SIG_INPUT):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers={"Signature": "sig=:AA==:"})
 
 
-def test_requires_a_signature_header():
-    with pytest.raises(errors.MissingSignature):
+def test_requires_a_signature_header(raises_code):
+    with raises_code(errors.MISSING_SIG):
         VanillaRfc9421Dialect().verify(
             method="GET", path="/a", headers={"Signature-Input": 'sig=("@method");created=1'}
         )
 
 
-def test_rejects_unparseable_structured_fields():
-    with pytest.raises(errors.MalformedSignature):
+def test_rejects_an_unparseable_signature_input(raises_code):
+    with raises_code(errors.MALFORMED_SIG_INPUT):
         VanillaRfc9421Dialect().verify(
             method="GET", path="/a",
             headers={"Signature-Input": "((( not sfv", "Signature": "sig=:AA==:"},
         )
 
 
-def test_rejects_more_than_one_signature_label():
+def test_rejects_an_unparseable_signature(raises_code):
+    # Which of the two headers didn't parse is its own code, so a sender can be told which one
+    # to fix rather than being handed the pair.
+    with raises_code(errors.MALFORMED_SIG):
+        VanillaRfc9421Dialect().verify(
+            method="GET", path="/a",
+            headers={"Signature-Input": 'sig=("@method");created=1', "Signature": "((( not sfv"},
+        )
+
+
+def test_rejects_more_than_one_signature_label(raises_code):
     signer = _signer()
     headers = _sign_vanilla(
         signer, method="GET", path="/a", headers={"Host": "h"},
         components=["@method"], keyid=_inline_keyid(signer),
     )
     headers["Signature-Input"] += ', sig2=("@method");created=1'
-    with pytest.raises(errors.MalformedSignature):
+    with raises_code(errors.MALFORMED_SIG_LABEL):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
 
 
-def test_rejects_a_signature_label_that_does_not_match_the_input():
+def test_rejects_a_signature_label_that_does_not_match_the_input(raises_code):
     signer = _signer()
     headers = _sign_vanilla(
         signer, method="GET", path="/a", headers={"Host": "h"},
         components=["@method"], keyid=_inline_keyid(signer),
     )
     headers["Signature"] = headers["Signature"].replace("sig=", "other=", 1)
-    with pytest.raises(errors.MalformedSignature):
+    with raises_code(errors.MISSING_SIG_LABEL):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
 
 
-def test_rejects_a_non_bytes_signature_value():
+def test_rejects_a_non_bytes_signature_value(raises_code):
     signer = _signer()
     headers = _sign_vanilla(
         signer, method="GET", path="/a", headers={"Host": "h"},
         components=["@method"], keyid=_inline_keyid(signer),
     )
     headers["Signature"] = 'sig="not-a-byte-sequence"'
-    with pytest.raises(errors.MalformedSignature):
+    with raises_code(errors.MALFORMED_SIG_VALUE):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
 
 
-def test_rejects_an_unsupported_algorithm():
+def test_rejects_an_unsupported_algorithm(raises_code):
     signer = _signer()
     headers = _sign_vanilla(
         signer, method="GET", path="/a", headers={"Host": "h"},
         components=["@method"], keyid=_inline_keyid(signer), alg="rsa-pss-sha512",
     )
-    with pytest.raises(errors.UnsupportedAlgorithm):
+    with raises_code(errors.UNSUPPORTED_ALG):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
 
 
-def test_requires_a_key():
+def test_requires_a_key(raises_code):
     signer = _signer()
     headers = _sign_vanilla(
         signer, method="GET", path="/a", headers={"Host": "h"},
         components=["@method"], keyid="",
     )
     # keyid="" serializes to an empty string param; no caller key either.
-    with pytest.raises(errors.MissingKey):
+    with raises_code(errors.MISSING_KEY):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
 
 
-def test_rejects_a_malformed_inline_key():
+def test_rejects_a_malformed_inline_key(raises_code):
     signer = _signer()
     short = base64.urlsafe_b64encode(b"tooshort").decode().rstrip("=")  # 8 bytes, not 32
     headers = _sign_vanilla(
         signer, method="GET", path="/a", headers={"Host": "h"},
         components=["@method"], keyid=short,
     )
-    with pytest.raises(errors.MalformedKey):
+    with raises_code(errors.MALFORMED_KEY):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
 
 
-def test_rejects_a_malformed_caller_key():
+def test_a_malformed_caller_key_is_a_programming_error():
+    # Not a wire failure: the caller violated heti's own contract, before any request material is
+    # read, so it carries no error code (@cohnne).
     signer = _signer()
     headers = _sign_vanilla(
         signer, method="GET", path="/a", headers={"Host": "h"},
         components=["@method"], keyid="label",
     )
-    with pytest.raises(errors.MalformedKey):
+    with pytest.raises(ValueError, match="expected_key"):
         VanillaRfc9421Dialect().verify(
             method="GET", path="/a", headers=headers, expected_key=b"too-short"
         )
 
 
-def test_rejects_an_unsupported_derived_component():
+def test_rejects_an_unsupported_derived_component(raises_code):
     signer = _signer()
     headers = _sign_vanilla(
         signer, method="GET", path="/a?q=1", headers={"Host": "h"},
@@ -253,27 +265,27 @@ def test_rejects_an_unsupported_derived_component():
     headers["Signature-Input"] = headers["Signature-Input"].replace(
         '("@method")', '("@method" "@query")', 1
     )
-    with pytest.raises(errors.UnsupportedComponent):
+    with raises_code(errors.UNSUPPORTED_COMP):
         VanillaRfc9421Dialect().verify(method="GET", path="/a?q=1", headers=headers)
 
 
-def test_rejects_a_missing_authority_when_covered():
+def test_rejects_a_missing_authority_when_covered(raises_code):
     signer = _signer()
     headers = _sign_vanilla(
         signer, method="GET", path="/a", headers={"Host": "h"},
         components=["@method", "@authority"], keyid=_inline_keyid(signer),
     )
     del headers["Host"]
-    with pytest.raises(errors.SignatureMismatch):
+    with raises_code(errors.MISSING_COVERED_COMP):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
 
 
-def test_rejects_a_missing_covered_header():
+def test_rejects_a_missing_covered_header(raises_code):
     signer = _signer()
     headers = _sign_vanilla(
         signer, method="GET", path="/a", headers={"Host": "h", "Date": "today"},
         components=["@method", "date"], keyid=_inline_keyid(signer),
     )
     del headers["Date"]
-    with pytest.raises(errors.SignatureMismatch):
+    with raises_code(errors.MISSING_COVERED_COMP):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)

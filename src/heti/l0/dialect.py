@@ -22,14 +22,17 @@ from keri.end import ending
 from keri.help import helping
 
 from .errors import (
-    MalformedResource,
-    MalformedSignature,
-    MissingResource,
-    MissingSignature,
-    MissingSignatureInput,
-    SignatureMismatch,
-    TransferableAid,
-    UnsupportedComponent,
+    MALFORMED_RESOURCE,
+    MALFORMED_SIG,
+    MALFORMED_SIG_INPUT,
+    MISSING_COVERED_COMP,
+    MISSING_RESOURCE,
+    MISSING_SIG,
+    MISSING_SIG_INPUT,
+    MISSING_SIG_LABEL,
+    SIG_MISMATCH,
+    TRANSFERABLE_AID,
+    UNSUPPORTED_COMP,
 )
 
 _LABEL = "signify"
@@ -52,7 +55,7 @@ class Dialect(Protocol):
     """The shared L0 verify capability (@s4v6kd).
 
     A dialect maps an HTTP request plus its signature headers to a :class:`VerifyResult`, or raises
-    a typed :class:`~heti.l0.errors.HetiL0Error`. Signing is a dialect-specific extension — only the
+    a :class:`~heti.errors.HetiError` carrying an L0 code. Signing is a dialect-specific extension — only the
     KERI dialect signs today — so it is not part of this shared protocol.
     """
 
@@ -91,36 +94,22 @@ class KeriRfc9421Dialect:
 
         siginput = found.get("signature-input")
         if not siginput:
-            raise MissingSignatureInput(
-                "The request has no Signature-Input header, so I don't know which "
-                "components were signed."
-            )
+            raise MISSING_SIG_INPUT()
         signature = found.get("signature")
         if not signature:
-            raise MissingSignature(
-                "The request has no Signature header, so there is nothing to verify."
-            )
+            raise MISSING_SIG()
         resource = found.get("signify-resource")
         if not resource:
-            raise MissingResource(
-                "The request has no Signify-Resource header, so I don't know whose "
-                "signature to check."
-            )
+            raise MISSING_RESOURCE()
         verfer = _nontransferable_verfer(resource)
 
         try:
             inputs = ending.desiginput(siginput.encode("utf-8"))
         except Exception as ex:
-            raise MalformedSignature(
-                "I couldn't parse the Signature-Input header; it isn't a well-formed "
-                "RFC-8941 dictionary."
-            ) from ex
+            raise MALFORMED_SIG_INPUT(expected="an RFC-8941 dictionary") from ex
         inputs = [item for item in inputs if item.name == _LABEL]
         if not inputs:
-            raise MissingSignatureInput(
-                f'The Signature-Input header has no "{_LABEL}" entry, so there is no '
-                "L0 signature to verify."
-            )
+            raise MISSING_SIG_LABEL(label=_LABEL)
         inputage = inputs[0]
 
         ser = _rebuild_base(method, path, found, inputage)
@@ -129,15 +118,10 @@ class KeriRfc9421Dialect:
             signages = ending.designature(signature)
             cigar = signages[0].markers[inputage.name]
         except Exception as ex:
-            raise MalformedSignature(
-                "I couldn't parse the Signature header; it isn't a well-formed CESR signage."
-            ) from ex
+            raise MALFORMED_SIG(expected="a CESR signage") from ex
 
         if not verfer.verify(cigar.raw, ser):
-            raise SignatureMismatch(
-                "The signature doesn't match the request under the signer's key, so I "
-                "can't treat the request as authentic."
-            )
+            raise SIG_MISMATCH()
         return VerifyResult(
             aid=resource,
             covered=tuple(inputage.fields),
@@ -148,26 +132,16 @@ class KeriRfc9421Dialect:
 def _reject_unsupported(fields):
     for field in fields:
         if field.startswith("@") and field not in _DERIVED:
-            raise UnsupportedComponent(
-                f'L0 covers only {" and ".join(_DERIVED)} among derived components; '
-                f'I can\'t sign or verify "{field}" yet.'
-            )
+            raise UNSUPPORTED_COMP(component=field, supported=" and ".join(_DERIVED))
 
 
 def _nontransferable_verfer(resource):
     try:
         prefixer = Prefixer(qb64=resource)
     except Exception as ex:
-        raise MalformedResource(
-            f'The Signify-Resource "{resource}" isn\'t a valid AID, so I can\'t recover '
-            "a key to verify against."
-        ) from ex
+        raise MALFORMED_RESOURCE(resource=resource) from ex
     if prefixer.transferable:
-        raise TransferableAid(
-            "The Signify-Resource is a transferable AID, so I can't verify it at this "
-            "layer — verifying it needs its key history, which is heti's anchored (L1) "
-            "verify path."
-        )
+        raise TRANSFERABLE_AID(resource=resource)
     return Verfer(qb64=resource)
 
 
@@ -180,17 +154,11 @@ def _rebuild_base(method, path, headers, inputage):
         elif field == "@path":
             items.append(f'"@path": {path}')
         elif field.startswith("@"):
-            raise UnsupportedComponent(
-                f'The Signature-Input covers "{field}", which L0 can\'t reconstruct; '
-                f'only {" and ".join(_DERIVED)} are supported.'
-            )
+            raise UNSUPPORTED_COMP(component=field, supported=" and ".join(_DERIVED))
         else:
             value = headers.get(field)
             if value is None:
-                raise SignatureMismatch(
-                    f'The Signature-Input covers "{field}", but the request has no such '
-                    "header, so the signature can't be reconstructed or trusted."
-                )
+                raise MISSING_COVERED_COMP(component=field)
             items.append(f'"{field}": {ending.normalize(value)}')
     params = [f"({' '.join(inputage.fields)})"]
     for name in ("created", "expires", "nonce", "keyid", "context", "alg"):
