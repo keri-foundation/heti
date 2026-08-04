@@ -18,7 +18,7 @@ from heti.l0 import errors
 # The closed first-descriptor set and the standard sub-descriptors, from the taxonomy table in
 # dev/standards/error-codes.md. A repo may mint deeper leaves; it may not add a first descriptor.
 _TAXONOMY = {
-    "input": {"missing", "format", "range"},
+    "input": {"missing", "format", "range", "multi"},
     "id": {"missing", "invalid", "expired"},
     "grant": {"missing", "scope", "quota"},
     "feature": {"unsupported", "unlicensed", "deprecated"},
