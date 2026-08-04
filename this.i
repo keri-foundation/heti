@@ -107,6 +107,51 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     Rejected surfacing keripy's ValueError/Exception directly, which gives consumers no
                     stable code to branch on at the library boundary. Tradeoff: a class per failure
                     kind to define and keep consistent.
+                  children:
+
+                    Errors adopt the Bakobo dotted code grammar, carried by one exception type = decision:
+                      id: cohnne
+                      why: >
+                        Supersedes the code shape @x2r7mv chose, not its finding. The HETI_L0_* codes
+                        name the library and the layer, which dev/standards/error-codes.md forbids
+                        (classify by meaning, never by origin), and they are not prefix-matchable. Every
+                        heti code is now <sorter>.<descriptor>[.<sub>...].<disposition> in lower
+                        kebab-case, and @x2r7mv's permanence finding survives as the trailing `.f` on
+                        every one of them — a fact a prefix matcher can see, where a `permanent` boolean
+                        was invisible to one. Leaves are abbreviated where unambiguous in the domain
+                        (`sig`, `comp`, `alg`, `trans-aid`); the closed descriptor set stays spelled out
+                        because it is shared across repos.
+                        The class-per-failure taxonomy collapses into ONE HetiError carrying a registry
+                        entry, because callers now branch by matching the code (exact, `e.input.` prefix,
+                        or `e.*.r` glob). Mirroring sixteen leaves in a class tree would need an
+                        intermediate base for every grouping and still could not express a pattern that
+                        cuts across descriptors. Rejected keeping the classes as a thin layer over the
+                        codes: two classification axes to keep in sync, and the code is the one that
+                        travels. Tradeoff: `except MissingSignature` breaks — free at v0.0.0, where the
+                        polished public surface is still gated on a first external consumer (@r5w4np).
+                        Precision is preserved and increased, not collapsed: each condition keeps its own
+                        leaf, and two conflations split — a signature that does not verify (e.proof.f) is
+                        no longer the same error as a signed component the request never carried
+                        (e.input.missing.covered-comp.f), and a malformed inline keyid
+                        (e.input.format.key.f) is no longer the same error as a caller-supplied key of the
+                        wrong shape. That last one LEAVES the taxonomy and raises ValueError: it is a
+                        contract violation by the calling programmer, caught before any request material
+                        is read, and it never crosses a wire, so minting a wire-facing code for it would
+                        owe a catalog entry no one would ever look up. Rejected keeping it typed for the
+                        sake of @x2r7mv's "every L0 failure is a HetiL0Error" invariant; that invariant is
+                        deliberately narrowed here to "every failure attributable to the request."
+                        Tradeoff: `except HetiError` no longer catches misuse of heti's own API.
+                        The ErrorCode/HetiError machinery lives in heti.errors as a local stand-in for the
+                        shared bakobo.errors package error-codes.md names but which does not exist yet,
+                        shaped with nothing heti-specific so lifting it later is a file move plus an import
+                        change. Consequence: L0's import boundary (@r5w4np) gains one narrow allowance —
+                        heti.l0 may import heti.errors — which the shared package will satisfy trivially
+                        once it exists, being third-party. Rejected putting the machinery under heti.l0,
+                        which would make L1 import upward through L0 to reach it.
+                        Registry entries are module-scope literals with a static title, a static detail
+                        template with named placeholders, positional args, and a hint; args are
+                        length-capped before interpolation, so untrusted header values cannot be echoed
+                        unbounded into a message that may be logged.
 
             L0's dialect seam is realized as a Dialect protocol plus a second verify-only dialect = decision:
               id: s4v6kd
