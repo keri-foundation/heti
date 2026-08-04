@@ -58,6 +58,10 @@ def test_each_code_sits_under_the_closed_taxonomy(name, entry):
     tokens = entry.code.split(".")
     descriptor = tokens[1]
     assert descriptor in _TAXONOMY, f"{name}: {descriptor} isn't a first descriptor"
+    assert len(tokens) > 3, (
+        f"{name}: {entry.code} is a bare descriptor. A first descriptor names a category of "
+        "obstacle, which is never specific enough to be one condition's identity."
+    )
     standard_subs = _TAXONOMY[descriptor]
     if standard_subs and len(tokens) > 3:
         assert tokens[2] in standard_subs, (

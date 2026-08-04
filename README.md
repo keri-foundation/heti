@@ -49,7 +49,7 @@ from heti.errors import HetiError
 try:
     verify_request(method="POST", path="/things", headers=headers)
 except HetiError as err:
-    err.code                        # e.g. "e.proof.req-sig.f"
+    err.code                        # e.g. "e.proof.request-sig.f"
     err.matches("e.input.")         # the request was unusable, whatever the leaf
     err.retryable                   # always False at L0: it is pure, so nothing here retries
 ```

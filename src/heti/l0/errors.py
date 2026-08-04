@@ -120,7 +120,7 @@ TRANSFERABLE_AID = ErrorCode(
 )
 
 SIG_MISMATCH = ErrorCode(
-    "e.proof.req-sig.f",
+    "e.proof.request-sig.f",
     "The signature doesn't match the request under the signer's key, so I can't treat the request "
     "as authentic.",
 )
