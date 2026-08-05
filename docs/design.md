@@ -92,18 +92,35 @@ inspectable by anyone through the anchored consume half — no IPEX, no AID requ
 KEL replay is cheap after a cached head; the expensive thing is the **standing background I/O** —
 keeping N identifiers' key states fresh and duplicity-monitored. The amortization target is a
 subscription to maintained key state, which only pays off across **overlapping** identifier sets (the
-org case). A shared/remote watcher is safe **iff** (`@b6n4kq`):
+org case).
 
-1. **Evidence, not verdicts.** The watcher returns *materials* (events, receipts, TEL proofs); every
-   consumer re-runs the cheap local crypto. The moment it returns a boolean it becomes a trusted
-   oracle and rebuilds the closed loop imbu rejects (`kp5l4o`). You then trust it only for
-   completeness/liveness.
-2. **Poolable with a threshold.** The verify path takes a *configurable watcher set*; a shared watcher
-   is a default member, not the sole source. A watcher is by KERI's definition the *verifier's own*
-   chosen monitor, so consulting one is not a phone-home.
+A **watcher is a posture** toward anchored evidence, and only sometimes also a component in a
+deployment: keripy takes the posture in-process whenever it fetches key state from several witnesses
+and compares them, and that local resolver is the doctrine's *recommended default*. So heti relies on
+a watcher long before it calls one, and the old rule — "evidence, never verdicts, or the watcher
+becomes a trusted oracle" — is superseded (`@oiuds2`). What replaces it:
 
-**v1: in-process watcher only, behind the interface** (`@w3r5nk`); the remote service is deferred,
-mirroring imbu's `InProcessAgent → RemoteAgent` seam.
+1. **Deference is bounded by the boundary a verdict crosses**, not by the verbosity of the answer.
+   Same process, same pod, same cluster, one ops team's DMZ, a global service any client may call —
+   only the far end is genuine trust centralization, and a verdict is unremarkable wherever co-opting
+   the watcher implies the attacker already holds admin over its clients. The invariant that does hold
+   absolutely: a verification path never acquires a *trust* dependency on an external service, because
+   sources like these are **sources of data, never sources of authority**.
+2. **heti never returns a verdict it did not compute itself**, which is what makes the whole gradient
+   safe (`@2hsp3m`). Replay — recompute a watcher's answer locally from the materials behind it — is a
+   first-class operation, not a diagnostic, and it is why lying buys a watcher nothing. Sampling rate
+   and tolerated staleness are *visible caller inputs*, on the same reasoning as the volatile cache
+   tier in §5.
+3. **Poolable with a threshold.** The two failure modes are not symmetric: a false verdict
+   (commission) dies on replay, but *silence* about a rotation, revocation, or duplicity already seen
+   (omission) is invisible to replay, since the materials handed over agree with the verdict given.
+   Only independent sources catch that — hence a watcher *set*, and hence per-item provenance,
+   first-seen ordinal, and timestamp on the wire.
+
+**v1: the in-process posture, behind the interface** (`@w3r5nk`) — which is keripy's own multi-witness
+key-state behavior, driven and perhaps hardened, not new heti code. `bakobo/watcher` is a **sibling**
+keripy consumer optimized for bulk standing verification, not a heti embedder (`watcher@vdw662`), so
+the remote implementation of this interface is that service.
 
 ## 5. Caching — three freshness tiers (`@j5r4mt`)
 
@@ -147,12 +164,13 @@ Now that the seam is settled, the hard design work is in the **anchored-verify**
    receipts + TEL state?), and how does a consumer re-verify from it cheaply without trusting the
    producer's judgment? This is the anchored-consume contract; it must be re-verifiable from public
    bytes alone (open-loop).
-2. **Watcher interface** — lock it even though only the in-proc impl ships in v1 (the Agent-seam
-   discipline): operation-shaped/async-safe results, evidence-not-verdicts, a poolable watcher set.
+2. **Watcher interface** — lock it even though only the in-proc posture ships in v1 (the Agent-seam
+   discipline): operation-shaped/async-safe results, a poolable watcher set, and — per `@oiuds2` — the
+   ability to demand materials *alongside* a verdict, so a replay costs no second round trip.
 3. **Revocation-freshness API** — the concrete per-verify recency policy for the volatile tier.
 4. **Party construction / AID shape** — when a party is naked non-transferable + synchronous vs
    transferable + witnesses + mailbox for async IPEX; where the `imbu init` boundary cuts (produce-half
-   produce-half keystore/AID vs charter/controller/policy in imbu).
+   keystore/AID vs charter/controller/policy in imbu).
 5. ~~**Ephemeral dialect/context surface**~~ — **resolved & shipped** (`@h4s6tz`, `@p3w5kq`, `@x2r7mv`; see
    §3). v1 realizes the dialect seam over HTTP with **two** dialects — the KERI flavor and the
    verify-only vanilla RFC-9421 dialect + KERI-lens bridge (`@s4v6kd`, `@c3m5wp`). A non-HTTP context
@@ -161,5 +179,7 @@ Now that the seam is settled, the hard design work is in the **anchored-verify**
 ## 9. Before committing
 
 Take the ephemeral sketch and the anchored `verdict + evidence` contract to **`/keri-review-panel`**
-(adversarial KERI/ACDC/CESR review). The two claims most worth attacking: "evidence-not-verdicts
-preserves open-loop," and the "poolable-threshold" trust model.
+(adversarial KERI/ACDC/CESR review). The claim most worth attacking is now the one in `@2hsp3m` — that
+client-side replay plus a poolable set is enough to make deference safe across the whole deployment
+gradient. The older "evidence-not-verdicts preserves open-loop" claim was adjudicated in `@oiuds2` and
+does not need re-litigating; what it protected survives as "data, never authority."
