@@ -324,6 +324,91 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             it at first, mirroring imbu's InProcessAgent to RemoteAgent seam so the remote impl is a later
             constructor swap, not a rewrite. Tradeoff: no cross-party key-state amortization in v1.
 
+        Deference is bounded by the boundary a verdict crosses, not by verdict-vs-evidence = decision:
+          id: oiuds2
+          why: >
+            Supersedes @b6n4kq's absolute — "a watcher that returns a boolean becomes a trusted oracle
+            and rebuilds the closed loop" — while keeping its conclusion (a poolable watcher set with a
+            threshold) and everything it was protecting. Two corrections drive it. First, a WATCHER IS A
+            POSTURE toward KERI evidence, not necessarily a component in a deployment plan: the
+            recommended default is the local-resolver pattern, where a watcher is "as simple as an
+            in-process component in a verifier's own software stack that queries multiple witnesses
+            directly before reporting any result" (keri-bible bible/02-security-model-and-threat-posture.md:145,
+            citing wtbo.md §5) — which is what keripy already does when asked for an AID's key state, and
+            what heti will drive and perhaps have to harden. So heti relies on a watcher the moment it
+            asks keripy for key state, and no trust boundary is crossed at all. Second, verdict-vs-evidence
+            is not itself the trust mechanism. The invariant that IS doctrine is narrower and sharper: no
+            verification path may acquire a TRUST dependency on an external service, because witnesses and
+            their kin are "sources of data, never sources of authority" (00-lens claim 1, ibid.:30).
+            What replaces the absolute is a gradient of deployments ordered by the boundary a verdict
+            crosses — same process (keripy's own multi-witness fetch: no boundary at all), same pod, same
+            k8s cluster, an intranet DMZ under one ops team, and a global internet watcher any client may
+            call. Deference is unremarkable wherever co-opting the watcher implies the attacker already
+            holds admin over its clients, which covers everything up to the single-ops-domain case; it is
+            a genuine centralization risk only at the far end, and that end is not hypothetical — the
+            corpus grants the "super watcher" as the one case where additional trust assumptions really
+            mean trust centralization, with GLEIF's as the live instance (ibid.:178; cr-ad-trust.md §5).
+            Chose the gradient over the absolute because the absolute imports an invulnerability objective
+            KERI does not adopt: its objective function is mission survivability — continue functioning
+            under attack, make hostile acts observable and attributable, preserve evidence for recovery —
+            not the prevention of whole attack classes (keri-bible/keri-doctrine.md:29). Rejected keeping
+            "evidence, never verdicts" as a rule, because it forbids the one case that is pure waste
+            (asking a co-located component to re-verify what it just verified — bakobo/watcher@23idgj)
+            while doing nothing about the case that actually bites, which is silence.
+            Consequence for the interface: what a watcher can get wrong is two things, not one, and they
+            are not symmetric. COMMISSION — a verdict that is false — is caught by replaying it locally
+            against the materials behind it: cheap, deterministic, and needing nothing beyond that one
+            response, so heti's watcher port must be able to demand materials ALONGSIDE a verdict or a
+            spot-check costs a second round trip. OMISSION — silence about a rotation, revocation, or
+            duplicity the watcher has already seen — is invisible to replay, because the materials handed
+            over are consistent with the verdict given; it is detectable only by comparing independent
+            sources, which is why the port takes a SET and why bakobo/watcher@bv2wr4 puts per-item
+            provenance, first-seen ordinal, and timestamp on the wire (a watcher whose tip trails its
+            peers is the tell). Recorded here too: bakobo/watcher is a SIBLING keripy consumer, not a heti
+            embedder (watcher@vdw662) — it optimizes for bulk standing verification where heti verifies
+            one-offs — so the glossary line calling heti "embedded by watchers" is owed an amendment.
+            Tradeoff: heti now carries a deployment-shaped judgment — which boundary is this verdict
+            crossing? — that no code path can settle on its own, so it must surface to the caller (@2hsp3m)
+            instead of being fixed in the library.
+          children:
+
+            heti embedded in the client is what keeps a shared watcher honest = decision:
+              id: 2hsp3m
+              why: >
+                Because deference is bounded rather than forbidden (@oiuds2), what makes the whole
+                gradient safe is that every client embeds heti and can REPLAY what a watcher told it.
+                Chose to make replay a first-class operation of the anchored-evidence consume surface —
+                take a watcher's answer plus the materials behind it and recompute the verdict locally,
+                with no network — rather than a diagnostic bolted on later, because replay is what turns a
+                fast cached answer into an accountable one and removes the incentive to lie: a watcher
+                that expects to be spot-checked gains nothing by lying, and the risk it does keep
+                (staying silent) is met by pooling. This is the posture the corpus says a KERI deployment
+                needs and most lack — "treat observer/watcher infrastructure as a first-class security
+                control, not an optional add-on" — and the single criticism of KERI that survives
+                objective-function realignment is precisely that this layer is optional and immature
+                (keri-bible bible/02-security-model-and-threat-posture.md:149, :186).
+                heti's own invariant stays absolute even though the watcher's does not: heti never returns
+                a verdict it did not compute itself. A watcher supplies materials, and on a trusted edge a
+                shortcut; it never supplies authority. That is "sources of data, never sources of
+                authority" (@oiuds2) applied to heti's output, and it is what open-loop requires
+                (imbu@kp5l4o) — a third party re-verifying heti's answer from public bytes is doing
+                exactly what heti did, which cannot be true if heti forwarded someone else's judgment.
+                Detection this way is lagged, probabilistic, and coverage-dependent by construction,
+                never immediate (ibid.:149) — so the sampling rate and the staleness a caller tolerates
+                are VISIBLE CALLER INPUTS, never buried defaults, on the same reasoning as @j5r4mt: a
+                security-relevant knob that fails open as it drifts stale has to be a decision the caller
+                makes on the record. Rejected a fixed internal sampling default (it would silently set the
+                detection lag for every consumer) and rejected replaying every verdict (that is simply not
+                using the watcher, and forfeits the amortization bakobo/watcher@lpxjwd exists for).
+                Consequence, refining @w3r5nk: heti's "in-process watcher" is not new heti code — it is
+                keripy's existing multi-witness key-state behavior, which heti drives and may need to
+                harden upstream. That puts heti on keripy's Doer-based transport path
+                (querying/agenting/indirecting), the very path bakobo/watcher@gdynr2 bypasses, so the
+                hio-to-asyncio bridge @y3f6nk owes is on the critical path for anchored CONSUME and not
+                only for produce. Tradeoff: a pure-recomputation first slice (replay over materials someone
+                else fetched) is still available and cheap, but it is not the whole consume half, and the
+                bridge cannot be pushed off onto the produce half.
+
     Caching has three freshness tiers keyed to mutability = decision:
       id: j5r4mt
       why: >
