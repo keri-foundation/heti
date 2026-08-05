@@ -1,8 +1,8 @@
-"""The L0 error registry.
+"""The ephemeral-bundle error registry.
 
 Every code here is ``e.<descriptor>[.<sub>...].f``: an error whose disposition is **final**, because
-L0 is pure and deterministic — no network, filesystem, or external service — so no L0 failure is ever
-fixed by retrying, and a retryable disposition anywhere here would be a lie (``this.i`` @x2r7mv,
+this bundle is pure and deterministic — no network, filesystem, or external service — so no failure
+here is ever fixed by retrying, and a retryable disposition would be a lie (``this.i`` @x2r7mv,
 @cohnne). A caller that only wants "the request was unusable" matches ``e.input.``; one that wants
 "the signature was forged" matches ``e.proof.``; the leaves are there for whoever is diagnosing.
 
@@ -112,11 +112,11 @@ UNSUPPORTED_ALG = ErrorCode(
 
 TRANSFERABLE_AID = ErrorCode(
     "e.feature.unsupported.trans-aid.f",
-    "The signer is a transferable AID, which I can't verify at this layer.",
+    "The signer is a transferable AID, which I can't verify from ephemeral evidence alone.",
     detail='The Signify-Resource "{resource}" is a transferable AID, so verifying it needs its key '
-           "history, which this ephemeral layer doesn't replay.",
+           "history, which ephemeral verification doesn't replay.",
     args=("resource",),
-    hint="Verify a transferable AID through heti's anchored (L1) path, which replays its KEL.",
+    hint="Verify a transferable AID through heti's anchored path, which replays its KEL.",
 )
 
 SIG_MISMATCH = ErrorCode(

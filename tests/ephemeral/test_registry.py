@@ -1,10 +1,10 @@
-"""The L0 registry, graded against the code grammar in ``dev/standards/error-codes.md``.
+"""The ephemeral registry, graded against the code grammar in ``dev/standards/error-codes.md``.
 
 This is the check the errors MCP server will eventually do centrally (``this.i`` @cohnne): every
 entry is well-formed, sits under a descriptor from the closed set, keeps `f`/`r` for the
 disposition alone, and carries a static title and a detail template whose placeholders match its
-declared args. Every L0 code is additionally `.f`, because L0 is pure — nothing here is fixed by
-retrying (@x2r7mv).
+declared args. Every code here is additionally `.f`, because the bundle is pure — nothing here is
+fixed by retrying (@x2r7mv).
 """
 
 import re
@@ -13,7 +13,7 @@ import string
 import pytest
 
 from heti.errors import ErrorCode
-from heti.l0 import errors
+from heti.ephemeral import errors
 
 # The closed first-descriptor set and the standard sub-descriptors, from the taxonomy table in
 # dev/standards/error-codes.md. A repo may mint deeper leaves; it may not add a first descriptor.
@@ -72,7 +72,7 @@ def test_each_code_sits_under_the_closed_taxonomy(name, entry):
 @pytest.mark.parametrize("name,entry", _REGISTRY, ids=_IDS)
 def test_the_disposition_is_reserved_and_final(name, entry):
     tokens = entry.code.split(".")
-    assert tokens[-1] == "f", f"{name}: every L0 code is final, so it ends in .f"
+    assert tokens[-1] == "f", f"{name}: every ephemeral code is final, so it ends in .f"
     assert "f" not in tokens[1:-1] and "r" not in tokens[1:-1], (
         f"{name}: f and r are reserved for the disposition"
     )

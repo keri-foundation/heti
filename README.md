@@ -9,9 +9,9 @@ cesrview, …) **prove** things cryptographically and **verify** things others p
 top of keripy. It is the substrate below imbu's intent-boundary layer, designed as its own OSS library
 (peer to keripy).
 
-The seam is **evidentiary strength — ephemeral vs anchored** (see [`docs/design.md`](docs/design.md) §3): L0 is
-ephemeral signatures (bare keys, the KERI flavor of RFC 9421); above it sits anchored identity (KEL/TEL)
-and the IPEX/PAP choreographies.
+The seam is **evidentiary strength — ephemeral vs anchored** (see [`docs/design.md`](docs/design.md) §3),
+and it gives heti two feature bundles rather than layers: **ephemeral** signatures (bare keys, the KERI
+flavor of RFC 9421) and **anchored** identity (KEL/TEL), with the IPEX/PAP choreographies over both.
 
 ## From a fresh clone to passing tests
 
@@ -22,14 +22,14 @@ uv sync          # create the venv and install deps (incl. dev)
 uv run pytest    # run the suite with the 100% branch-coverage gate
 ```
 
-## Using L0 (ephemeral prove & verify over HTTP)
+## Using the ephemeral bundle (prove & verify over HTTP)
 
-L0 is the "easy floor": a bare Ed25519 key rendered as a non-transferable AID, applied to an HTTP
+This is the easy one: a bare Ed25519 key rendered as a non-transferable AID, applied to an HTTP
 request in the KERI flavor of RFC 9421 (the convention keria and signify-ts run). It answers only
 *"does this verify right now?"* — no key history, no temporal reasoning.
 
 ```python
-from heti.l0 import EphemeralKey, sign_request, verify_request
+from heti.ephemeral import EphemeralKey, sign_request, verify_request
 
 key = EphemeralKey.generate()                       # a bare Ed25519 key == a non-transferable AID
 headers = sign_request(key=key, method="POST", path="/things")
@@ -51,17 +51,17 @@ try:
 except HetiError as err:
     err.code                        # e.g. "e.proof.request-sig.f"
     err.matches("e.input.")         # the request was unusable, whatever the leaf
-    err.retryable                   # always False at L0: it is pure, so nothing here retries
+    err.retryable                   # always False here: the bundle is pure, so nothing retries
 ```
 
 Verify accepts only **non-transferable** AIDs — a transferable AID needs its key history, which is
-anchored (L1) territory, and raises `e.feature.unsupported.trans-aid.f`.
+anchored territory, and raises `e.feature.unsupported.trans-aid.f`.
 
 A second dialect verifies parties that speak **standard RFC 9421 + Ed25519** but not the KERI flavor,
 and presents them through the same KERI lens:
 
 ```python
-from heti.l0 import VanillaRfc9421Dialect
+from heti.ephemeral import VanillaRfc9421Dialect
 
 result = VanillaRfc9421Dialect().verify(method="POST", path="/foo", headers=req_headers)
 #   key comes from the inline `keyid` (base64url Ed25519), or pass expected_key=<raw 32-byte key>

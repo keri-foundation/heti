@@ -1,4 +1,4 @@
-"""L0 vanilla RFC-9421 dialect + KERI-lens bridge (``this.i`` @s4v6kd, @c3m5wp).
+"""The vanilla RFC-9421 dialect + KERI-lens bridge (``this.i`` @s4v6kd, @c3m5wp).
 
 The conformance test pins heti's verify to **RFC 9421's own Appendix B.2.6 Ed25519 vector** (an
 external oracle, cross-checked against two reference implementations). The rest exercise the bridge
@@ -11,13 +11,13 @@ import http_sfv
 import pytest
 from keri.core.signing import Signer
 
-from heti.l0 import (
+from heti.ephemeral import (
     Dialect,
     KeriRfc9421Dialect,
     VanillaRfc9421Dialect,
     VerifyResult,
 )
-from heti.l0 import errors
+from heti.ephemeral import errors
 
 # --- RFC 9421 Appendix B.1.4 key / B.2.6 request+signature (verbatim from reference impls) ---
 _RFC_PUB = base64.b64decode("JrQLj5P/89iXES9+vFgrIy29clF9CC/oPPsw3c5D0bs=")
@@ -261,7 +261,7 @@ def test_rejects_an_unsupported_derived_component(raises_code):
         signer, method="GET", path="/a?q=1", headers={"Host": "h"},
         components=["@method"], keyid=_inline_keyid(signer),
     )
-    # A sender covering @query (which L0 can't reconstruct) must be refused, not under-covered.
+    # A sender covering @query (which heti can't reconstruct) must be refused, not under-covered.
     headers["Signature-Input"] = headers["Signature-Input"].replace(
         '("@method")', '("@method" "@query")', 1
     )

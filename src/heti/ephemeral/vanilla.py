@@ -1,6 +1,6 @@
 """The vanilla RFC-9421 dialect + the KERI-lens bridge (verify-only).
 
-This is L0's *second* dialect (``this.i`` @s4v6kd): standard RFC 9421 with plain Ed25519, as a
+This is the bundle's *second* dialect (``this.i`` @s4v6kd): standard RFC 9421 with plain Ed25519, as a
 non-KERI party would produce it. Unlike the KERI dialect it can't wrap keripy's ``ending`` (that
 encodes the KERI/CESR flavor), so it **owns** its signature-base builder and header codec, using
 ``http_sfv`` (a keripy dependency) for RFC-8941 structured fields and keripy's ``Verfer`` for the
@@ -10,9 +10,9 @@ Ed25519 check.
 authoritative ``expected_key`` supplied by the caller (preregistration), or, failing that, the raw
 Ed25519 public key carried **inline** in ``keyid`` (base64url, the JWK ``x`` form). Either way the
 key is rendered as a non-transferable AID (``Verfer(raw=…, code=Ed25519N)``), so a non-KERI party is
-returned through the same KERI lens as everything else — pseudonymously, which is L0's remit. The
-JWKS-directory model (``keyid`` = a thumbprint fetched from a well-known endpoint) is network I/O and
-so lives *above* L0, not here.
+returned through the same KERI lens as everything else — pseudonymously, which is this bundle's
+remit. The JWKS-directory model (``keyid`` = a thumbprint fetched from a well-known endpoint) is
+network I/O and so lives *outside* the ephemeral bundle, not here.
 """
 
 from __future__ import annotations

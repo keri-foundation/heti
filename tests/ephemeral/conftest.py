@@ -1,4 +1,4 @@
-"""Shared L0 test helper: assert the *code* a failure carries, not its class.
+"""Shared ephemeral test helper: assert the *code* a failure carries, not its class.
 
 Since @cohnne there is one exception type, so ``pytest.raises(HetiError)`` alone would pass for any
 failure. Tests name the registry entry they expect and this checks the code that arrived.

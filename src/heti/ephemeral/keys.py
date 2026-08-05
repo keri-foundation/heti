@@ -1,10 +1,10 @@
-"""Ephemeral L0 keys.
+"""Ephemeral keys.
 
 An :class:`EphemeralKey` is a bare Ed25519 keypair rendered as a **non-transferable** AID
 (keripy ``Ed25519N``, a ``B…`` prefix). Because it is non-transferable, its verifying key is
 recoverable from the AID string alone (``Verfer(qb64=aid)``) with no key-event log — which is
-exactly what makes L0 the *ephemeral* floor (``this.i`` @z5n3rp, @p3w5kq). Anything needing a KEL
-(rotation, anchoring, transferable identifiers) is L1, not here.
+exactly what makes this evidence *ephemeral* (``this.i`` @z5n3rp, @p3w5kq). Anything needing a KEL
+(rotation, anchoring, transferable identifiers) is the anchored bundle, not here.
 
 Thin wrapper over keripy's ``keri.core.signing.Signer`` (``this.i`` @h4s6tz).
 """

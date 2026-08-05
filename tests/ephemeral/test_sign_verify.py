@@ -1,17 +1,17 @@
-"""L0 sign/verify — the KERI flavor of RFC 9421 over HTTP, thin-wrapping keripy's
+"""Ephemeral sign/verify — the KERI flavor of RFC 9421 over HTTP, thin-wrapping keripy's
 ``keri.end.ending`` (``this.i`` @h4s6tz). The conformance test pins heti's output to the exact
 bytes the keria/signify convention produces; the rest exercise the round trip and every
 fail-closed unhappy path (@p3w5kq, @x2r7mv)."""
 
 import pytest
 
-from heti.l0 import (
+from heti.ephemeral import (
     EphemeralKey,
     VerifyResult,
     sign_request,
     verify_request,
 )
-from heti.l0 import errors
+from heti.ephemeral import errors
 
 # Known-answer vector: seed bytes(range(32)) → non-transferable AID, frozen created/timestamp.
 _SEED = bytes(range(32))
@@ -125,7 +125,7 @@ def test_verify_requires_a_signify_labelled_input(raises_code):
 
 
 def test_verify_rejects_a_transferable_resource_aid(raises_code):
-    # A transferable (D…) AID needs its KEL — that is anchored L1, not L0.
+    # A transferable (D…) AID needs its KEL — that is the anchored bundle, not this one.
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
     headers["Signify-Resource"] = "D" + key.aid[1:]

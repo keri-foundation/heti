@@ -1,9 +1,10 @@
-"""heti L0 — ephemeral signatures.
+"""heti's ephemeral-evidence bundle.
 
-The "easy floor": apply a bare Ed25519 key (rendered as a non-transferable AID) to a raw
+The "easy" surface: apply a bare Ed25519 key (rendered as a non-transferable AID) to a raw
 sign/verify usage, answering only "does this verify right now?" — no KEL, no temporal reasoning.
 v1 embodiment is the KERI flavor of RFC 9421 over HTTP, thin-wrapping keripy's ``keri.end.ending``
-(see ``this.i`` @t6h3vz, @h4s6tz). Everything anchored (KEL/TEL) lives above L0, at L1.
+(see ``this.i`` @t6h3vz, @h4s6tz). Everything anchored (KEL/TEL) is ``heti.anchored``, a sibling
+bundle and not a layer above this one (``this.i`` @vyv56d).
 """
 
 from . import errors

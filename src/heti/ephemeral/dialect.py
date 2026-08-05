@@ -1,4 +1,4 @@
-"""The L0 sign/verify surface.
+"""The ephemeral sign/verify surface.
 
 v1 ships one dialect — the KERI flavor of RFC 9421 as keria and signify-ts run it — over one
 context, HTTP. It thin-wraps keripy's ``keri.end.ending`` (``this.i`` @h4s6tz): **signing**
@@ -8,8 +8,9 @@ mirroring ``siginput``'s assembly, because ``ending`` exposes no verify-side bas
 as keria's own ``Authenticater.verify`` does).
 
 Only **non-transferable** resource AIDs verify here: their key is recoverable from the AID alone,
-which is the ephemeral floor (@z5n3rp, @p3w5kq). A transferable AID needs its KEL — that is L1.
-The signed ``Signify-Timestamp`` is self-asserted and is **not** freshness-checked at L0.
+which is what makes this evidence ephemeral (@z5n3rp, @p3w5kq). A transferable AID needs its KEL —
+that is the anchored bundle. The signed ``Signify-Timestamp`` is self-asserted and is **not**
+freshness-checked here.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ _DERIVED = ("@method", "@path")  # the only derived components keripy's siginput
 
 @dataclass(frozen=True)
 class VerifyResult:
-    """The outcome of a successful L0 verification (a raise means it did not verify)."""
+    """The outcome of a successful ephemeral verification (a raise means it did not verify)."""
 
     aid: str                        # the non-transferable AID that signed
     covered: tuple[str, ...]        # the components the signature actually covers, in wire order
@@ -52,10 +53,10 @@ class VerifyResult:
 
 @runtime_checkable
 class Dialect(Protocol):
-    """The shared L0 verify capability (@s4v6kd).
+    """The shared ephemeral verify capability (@s4v6kd).
 
     A dialect maps an HTTP request plus its signature headers to a :class:`VerifyResult`, or raises
-    a :class:`~heti.errors.HetiError` carrying an L0 code. Signing is a dialect-specific extension — only the
+    a :class:`~heti.errors.HetiError` carrying an ephemeral code. Signing is a dialect-specific extension — only the
     KERI dialect signs today — so it is not part of this shared protocol.
     """
 

@@ -38,47 +38,54 @@ attack. **Anchored** signatures keep tamper-evident records (KELs/TELs) that pro
 relates to key-state changes — enabling historical audit, survival across rotations, and retrograde
 immunity. Anchoring is KERI's whole reason to exist. (`this.i` `@z5n3rp`, marked `++anchored`.)
 
-### The layers
+### The two bundles
 
-- **L0 — ephemeral signatures** *(the "easy" floor)*
+Two **feature bundles**, distinguished by the kind of evidence each deals in — degrees of
+sophistication, deliberately *not* layers, and never L0/L1/L2 (`@vyv56d`; the numbering collides with
+executive/faculty/worker and with core/record/workspace, and smuggles in a metaphor that misdescribes
+all three). The dependency between them runs one way: `heti.anchored` may reuse `heti.ephemeral`,
+never the reverse.
+
+- **ephemeral evidence** — signatures *(the "easy" one)*
   Apply an Ed25519 key (bare, or rendered as a non-transferable AID) to a raw signing/verifying usage.
   v1's embodiment is the **KERI flavor of RFC 9421** — the signature base binds the AID (via a
   `Signify-Resource` header), a timestamp, and `@method`/`@path`, with a **CESR-qualified** signature,
   exactly the convention keria and signify-ts run. "Does this verify now?" — no KEL, no temporal
   reasoning. The signed `signify-timestamp` is a *self-asserted claim* (keria doesn't even check its
-  freshness), which is precisely what makes L0 ephemeral. L0's core is parameterized over **dialect**
+  freshness), which is precisely what makes the evidence ephemeral. The core is parameterized over **dialect**
   (KERI now; a vanilla-RFC-9421 dialect and a KERI↔non-KERI bridge later) and **context** (HTTP now;
   bare files later) — one dialect ships in v1, the seam keeps the second a swap not a rewrite
   (`@t6h3vz`).
-  **Implemented in v1** as the `heti.l0` package: `EphemeralKey` over keripy's `Signer`, and
+  **Implemented in v1** as the `heti.ephemeral` package: `EphemeralKey` over keripy's `Signer`, and
   `sign_request`/`verify_request` thin-wrapping keripy's `keri.end.ending` (`@h4s6tz` — sign delegates
   to `siginput`; verify parses with `desiginput`/`designature` and mirrors `siginput`'s base assembly).
-  Verify is gated to non-transferable AIDs, handing transferable ones off to L1 (`@p3w5kq`), and every
+  Verify is gated to non-transferable AIDs, handing transferable ones to the anchored bundle (`@p3w5kq`), and every
   failure carries a Bakobo error code whose disposition is always final — `e.input.…f`, `e.feature.…f`,
-  `e.proof.request-sig.f` — because L0 is pure and nothing here is fixed by retrying (`@x2r7mv`,
+  `e.proof.request-sig.f` — because the bundle is pure and nothing here is fixed by retrying (`@x2r7mv`,
   `@cohnne`). The **dialect** seam is proven by a
   second, verify-only `VanillaRfc9421Dialect` (`@s4v6kd`) — standard RFC 9421 + Ed25519, owning its
   own base builder (keripy's `ending` is the KERI flavor, nothing to wrap), conformance-pinned to RFC
   9421's Appendix B.2.6 vector. Its **KERI-lens bridge** (`@c3m5wp`) recovers a non-KERI party's key
   inline from `keyid` or from an authoritative caller key and renders it as a pseudonymous
-  non-transferable AID; the JWKS-directory key model is I/O and stays above L0. The separate
+  non-transferable AID; the JWKS-directory key model is I/O and stays outside the bundle. The separate
   **context** abstraction is still deferred (YAGNI, `@r5w4np`) until a non-HTTP context is concrete.
 
-- **L1 — anchored identity** *(two halves)*
+- **anchored evidence** — identity *(two halves)*
   The KEL/TEL apparatus that ties a signing event to key-state sequence. It splits (`@k7t2mq`):
-  - **verify half** — replay anyone's KEL/TEL, place a signature in key-state time, check anchored
+  - **consume half** — replay anyone's KEL/TEL, place a signature in key-state time, check anchored
     ACDCs. **Keystore-free** (keripy's verify primitives need no secrets); needs no AID of your own.
     Boundary-enforced by a structural import test and preserved as a first-class-*able* posture
     (`@r5w4np`).
   - **produce half** — maintain *your own* KEL (incept/rotate, anchor events): a keystore + AID. This
     is the party runtime proper. The "core" (keystore + AID) wraps keripy's Habery/Hab.
 
-- **L2 — choreographies** *(over L1)*
-  IPEX (issue as issuer, present-as-holder, request-presentation-as-verifier) and the PAP responder.
-  This is where **accountability under terms** enters: receiving **credential** (entitlement) ACDCs
-  via IPEX makes you a *counterparty* who can be held to account for how you use what was shared. By
-  contrast, **affidavit-style** ACDCs (public, non-repudiable assertions, no terms, no counterparty)
-  are inspectable by anyone via the L1 verify half — no IPEX, no AID required.
+Over both sit the **choreographies** — IPEX (issue as issuer, present-as-holder,
+request-presentation-as-verifier) and the PAP responder. They get no package until the glossary's open
+question is closed: whether they belong to heti at all, or to imbu (`@vyv56d`). This is where
+**accountability under terms** enters: receiving **credential** (entitlement) ACDCs via IPEX makes you
+a *counterparty* who can be held to account for how you use what was shared. By contrast,
+**affidavit-style** ACDCs (public, non-repudiable assertions, no terms, no counterparty) are
+inspectable by anyone through the anchored consume half — no IPEX, no AID required.
 
 ## 4. Verification & the watcher model
 
@@ -108,12 +115,12 @@ mirroring imbu's `InProcessAgent → RemoteAgent` seam.
 
 ## 6. Relationships & boundaries
 
-- **imbu** — its `Agent` is built on L1 and consumes the L1 verify half; imbu keeps
+- **imbu** — its `Agent` is built on the anchored bundle and consumes its consume half; imbu keeps
   **charter / controller / policy + constraints enforcement + the full-disclosure `Decision`**
   proprietary. Hard rule: imbu's authority/Decision layer never leaks *down* into heti.
 - **Licensing / open-loop** — the verify path must be OSS-inspectable (open-loop *requires* it), so it
   cannot live inside imbu. heti is OSS, peer to keripy (`@m4x7rc`).
-- **PAP** — prove-side only: an L2 responder (the PAP "Agent" role); the verify path never touches PAP
+- **PAP** — prove-side only: a choreography responder (the PAP "Agent" role); the verify path never touches PAP
   (`@n3q7vx`).
 - **keripy** — dependency (Bakobo fork). heti wraps its Habery/Hab, IPEX, TEL; a keripy `Hab` is one
   organ inside a party's core.
@@ -138,21 +145,21 @@ Now that the seam is settled, the hard design work is in the **anchored-verify**
 1. **The anchored-verify return type — `verdict + evidence`.** The interface hardest to change once
    consumers depend on it. What exactly is "evidence" (raw CESR? a structured proof set of events +
    receipts + TEL state?), and how does a consumer re-verify from it cheaply without trusting the
-   producer's judgment? This is the L1-verify-half contract; it must be re-verifiable from public
+   producer's judgment? This is the anchored-consume contract; it must be re-verifiable from public
    bytes alone (open-loop).
 2. **Watcher interface** — lock it even though only the in-proc impl ships in v1 (the Agent-seam
    discipline): operation-shaped/async-safe results, evidence-not-verdicts, a poolable watcher set.
 3. **Revocation-freshness API** — the concrete per-verify recency policy for the volatile tier.
 4. **Party construction / AID shape** — when a party is naked non-transferable + synchronous vs
    transferable + witnesses + mailbox for async IPEX; where the `imbu init` boundary cuts (produce-half
-   keystore/AID in L1 vs charter/controller/policy in imbu).
-5. ~~**L0 dialect/context surface**~~ — **resolved & shipped** (`@h4s6tz`, `@p3w5kq`, `@x2r7mv`; see
-   §3 L0). v1 realizes the dialect seam over HTTP with **two** dialects — the KERI flavor and the
+   produce-half keystore/AID vs charter/controller/policy in imbu).
+5. ~~**Ephemeral dialect/context surface**~~ — **resolved & shipped** (`@h4s6tz`, `@p3w5kq`, `@x2r7mv`; see
+   §3). v1 realizes the dialect seam over HTTP with **two** dialects — the KERI flavor and the
    verify-only vanilla RFC-9421 dialect + KERI-lens bridge (`@s4v6kd`, `@c3m5wp`). A non-HTTP context
    and a vanilla *producer* remain deferred future work.
 
 ## 9. Before committing
 
-Take the L0 sketch and the L1 anchored-verify `verdict + evidence` contract to **`/keri-review-panel`**
+Take the ephemeral sketch and the anchored `verdict + evidence` contract to **`/keri-review-panel`**
 (adversarial KERI/ACDC/CESR review). The two claims most worth attacking: "evidence-not-verdicts
 preserves open-loop," and the "poolable-threshold" trust model.

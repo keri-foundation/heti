@@ -1,9 +1,9 @@
-"""L0 ephemeral keys — an EphemeralKey is a bare Ed25519 keypair rendered as a
+"""Ephemeral keys — an EphemeralKey is a bare Ed25519 keypair rendered as a
 non-transferable AID (`B…`), whose verifying key is recoverable from the AID alone."""
 
 from keri.core.coring import Verfer
 
-from heti.l0.keys import EphemeralKey
+from heti.ephemeral.keys import EphemeralKey
 
 # Known-answer: seed bytes(range(32)) → this non-transferable AID (keripy Ed25519N derivation).
 _FIXED_SEED = bytes(range(32))
@@ -33,7 +33,7 @@ def test_from_seed_distinct_seeds_produce_distinct_aids():
 
 def test_aid_roundtrips_through_a_verfer():
     key = EphemeralKey.from_seed(_FIXED_SEED)
-    # The verkey reconstructed from the AID verifies what the key signs — the L0 "keyless recovery".
+    # The verkey reconstructed from the AID verifies what the key signs — the "keyless recovery".
     verfer = Verfer(qb64=key.aid)
     cigar = key.sign(b"hello")
     assert verfer.verify(cigar.raw, b"hello")
