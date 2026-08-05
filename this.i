@@ -248,6 +248,39 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         ceremony. Rejected folding heti into imbu (open-loop requires the verify path be OSS-inspectable,
         imbu@kp5l4o) and a prove-package/verify-package split (an IPEX verifier is itself a party).
         Tradeoff: revisit the distribution split when a real consumer's footprint demands it.
+      children:
+
+        The bundles are named ephemeral and anchored, never L0/L1/L2 = decision:
+          id: vyv56d
+          why: >
+            Supersedes the NAMES @m4x7rc used, not its boundary. The glossary — the single source of
+            truth for Bakobo vocabulary — forbids the numbering outright: heti offers "two feature
+            bundles, distinguished by the kind of evidence each deals in — degrees of sophistication for
+            participating in the ecosystem, not layers," and directs "name the bundles, never L0/L1/L2,"
+            because the numbering collides with executive/faculty/worker and with core/record/workspace
+            and smuggles in a layering metaphor that misdescribes all three. So the packages are
+            heti.ephemeral and heti.anchored with tests mirroring them, the halves of the anchored bundle
+            are PRODUCE and CONSUME (retiring "verify half" from @k7t2mq and @r5w4np), and the numbering
+            leaves the code, the docs, and this tree. Chose the bare adjectives over the full lemmas
+            (heti.ephemeral_evidence) because the adjectives are the distinguishing words themselves, so
+            the axis survives at every import site without spelling the elided noun; rejected a
+            heti.evidence parent package, which would name an axis heti is entirely about and so carry no
+            information. Choreographies stay unnamed in code until the glossary's open question — whether
+            IPEX and the PAP responder belong to heti or to imbu — is closed, so @n3q7vx's "L2" was a
+            placeholder and does not become a package.
+            The import boundary @m4x7rc enforces is unchanged, and stays ONE-WAY: heti.ephemeral may
+            import nothing else inside heti (bar heti.errors, @cohnne), while heti.anchored may reuse it.
+            Chose to keep that asymmetry rather than assert mutual independence, even though the naming
+            no longer describes a stack, because anchored evidence is produced with the same keys and the
+            same RFC-9421 dialect machinery, so forbidding the reuse would buy a tidier claim at the
+            price of duplicated code. Rejected pairing the rename with a relaxed boundary: the boundary
+            is a dependency fact that @r5w4np's keystore-free posture depends on, and the numbering was
+            only ever an ill-chosen way of saying it.
+            Cheap now and expensive later: v0.0.0 has no external consumer and the polished public
+            surface is still gated on the first one (@r5w4np) — the same argument @cohnne used for
+            breaking `except MissingSignature`. Error codes need no change, already being layer-free by
+            @cohnne's construction. Tradeoff: one large mechanical diff across code, tests, README,
+            docs/design.md, and this tree's own prose, all landing at once.
 
     heti depends on the Bakobo keripy fork, pinned to a commit = decision:
       id: v7k2np
