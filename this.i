@@ -28,19 +28,19 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         heti's seam is evidentiary strength (anchoring), NOT prove-vs-verify and NOT AID-presence:
         a bare Ed25519 keypair can be rendered as a non-transferable AID, yet it has no KEL and is
         still only checkable "now"; and every signature is accountable in the moment, so accountability
-        is not the line either. L0 is the ephemeral tier (bare-key sign/verify); everything anchored
-        (KEL/TEL) sits above it. Tradeoff: verification complexity concentrates above the thin L0 floor,
-        deliberately.
+        is not the line either. The EPHEMERAL bundle is bare-key sign/verify; everything anchored
+        (KEL/TEL) belongs to the other. Tradeoff: verification complexity concentrates in the anchored
+        bundle, beyond the thin ephemeral surface, deliberately.
       children:
 
-        L1 splits into a keystore-free verify half and a party produce half = decision:
+        The anchored bundle splits into a keystore-free consume half and a party produce half = decision:
           id: k7t2mq
           why: >
             Anchored VERIFY (replay anyone's KEL/TEL, place a signature in key-state time) needs no
             secrets — keripy's verify primitives are keystore-free — while anchored PRODUCE (maintain
-            YOUR OWN KEL: rotation, anchoring) needs a keystore and an AID. Chose to factor L1 into a
-            keystore-free verify half and a keystore-holding produce half because even a full accountable
-            party (imbu) spends most verify-time in the verify half checking others' evidence, so the
+            YOUR OWN KEL: rotation, anchoring) needs a keystore and an AID. Chose to factor the anchored
+            bundle into a keystore-free consume half and a keystore-holding produce half because even a
+            full accountable party (imbu) spends most verify-time in the consume half on others' evidence, so the
             split is good factoring independent of any external consumer. Rejected entangling verify with
             the keystore, which would foreclose the keystore-free posture (@r5w4np) and repeat the
             mistake imbu's Agent-seam warns against. Tradeoff: an enforced import boundary to maintain.
@@ -48,7 +48,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
           id: r5w4np
           why: >
-            The keystore-free verify half is boundary-enforced from day one — a structural import test
+            The keystore-free consume half is boundary-enforced from day one — a structural import test
             forbids it from importing keystore/party code — because it is the CONSUMABLE form of
             open-loop verification (imbu@kp5l4o): a third party verifies imbu's assertions from artifact
             + key state alone, without adopting KERI (e.g. calling imbu's API and independently checking
@@ -58,10 +58,10 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             is not yet concrete (YAGNI). Approved-by: Daniel Hardman, 2026-07-24. Tradeoff: the boundary
             is tested from day one even though no external consumer ships in v1.
 
-        L0 has a dialect seam; only the KERI RFC-9421 dialect ships in v1 = decision:
+        The ephemeral bundle has a dialect seam; only the KERI RFC-9421 dialect ships in v1 = decision:
           id: t6h3vz
           why: >
-            L0's sign/verify core is parameterized over "dialect" and "context"; v1 ships only the KERI
+            The ephemeral sign/verify core is parameterized over "dialect" and "context"; v1 ships only the KERI
             flavor of RFC 9421 (the signature base binds the AID via signify-resource, a timestamp, and
             @method/@path, with a CESR-qualified signature — the convention keria and signify-ts run) in
             an HTTP context. Chose to build one dialect but not foreclose a second (a plain-Ed25519 /
@@ -72,7 +72,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             Tradeoff: a little indirection in v1 for a bridge nobody uses yet.
           children:
 
-            L0 thin-wraps keripy's ending.py; heti owns only the dialect/context surface = decision:
+            The ephemeral bundle thin-wraps keripy's ending.py; heti owns only the dialect/context surface = decision:
               id: h4s6tz
               why: >
                 The KERI RFC-9421 dialect reuses keripy's keri.end.ending as the reference for the
@@ -94,16 +94,16 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 siginput.
               children:
 
-                L0 errors are a typed taxonomy with stable codes, all permanent = decision:
+                Ephemeral-bundle errors are a typed taxonomy with stable codes, all permanent = decision:
                   id: x2r7mv
                   why: >
                     Every L0 failure surfaces as a typed HetiL0Error subclass carrying a stable
                     symbolic code (HETI_L0_*) and a complete-sentence, house-voice message, and every
                     one is marked permanent. Chose a typed taxonomy over generic exceptions so
                     consumers branch on the kind of failure without string-matching prose (the
-                    error-handling standard's first axis). Chose permanent-for-all because L0 is pure
-                    and deterministic — no network, filesystem, or external service — so no L0 failure
-                    is ever fixed by retrying, and signalling transience anywhere here would be a lie.
+                    error-handling standard's first axis). Chose permanent-for-all because the ephemeral
+                    bundle is pure and deterministic — no network, filesystem, or external service — so
+                    no failure here is ever fixed by retrying, and signalling transience would be a lie.
                     Rejected surfacing keripy's ValueError/Exception directly, which gives consumers no
                     stable code to branch on at the library boundary. Tradeoff: a class per failure
                     kind to define and keep consistent.
@@ -144,16 +144,17 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                         The ErrorCode/HetiError machinery lives in heti.errors as a local stand-in for the
                         shared bakobo.errors package error-codes.md names but which does not exist yet,
                         shaped with nothing heti-specific so lifting it later is a file move plus an import
-                        change. Consequence: L0's import boundary (@r5w4np) gains one narrow allowance —
-                        heti.l0 may import heti.errors — which the shared package will satisfy trivially
-                        once it exists, being third-party. Rejected putting the machinery under heti.l0,
-                        which would make L1 import upward through L0 to reach it.
+                        change. Consequence: the ephemeral import boundary (@r5w4np) gains one narrow
+                        allowance — heti.ephemeral may import heti.errors — which the shared package will
+                        satisfy trivially once it exists, being third-party. Rejected putting the
+                        machinery under heti.ephemeral, which would make the anchored bundle reach
+                        through the ephemeral one to get at it.
                         Registry entries are module-scope literals with a static title, a static detail
                         template with named placeholders, positional args, and a hint; args are
                         length-capped before interpolation, so untrusted header values cannot be echoed
                         unbounded into a message that may be logged.
 
-            L0's dialect seam is realized as a Dialect protocol plus a second verify-only dialect = decision:
+            The ephemeral dialect seam is realized as a Dialect protocol plus a second verify-only dialect = decision:
               id: s4v6kd
               why: >
                 The dialect seam @t6h3vz reserved is now real: a Dialect protocol (the shared verify
@@ -181,31 +182,32 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     (the hwk "pseudonymous inline keys" pattern from draft-hardt-httpbis-signature-key);
                     or caller-supplied — an expected key passed in, authoritative when present (the
                     preregistration case). Chose these two because both are pure and deterministic and
-                    so fit L0's no-I/O floor (@x2r7mv), whereas the dominant real-world pattern — keyid
-                    = a JWK thumbprint resolved from a JWKS directory (Cloudflare web-bot-auth) — is a
-                    network FETCH and therefore belongs above L0 (watcher-shaped, like @b6n4kq), not in
-                    the pure dialect. An inline-key identity is only pseudonymously bound; trust and
-                    authority binding is L1/imbu's job, which is exactly L0's remit. Rejected baking
-                    directory resolution into L0 (breaks the pure, permanent-error invariant) and
+                    so fit the ephemeral no-I/O rule (@x2r7mv), whereas the dominant real-world pattern —
+                    keyid = a JWK thumbprint resolved from a JWKS directory (Cloudflare web-bot-auth) — is
+                    a network FETCH and therefore belongs outside the ephemeral bundle (watcher-shaped,
+                    like @b6n4kq), not in the pure dialect. An inline-key identity is only pseudonymously
+                    bound; trust and authority binding is the anchored bundle's job and imbu's — exactly
+                    what the ephemeral remit excludes. Rejected baking directory resolution into the
+                    ephemeral bundle (breaks the pure, permanent-error invariant) and
                     caller-supplied-only (loses the self-contained pseudonymous case). Tradeoff:
                     inline-key identities are pseudonymous by construction, not attributable on their
                     own.
 
-        L0 verify accepts only non-transferable AIDs; transferable AIDs route to L1 = decision:
+        Ephemeral verify accepts only non-transferable AIDs; transferable AIDs route to anchored = decision:
           id: p3w5kq
           why: >
-            L0's verify path accepts only non-transferable (Ed25519N, "B...") resource AIDs, whose
+            The ephemeral verify path accepts only non-transferable (Ed25519N, "B...") resource AIDs, whose
             verifying key is recoverable from the AID itself (Verfer(qb64=aid)) with no KEL — that
             keyless recovery is the ephemeral floor. A transferable ("D...") AID's current key must be
-            established by replaying its KEL, which is anchored L1; so L0 rejects it with a typed
-            e.feature.unsupported.trans-aid.f error that hands off to L1 rather than "verifying now" against
+            established by replaying its KEL, which is anchored; so ephemeral verify rejects it with a typed
+            e.feature.unsupported.trans-aid.f error that hands off rather than "verifying now" against
             whatever key the AID string encodes. Chose the explicit rejection over a silent
             best-effort check because the latter would be an ephemeral verification wearing anchored
             clothing — the exact retrograde-defenceless confusion @z5n3rp exists to prevent. Recorded
-            here too: L0 verify performs no timestamp-freshness check (the signify-timestamp is
-            self-asserted, as keria treats it) — freshness is L1's volatile tier (@j5r4mt), not L0's.
-            Tradeoff: callers holding transferable AIDs get an explicit L1 handoff, not an L0
-            convenience path.
+            here too: ephemeral verify performs no timestamp-freshness check (the signify-timestamp is
+            self-asserted, as keria treats it) — freshness is the anchored volatile tier (@j5r4mt).
+            Tradeoff: callers holding transferable AIDs get an explicit anchored handoff, not an
+            ephemeral convenience path.
 
         A party is a wallet-holder; the wallet is the accountability line (working hypothesis) = decision:
           id: w6k4tp
@@ -216,7 +218,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             party can do bundles with the wallet. The wallet is a single threshold that coincides across
             four capabilities: creating ANCHORED evidence, participating in IPEX (issue/present), holding
             or issuing credentials, and being a COUNTERPARTY held to account under terms. Below the
-            wallet sit two non-party tiers: an OBSERVER (keystore-free verify half, @r5w4np — consumes
+            wallet sit two non-party tiers: an OBSERVER (keystore-free consume half, @r5w4np — consumes
             anchored and affidavit evidence, creates nothing, needs no AID) and an UNANCHORED ACTOR (a
             naked non-transferable key, possibly long-lived and even reputationed — creates only
             unanchored raw signatures = EPHEMERAL evidence in was.md's sense, retrograde-vulnerable;
@@ -237,11 +239,11 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             Tradeoff: building around a hypothesis rather than a proven invariant; if it breaks, the
             party/non-party boundary and any code keyed to "counterparty implies wallet" must be revisited.
 
-    One OSS library, peer to keripy, with the L0 ephemeral-signature subpackage carved off the bottom = decision:
+    One OSS library, peer to keripy, with the ephemeral-signature subpackage carved off = decision:
       id: m4x7rc
       why: >
-        One repository, one OSS library peer to keripy, with the L0 (ephemeral-signature) subpackage
-        carved off the bottom and enforced as a CODE boundary (an import test), split into separate
+        One repository, one OSS library peer to keripy, with the ephemeral-signature subpackage
+        carved off and enforced as a CODE boundary (an import test), split into separate
         distributions only if lifecycles diverge. Chose a code-boundary guarantee over a
         separate-distribution guarantee because keripy is a single package, so even a pure consumer
         transitively installs it and a second distribution buys no smaller dependency tree today — only
@@ -456,12 +458,12 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
       why: >
-        PAP support is a prove-side concern only — an L2 responder in the PAP "Agent" role, signing its
+        PAP support is a prove-side concern only — a choreography responder in the PAP "Agent" role, signing its
         own envelopes and carrying the principal's signature as inner payload; the verify path never
         speaks PAP. Chose to keep PAP off the verify path because a verifier consuming the resulting
         KEL/TEL/ACDC checks KERI-native artifacts with no PAP-specific infrastructure, so coupling verify
-        to PAP would add a dependency that buys nothing. Tradeoff: prove and verify share L0/L1 but
-        diverge at L2.
+        to PAP would add a dependency that buys nothing. Tradeoff: prove and verify share the ephemeral
+        and anchored bundles but diverge in the choreographies.
 
     Python with uv is the single tool surface = decision:
       id: d5r7mk
