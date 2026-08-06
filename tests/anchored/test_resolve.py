@@ -318,6 +318,57 @@ def test_a_genus_the_build_does_speak_is_honoured_not_merely_tolerated(kel):
 
     with pytest.raises(Exception) as caught:
         resolve_key_state(aid=kel.aid, evidence=kel.mutate(regenus(major=1, minor=0)).evidence())
-    assert caught.value.code == errors.MISSING_KEL.code, (
-        "v2 bytes under a v1 label mis-frame and establish nothing — refused, not half-accepted"
+    assert caught.value.code == errors.MALFORMED_EVIDENCE.code, (
+        "v2 bytes under a v1 label lose framing outright — malformed, not merely out of reach"
     )
+
+
+# --- short versus desynced, which only the parser can tell us (@wrhnq3) ---
+
+def test_a_stream_cut_too_short_to_establish_anything_is_retryable(kel):
+    """CESR is self-framing, so a stream cut mid-primitive looks exactly like one still arriving.
+
+    Nothing in the database can distinguish those — the difference lives in the parse, which is
+    why keripy's fault sink is what answers it. More bytes are the remedy, so the code is `.r`.
+    """
+    from heti.testing.mutations import truncate
+
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=kel.mutate(truncate(keep=120)).evidence())
+    assert caught.value.code == errors.MISSING_KEL.code
+    assert caught.value.retryable is True
+
+
+def test_a_message_level_fault_does_not_read_as_a_malformed_stream(kel):
+    """`resume` faults are the log's business, not the wire's.
+
+    A delegatee's KEL with no delegator faults with MissingDelegationError and keeps parsing, so
+    the bytes were fine — what is missing is evidence. Reading every fault as a framing failure
+    would have turned a retryable gap into a permanent refusal.
+    """
+    delegated = Baseline.inception(witnesses=1, tally=1).delegate()
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=delegated.aid, evidence=delegated.unapproved().evidence())
+    assert caught.value.code == errors.MISSING_KEL.code
+    assert caught.value.retryable is True
+
+
+def test_a_desynced_stream_is_permanent_however_many_bytes_follow(kel):
+    from heti.testing.mutations import desync
+
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=kel.mutate(desync()).evidence())
+    assert caught.value.code == errors.MALFORMED_EVIDENCE.code
+    assert caught.value.retryable is False
+
+
+def test_a_fault_is_not_a_rejection(kel):
+    """keripy is explicit that a fault records what the parse loop did, not the message's fate.
+
+    A stream truncated after its inception faults on the tail and still establishes the inception,
+    so heti judges by what was established and consults faults only to explain a failure.
+    """
+    from heti.testing.mutations import truncate
+
+    verdict = resolve_key_state(aid=kel.aid, evidence=kel.mutate(truncate()).evidence())
+    assert verdict.key_state.sn == 0, "the fault on the tail did not cost us the head"

@@ -44,9 +44,10 @@ def resolve_key_state(*, aid: str, evidence, as_of=None, threshold: int | None =
     _reject_time_addressing(as_of)
 
     with scratch() as db:
-        kevery = _accumulate(db, (part.stream for part in evidence.parts))
+        faults = []
+        kevery = _accumulate(db, (part.stream for part in evidence.parts), faults)
         if aid not in kevery.kevers:
-            raise _why_nothing_was_established(db, aid)
+            raise _why_nothing_was_established(db, aid, faults)
         current = _key_state(kevery.kevers[aid].state())
         # Refuse before rewinding: being unable to verify this identifier at all is a fact about
         # heti's capability, not about the place in history you asked for (@axzxac).
@@ -87,12 +88,23 @@ def _check_genus(stream: bytes) -> None:
         raise errors.UNSUPPORTED_GENUS(genus=f"{genus.major}.{genus.minor}")
 
 
-def _accumulate(db, streams) -> Kevery:
-    """Walk streams into a database and return the Kevery that holds what they established."""
+SHORTAGE_KINDS = frozenset({"ShortageError"})
+"""Fault kinds meaning the stream merely ended early, so more bytes are the remedy."""
+
+
+def _accumulate(db, streams, faults=None) -> Kevery:
+    """Walk streams into a database and return the Kevery that holds what they established.
+
+    ``faults`` is keripy's opt-in fault sink, and ``None`` opts out. It records what the parse loop
+    *did*, not what became
+    of a message — a stream truncated after its inception faults on the tail and still establishes
+    the inception — so heti judges by what was established and reads faults only to explain a
+    failure it has already found.
+    """
     kevery = Kevery(db=db, lax=False, local=False)
     for stream in streams:
         _check_genus(stream)
-        Parser().parse(ims=bytearray(stream), kvy=kevery, local=False)
+        Parser(faults=faults).parse(ims=bytearray(stream), kvy=kevery, local=False)
     kevery.processEscrows()
     return kevery
 
@@ -143,7 +155,7 @@ def _rewind(db, aid, as_of):
     raise errors.MISSING_KEL(aid=aid)
 
 
-def _why_nothing_was_established(db, aid):
+def _why_nothing_was_established(db, aid, faults):
     """Name the obstacle, by reading what keripy *held back* rather than what it logged.
 
     The parser absorbs faults, so the reason a stream established nothing does not survive the
@@ -158,6 +170,17 @@ def _why_nothing_was_established(db, aid):
         return errors.PENDING_WITNESS(aid=aid)
     if _escrowed(db.ooes, aid):
         return errors.PENDING_ESCROW(sn=_escrowed_sn(db.ooes, aid))
+
+    # Nothing was held back, so the obstacle was in the bytes rather than in the log. Only the
+    # parse knows which kind: a self-framing stream cut mid-primitive is indistinguishable from
+    # one still arriving, and no amount of database inspection can tell those apart (@wrhnq3).
+    # Escrows come first because they are keyed by identifier, while faults are stream-wide.
+    # Discriminate on the disposition, which keripy documents as the stable axis: `flush` means
+    # framing was lost and the rest of the stream was discarded, while `resume` is a message-level
+    # fault the log-level checks above already speak for.
+    lost_framing = [fault for fault in faults if fault.disp == "flush"]
+    if lost_framing and any(fault.kind not in SHORTAGE_KINDS for fault in lost_framing):
+        return errors.MALFORMED_EVIDENCE(expected="a stream I could keep framing")
     return errors.MISSING_KEL(aid=aid)
 
 

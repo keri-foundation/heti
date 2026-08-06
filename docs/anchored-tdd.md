@@ -74,6 +74,14 @@ without the kit publishes it early.
 
 ### 4.1 Evidence pathologies (pure, no doubles at all)
 
+Two axes decide these, and they answer different questions. **Escrow state** (keyed by identifier)
+says what the log held back and why; **keripy's fault sink** (stream-wide, opt-in since
+`bakobo/keripy@6d55f8e2`) says what the parse loop did. A fault is not a rejection — a stream cut
+after its inception faults on the tail and still establishes the head — so heti judges by what was
+established and reads faults only to explain a failure it has already found. Discriminate on a
+fault's `disp`, which keripy documents as its stable axis: `flush` means framing was lost, `resume`
+means a message-level fault the log-level checks already speak for.
+
 | # | Scenario | Expected |
 |---|---|---|
 | E1 | Event signed by a key that isn't in the current key state | `e.proof.event-sig.f` |
@@ -81,9 +89,9 @@ without the kit publishes it early.
 | E3 | Two valid conflicting events at one sn that the superseding rules do **not** reconcile (rot vs rot — rule A1) | `e.state.conflict.duplicity.f` |
 | E4 | Receipt is over a different event digest | `e.proof.receipt-sig.f` |
 | E5 | Receipt from an AID not in the designated witness set | `e.proof.receipt-sig.f` |
-| E6 | Fewer valid receipts than the controller's declared tally | `e.state.pending.agreement.r` |
 | E7a | A segment is **desynced** — bad tritet, unknown code, mis-framed group | `e.input.format.evidence.f` |
 | E7b | A segment is **short** — ends mid-primitive or mid-group | `e.state.missing.kel.r` |
+| E6 | Fewer valid receipts than the controller's declared tally | `e.state.pending.witness.r` — **not** `pending.agreement`; a witness quorum and a source threshold are different quorums |
 | E8 | Out-of-order events, predecessor missing | `e.state.pending.escrow.r` |
 | E9 | Evidence is about a different AID than asked about | `e.state.missing.kel.r` |
 | E10 | Superseding recovery rotation — a `rot` superseding an `ixn` at one sn (valid, and forks the log) | verdict on the recovered trunk |
