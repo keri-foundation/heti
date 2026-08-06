@@ -74,11 +74,23 @@ UNSUPPORTED_TIME_ADDRESSING = ErrorCode(
 # --- the cryptography ---
 
 EVENT_SIG_MISMATCH = ErrorCode(
-    "e.proof.event-sig.f",
+    "e.proof.event.sig.f",
     "A key event's controller signature doesn't verify, so the key history isn't authentic.",
     detail="The event at sequence number {sn} isn't validly signed by its controller, so I can't "
            "treat the key history as authentic.",
     args=("sn",),
+    hint="A caller that doesn't care which way an event failed can match the prefix "
+         "`e.proof.event.` instead.",
+)
+
+EVENT_CHAIN_BROKEN = ErrorCode(
+    "e.proof.event.chain.f",
+    "A key event's prior digest doesn't match the event it claims to follow, so the chain breaks.",
+    detail="The event at sequence number {sn} names a prior event that isn't the one before it, so "
+           "the key history doesn't chain.",
+    args=("sn",),
+    hint="Unlike a missing predecessor, this one is decided against events already in hand: no "
+         "later arrival repairs it.",
 )
 
 DATA_SIG_MISMATCH = ErrorCode(
@@ -91,16 +103,13 @@ DATA_SIG_MISMATCH = ErrorCode(
          "the key history you mean.",
 )
 
-RECEIPT_SIG_MISMATCH = ErrorCode(
-    "e.proof.receipt-sig.f",
-    "A witness receipt doesn't verify, so I can't count it toward the witness threshold.",
-    detail="A receipt attributed to {witness} doesn't verify, so I can't count it toward the "
-           "witness threshold.",
-    args=("witness",),
-)
+# A receipt that doesn't verify has no code of its own, deliberately (@2mvzoq). keripy drops it,
+# so the event is left short of its declared tally rather than accepted on a forgery — and another
+# honest witness settles that. It raises e.state.pending.witness.r, because a final code there
+# would dress a liveness loss as a soundness verdict, which is the error @wrhnq3 corrected.
 
 ENDORSEMENT_SIG_MISMATCH = ErrorCode(
-    "e.proof.endorsement-sig.f",
+    "e.proof.endorsement.sig.f",
     "A segment's endorsement doesn't verify, so I can't tell who supplied it.",
     detail="The endorsement attributed to {endorser} doesn't verify, so I can't attribute that "
            "segment to any source.",

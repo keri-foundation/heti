@@ -469,3 +469,112 @@ def test_a_fault_is_not_a_rejection(kel):
 
     verdict = resolve_key_state(aid=kel.aid, evidence=kel.mutate(truncate()).evidence())
     assert verdict.key_state.sn == 0, "the fault on the tail did not cost us the head"
+
+
+# --- events keripy rejected outright (E1, E2) ---
+
+def test_an_event_signed_by_a_stranger_is_named_as_an_unauthentic_signature(kel):
+    """Not an escrow. keripy files an event it might yet accept; this one it rejects, so the
+    obstacle is the signature rather than the gap it leaves behind in the log."""
+    from heti.testing.mutations import resign_event
+
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=kel.mutate(resign_event(sn=0)).evidence())
+    assert caught.value.code == errors.EVENT_SIG_MISMATCH.code
+    assert caught.value.code == "e.proof.event.sig.f"
+    assert caught.value.retryable is False, "no quantity of further evidence re-signs an event"
+
+
+def test_a_broken_chain_is_a_different_finding_from_a_bad_signature(kel):
+    """E2 against E1. The controller really did sign this one — what fails is the hash chain."""
+    from heti.testing.mutations import break_prior_digest, resign_event
+
+    broken = Baseline.inception(witnesses=1, tally=1).mutate(break_prior_digest())
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=broken.aid, evidence=broken.evidence(), as_of=1)
+    assert caught.value.code == "e.proof.event.chain.f"
+    assert caught.value.code != errors.EVENT_SIG_MISMATCH.code
+    unsigned = kel.mutate(resign_event(sn=0))
+    with pytest.raises(Exception) as other:
+        resolve_key_state(aid=kel.aid, evidence=unsigned.evidence())
+    assert other.value.code != caught.value.code
+
+
+def test_a_caller_indifferent_to_which_matches_the_shared_prefix(kel):
+    """The point of the hierarchy (@2mvzoq): "anything wrong with the proof on an event"."""
+    from heti.testing.mutations import resign_event
+
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=kel.mutate(resign_event(sn=0)).evidence())
+    assert caught.value.matches("e.proof.event.")
+    assert not caught.value.matches("e.state.")
+
+
+def test_a_forged_event_on_the_tail_does_not_cost_us_the_head(kel):
+    """The same rule truncation follows: a verdict is earned by what was established.
+
+    An event keripy refused leaves the valid prefix valid, so the log simply stops earlier rather
+    than becoming worthless.
+    """
+    from heti.testing.mutations import resign_event
+
+    verdict = resolve_key_state(aid=kel.aid, evidence=kel.mutate(resign_event(sn=1)).evidence())
+    assert verdict.key_state.sn == 0
+
+
+def test_a_rejected_event_outranks_the_disorder_it_leaves_behind(kel):
+    """Order matters here for the same reason it does for a witness shortfall.
+
+    An event keripy refuses leaves every later event chaining from something never accepted, so the
+    log is *also* out of order and stops short. Asked for a place beyond it, heti names the
+    refusal — the root — rather than the shortfall it caused, because a shortfall invites a retry
+    that can never succeed.
+    """
+    from heti.testing.mutations import resign_event
+
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(
+            aid=kel.aid, evidence=kel.mutate(resign_event(sn=1)).evidence(), as_of=2,
+        )
+    assert caught.value.code == errors.EVENT_SIG_MISMATCH.code
+    assert caught.value.retryable is False, "gathering more evidence never re-signs an event"
+
+
+# --- receipts that do not verify are a shortfall, not a proof failure (E4, E5) ---
+
+def test_a_receipt_over_the_wrong_digest_leaves_the_log_awaiting_witnesses(kel):
+    """@2mvzoq: keripy drops the forgery, so the event is short of its tally rather than accepted.
+    Another honest witness genuinely settles it, which is what makes this retryable."""
+    from heti.testing.mutations import receipt_over
+
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=kel.mutate(receipt_over(sn=0)).evidence())
+    assert caught.value.code == errors.PENDING_WITNESS.code
+    assert caught.value.retryable is True
+
+
+def test_a_stranger_cannot_witness_on_a_designated_witness_behalf(kel):
+    from heti.testing.mutations import drop_receipts, receipt_from_stranger
+
+    forged = kel.mutate(drop_receipts(sn=0), receipt_from_stranger(sn=0))
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=forged.evidence())
+    assert caught.value.code == errors.PENDING_WITNESS.code
+
+
+def test_a_forged_receipt_beside_an_honest_quorum_changes_no_verdict(kel):
+    from heti.testing.mutations import receipt_from_stranger
+
+    verdict = resolve_key_state(
+        aid=kel.aid, evidence=kel.mutate(receipt_from_stranger(sn=0)).evidence(),
+    )
+    assert verdict.key_state.sn == 2, "a met quorum is met, whatever else arrived"
+
+
+# --- reordering must not decide an outcome (@vky5rj) ---
+
+def test_a_complete_log_resolves_the_same_however_it_was_ordered(kel):
+    from heti.testing.mutations import reorder
+
+    assert resolve_key_state(aid=kel.aid, evidence=kel.mutate(reorder()).evidence()).key_state \
+        == resolve_key_state(aid=kel.aid, evidence=kel.evidence()).key_state

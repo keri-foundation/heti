@@ -334,9 +334,9 @@ first `.r` codes — everything ephemeral is `.f` because it is pure (`@x2r7mv`)
 | `e.input.format.evidence.f` | A segment is **desynced** — bad tritet, unknown code, mis-framed group. Not truncation (`@wrhnq3`). |
 | `e.feature.unsupported.genus.f` | A segment's genus-version code names a CESR table this build does not speak. |
 | `e.feature.unsupported.deleg-aid.f` | The AID is delegated; v1's consume half cannot establish its key state (`@axzxac`). |
-| `e.proof.event-sig.f` | A key event's controller signature does not verify. |
-| `e.proof.endorsement-sig.f` | A segment's endorsement signature does not verify, so the source does not count. |
-| `e.proof.receipt-sig.f` | A witness receipt does not verify. |
+| `e.proof.event.sig.f` | A key event's controller signature does not verify. |
+| `e.proof.event.chain.f` | A key event's prior digest does not match the event before it. Match `e.proof.event.` for either (`@2mvzoq`). |
+| `e.proof.endorsement.sig.f` | A segment's endorsement signature does not verify, so the source does not count. |
 | `e.proof.request-sig.f` | The request signature does not verify — **the same code the ephemeral bundle already raises**, since codes classify by meaning and not by origin. |
 | `e.state.conflict.duplicity.f` | Two valid, conflicting versions of an event at one sequence number. |
 | `e.state.missing.kel.r` | The evidence does not reach: no KEL for this AID, evidence about a different AID, a segment cut short, or an `as_of` beyond what was supplied. Fetching more is the remedy (`@wrhnq3`). |

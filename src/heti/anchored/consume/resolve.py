@@ -56,7 +56,7 @@ def resolve_key_state(*, aid: str, evidence, as_of=None, threshold: int | None =
         if current.delegator:
             raise errors.UNSUPPORTED_DELEG_AID(aid=aid)
         forks = _forks(db, aid)
-        key_state = current if as_of is None else _key_state(_rewind(db, aid, as_of))
+        key_state = current if as_of is None else _key_state(_rewind(db, aid, as_of, faults))
 
     # A duplicitous identifier has no key state heti can report, so this dominates everything
     # below it, threshold included (@d6gxvs, @3j4skx).
@@ -98,6 +98,34 @@ def _check_genus(stream: bytes) -> None:
 
 SHORTAGE_KINDS = frozenset({"ShortageError"})
 """Fault kinds meaning the stream merely ended early, so more bytes are the remedy."""
+
+REJECTED_KINDS = {
+    "ValidationError": lambda: errors.EVENT_SIG_MISMATCH,
+    "MisdigestError": lambda: errors.EVENT_CHAIN_BROKEN,
+}
+"""Fault kinds where keripy refused an event outright rather than holding it back.
+
+An allow-list, not a deny-list, and the difference matters. keripy documents ``kind`` as unpinned
+across releases, so a name heti does not recognise must fall through to the escrow reading it would
+have got anyway — where a deny-list would promote it to a permanent refusal and turn a recoverable
+log into an unrecoverable one. ``ValidationError`` is safe to name because it is the root of
+keripy's validation family: ``faultKind`` reports the most derived class, so an escrowing condition
+like ``MissingWitnessSignatureError`` never arrives under it.
+"""
+
+
+def _rejected(faults, aid):
+    """The error for the first event keripy refused outright, if it refused one.
+
+    Earliest first, because a refused event leaves every later one chaining from something never
+    accepted — the refusal is the root and the disorder is its consequence, exactly as a witness
+    shortfall is the root of the disorder it causes. Reporting the consequence would offer a retry
+    that can never succeed.
+    """
+    for fault in faults or ():
+        if fault.pre == aid and fault.kind in REJECTED_KINDS:
+            return REJECTED_KINDS[fault.kind]()(sn=fault.sn)
+    return None
 
 
 def _accumulate(db, streams, faults=None) -> Kevery:
@@ -203,7 +231,7 @@ def _reject_time_addressing(as_of) -> None:
         raise errors.UNSUPPORTED_TIME_ADDRESSING(given=as_of)
 
 
-def _rewind(db, aid, as_of):
+def _rewind(db, aid, as_of, faults=None):
     """Re-establish the state as it stood at a place in the identifier's own history.
 
     Feeds the accepted log back one event at a time into a second environment and stops where
@@ -221,7 +249,10 @@ def _rewind(db, aid, as_of):
             kever = kevery.kevers[aid]
             if kever.sn == as_of or kever.serder.said == as_of:
                 return kever.state()
-    raise errors.MISSING_KEL(aid=aid)
+    # The place asked for is past where the evidence reaches, which is ordinarily a matter of
+    # gathering more. Where an event keripy refused outright is what stopped the log short, it is
+    # not: no further evidence repairs a broken chain, so say so rather than offering a retry.
+    raise _rejected(faults, aid) or errors.MISSING_KEL(aid=aid)
 
 
 def _why_nothing_was_established(db, aid, faults):
@@ -233,8 +264,12 @@ def _why_nothing_was_established(db, aid, faults):
     reports a fact about the database rather than a guess about control flow (@wrhnq3).
 
     Order matters. A log whose inception is not yet witnessed also has every later event out of
-    order, so the witness shortfall is the root and the disorder is its consequence.
+    order, so the witness shortfall is the root and the disorder is its consequence. An event
+    keripy refused outright is a root of the same kind, and outranks both, because nothing that
+    could still arrive would change it.
     """
+    if rejected := _rejected(faults, aid):
+        return rejected
     if _escrowed(db.pwes, aid):
         return errors.PENDING_WITNESS(aid=aid)
     if _escrowed(db.ooes, aid):
