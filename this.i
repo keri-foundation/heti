@@ -609,3 +609,29 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         revocation, missing evidence) are the point, and an untested branch there is a latent fail-open
         bug; any gap requires an approved deviation node (methodology §7). Tradeoff: higher up-front test
         cost, accepted for a substrate the whole ecosystem trusts.
+      children:
+
+        The adversarial scenario builder ships as a public heti.testing package = decision:
+          id: 4zqk7d
+          why: >
+            The fixtures that exercise anchored verification are a PUBLIC package, heti.testing, from the
+            first commit — not private test support to be promoted later. Chose that because imbu and other consumers
+            will both consume it shortly: each needs to test its own verification paths against adversarial
+            evidence (forked KELs, forged receipts, withheld rotations), and each would otherwise re-derive
+            a KEL mutation kit, which is exactly the duplication @q4m7tk exists to prevent. Rejected the
+            gate pattern @r5w4np uses for the keystore-free surface — hold the polished public form until a
+            first real consumer is concrete — because there the consumer was hypothetical, whereas here two
+            are named, so YAGNI does not apply.
+            The design constraint that makes publishing safe: heti.testing builds valid material with
+            keripy's own Habery/eventing and reaches adversarial cases by applying named MUTATION operators
+            to it, never by hand-rolling events. A hand-rolled builder would be a second implementation of
+            KERI event construction, and any bug it shared with heti's verifier would hide in both;
+            mutation keeps exactly one implementation in play. Rejected generating adversarial material
+            directly for the control it would offer, on the same reasoning @h4s6tz used to refuse owning a
+            signature-base builder: the control buys precisely the divergence-from-reference risk worth
+            avoiding.
+            Consequences: heti.testing is API to be maintained and versioned like any other public
+            surface, and must not become a place where test-only conveniences accumulate that consumers
+            then depend on. It sits above both bundles and may import either, so the import-boundary tests
+            have to know it belongs to neither. Tradeoff: publishing test infrastructure at v0.0.0 commits
+            heti to its shape before heti's own suite has finished exercising it.
