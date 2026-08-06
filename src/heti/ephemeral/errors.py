@@ -119,7 +119,7 @@ TRANSFERABLE_AID = ErrorCode(
     hint="Verify a transferable AID through heti's anchored path, which replays its KEL.",
 )
 
-SIG_MISMATCH = ErrorCode(
+SIG_MISMATCH = ErrorCode(  # ~3hhd
     "e.proof.request-sig.f",
     "The signature doesn't match the request under the signer's key, so I can't treat the request "
     "as authentic.",
