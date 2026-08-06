@@ -157,6 +157,41 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     will not do it; and a watcher that does not endorse cannot be counted at all, which
                     is a real interop cost against watchers deployed today and may make thresholds
                     unmeetable before the ecosystem catches up.
+                  children:
+
+                    An endorsement is owed by a relayed segment, not by one heti observed itself = decision:
+                      id: hba6o7
+                      why: >
+                        Supersedes @4ixjgb's rule that an endorsement is what makes a source count, in the
+                        one case that node overlooked and would have broken. v1 ships the IN-PROCESS
+                        watcher posture, where heti queries witnesses directly, and the keystore-free
+                        consume half (@r5w4np) holds no AID and no keys — so nothing on that path can
+                        endorse anything, and read literally the parent made v1's only shipping watcher
+                        uncountable and a threshold of one unmeetable.
+                        The distinction it missed is FIRST-HAND versus RELAYED. Where heti observed the
+                        delivery itself — it opened the connection, it asked, it saw what came back —
+                        attribution is heti's own observation and needs no signature to be trustworthy;
+                        signing it would be heti attesting to itself. Where a segment is relayed, cached,
+                        or assembled by another party, someone else is asserting who supplied what, and
+                        that assertion is exactly what @4ixjgb refused to take unsigned. So a segment
+                        counts when its provenance is first-hand OR carries an endorsement that verifies,
+                        and does not count when it is relayed and unendorsed. Rejected treating witness
+                        receipts as the substitute in the first-hand case, which is the obvious move and
+                        is wrong: a receipt attests the EVENT, not the delivery, and anyone may replay a
+                        receipted event, so receipts would count a relayer as a source in its own right.
+                        WHO MAY SET IT. heti's own gather marks what it observed; a caller must not, and
+                        the docs say so. Chose that over refusing to trust the flag on the pure path,
+                        which is the stricter-looking option and is theatre: a caller can construct any
+                        dataclass it likes, and a Python object boundary is not a trust boundary, so the
+                        strictness would buy nothing while making the pure path useless for evidence heti
+                        itself gathered. The fail-closed rule that matters applies where input really is
+                        untrusted — anything off a wire is relayed, and must endorse.
+                        Consequence for the port: InProcessWatcher's segments are first-hand, RemoteWatcher's
+                        are relayed and must endorse. That is what @4ixjgb's tradeoff line was reaching for
+                        and mis-stated as applying to every watcher. Tradeoff: "first-hand" is a property of
+                        the process that gathered rather than of the bytes, so it does not survive
+                        serialization — evidence carried to another process arrives relayed, which is
+                        correct but will surprise someone.
 
                 A short stream is retryable; only a desynced one is malformed = decision:
                   id: wrhnq3
