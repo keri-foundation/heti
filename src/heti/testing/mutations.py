@@ -89,6 +89,19 @@ def strip_genus() -> StreamOp:
     return StreamOp(apply)
 
 
+def unknown_genus(*, code: str = "DAA") -> StreamOp:
+    """Label the replay with a genus version no build has a count-code table for.
+
+    Spliced rather than constructed, because keripy refuses to *build* a counter for a major
+    version it does not know — which is the point: only a stranger's stream can carry one.
+    """
+    def apply(stream):
+        body = stream[GENUS_LENGTH:] if stream.startswith(b"-_A") else stream
+        return b"-_AAA" + code.encode() + body
+
+    return StreamOp(apply)
+
+
 def regenus(*, major: int, minor: int) -> StreamOp:
     """Relabel the replay as a CESR genus version it was not built under.
 

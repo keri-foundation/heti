@@ -17,6 +17,8 @@ from __future__ import annotations
 import datetime
 
 from keri.core import Kevery, Parser, coring, indexing
+from keri.core.counting import Counter
+from keri.kering import Version, Vrsn_1_0, Vrsn_2_0
 
 from heti.anchored import errors
 
@@ -58,10 +60,38 @@ def resolve_key_state(*, aid: str, evidence, as_of=None, threshold: int | None =
     )
 
 
+GENUS_CODE_LENGTH = len(Counter.makeGVC(version=Version))
+"""Width of the KERI/ACDC genus-version count code every segment must begin with."""
+
+SUPPORTED_GENERA = frozenset({(Vrsn_1_0.major, Vrsn_1_0.minor), (Vrsn_2_0.major, Vrsn_2_0.minor)})
+"""The CESR genus versions this build has count-code tables for."""
+
+
+def _check_genus(stream: bytes) -> None:
+    """Require a segment to state which count-code table frames its attachments.
+
+    Not pedantry. keripy's parser falls back to a default table when a stream says nothing, and the
+    tables reassign code points across the v1/v2 boundary — so a wrong guess mis-frames attachments
+    and drops controller signatures *silently* rather than rejecting (@4ixjgb).
+    """
+    try:
+        counter = Counter(qb64b=bytes(stream[:GENUS_CODE_LENGTH]))
+        stated = counter.name == "KERIACDCGenusVersion"
+    except Exception:
+        stated = False
+    if not stated:
+        raise errors.MISSING_GENUS()
+
+    genus = Counter.b64ToVer(counter.countToB64(l=3))
+    if (genus.major, genus.minor) not in SUPPORTED_GENERA:
+        raise errors.UNSUPPORTED_GENUS(genus=f"{genus.major}.{genus.minor}")
+
+
 def _accumulate(db, streams) -> Kevery:
     """Walk streams into a database and return the Kevery that holds what they established."""
     kevery = Kevery(db=db, lax=False, local=False)
     for stream in streams:
+        _check_genus(stream)
         Parser().parse(ims=bytearray(stream), kvy=kevery, local=False)
     kevery.processEscrows()
     return kevery

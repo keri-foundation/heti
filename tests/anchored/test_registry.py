@@ -40,7 +40,7 @@ def _placeholders(template):
 
 
 def test_the_registry_was_discovered():
-    assert len(_REGISTRY) == 15
+    assert len(_REGISTRY) == 16
 
 
 @pytest.mark.parametrize("name,entry", _REGISTRY, ids=_IDS)

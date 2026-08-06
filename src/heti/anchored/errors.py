@@ -33,6 +33,13 @@ MALFORMED_EVIDENCE = ErrorCode(
     hint="A stream that merely ends early is a different problem — that one is worth retrying.",
 )
 
+MISSING_GENUS = ErrorCode(
+    "e.input.missing.genus.f",
+    "A segment doesn't say which CESR genus it speaks, so I would have to guess at its framing.",
+    hint="Prefix each segment with the KERI/ACDC genus-version code; guessing drops signatures "
+         "silently instead of failing.",
+)
+
 UNSUPPORTED_GENUS = ErrorCode(
     "e.feature.unsupported.genus.f",
     "The evidence names a CESR genus version I don't speak, so I won't guess at its framing.",

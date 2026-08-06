@@ -253,3 +253,41 @@ def test_a_delegated_identifier_is_refused_before_the_place_is_even_considered()
     with pytest.raises(Exception) as caught:
         resolve_key_state(aid=delegated.aid, evidence=delegated.evidence(), as_of=0)
     assert caught.value.code == errors.UNSUPPORTED_DELEG_AID.code
+
+
+# --- the genus, which decides how attachments are framed (@4ixjgb) ---
+
+def test_a_segment_with_no_genus_code_is_refused(kel):
+    """Not pedantry: without the code, framing is *assumed*.
+
+    keripy's own replay is ungenused and its parser falls back to a default table. Where that
+    default is wrong, attachments are mis-framed and controller signatures are dropped silently
+    rather than rejected — so heti requires the statement rather than inheriting a guess.
+    """
+    from heti.testing.mutations import strip_genus
+
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=kel.mutate(strip_genus()).evidence())
+    assert caught.value.code == errors.MISSING_GENUS.code
+    assert caught.value.retryable is False
+
+
+def test_a_genus_this_build_has_no_table_for_is_refused_by_name(kel):
+    from heti.testing.mutations import unknown_genus
+
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=kel.mutate(unknown_genus()).evidence())
+    assert caught.value.code == errors.UNSUPPORTED_GENUS.code
+    assert "3.0" in caught.value.detail, "the refusal names the genus it could not speak"
+
+
+def test_a_genus_the_build_does_speak_is_honoured_not_merely_tolerated(kel):
+    # keripy reconfigures its count-code table from an in-stream genus counter, so a correctly
+    # labelled v1 stream is parsed by v1 rules. The label is load-bearing in both directions.
+    from heti.testing.mutations import regenus
+
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=kel.mutate(regenus(major=1, minor=0)).evidence())
+    assert caught.value.code == errors.MISSING_KEL.code, (
+        "v2 bytes under a v1 label mis-frame and establish nothing — refused, not half-accepted"
+    )
