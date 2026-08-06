@@ -178,6 +178,103 @@ def test_a_relayed_segment_cannot_yet_be_counted(kel):
     assert resolve_key_state(aid=kel.aid, evidence=evidence).agreement.agreed == ()
 
 
+# --- duplicity: a refusal, and one no ordering can hide (@d6gxvs) ---
+
+@pytest.fixture(scope="module")
+def trunk():
+    return Baseline.inception(witnesses=1, tally=1).interact()
+
+
+def test_a_forked_log_is_refused_rather_than_answered(trunk):
+    """The controller has signed two futures, so answering with either would be heti picking one."""
+    forked = trunk.rotate().forked_with(trunk.rotate(data=[{"fork": "elsewhere"}]))
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=forked.aid, evidence=forked.evidence())
+    assert caught.value.code == errors.DUPLICITY.code
+    assert caught.value.retryable is False, "more evidence cannot unfork a log"
+    assert "2" in caught.value.detail, "it names where the history forks"
+
+
+def test_a_fork_assembled_from_two_sources_is_the_same_finding(trunk):
+    # One fact about the identifier, reached by two routes — @3j4skx's rule that duplicity
+    # dominates any agreement count, written as control flow.
+    evidence = Evidence(parts=(
+        trunk.rotate().segment(source_aid="BOne"),
+        trunk.rotate(data=[{"fork": "elsewhere"}]).segment(source_aid="BTwo"),
+    ))
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=trunk.aid, evidence=evidence)
+    assert caught.value.code == errors.DUPLICITY.code
+
+
+def test_the_refusal_names_the_sources_that_supplied_the_branches(trunk):
+    evidence = Evidence(parts=(
+        trunk.rotate().segment(source_aid="BOne"),
+        trunk.rotate(data=[{"fork": "elsewhere"}]).segment(source_aid="BTwo"),
+    ))
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=trunk.aid, evidence=evidence)
+    assert caught.value.agreement.duplicitous == ("BOne", "BTwo"), (
+        "who to stop believing is what a caller acts on"
+    )
+    assert caught.value.agreement.silent == ()
+
+
+def test_an_unattributed_fork_names_no_source(trunk):
+    forked = trunk.rotate().forked_with(trunk.rotate(data=[{"fork": "elsewhere"}]))
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=forked.aid, evidence=forked.evidence(sources=(None,)))
+    assert caught.value.agreement.duplicitous == (), "nothing establishes who supplied the bytes"
+
+
+def test_one_source_supplying_both_branches_is_named_alone(trunk):
+    forked = trunk.rotate().forked_with(trunk.rotate(data=[{"fork": "elsewhere"}]))
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=forked.aid, evidence=forked.evidence(sources=("BBoth",)))
+    assert caught.value.agreement.duplicitous == ("BBoth",)
+
+
+# --- superseding recovery, which looks like a fork and is not (E10 against E3) ---
+
+def test_a_superseding_recovery_still_returns_a_verdict(trunk):
+    """A rotation may supersede an interaction at one sn. That is lawful, and it forks the log."""
+    recovered = trunk.interact().forked_with(trunk.rotate())
+    verdict = resolve_key_state(aid=recovered.aid, evidence=recovered.evidence())
+    assert verdict.key_state.sn == 2, "the verdict is on the recovered trunk"
+
+
+def test_a_recovery_is_not_a_fork_whichever_source_answered_first(trunk):
+    """keripy reconciles a recovery only when the superseded event is seen first, so read naively
+    its escrow would call a lawful recovery duplicitous whenever the sources answered the other way
+    round. heti asks in both orders and reports duplicity only if neither reconciles."""
+    superseded = trunk.interact().segment(source_aid="BSlow")
+    recovery = trunk.rotate().segment(source_aid="BFast")
+    forwards = resolve_key_state(aid=trunk.aid, evidence=Evidence(parts=(superseded, recovery)))
+    backwards = resolve_key_state(aid=trunk.aid, evidence=Evidence(parts=(recovery, superseded)))
+    assert forwards.key_state.said == backwards.key_state.said
+    assert forwards.key_state.sn == 2
+
+
+def test_a_fork_is_refused_whichever_source_answered_first(trunk):
+    # The converse, and the one that keeps the reversal from becoming a way to launder a fork.
+    one = trunk.rotate().segment(source_aid="BOne")
+    other = trunk.rotate(data=[{"fork": "elsewhere"}]).segment(source_aid="BTwo")
+    for parts in ((one, other), (other, one)):
+        with pytest.raises(Exception) as caught:
+            resolve_key_state(aid=trunk.aid, evidence=Evidence(parts=parts))
+        assert caught.value.code == errors.DUPLICITY.code
+
+
+def test_duplicity_dominates_a_threshold_that_was_otherwise_met(trunk):
+    evidence = Evidence(parts=(
+        trunk.rotate().segment(source_aid="BOne"),
+        trunk.rotate(data=[{"fork": "elsewhere"}]).segment(source_aid="BTwo"),
+    ))
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=trunk.aid, evidence=evidence, threshold=1)
+    assert caught.value.code == errors.DUPLICITY.code, "never a verdict for a forked identifier"
+
+
 # --- delegated identifiers: refused, not half-verified (@axzxac) ---
 
 def test_a_delegated_identifier_is_refused_by_name():

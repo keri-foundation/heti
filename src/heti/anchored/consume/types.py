@@ -139,7 +139,16 @@ class Agreement:
     threshold: int
     agreed: tuple[str, ...]
     lagging: tuple[str, ...]
+
     duplicitous: tuple[str, ...]
+    """Sources that supplied a conflicting version of one event.
+
+    Only ever populated on the agreement record carried by an ``e.state.conflict.duplicity.f``
+    refusal, never on a verdict: a duplicitous identifier has no key state to return, so there is
+    nothing for this to hang off but the error (@d6gxvs). On that record ``agreed`` and ``lagging``
+    are empty, there being no established state to have agreed with.
+    """
+
     silent: tuple[str, ...]
     """Asked, and did not answer."""
 
