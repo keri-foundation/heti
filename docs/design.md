@@ -116,8 +116,16 @@ becomes a trusted oracle" — is superseded (`@oiuds2`). What replaces it:
    (commission) cannot survive, because replay is universal rather than sampled. But *silence* about a
    rotation, revocation, or duplicity already seen (omission) is invisible to replay, since the
    materials handed over agree with themselves; only independent sources catch it — hence a watcher
-   *set*, per-item provenance, first-seen ordinal, and timestamp on the wire. Omission is the only
-   residual, and it is the only place detection stays lagged and coverage-dependent.
+   *set*, and per-source provenance carried as KERI's own signed **endorsement**, since an unsigned
+   claim of who supplied what would let one adversary author a whole quorum (`@4ixjgb`). Omission is
+   the residual detection is lagged and coverage-dependent for.
+
+   With one qualification the design states rather than solves (`@3j4skx`): the security parameter is
+   source **independence**, not source count. Three endpoints from one vendor, or three percolating
+   from one upstream, are three sources and one observation; under a controller-partitioned witness set
+   each answers fully and honestly and replay finds nothing wrong. KERI does not enforce independence
+   and heti cannot see it, so `Agreement` reports a count that must never be read as an assurance
+   level.
 
 **v1: the in-process posture, behind the interface** (`@w3r5nk`) — which is keripy's own multi-witness
 key-state behavior, driven and perhaps hardened, not new heti code. `bakobo/watcher` is a **sibling**
@@ -161,11 +169,13 @@ the remote implementation of this interface is that service.
 Now that the seam is settled, the hard design work is in the **anchored-verify** interface and the
 **party** surfaces:
 
-1. **The anchored-consume return type — how evidence is *represented*.** Its shape is settled: one
-   result type, a verdict heti computed plus the evidence it computed from, with no defer mode
-   (`@lg5q7y`). What remains is representation — raw CESR, or a structured proof set of events,
-   receipts, and TEL state — chosen so a third party can re-verify from public bytes alone (open-loop).
-   That is API-surface work, not an intent fork.
+1. ~~**The anchored-consume return type — how evidence is *represented*.**~~ — **resolved**
+   (`@nh3txp` as amended by `@4ixjgb`, `@3j4skx`, `@vky5rj`, `@tynop7`, `@axzxac`, `@wrhnq3`; see
+   `docs/anchored-api.md`). One result type, and evidence is raw CESR carried as one endorsed,
+   genus-pinned **segment per source**, so third-party re-verification stays exact per source and
+   omission is a set difference over parts. Adjudicated by the adversarial panel in
+   [`reviews/2026-08-06-anchored-contract/`](../reviews/2026-08-06-anchored-contract/), which is
+   where the reasoning behind each amendment lives.
 2. **Watcher interface** — lock it even though only the in-proc posture ships in v1 (the Agent-seam
    discipline): operation-shaped/async-safe results, a poolable watcher set with a per-call threshold,
    and materials rather than answers (`@lg5q7y`). Likely a wrapper over keripy's
@@ -174,15 +184,36 @@ Now that the seam is settled, the hard design work is in the **anchored-verify**
 4. **Party construction / AID shape** — when a party is naked non-transferable + synchronous vs
    transferable + witnesses + mailbox for async IPEX; where the `imbu init` boundary cuts (produce-half
    keystore/AID vs charter/controller/policy in imbu).
-5. ~~**Ephemeral dialect/context surface**~~ — **resolved & shipped** (`@h4s6tz`, `@p3w5kq`, `@x2r7mv`; see
+5. **Seal-anchored verification** — `verify` resolves key state at a position the *caller* poses. The
+   position a **seal** fixes is what makes an artifact's placement unforgeable, and that operation is
+   absent rather than broken; it is how delegation approval and ACDC issuance get checked, so it
+   arrives with the ACDC/TEL slice (`@vky5rj`, tick `2lpy`).
+6. **Delegated AIDs in the consume half** — v1 refuses them outright (`@axzxac`), because every type
+   in the contract is single-AID while keripy needs the delegator's KEL in hand. KERIA agent AIDs are
+   delegated, so support is owed (tick `7oxg`), not declined.
+7. ~~**Ephemeral dialect/context surface**~~ — **resolved & shipped** (`@h4s6tz`, `@p3w5kq`, `@x2r7mv`; see
    §3). v1 realizes the dialect seam over HTTP with **two** dialects — the KERI flavor and the
    verify-only vanilla RFC-9421 dialect + KERI-lens bridge (`@s4v6kd`, `@c3m5wp`). A non-HTTP context
    and a vanilla *producer* remain deferred future work.
 
-## 9. Before committing
+## 9. The adversarial review, and what it left standing
 
-Take the ephemeral sketch and the anchored-consume contract to **`/keri-review-panel`** (adversarial
-KERI/ACDC/CESR review). The claim most worth attacking is now `@lg5q7y`'s — that universal local replay
-plus a poolable set leaves *omission* as the only residual, and that no deployment justifies a defer
-mode. The older "evidence-not-verdicts preserves open-loop" framing was adjudicated in `@oiuds2` and
-does not need re-litigating; what it protected survives as "data, never authority."
+The anchored-consume contract went to **`/keri-review-panel`** on 2026-08-06, before any
+implementation existed — five personas (security, spec-precision, skeptic, governance, CESR/wire)
+against four named claims, cross-checked against `bakobo/keripy` and the KERI spec. Everything is in
+[`reviews/2026-08-06-anchored-contract/`](../reviews/2026-08-06-anchored-contract/).
+
+**What held.** The core moves survived in KERI's own terms: verification as pure local replay of raw
+CESR, the refusal to treat a KSN as a source of answers (`@lg5q7y`), and the absence of a policy seam
+(`@3pszqp`), which drew no blocking finding at all.
+
+**What did not.** Nearly every blocker landed on `Evidence` — an unsigned sidecar feeding a verdict
+field, a shape that could not bind a source to an item, and an unpinned CESR genus. Two further
+corrections were owed to what the design *claimed*: `verify` establishes historical key state rather
+than retrograde immunity (`@vky5rj`), and `Agreement`'s count is not an assurance level (`@3j4skx`).
+`@lg5q7y` also carried a miscitation of keripy, corrected in place.
+
+**Still owed:** the produce half (`@3zoj`), the revocation-freshness API, the remote watcher
+(`@w3r5nk`), and a code review of the two things a design panel cannot check — whether the pure and
+session entry shapes stay behaviourally identical, and whether the hio bridge is as contained as
+`@wklziv` claims.
