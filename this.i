@@ -158,6 +158,58 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     is a real interop cost against watchers deployed today and may make thresholds
                     unmeetable before the ecosystem catches up.
 
+                verify establishes historical key state; seal-anchored verification comes later = decision:
+                  id: vky5rj
+                  why: >
+                    Supersedes what @nh3txp's TEMPORAL ADDRESSING clause CLAIMS, not what it does
+                    (SPC-F1, SPC-F6, SKP-F2, SPC-F2).
+                    WHAT THE CALL ESTABLISHES. verify takes data, a signature, evidence and an as_of, and
+                    answers whether the signature verifies under the key state at that point in the KEL's
+                    own history. It never looks for a seal and no parameter could carry one. That is the
+                    right operation and no attacker gains from it: the caller chooses as_of, the
+                    fail-closed default is now, and a caller who derives as_of from an artifact's
+                    self-asserted date reintroduces exactly the hazard @nh3txp priced when it refused to
+                    make that the default. What was wrong is the NAME. Retrograde immunity is a property
+                    of ANCHORED artifacts — a seal binds data to the key state at the location in the KEL
+                    where the seal appears, so its validity persists across later rotations and the
+                    signer cannot choose the position (spec-body.md:1279). heti's verify derives no
+                    position; it answers the question the caller poses. So the call establishes
+                    HISTORICAL KEY-STATE RESOLUTION, which is real and which the ephemeral bundle cannot
+                    do at all, and the tree stops calling it retrograde immunity. A verdict must not
+                    out-claim it either: key_state reporting sn 3 says the signature verifies under the
+                    keys authoritative at sn 3, never that the artifact dates from there — the same
+                    standard that stripped timestamp from EphemeralVerdict.
+                    SEAL-ANCHORED VERIFICATION IS ABSENT, NOT BROKEN. It is a real operation heti will
+                    need, being how delegation approval and ACDC issuance are checked, and it is deferred
+                    to the ACDC/TEL slice where the artifacts that carry seals arrive (tick 2lpy).
+                    Rejected adding it to v1 to make the stronger claim true: the claim should be made to
+                    match the code rather than the reverse.
+                    THE NOTATION, corrected in three places. An int names THE AUTHORITATIVE EVENT at that
+                    sequence number after superseding reconciliation, not the first one seen; keripy's
+                    superseding rules make that deterministic and stream-order independent, admitting a
+                    non-delegated rot at an earlier sn only when kever.lastEst.s < sn <= sno and
+                    forbidding rot-supersedes-rot at one sn outright, so the ergonomic address an auditor
+                    actually has is safe to keep. Rejected SAID-only addressing, which is unambiguous but
+                    makes every caller obtain a digest before asking a question about a sequence number.
+                    A str is a qb64 event SAID, and a str that is not one but parses as a datetime raises
+                    e.feature.unsupported.time-addressing.f rather than falling through to
+                    e.state.missing.kel.r — as_of='2026-03-03T00:00:00Z' is well-typed today, and
+                    Source.observed_at teaches in the same module that ISO-8601 instants are str, so the
+                    refusal @nh3txp minted would never fire for the form a caller is likeliest to write.
+                    None means LATEST IN EVIDENCE, not "now": verification is pure and does no I/O, so it
+                    cannot mean now, and under omission the latest event in evidence may be arbitrarily
+                    stale with no way to bound it on the pure path. Documenting it as "now" promised a
+                    freshness the call cannot deliver.
+                    FIRST-SEEN ORDER IS HETI'S, AND IT IS STATED. A pure replay holds no standing
+                    first-seen record, so reconciliation order is the order heti processes evidence:
+                    segments in the order given (@4ixjgb), events within a segment in stream order.
+                    Chose to state it because it was implicit and is security-relevant. Two valid
+                    conflicting events at one sn still raise duplicity, so a hostile ordering cannot
+                    manufacture a clean verdict when a fork is present in the evidence; a fork ABSENT
+                    from the evidence is omission, which pooling defends and ordering never could.
+                    Tradeoff: the bundle's headline property is stated more modestly than the design
+                    first claimed, and the operation that would justify the stronger claim ships later.
+
                 Agreement states what it compared, and names the independence heti cannot check = decision:
                   id: 3j4skx
                   why: >
