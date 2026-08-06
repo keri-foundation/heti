@@ -11,7 +11,6 @@ Thin wrapper over keripy's ``keri.core.signing.Signer`` (``this.i`` @h4s6tz).
 
 from __future__ import annotations
 
-from keri.core.coring import Cigar
 from keri.core.signing import Signer
 
 
@@ -36,6 +35,10 @@ class EphemeralKey:
         """The non-transferable AID (qb64) — also the recoverable verifying key."""
         return self._signer.verfer.qb64
 
-    def sign(self, ser: bytes) -> Cigar:
-        """Sign bytes, returning a non-indexed CESR ``Cigar`` (``0B…`` qb64)."""
-        return self._signer.sign(ser)
+    def sign(self, ser: bytes) -> bytes:
+        """Sign bytes, returning the CESR-qualified signature as qb64 ``bytes`` (``0B…``).
+
+        keripy's ``Cigar`` stays internal so no keripy type crosses heti's public boundary
+        (``this.i`` @nh3txp) — the surface trades only plain data.
+        """
+        return self._signer.sign(ser).qb64b

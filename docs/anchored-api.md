@@ -16,7 +16,7 @@ class EphemeralKey:
     def from_seed(cls, seed: bytes) -> EphemeralKey: ...
     @property
     def aid(self) -> str: ...                       # the non-transferable AID == the verkey
-    def sign(self, ser: bytes) -> Cigar: ...
+    def sign(self, ser: bytes) -> bytes: ...          # CESR-qualified qb64; Cigar stays internal
 
 @dataclass(frozen=True)
 class EphemeralVerdict:                             # renamed from VerifyResult (@nh3txp)
@@ -27,17 +27,17 @@ class EphemeralVerdict:                             # renamed from VerifyResult 
 
 @runtime_checkable
 class Dialect(Protocol):
-    def verify(self, *, method: str, path: str, headers) -> VerifyResult: ...
+    def verify(self, *, method: str, path: str, headers) -> EphemeralVerdict: ...
 
 class KeriRfc9421Dialect:
     def sign(self, *, key, method, path, headers=None, fields=None, timestamp=None) -> dict: ...
-    def verify(self, *, method, path, headers) -> VerifyResult: ...
+    def verify(self, *, method, path, headers) -> EphemeralVerdict: ...
 
 class VanillaRfc9421Dialect:
-    def verify(self, *, method, path, headers, expected_key=None) -> VerifyResult: ...
+    def verify(self, *, method, path, headers, expected_key=None) -> EphemeralVerdict: ...
 
 def sign_request(*, key, method, path, headers=None, fields=None, timestamp=None) -> dict: ...
-def verify_request(*, method, path, headers) -> VerifyResult: ...
+def verify_request(*, method, path, headers) -> EphemeralVerdict: ...
 ```
 
 Five conventions the anchored bundle should inherit, because they are already consistent here:
@@ -47,15 +47,16 @@ Five conventions the anchored bundle should inherit, because they are already co
    carrying a code; there is no `ok: bool` anywhere, and no `None` for "did not verify".
 3. **A protocol plus implementations, plus module-level conveniences** that bind the default
    implementation. `verify_request` is `_DEFAULT_DIALECT.verify`, nothing more.
-4. **Plain data crosses the boundary** — `str`, `bytes`, `dict`, `tuple`, frozen dataclasses. The one
-   keripy type that escapes is `Cigar` from `EphemeralKey.sign`, which is arguably a leak already.
+4. **Plain data crosses the boundary** — `str`, `bytes`, `dict`, `tuple`, frozen dataclasses. No
+   keripy type escapes at all.
 5. **Sync, because pure.** Nothing here does I/O, so nothing here is `async`.
 
-### Two names to fix before the second bundle exists
+### Two names fixed before the second bundle exists
 
-Both settled in `@nh3txp`:
+Both settled in `@nh3txp` and **shipped**:
 
-- `VerifyResult` → `EphemeralVerdict`, beside `AnchoredVerdict`, on the vocabulary `@lg5q7y` settled.
+- `VerifyResult` → `EphemeralVerdict`, beside `AnchoredVerdict`, on the vocabulary `@lg5q7y` settled,
+  minus the self-asserted timestamp it used to return.
 - `EphemeralKey.sign` returns qb64 `bytes`, keeping `Cigar` internal, so no keripy type crosses the
   boundary.
 

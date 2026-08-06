@@ -50,5 +50,5 @@ def test_ephemeral_imports_nothing_else_in_heti():
 def test_ephemeral_public_surface_is_importable():
     import heti.ephemeral as ephemeral
 
-    for name in ("EphemeralKey", "sign_request", "verify_request", "VerifyResult", "errors"):
+    for name in ("EphemeralKey", "sign_request", "verify_request", "EphemeralVerdict", "errors"):
         assert hasattr(ephemeral, name)

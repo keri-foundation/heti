@@ -7,7 +7,7 @@ import pytest
 
 from heti.ephemeral import (
     EphemeralKey,
-    VerifyResult,
+    EphemeralVerdict,
     sign_request,
     verify_request,
 )
@@ -55,10 +55,18 @@ def test_sign_then_verify_round_trips():
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
     result = verify_request(method="POST", path="/boot", headers=headers)
-    assert isinstance(result, VerifyResult)
+    assert isinstance(result, EphemeralVerdict)
     assert result.aid == key.aid
     assert result.covered == ("signify-resource", "@method", "@path", "signify-timestamp")
-    assert result.timestamp == headers["Signify-Timestamp"]
+
+
+def test_the_verdict_does_not_carry_the_self_asserted_timestamp():
+    # @nh3txp: the caller supplied the headers it came from and heti deliberately does not check
+    # it, so returning it only implied an endorsement heti had declined to earn (@p3w5kq).
+    key = EphemeralKey.generate()
+    headers = sign_request(key=key, method="POST", path="/boot")
+    result = verify_request(method="POST", path="/boot", headers=headers)
+    assert not hasattr(result, "timestamp")
 
 
 def test_verify_reads_field_order_from_the_header_not_a_hardcoded_default():

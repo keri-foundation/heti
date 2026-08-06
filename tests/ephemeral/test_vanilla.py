@@ -15,7 +15,7 @@ from heti.ephemeral import (
     Dialect,
     KeriRfc9421Dialect,
     VanillaRfc9421Dialect,
-    VerifyResult,
+    EphemeralVerdict,
 )
 from heti.ephemeral import errors
 
@@ -77,7 +77,7 @@ def test_conformance_rfc9421_appendix_b_2_6_ed25519():
     )
     assert result.aid == _RFC_AID
     assert result.covered == ("date", "@method", "@path", "@authority", "content-type", "content-length")
-    assert result.timestamp == "1618884473"
+    assert not hasattr(result, "timestamp")
 
 
 def test_both_dialects_satisfy_the_dialect_protocol():
@@ -96,7 +96,7 @@ def test_inline_keyid_renders_the_signer_as_a_nontransferable_aid():
         keyid=_inline_keyid(signer),
     )
     result = VanillaRfc9421Dialect().verify(method="POST", path="/x", headers=headers)
-    assert isinstance(result, VerifyResult)
+    assert isinstance(result, EphemeralVerdict)
     assert result.aid == signer.verfer.qb64
     assert result.aid.startswith("B")
 

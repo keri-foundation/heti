@@ -22,7 +22,7 @@ import base64
 import http_sfv
 from keri.core.coring import MtrDex, Verfer
 
-from .dialect import VerifyResult
+from .dialect import EphemeralVerdict
 from .errors import (
     MALFORMED_KEY,
     MALFORMED_SIG,
@@ -46,7 +46,7 @@ class VanillaRfc9421Dialect:
     """Standard RFC 9421 (plain Ed25519), verify-only, with the KERI-lens bridge."""
 
     def verify(self, *, method, path, headers, expected_key=None):
-        """Verify a standard RFC-9421 request; return a :class:`VerifyResult` or raise."""
+        """Verify a standard RFC-9421 request; return a :class:`EphemeralVerdict` or raise."""
         found = {name.lower(): value for name, value in headers.items()}
 
         raw_input = found.get("signature-input")
@@ -89,11 +89,9 @@ class VanillaRfc9421Dialect:
         if not verfer.verify(bytes(signature), base):
             raise SIG_MISMATCH()
 
-        created = params.get("created")
-        return VerifyResult(
+        return EphemeralVerdict(
             aid=verfer.qb64,
             covered=tuple(item.value for item in inner),
-            timestamp=None if created is None else str(created),
         )
 
 

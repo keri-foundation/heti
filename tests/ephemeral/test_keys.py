@@ -1,7 +1,7 @@
 """Ephemeral keys — an EphemeralKey is a bare Ed25519 keypair rendered as a
 non-transferable AID (`B…`), whose verifying key is recoverable from the AID alone."""
 
-from keri.core.coring import Verfer
+from keri.core.coring import Cigar, Verfer
 
 from heti.ephemeral.keys import EphemeralKey
 
@@ -35,5 +35,13 @@ def test_aid_roundtrips_through_a_verfer():
     key = EphemeralKey.from_seed(_FIXED_SEED)
     # The verkey reconstructed from the AID verifies what the key signs — the "keyless recovery".
     verfer = Verfer(qb64=key.aid)
-    cigar = key.sign(b"hello")
-    assert verfer.verify(cigar.raw, b"hello")
+    signature = key.sign(b"hello")
+    assert verfer.verify(Cigar(qb64b=signature).raw, b"hello")
+
+
+def test_sign_returns_qb64_bytes_so_no_keripy_type_crosses_the_boundary():
+    # @nh3txp: EphemeralKey.sign returns qb64 bytes, keeping Cigar internal, so heti's public
+    # surface trades only plain data.
+    signature = EphemeralKey.from_seed(_FIXED_SEED).sign(b"hello")
+    assert type(signature) is bytes
+    assert signature.startswith(b"0B")        # CESR Ed25519 non-indexed signature code

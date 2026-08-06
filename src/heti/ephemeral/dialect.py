@@ -43,24 +43,29 @@ _DERIVED = ("@method", "@path")  # the only derived components keripy's siginput
 
 
 @dataclass(frozen=True)
-class VerifyResult:
-    """The outcome of a successful ephemeral verification (a raise means it did not verify)."""
+class EphemeralVerdict:
+    """The outcome of a successful ephemeral verification (a raise means it did not verify).
+
+    Named beside ``AnchoredVerdict`` on the vocabulary @lg5q7y settled. It carries no timestamp:
+    the caller supplied the headers it came from and heti deliberately does not check freshness
+    (@p3w5kq), so returning it added nothing but an implication of endorsement heti had declined
+    to earn (@nh3txp).
+    """
 
     aid: str                        # the non-transferable AID that signed
     covered: tuple[str, ...]        # the components the signature actually covers, in wire order
-    timestamp: str | None           # the self-asserted Signify-Timestamp (not freshness-checked)
 
 
 @runtime_checkable
 class Dialect(Protocol):
     """The shared ephemeral verify capability (@s4v6kd).
 
-    A dialect maps an HTTP request plus its signature headers to a :class:`VerifyResult`, or raises
+    A dialect maps an HTTP request plus its signature headers to a :class:`EphemeralVerdict`, or raises
     a :class:`~heti.errors.HetiError` carrying an ephemeral code. Signing is a dialect-specific extension — only the
     KERI dialect signs today — so it is not part of this shared protocol.
     """
 
-    def verify(self, *, method: str, path: str, headers) -> VerifyResult: ...
+    def verify(self, *, method: str, path: str, headers) -> EphemeralVerdict: ...
 
 
 class KeriRfc9421Dialect:
@@ -90,7 +95,7 @@ class KeriRfc9421Dialect:
         }
 
     def verify(self, *, method, path, headers):
-        """Verify an HTTP request; return a :class:`VerifyResult` or raise a typed error."""
+        """Verify an HTTP request; return a :class:`EphemeralVerdict` or raise a typed error."""
         found = {name.lower(): value for name, value in headers.items()}
 
         siginput = found.get("signature-input")
@@ -123,11 +128,7 @@ class KeriRfc9421Dialect:
 
         if not verfer.verify(cigar.raw, ser):
             raise SIG_MISMATCH()
-        return VerifyResult(
-            aid=resource,
-            covered=tuple(inputage.fields),
-            timestamp=found.get("signify-timestamp"),
-        )
+        return EphemeralVerdict(aid=resource, covered=tuple(inputage.fields))
 
 
 def _reject_unsupported(fields):

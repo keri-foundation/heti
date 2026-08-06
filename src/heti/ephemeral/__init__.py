@@ -11,8 +11,8 @@ from . import errors
 from .dialect import (
     DEFAULT_FIELDS,
     Dialect,
+    EphemeralVerdict,
     KeriRfc9421Dialect,
-    VerifyResult,
     sign_request,
     verify_request,
 )
@@ -23,9 +23,9 @@ __all__ = [
     "DEFAULT_FIELDS",
     "Dialect",
     "EphemeralKey",
+    "EphemeralVerdict",
     "KeriRfc9421Dialect",
     "VanillaRfc9421Dialect",
-    "VerifyResult",
     "errors",
     "sign_request",
     "verify_request",
