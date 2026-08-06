@@ -119,6 +119,70 @@ def test_abandoning_rotates_to_a_null_pre_rotation_commitment():
     assert state.n == [], "an empty next-key list is how a controller says 'no more events'"
 
 
+# --- forks, built as two recipes rather than by byte surgery ---
+
+def _conflicts(stream, aid):
+    """The sequence numbers keripy filed as likely duplicitous while replaying this stream."""
+    from keri.app import habbing
+
+    with habbing.openHby(name="verifier", base="heti-test") as hby:
+        kvy = Kevery(db=hby.db, lax=False, local=False)
+        Parser().parse(ims=bytearray(stream), kvy=kvy, local=False)
+        kvy.processEscrows()
+        return [sn for (pre,), sn, _ in hby.db.ldes.getAllItemIter() if pre == aid]
+
+
+def test_two_branches_off_one_trunk_share_an_identifier():
+    """The fork builder's whole premise: the same salt gives the same keys, so both branches are
+    validly signed by the controller and the conflict is real rather than forged."""
+    trunk = Baseline.inception(witnesses=1, tally=1).interact()
+    assert trunk.rotate().aid == trunk.interact().aid == trunk.aid
+
+
+def test_committed_data_distinguishes_two_otherwise_identical_events():
+    trunk = Baseline.inception(witnesses=1, tally=1)
+    plain = trunk.interact()
+    marked = trunk.interact(data=[{"fork": "elsewhere"}])
+    assert plain.stream() != marked.stream()
+    assert int(_replay(marked.stream())[marked.aid].s, 16) == 1, "still valid, merely different"
+
+
+def test_a_fork_carries_both_branches_in_one_stream():
+    trunk = Baseline.inception(witnesses=1, tally=1)
+    forked = trunk.interact().forked_with(trunk.interact(data=[{"fork": "elsewhere"}]))
+    assert forked.aid == trunk.aid
+    assert forked.witnesses == trunk.witnesses
+    assert forked.stream().startswith(b"-_A"), "one genus code, at the front, for one segment"
+    assert forked.stream().count(b"-_A") == 1
+
+
+def test_keripy_calls_two_conflicting_interactions_duplicitous():
+    """The deviation has to be observable, or the fixture proves nothing.
+
+    Two interaction events at one sn, both validly signed, neither superseding the other: keripy
+    accepts the first and files the second in the duplicitous escrow.
+    """
+    trunk = Baseline.inception(witnesses=1, tally=1)
+    forked = trunk.interact().forked_with(trunk.interact(data=[{"fork": "elsewhere"}]))
+    assert _conflicts(forked.stream(), forked.aid) == [1]
+
+
+def test_a_superseding_recovery_is_not_a_fork():
+    """E10 against E3. A rotation may supersede an interaction at one sn — that is lawful recovery,
+    and keripy reconciles it rather than filing it as duplicitous."""
+    trunk = Baseline.inception(witnesses=1, tally=1)
+    recovered = trunk.interact().forked_with(trunk.rotate())
+    assert _conflicts(recovered.stream(), recovered.aid) == []
+    assert int(_replay(recovered.stream())[recovered.aid].s, 16) == 1
+
+
+def test_a_fork_leaves_both_branches_intact():
+    trunk = Baseline.inception(witnesses=1, tally=1)
+    branch = trunk.interact()
+    branch.forked_with(trunk.rotate())
+    assert int(_replay(branch.stream())[branch.aid].s, 16) == 1
+
+
 # --- the shared contract ---
 
 def test_material_names_the_three_things_a_fixture_must_supply():

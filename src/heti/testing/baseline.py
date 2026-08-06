@@ -13,6 +13,7 @@ That keeps a fixture immutable, chainable, and free of anything to close.
 
 from __future__ import annotations
 
+import json
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -23,7 +24,7 @@ from keri.core.counting import Counter
 from keri.kering import Version
 
 from heti.anchored.consume import Evidence, Segment, Source
-from heti.testing.mutations import BuildOp
+from heti.testing.mutations import GENUS_LENGTH, BuildOp
 
 DEFAULT_SALT = b"heti-baseline!!!"
 """A fixed 16-byte salt, so a recipe names the same identifier every time it is built."""
@@ -33,6 +34,28 @@ _CACHE_LOCK = threading.Lock()
 """Guards the recipe cache. Building is deterministic, so a race would only duplicate work — but
 heti's contract is that every public entry is safe from any thread (@vpttan), and the kit is held
 to the same standard as the rest of the surface (@4zqk7d)."""
+
+
+@dataclass(frozen=True)
+class Step:
+    """One event in a recipe: what kind, and what the controller committed in it.
+
+    ``data`` is keripy's own parameter of that name — the list of dicts an event carries in its
+    ``a`` field — held JSON-encoded so a recipe stays hashable and a fixture stays cacheable. It is
+    what lets two otherwise identical events differ while both stay validly signed, which is how a
+    fork is built without touching a byte (@d6gxvs).
+    """
+
+    ilk: str
+    data: str | None = None
+
+    @property
+    def committed(self) -> list | None:
+        return None if self.data is None else json.loads(self.data)
+
+
+def _encode(data) -> str | None:
+    return None if data is None else json.dumps(data, sort_keys=True)
 
 
 class Material:
@@ -72,6 +95,19 @@ class Material:
             self.segment(source_aid=aid, first_hand=first_hand) for aid in sources
         ))
 
+    def forked_with(self, other: Material) -> Material:
+        """Both branches of a fork, in one segment, as a single source would have supplied them.
+
+        Neither branch is touched, and no byte is edited: two recipes off one trunk share a salt, so
+        they share the identifier and the keys up to the divergence, and keripy signs both. Whether
+        that is duplicity or a lawful superseding recovery is keripy's to decide, not the builder's —
+        the same construction expresses both, and which one it is depends on the events (@d6gxvs).
+
+        For a fork arriving from *different* sources, build ``Evidence`` from each branch's own
+        segment instead; segmentation is what makes that distinguishable at all (@4ixjgb).
+        """
+        return _Forked(branches=(self, other))
+
     def mutate(self, *ops) -> Material:
         """Apply named deviations, leaving this material untouched.
 
@@ -95,7 +131,7 @@ class Baseline(Material):
     fixture handed to two tests cannot be changed by either.
     """
 
-    steps: tuple[str, ...]
+    steps: tuple[Step, ...]
     witness_count: int = 0
     tally: int | None = None
     salt: bytes = DEFAULT_SALT
@@ -115,15 +151,20 @@ class Baseline(Material):
         ``tally`` is the witness threshold (``toad``) the controller declares, defaulting to
         keripy's own choice for the set size.
         """
-        return cls(steps=("icp",), witness_count=witnesses, tally=tally, salt=salt)
+        return cls(steps=(Step("icp"),), witness_count=witnesses, tally=tally, salt=salt)
 
-    def interact(self) -> Baseline:
-        """Append an interaction event — a non-establishment event that advances the log."""
-        return replace(self, steps=self.steps + ("ixn",))
+    def interact(self, *, data=None) -> Baseline:
+        """Append an interaction event — a non-establishment event that advances the log.
 
-    def rotate(self) -> Baseline:
+        ``data`` is what the controller commits in the event, keripy's own parameter. Two
+        interactions differing only in it are two validly signed events at one sequence number,
+        which is the material a fork is made of.
+        """
+        return replace(self, steps=self.steps + (Step("ixn", _encode(data)),))
+
+    def rotate(self, *, data=None) -> Baseline:
         """Append a rotation event, moving to the pre-rotated keys."""
-        return replace(self, steps=self.steps + ("rot",))
+        return replace(self, steps=self.steps + (Step("rot", _encode(data)),))
 
     def delegate(self) -> Delegated:
         """A recipe for a *new* identifier delegated by this one.
@@ -140,7 +181,7 @@ class Baseline(Material):
         That is how a controller says "no more events": the spec makes an empty next-key list mean
         the identifier MUST be deemed abandoned, which is a fact a verifier acts on (@tynop7).
         """
-        return replace(self, steps=self.steps + ("abn",))
+        return replace(self, steps=self.steps + (Step("abn"),))
 
     # --- what was built ---
 
@@ -194,10 +235,10 @@ class Baseline(Material):
             self._receipt(hab, kevery, witness_signers, 0)
 
             for index, step in enumerate(self.steps[1:], start=1):
-                if step == "ixn":
-                    hab.interact()
-                elif step == "rot":
-                    hab.rotate()
+                if step.ilk == "ixn":
+                    hab.interact(data=step.committed)
+                elif step.ilk == "rot":
+                    hab.rotate(data=step.committed)
                 else:  # "abn" — rotate to a null pre-rotation commitment
                     hab.rotate(ncount=0, nsith="0")
                 self._receipt(hab, kevery, witness_signers, index)
@@ -287,6 +328,33 @@ class Mutated(Material):
         for op in self.ops:
             stream = op.apply(stream)
         return stream
+
+
+@dataclass(frozen=True)
+class _Forked(Material):
+    """Two branches of one identifier's history, in the order they would arrive.
+
+    The second branch's genus code is dropped rather than repeated: a segment is one replay and
+    states its framing once, at the front (@4ixjgb).
+    """
+
+    branches: tuple[Material, ...]
+
+    @property
+    def aid(self) -> str:
+        return self.branches[0].aid
+
+    @property
+    def witnesses(self) -> tuple[str, ...]:
+        return self.branches[0].witnesses
+
+    def stream(self) -> bytes:
+        head, *rest = (branch.stream() for branch in self.branches)
+        return head + b"".join(_ungenus(stream) for stream in rest)
+
+
+def _ungenus(stream: bytes) -> bytes:
+    return stream[GENUS_LENGTH:] if stream.startswith(b"-_A") else stream
 
 
 @dataclass(frozen=True)
