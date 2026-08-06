@@ -158,6 +158,44 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     is a real interop cost against watchers deployed today and may make thresholds
                     unmeetable before the ecosystem catches up.
 
+                Agreement states what it compared, and names the independence heti cannot check = decision:
+                  id: 3j4skx
+                  why: >
+                    Two panel findings against @nh3txp's Agreement record (SPC-F5, SEC-F3), answered
+                    together because both are about what a source count means.
+                    WHAT THE THRESHOLD IS FOR. The record named a threshold without ever saying what the
+                    sources must agree ON, and heti holds no standing local state to compare against
+                    (@r5w4np keeps the consume half keystore-free), so agreement is purely inter-source
+                    and both readings of the silence are wrong. Read as a vote on current key state, a
+                    stale majority outvotes the one source carrying a valid rotation and heti returns a
+                    verdict under a key that has been rotated away. Read strictly, heti refuses every
+                    rotation until the slowest source catches up, an unpriced liveness outage on every
+                    propagation window. So the verdict's key state is THE HIGHEST-SN STATE
+                    CRYPTOGRAPHICALLY VALID ON ITS OWN EVIDENCE, and the threshold governs confidence
+                    about duplicity and omission rather than voting on which state is current. Chose that
+                    because a rotation is valid on its own evidence the moment one source supplies it —
+                    a KEL is not a ballot, and letting laggards outvote it would invert KERI's rule that
+                    validity is established by events rather than by consensus. keripy files the case
+                    identically: Adjudicator gates only the "ahead" set on toad and never fails on
+                    laggards. Note this also disposes of the missing "ahead" category — with no local
+                    baseline there is nothing to be ahead OF, so the highest valid state is the verdict's
+                    and everything under it is lagging.
+                    WHAT A COUNT DOES NOT MEAN. Three watcher endpoints from one vendor, or three
+                    percolating from one upstream, are three sources and one observation; under a
+                    controller-partitioned witness set every source answers fully and honestly, the
+                    threshold is met, and replay finds nothing wrong. The security parameter is source
+                    INDEPENDENCE, which KERI does not enforce and which doctrine says must not be
+                    silently assumed. heti cannot check it: independence is a deployment fact no code
+                    path can see, and @3pszqp leaves heti no policy seam in which to express one. Chose
+                    to record the assumption aloud here and name it in the consumer guide, and to keep
+                    Agreement's count a count that never reads as an assurance level. Rejected minting a
+                    mechanism — a caller-declared independence flag, or per-source weights — because heti
+                    can verify none of it, so it would be precisely the unverified input colouring a
+                    verified output that @nh3txp forbids. THAT is the falsifier: if independence ever
+                    becomes evidence heti can verify rather than a fact it must assume, this changes.
+                    Tradeoff: heti publishes a number whose security meaning depends on something heti
+                    cannot see, and can only say so in prose.
+
         Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
           id: r5w4np
           why: >
