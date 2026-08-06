@@ -680,6 +680,43 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         Tradeoff: heti owns and must maintain the hio↔asyncio bridge — the first in the KERI ecosystem,
         where keria instead serves HTTP via Falcon/WSGI over hio's own server — plus a structural test
         guarding the boundary.
+      children:
+
+        Every public entry is thread-safe; whatever holds state serializes itself = decision:
+          id: vpttan
+          why: >
+            heti had no concurrency contract at all, and the gap surfaced the moment a session wanted
+            to hold a keripy database across calls. MEASURED rather than reasoned, 2026-08-06: 24
+            threads each replaying into their OWN scratch environment produce correct key state every
+            time, while 24 threads sharing ONE environment return STALE sequence numbers and raise
+            nothing — sn 0 where the evidence establishes sn 1 — because Kevery.kevers IS db.kevers
+            (keripy src/keri/core/eventing.py:4220-4225), so sharing a database shares the in-memory
+            key-state map and one thread reads what another is still filling.
+            That failure SHAPE decides it. Silently stale key state is a signature verifying under a
+            since-rotated key, which is the precise hazard the anchored bundle exists to prevent
+            (@z5n3rp), arriving through heti's own concurrency rather than through an attacker; and it
+            fails OPEN, which the org's fail-closed principle forbids outright.
+            So every public entry heti offers is safe to call from any thread. The pure functions share
+            nothing, each replay taking its own scratch environment (@wklziv), and any object holding
+            state serializes its own critical section: the Verifier session takes a threading lock
+            around the replay, never across an await, so the synchronous verification block is atomic
+            with respect to other threads while the event loop is never held.
+            Chose the lock over three alternatives. Rejected documenting single-thread affinity, as a
+            database connection does — the cheapest option, and it makes correctness depend on a caller
+            reading a docstring where the penalty for not reading it is a wrong verdict rather than a
+            crash. Rejected thread-local environments, correct but multiplying the very cache @j5r4mt
+            exists to amortize by the thread count, so caching degrades exactly as concurrency rises.
+            Rejected dropping the session environment and paying a fresh one per call, which IS correct
+            by construction and costs only about 3ms, but forfeits cross-call caching altogether, which
+            is the reason the session exists.
+            Cost, stated rather than buried: a Verifier serializes verification, so throughput within
+            one session does not scale with threads. That is the right trade at roughly 5ms a replay,
+            and threads were never the scaling story — @y3f6nk already reserves process-sharding (hio
+            Boss/Crew) for fleet scale, which is what a GIL-enabled build and keripy's
+            non-free-thread-safe LMDB actually permit. A caller wanting parallelism today uses more
+            sessions or more processes, and both are correct.
+            Tradeoff: one more invariant to keep — a lock that must never span an await — and a session
+            whose throughput is bounded by one replay at a time.
 
     A shared watcher returns evidence, not verdicts, and is poolable with a threshold = decision:
       id: b6n4kq
