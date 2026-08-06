@@ -96,39 +96,58 @@ class KeriRfc9421Dialect:
 
     def verify(self, *, method, path, headers):
         """Verify an HTTP request; return a :class:`EphemeralVerdict` or raise a typed error."""
-        found = {name.lower(): value for name, value in headers.items()}
-
-        siginput = found.get("signature-input")
-        if not siginput:
-            raise MISSING_SIG_INPUT()
-        signature = found.get("signature")
-        if not signature:
-            raise MISSING_SIG()
-        resource = found.get("signify-resource")
-        if not resource:
-            raise MISSING_RESOURCE()
+        found, siginput, signature, resource = read_signed_request(headers)
         verfer = _nontransferable_verfer(resource)
+        ser, raw, covered = rebuild_signed_request(method, path, found, siginput, signature)
 
-        try:
-            inputs = ending.desiginput(siginput.encode("utf-8"))
-        except Exception as ex:
-            raise MALFORMED_SIG_INPUT(expected="an RFC-8941 dictionary") from ex
-        inputs = [item for item in inputs if item.name == _LABEL]
-        if not inputs:
-            raise MISSING_SIG_LABEL(label=_LABEL)
-        inputage = inputs[0]
-
-        ser = _rebuild_base(method, path, found, inputage)
-
-        try:
-            signages = ending.designature(signature)
-            cigar = signages[0].markers[inputage.name]
-        except Exception as ex:
-            raise MALFORMED_SIG(expected="a CESR signage") from ex
-
-        if not verfer.verify(cigar.raw, ser):
+        if not verfer.verify(raw, ser):
             raise SIG_MISMATCH()
-        return EphemeralVerdict(aid=resource, covered=tuple(inputage.fields))
+        return EphemeralVerdict(aid=resource, covered=covered)
+
+
+def read_signed_request(headers):
+    """Pull the signature headers out of a request, or raise saying which one is missing.
+
+    Split out of :meth:`KeriRfc9421Dialect.verify` so the anchored bundle can reuse it: the two
+    surfaces must read as one handoff, and they would drift the moment each parsed the wire itself
+    (``this.i`` @wklziv). The one-way boundary permits the reuse (@vyv56d).
+    """
+    found = {name.lower(): value for name, value in headers.items()}
+    siginput = found.get("signature-input")
+    if not siginput:
+        raise MISSING_SIG_INPUT()
+    signature = found.get("signature")
+    if not signature:
+        raise MISSING_SIG()
+    resource = found.get("signify-resource")
+    if not resource:
+        raise MISSING_RESOURCE()
+    return found, siginput, signature, resource
+
+
+def rebuild_signed_request(method, path, found, siginput, signature):
+    """Rebuild what was signed and extract the signature over it.
+
+    Returns the signature base, the raw signature bytes, and the components it covers — everything
+    a verifier needs once it has decided *whose* key to check against, which is the one thing the
+    two bundles disagree about.
+    """
+    try:
+        inputs = ending.desiginput(siginput.encode("utf-8"))
+    except Exception as ex:
+        raise MALFORMED_SIG_INPUT(expected="an RFC-8941 dictionary") from ex
+    inputs = [item for item in inputs if item.name == _LABEL]
+    if not inputs:
+        raise MISSING_SIG_LABEL(label=_LABEL)
+    inputage = inputs[0]
+
+    ser = _rebuild_base(method, path, found, inputage)
+    try:
+        signages = ending.designature(signature)
+        cigar = signages[0].markers[inputage.name]
+    except Exception as ex:
+        raise MALFORMED_SIG(expected="a CESR signage") from ex
+    return ser, cigar.raw, tuple(inputage.fields)
 
 
 def _reject_unsupported(fields):

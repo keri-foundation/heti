@@ -15,12 +15,14 @@ nothing with any other (@vpttan).
 from __future__ import annotations
 
 import datetime
+from dataclasses import replace
 
 from keri.core import Kevery, Parser, coring, indexing
 from keri.core.counting import Counter
 from keri.kering import Version, Vrsn_1_0, Vrsn_2_0
 
 from heti.anchored import errors
+from heti.ephemeral.dialect import read_signed_request, rebuild_signed_request
 
 from .scratch import scratch
 from .types import Agreement, AnchoredVerdict, KeyState
@@ -278,3 +280,37 @@ def _check_signature(key_state, data, signature) -> None:
 
     if not coring.Tholder(sith=key_state.threshold).satisfy(satisfied):
         raise errors.DATA_SIG_MISMATCH(aid=key_state.aid)
+
+
+def _check_raw_signature(key_state, data, raw) -> None:
+    """Check a raw signature whose index the wire did not carry, against every current key.
+
+    The RFC-9421 header carries the signature but not which of a multi-signature identifier's keys
+    made it, so satisfying the threshold means finding which keys it verifies under.
+    """
+    satisfied = [
+        index for index, key in enumerate(key_state.keys)
+        if coring.Verfer(qb64=key).verify(raw, data)
+    ]
+    if not coring.Tholder(sith=key_state.threshold).satisfy(satisfied):
+        raise errors.DATA_SIG_MISMATCH(aid=key_state.aid)
+
+
+def verify_request(*, method: str, path: str, headers, evidence, as_of=None,
+                   threshold: int | None = None):
+    """Verify an HTTP request signed by a transferable identifier.
+
+    Deliberately the same name and nearly the same signature as the ephemeral bundle's, because
+    this is the call that one *refuses* when the signer is transferable — so the handoff should
+    read as one call rather than two libraries (@p3w5kq, @wklziv). The wire parsing is literally
+    the ephemeral bundle's, so the two cannot drift; what differs is whose key to check against,
+    which here comes from replaying a key history rather than from the AID string.
+    """
+    found, siginput, signature, resource = read_signed_request(headers)
+    ser, raw, covered = rebuild_signed_request(method, path, found, siginput, signature)
+
+    verdict = resolve_key_state(
+        aid=resource, evidence=evidence, as_of=as_of, threshold=threshold,
+    )
+    _check_raw_signature(verdict.key_state, ser, raw)
+    return replace(verdict, covered=covered)

@@ -213,6 +213,36 @@ class Baseline(Material):
         with self._open() as (hab, _):
             return hab.sign(ser=data, indexed=True)[0].qb64b
 
+    def sign_request(self, *, method: str, path: str, headers: dict | None = None,
+                     timestamp: str = "2026-01-01T00:00:00.000000+00:00") -> dict:
+        """Sign an HTTP request as the controller, in the KERI flavour of RFC 9421.
+
+        The same convention the ephemeral bundle signs and verifies, but from a **transferable**
+        identifier — which is precisely the request the ephemeral bundle refuses and hands to the
+        anchored one (@p3w5kq). Signing goes through keripy's own ``ending.siginput``, so the
+        fixture cannot drift from the reference the way a hand-built base would.
+        """
+        from keri.end import ending
+
+        with self._open() as (hab, _):
+            hdrs = {name.lower(): value for name, value in (headers or {}).items()}
+            hdrs["signify-resource"] = hab.pre
+            hdrs["signify-timestamp"] = timestamp
+            siginput_header, siger = ending.siginput(
+                "signify", method, path, hdrs, hab=hab, alg="ed25519", keyid=hab.pre,
+                fields=["Signify-Resource", "@method", "@path", "Signify-Timestamp"],
+            )
+            # Non-indexed, because that is what `siginput` returns and what the ephemeral
+            # dialect's `designature` expects — the fixture follows the reference, never leads it.
+            signage = ending.Signage(markers={"signify": siger}, indexed=False,
+                                     signer=None, ordinal=None, digest=None, kind=None)
+            return {
+                "Signify-Resource": hab.pre,
+                "Signify-Timestamp": timestamp,
+                **siginput_header,
+                **ending.signature([signage]),
+            }
+
     def _materialize(self) -> tuple[str, tuple[str, ...], bytes]:
         with self._open() as (hab, wits):
             replay = b"".join(
