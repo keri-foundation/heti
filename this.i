@@ -432,6 +432,50 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     than a proof over every permutation; and heti now depends on a keripy fix
                     upstream has not yet taken, so the fork carries it until it does.
 
+                A compound leaf spends the prefix-matching a code exists to offer = decision:
+                  id: 2mvzoq
+                  why: >
+                    Corrects a shape @cohnne's own rule forbids and its first registry then used.
+                    That node made every code prefix-matchable — a handler written against
+                    e.input. keeps handling leaves minted after it — and abbreviated leaves "where
+                    unambiguous in the domain". e.proof.event-sig.f took the licence too far: the
+                    hyphen joins two levels of a hierarchy rather than spelling one name, so the
+                    prefix a caller actually wants, "anything wrong with the proof on an EVENT",
+                    does not exist to match. A compound leaf is a hierarchy flattened into a token,
+                    and flattening it is precisely what spends the property the grammar was chosen
+                    for. So the codes are e.proof.event.sig.f and e.proof.event.chain.f, and a
+                    caller indifferent to which matches e.proof.event.; e.proof.endorsement.sig.f
+                    moves with them. The hyphen keeps the cases it was for — watcher-timeout,
+                    deleg-aid, time-addressing — where it spells one concept's name rather than
+                    joining two.
+                    TWO LEAVES ONLY BECAUSE HETI CAN TELL THEM APART. Against the previous pin both
+                    conditions arrived as bare ValidationError, identical in kind, disp, pre and sn,
+                    differing only in message prose keripy documents as unbranchable. Minting a
+                    second code would have been minting a code nothing could ever raise, which is
+                    the fault tick 5rx5 exists to close rather than to widen. keripy's MisdigestError
+                    (WebOfTrust/keripy#1590, carried on bakobo/stack) is what buys the distinction,
+                    so the taxonomy grew only after the evidence for it did.
+                    E4 AND E5 ARE A SHORTFALL, NOT A PROOF FAILURE. The catalogue expected
+                    e.proof.receipt.sig.f for a receipt over the wrong digest and for one from an
+                    AID with no standing. Both are wrong, on @wrhnq3's own reasoning: keripy drops a
+                    receipt that does not verify, so the event is left short of its declared tally
+                    rather than accepted, and another honest witness genuinely settles it. A final
+                    code there would dress a liveness loss as a soundness verdict, which is the
+                    error that node corrected for truncation. So both raise
+                    e.state.pending.witness.r, and what the suite asserts is the property that
+                    actually matters — a forged or unstanding receipt never counts toward the tally,
+                    so standing is not transferable. e.proof.receipt.sig.f leaves the registry
+                    rather than sitting in it unraised. Rejected extending keripy again to report a
+                    dropped receipt: the signal would only let heti relabel an outcome that is
+                    already correct and already legible.
+                    Tradeoff: renaming a code is a wire-contract change, free here only because
+                    v0.0.0 has no external consumer and the polished surface is still gated on the
+                    first one (@r5w4np) — the same licence @cohnne spent, and the last time it is
+                    this cheap. The ephemeral bundle's e.proof.request-sig.f carries the same shape
+                    and is deliberately left alone, because whether it is one obstacle in two
+                    contexts with e.proof.sig.f is an open question and renaming it now would
+                    presume the answer.
+
         Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
           id: r5w4np
           why: >
