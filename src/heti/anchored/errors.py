@@ -1,0 +1,141 @@
+"""The anchored-bundle error registry.
+
+Unlike the ephemeral bundle, this one has real **retryable** conditions: gathering more evidence is
+a remedy that exists here, so ``.r`` appears and means exactly that — go and get more, then ask
+again. It never means "wait and hope". Everything that more evidence cannot clear stays ``.f``
+(``this.i`` @wrhnq3).
+
+Codes classify by meaning and never by origin (@cohnne), so where this bundle meets an obstacle the
+ephemeral bundle already named, it raises the identical code by importing it. The one-way boundary
+permits that: ``heti.anchored`` may reuse ``heti.ephemeral``, never the reverse (@vyv56d).
+"""
+
+from __future__ import annotations
+
+from heti.ephemeral.errors import SIG_MISMATCH  # noqa: F401 — re-exported deliberately; see below
+from heti.errors import ErrorCode, HetiError
+
+__all__ = ["HetiError", "SIG_MISMATCH"]
+
+# --- the evidence you handed me ---
+
+MISSING_EVIDENCE = ErrorCode(
+    "e.input.missing.evidence.f",
+    "You asked me to verify with no materials at all, so there is nothing to replay.",
+    hint="Gather key state for this AID first, or pass evidence you already hold.",
+)
+
+MALFORMED_EVIDENCE = ErrorCode(
+    "e.input.format.evidence.f",
+    "I couldn't parse the evidence stream, and reading further wouldn't help.",
+    detail="I couldn't parse the evidence stream; I expected {expected}.",
+    args=("expected",),
+    hint="A stream that merely ends early is a different problem — that one is worth retrying.",
+)
+
+UNSUPPORTED_GENUS = ErrorCode(
+    "e.feature.unsupported.genus.f",
+    "The evidence names a CESR genus version I don't speak, so I won't guess at its framing.",
+    detail="The evidence names CESR genus version {genus}, which I don't speak, so I won't guess "
+           "at how its attachments are framed.",
+    args=("genus",),
+    hint="Ask the source to replay under a genus this build supports; mis-framing it would drop "
+         "signatures silently.",
+)
+
+# --- what I can't do ---
+
+UNSUPPORTED_DELEG_AID = ErrorCode(
+    "e.feature.unsupported.deleg-aid.f",
+    "This identifier is delegated, and I can't establish a delegated key state yet.",
+    detail="The identifier {aid} is delegated, and establishing its key state needs the "
+           "delegator's key history too, which I can't gather yet.",
+    args=("aid",),
+    hint="Delegated support is planned; today this is an explicit refusal rather than a "
+         "half-verified answer.",
+)
+
+UNSUPPORTED_TIME_ADDRESSING = ErrorCode(
+    "e.feature.unsupported.time-addressing.f",
+    "I can't answer a question addressed by wall-clock time, only by a place in the key history.",
+    detail="I can't answer as of {given}, because mapping an instant to a place in a key history "
+           "runs through somebody's asserted clock, and you haven't said whose.",
+    args=("given",),
+    hint="Address the question by sequence number or by event SAID instead.",
+)
+
+# --- the cryptography ---
+
+EVENT_SIG_MISMATCH = ErrorCode(
+    "e.proof.event-sig.f",
+    "A key event's controller signature doesn't verify, so the key history isn't authentic.",
+    detail="The event at sequence number {sn} isn't validly signed by its controller, so I can't "
+           "treat the key history as authentic.",
+    args=("sn",),
+)
+
+RECEIPT_SIG_MISMATCH = ErrorCode(
+    "e.proof.receipt-sig.f",
+    "A witness receipt doesn't verify, so I can't count it toward the witness threshold.",
+    detail="A receipt attributed to {witness} doesn't verify, so I can't count it toward the "
+           "witness threshold.",
+    args=("witness",),
+)
+
+ENDORSEMENT_SIG_MISMATCH = ErrorCode(
+    "e.proof.endorsement-sig.f",
+    "A segment's endorsement doesn't verify, so I can't tell who supplied it.",
+    detail="The endorsement attributed to {endorser} doesn't verify, so I can't attribute that "
+           "segment to any source.",
+    args=("endorser",),
+    hint="An unattributable segment still verifies as bytes; it just counts toward no threshold.",
+)
+
+# --- the state I could reach ---
+
+DUPLICITY = ErrorCode(
+    "e.state.conflict.duplicity.f",
+    "This identifier's key history forks: two valid, conflicting events share one place in it.",
+    detail="Two valid but conflicting events share sequence number {sn}, and the superseding "
+           "rules don't reconcile them, so this identifier is duplicitous.",
+    args=("sn",),
+    hint="Duplicity is a finding about the controller, not a problem with your request; more "
+         "evidence cannot unfork a log.",
+)
+
+MISSING_KEL = ErrorCode(
+    "e.state.missing.kel.r",
+    "The evidence doesn't reach that far, so gathering more may answer it.",
+    detail="The evidence I have for {aid} doesn't reach that far, so gathering more may answer "
+           "the question.",
+    args=("aid",),
+    hint="This is the retryable one: fetch from another source, or ask a source to replay further.",
+)
+
+PENDING_ESCROW = ErrorCode(
+    "e.state.pending.escrow.r",
+    "An event arrived before the one it builds on, so I'm waiting for the gap to be filled.",
+    detail="The event at sequence number {sn} builds on one I haven't seen, so I'm holding it "
+           "until the gap is filled.",
+    args=("sn",),
+)
+
+PENDING_AGREEMENT = ErrorCode(
+    "e.state.pending.agreement.r",
+    "Not enough sources agree yet, so I'm not ready to answer.",
+    detail="{count} of the {threshold} sources you asked for agree so far, so I'm not ready to "
+           "answer.",
+    args=("count", "threshold"),
+    hint="Widen the source set, lower the threshold deliberately, or try again once the rest "
+         "catch up.",
+)
+
+# --- the world outside ---
+
+WATCHER_TIMEOUT = ErrorCode(
+    "e.env.watcher-timeout.r",
+    "A source I asked didn't answer in time.",
+    detail="The source {source} didn't answer within {timeout} seconds.",
+    args=("source", "timeout"),
+    hint="A source that stays silent is exactly what a second source is for.",
+)

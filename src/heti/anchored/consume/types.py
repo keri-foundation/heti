@@ -1,0 +1,154 @@
+"""What crosses the anchored-consume boundary: evidence in, one verdict out.
+
+Every type here is a frozen dataclass of plain data — no keripy type escapes (``this.i`` @nh3txp).
+The shapes are the contract, so each field's justification lives beside it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Source:
+    """Who supplied a segment, and on what basis heti believes that (@4ixjgb, @hba6o7).
+
+    ``first_hand`` is true when heti observed the delivery itself — it opened the connection, it
+    asked, it saw what came back — so attribution is heti's own observation and needs no signature
+    to be trustworthy. A relayed segment gets a ``Source`` only when its endorsement verifies.
+    **heti sets this; a caller must not.**
+    """
+
+    aid: str
+    """The supplying AID: the endorser for a relayed segment, the peer heti queried otherwise."""
+
+    first_hand: bool
+    """Whether heti observed this delivery, rather than being told about it."""
+
+    fn: int
+    """keripy's first-seen ordinal, **local to this source**.
+
+    The spec is explicit that different copies of one KEL may assign different ``fn`` to the same
+    event, so this orders nothing across sources and must never be compared between them.
+    """
+
+    observed_at: str
+    """When the source said it saw this, ISO-8601 — self-asserted, and not checked."""
+
+
+@dataclass(frozen=True)
+class Segment:
+    """One source's self-contained CESR replay: individually parseable, genus-pinned (@4ixjgb).
+
+    ``stream`` is key events with the controller's signatures and the witnesses' receipts
+    attached — the object a key state notice only points at (@lg5q7y) — prefixed with the
+    KERI/ACDC genus-version count code, so a consumer rejects a table it does not speak instead of
+    mis-framing the attachments.
+
+    ``source`` is ``None`` when nothing establishes who supplied the segment. Those bytes still
+    verify; the segment simply counts toward no threshold.
+    """
+
+    stream: bytes
+    source: Source | None
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """Materials sufficient to establish key state locally, segmented by who supplied them.
+
+    Segmenting is what makes omission answerable. CESR is self-framing with no delimiters, so the
+    join between two sources' replays inside one concatenated blob is invisible by construction,
+    and "which source failed to supply the rotation at sn 5" could not be asked at all (@4ixjgb).
+    """
+
+    parts: tuple[Segment, ...] = ()
+
+    @property
+    def stream(self) -> bytes:
+        """The segments concatenated, for a caller that only wants to feed a parser."""
+        return b"".join(part.stream for part in self.parts)
+
+
+@dataclass(frozen=True)
+class KeyState:
+    """The key state heti established by replaying evidence.
+
+    Mirrors keripy's ``KeyStateRecord`` rather than a signature-checking minimum: these are the
+    fields a verifier acts on, heti computes every one of them while replaying, and withholding
+    one would force a consumer to re-parse the CESR heti has already walked (@tynop7).
+    """
+
+    aid: str
+    sn: int
+    said: str
+    """Digest of the latest event."""
+
+    keys: tuple[str, ...]
+    threshold: str
+    """Signing threshold (``sith``), possibly fractional, so it is a string."""
+
+    next_keys: tuple[str, ...]
+    """The pre-rotation commitment. Empty means the identifier was **abandoned**."""
+
+    next_threshold: str
+    witnesses: tuple[str, ...]
+    witness_threshold: int
+    traits: tuple[str, ...]
+    """Config traits, e.g. ``EO`` (establishment-only), ``DND`` (do-not-delegate)."""
+
+    delegator: str | None
+    """The delegator's AID, or ``None`` for a root identifier."""
+
+    established_at: str
+    """SAID of the latest establishment event."""
+
+    @property
+    def abandoned(self) -> bool:
+        """Whether the controller rotated to a null pre-rotation commitment.
+
+        "When the Next, ``n`` field value in a Rotation ... is an empty list, then the associated
+        AID MUST be deemed abandoned, and no more key events MUST be allowed in its KEL" (KERI
+        spec). That is derived entirely from the KEL heti just replayed, so it is as evidentiary
+        as the signature check — heti reports it and does not act on it (@tynop7, @3pszqp).
+        """
+        return not self.next_keys
+
+
+@dataclass(frozen=True)
+class Agreement:
+    """How the sources compared. ``silent`` is the omission tell (@oiuds2).
+
+    ``threshold`` governs confidence about duplicity and omission. It is **not** a vote on which
+    key state is current: the verdict's state is the highest-sn state cryptographically valid on
+    its own evidence, so one source carrying a valid rotation is never outvoted by laggards
+    (@3j4skx). A KEL is not a ballot.
+
+    A count is also not an assurance level. Three endpoints from one vendor are three sources and
+    one observation, and heti cannot see whether sources are independent — that assumption is the
+    caller's to make and is named here so it is not made silently.
+    """
+
+    threshold: int
+    agreed: tuple[str, ...]
+    lagging: tuple[str, ...]
+    duplicitous: tuple[str, ...]
+    silent: tuple[str, ...]
+    """Asked, and did not answer."""
+
+
+@dataclass(frozen=True)
+class AnchoredVerdict:
+    """The one anchored-consume result (@nh3txp): what heti verified, and what from.
+
+    ``key_state`` is the state the signature was valid under. It says the signature verifies under
+    the keys authoritative at that point — never that the artifact *dates from* there, which is a
+    property only a seal can establish (@vky5rj).
+    """
+
+    aid: str
+    key_state: KeyState
+    evidence: Evidence
+    agreement: Agreement
+    covered: tuple[str, ...] = field(default=())
+    """Request components the signature covers; empty when no context bound any."""
