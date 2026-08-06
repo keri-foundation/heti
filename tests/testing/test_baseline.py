@@ -148,3 +148,29 @@ def test_building_the_same_recipe_from_many_threads_is_safe(kel):
         thread.join()
 
     assert len(set(built)) == 1, "one recipe, one set of bytes, however many threads asked"
+
+
+# --- delegation, which v1 refuses rather than half-verifies (@axzxac) ---
+
+def test_a_delegated_identifier_names_its_delegator_in_its_key_state():
+    delegated = Baseline.inception(witnesses=1, tally=1).delegate()
+    state = _replay(delegated.stream())[delegated.aid]
+    assert state.di == delegated.delegator_aid
+
+
+def test_a_delegatee_alone_establishes_nothing_at_all():
+    """keripy fails closed: a delegated inception is escrowed until its approving seal turns up.
+
+    So refusing delegated AIDs is a legibility fix, not a soundness one — without it a caller
+    receives a permanently retryable error for a question heti will never be able to answer.
+    """
+    delegated = Baseline.inception(witnesses=1, tally=1).delegate()
+    assert delegated.aid not in _replay(delegated.unapproved().stream())
+
+
+def test_delegated_material_completes_the_same_contract():
+    delegated = Baseline.inception(witnesses=2, tally=1).delegate()
+    assert delegated.witnesses == Baseline.inception(witnesses=2, tally=1).witnesses
+    unapproved = delegated.unapproved()
+    assert unapproved.aid == delegated.aid
+    assert unapproved.witnesses == (), "the delegatee designates none of its own"

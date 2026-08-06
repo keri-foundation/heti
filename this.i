@@ -366,6 +366,17 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     can verify none of it, so it would be precisely the unverified input colouring a
                     verified output that @nh3txp forbids. THAT is the falsifier: if independence ever
                     becomes evidence heti can verify rather than a fact it must assume, this changes.
+                    WHAT IT DEFAULTS TO, settled on contact with the code: no sources required. The pure
+                    path exists for a caller replaying bytes it already holds — the third party
+                    re-verifying from public bytes that @wklziv keeps these functions public for — and
+                    that caller has no watcher set and no provenance to offer at all, so requiring an
+                    attributable source by default would make the open-loop case (imbu@kp5l4o)
+                    impossible to serve. The default declines to make a claim about source agreement
+                    rather than weakening verification, which still happens in full; Agreement still
+                    reports what it saw. Rejected defaulting to one, which reads stricter and is not:
+                    it refuses the very caller the split was built for while defending nothing, since
+                    one source is no defence against omission anyway. A session with a watcher set is
+                    where a meaningful default lives (@wklziv).
                     Tradeoff: heti publishes a number whose security meaning depends on something heti
                     cannot see, and can only say so in prose.
 

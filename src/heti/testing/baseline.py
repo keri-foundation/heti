@@ -17,7 +17,7 @@ import threading
 from dataclasses import dataclass, replace
 
 from keri.app import habbing
-from keri.core import Kevery, Parser, Salter, messagize, receipt
+from keri.core import Kevery, Parser, Salter, SealEvent, messagize, receipt
 from keri.core.counting import Counter
 from keri.kering import Version
 
@@ -121,6 +121,15 @@ class Baseline(Material):
         """Append a rotation event, moving to the pre-rotated keys."""
         return replace(self, steps=self.steps + ("rot",))
 
+    def delegate(self) -> Delegated:
+        """A recipe for a *new* identifier delegated by this one.
+
+        The delegator's own KEL travels with it, because keripy cannot establish a delegated key
+        state without the delegating seal — which is why v1 refuses delegated AIDs outright rather
+        than half-verifying them (@axzxac).
+        """
+        return Delegated(delegator=self)
+
     def abandon(self) -> Baseline:
         """Append a rotation to a **null** pre-rotation commitment.
 
@@ -221,3 +230,86 @@ class Mutated(Material):
         for op in self.ops:
             stream = op.apply(stream)
         return stream
+
+
+@dataclass(frozen=True)
+class Delegated(Material):
+    """An identifier delegated by another, with the delegator's KEL alongside.
+
+    Both halves are needed: keripy escrows a delegated inception until it finds the delegator's
+    approving seal, so a delegatee's KEL on its own establishes nothing at all. That failing closed
+    is what makes v1's explicit refusal a legibility fix rather than a soundness one (@axzxac).
+    """
+
+    delegator: Baseline
+
+    @property
+    def aid(self) -> str:
+        return self._built[0]
+
+    @property
+    def delegator_aid(self) -> str:
+        return self._built[1]
+
+    @property
+    def witnesses(self) -> tuple[str, ...]:
+        return self.delegator.witnesses
+
+    def stream(self) -> bytes:
+        """Both KELs, delegator first, so the approving seal is seen before what it approves."""
+        return self._built[2]
+
+    def unapproved(self) -> Material:
+        """The delegatee's KEL alone, with no delegator to approve it."""
+        return _Unapproved(parent=self)
+
+    @property
+    def _built(self) -> tuple[str, str, bytes, bytes]:
+        key = ("delegated", self.delegator.steps, self.delegator.witness_count,
+               self.delegator.tally, self.delegator.salt)
+        if key not in _CACHE:
+            with _CACHE_LOCK:
+                _CACHE[key] = self._materialize()
+        return _CACHE[key]
+
+    def _materialize(self) -> tuple[str, str, bytes, bytes]:
+        salter = Salter(raw=self.delegator.salt)
+        witness_signers = salter.signers(
+            count=self.delegator.witness_count, path="wit", transferable=False, temp=True,
+        )
+        wits = [signer.verfer.qb64 for signer in witness_signers]
+
+        with habbing.openHby(name="heti-delegated", base="heti", salt=salter.qb64) as hby:
+            top = hby.makeHab(
+                name="delegator", **({"wits": wits, "toad": self.delegator.tally} if wits else {}),
+            )
+            kevery = Kevery(db=top.db, lax=False, local=False)
+            self.delegator._receipt(top, kevery, witness_signers, 0)
+
+            sub = hby.makeHab(name="delegate", delpre=top.pre)
+            seal = SealEvent(i=sub.pre, s=sub.kever.serder.ked["s"], d=sub.kever.serder.said)
+            top.interact(data=[seal._asdict()])
+            self.delegator._receipt(top, kevery, witness_signers, 1)
+
+            genus = bytes(Counter.makeGVC(version=Version))
+            approving = b"".join(bytes(msg) for msg in hby.db.clonePreIter(pre=top.pre))
+            delegated = b"".join(bytes(msg) for msg in hby.db.clonePreIter(pre=sub.pre))
+            return sub.pre, top.pre, genus + approving + delegated, genus + delegated
+
+
+@dataclass(frozen=True)
+class _Unapproved(Material):
+    """A delegatee's KEL with the delegator's withheld — establishes nothing, by design."""
+
+    parent: Delegated
+
+    @property
+    def aid(self) -> str:
+        return self.parent.aid
+
+    @property
+    def witnesses(self) -> tuple[str, ...]:
+        return ()
+
+    def stream(self) -> bytes:
+        return self.parent._built[3]
