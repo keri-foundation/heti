@@ -751,6 +751,50 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             it at first, mirroring imbu's InProcessAgent to RemoteAgent seam so the remote impl is a later
             constructor swap, not a rewrite. Tradeoff: no cross-party key-state amortization in v1.
 
+        v1 fetches key state from a witness's unauthenticated HTTP endpoint = decision:
+          id: pskhoz
+          why: >
+            The watcher port needed an implementation, and the obvious route — keripy's own
+            querying layer — turns out to be keystore-bound: Hab.query() creates, SIGNS and returns
+            a qry message, and QueryDoer takes (hby, hab), so fetching that way would have given the
+            keystore-free consume half (@r5w4np) a keystore. That looked like a collision needing
+            @r5w4np relaxed. It is not, because the two paths are siblings rather than layers.
+            keripy's witness HTTP server exposes GET /query?typ=kel&pre=<AID> on a bare falcon app
+            with NO middleware and NO authenticator (src/keri/app/indirecting.py:1191), returning
+            clonePreIter bytes as application/cesr. Nothing on that path inspects the requester.
+            The signed qry is a different thing wearing a similar name: a KERI EVENT, routed through
+            the mailbox and reply machinery where BADA needs an authenticated author to decide
+            whether a reply supersedes an earlier one. Its signature is protocol routing, not access
+            control. And gating reads would protect nothing anyway — a KEL is self-authenticating
+            public data, carrying the controller's signatures and the witnesses' receipts, so
+            whoever receives it can verify it and there is no secret in it to withhold. That is the
+            design, not an oversight in it.
+            Chose the HTTP endpoint over three alternatives. Rejected giving the watcher a throwaway
+            non-transferable AID to sign queries with, which works and needs no keystore but buys a
+            reinterpretation of @r5w4np in exchange for nothing the endpoint does not already give.
+            Rejected driving keripy's querying layer with a real Hab, which forfeits the posture
+            outright. Rejected waiting for a remote watcher service (@w3r5nk), which is phase 2 and
+            would leave v1 unable to fetch at all.
+            Three consequences, one of them large. @r5w4np holds as LITERALLY WRITTEN rather than as
+            reinterpreted — no keystore, no AID, no party code. The bytes are already exactly right,
+            since clonePreIter is the same call heti.testing builds its fixtures from and the shape
+            Evidence wants, receipts attached. And THE HIO BRIDGE IS NOT NEEDED FOR v1: plain HTTP is
+            asyncio natively, so @2hsp3m's "the bridge is needed only for the fetching convenience
+            path" is superseded — even that path does not need it. @y3f6nk's rule stands untouched
+            and its structural test still guards the boundary; there is simply nothing behind the
+            facade to bridge yet, which makes the two-way door cheaper to keep open, not harder.
+            NAMING, which the shape forced: one watcher answers with one segment, so the
+            source-to-bytes binding survives (@4ixjgb). A component that queried several witnesses
+            and merged them would destroy exactly that. So the implementation is a WitnessWatcher,
+            a client for ONE witness, and the in-process posture is a SET of them that gather pools
+            — which is @oiuds2's point stated in code: a watcher is a posture toward evidence, not
+            necessarily a component in a deployment. That retires "InProcessWatcher" as a name.
+            Tradeoff: this route is keripy's witness server, and another implementation may not
+            expose it, so heti depends on a convention rather than on a specification. That is what
+            the port is for — the endpoint is one transport behind it, and a deployment whose
+            witnesses speak something else supplies a different Watcher. heti also gains an HTTP
+            client dependency it did not have.
+
         Deference is bounded by the boundary a verdict crosses, not by verdict-vs-evidence = decision:
           id: oiuds2
           why: >
