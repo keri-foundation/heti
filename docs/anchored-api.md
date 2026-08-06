@@ -75,8 +75,9 @@ test from `@y3f6nk`.
 ```python
 @dataclass(frozen=True)
 class Source:
-    """Who endorsed a segment, recovered from the segment's own endorsement signature."""
-    aid: str                     # the endorser AID, verified against the attached signature
+    """Who supplied a segment, and on what basis heti believes that (`@4ixjgb`, `@hba6o7`)."""
+    aid: str                     # the supplying AID
+    first_hand: bool             # True when heti observed the delivery; heti sets this, callers must not
     fn: int                      # first-seen ordinal, LOCAL to this source — never compared across sources
     observed_at: str             # ISO-8601, as reported — self-asserted, not checked
 
@@ -87,8 +88,8 @@ class Segment:
     `stream` is CESR — key events with the controller's signatures and the witnesses' receipts
     attached, the object a KSN only points at (`@lg5q7y`) — prefixed with the KERI/ACDC
     genus-version count code so a consumer rejects a table it does not speak instead of
-    mis-framing it. `source` is `None` when the segment carried no endorsement: those bytes still
-    verify, but the segment counts toward no threshold (`@4ixjgb`).
+    mis-framing it. `source` is `None` when nothing establishes who supplied the segment: those
+    bytes still verify, but the segment counts toward no threshold (`@4ixjgb`).
     """
     stream: bytes
     source: Source | None
@@ -109,10 +110,22 @@ Segmenting keeps that property *per source* and makes omission a set difference 
 a question nothing can answer: CESR is self-framing with no delimiters, so the join between two
 sources' replays inside one blob is invisible by construction.
 
-The endorsement is KERI's own: a non-controller, non-witness signature attached to a key event, whose
-attachment must carry the endorser's AID, and whose motivating case in the spec is a watcher replaying
-events (`spec-body.md:1275`). It is what makes a source *count* — an unsigned assertion of provenance
-would put an unverified value inside `Agreement`, which is a verdict field.
+A segment counts when its provenance is **first-hand or endorsed** (`@hba6o7`). First-hand means heti
+observed the delivery itself — it opened the connection, it asked, it saw what came back — so
+attribution is its own observation and a signature would be heti attesting to itself. Everything else
+is **relayed**, and a relayed segment must carry an endorsement: KERI's own form, a non-controller,
+non-witness signature attached to a key event whose attachment carries the endorser's AID, and whose
+motivating case in the spec is a watcher replaying events (`spec-body.md:1275`). Without one, an
+unsigned assertion of provenance would put an unverified value inside `Agreement`, which is a verdict
+field.
+
+Witness receipts do not substitute in the first-hand case. A receipt attests the *event*, not the
+delivery, and anyone can replay a receipted event — counting receipts as sources would count a relayer
+as a source in its own right.
+
+So `InProcessWatcher`'s segments are first-hand and `RemoteWatcher`'s are relayed. `first_hand` does
+not survive serialization: evidence carried to another process arrives relayed, which is correct and
+will still surprise someone.
 
 `fn` stays inside a segment as what it is, a local acceptance ordinal. The spec is explicit that
 different copies of one KEL may assign different `fn` to the same event, so it orders nothing across

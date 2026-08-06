@@ -19,7 +19,8 @@ behaviour: a watcher (async I/O) and the clock (cache expiry).
 
 ### 2.1 Evidence fixtures — the whole investment
 
-A builder that produces `Evidence` (CESR stream plus provenance) exhibiting a named pathology.
+A builder that produces `Evidence` (one endorsed, genus-pinned CESR segment per source) exhibiting a
+named pathology.
 
 **Build valid material with keripy, then mutate it.** Never hand-roll adversarial KELs. The risk that
 justifies this rule: a homegrown builder is a *second implementation of KERI event construction*, and if
@@ -90,9 +91,10 @@ without the kit publishes it early.
 | E13 | `as_of` given a wall-clock `datetime` | `e.feature.unsupported.time-addressing.f` |
 | E13b | `as_of` given a `str` that is not a qb64 SAID but parses as a datetime | `e.feature.unsupported.time-addressing.f`, **not** `e.state.missing.kel.r` |
 | E14 | Empty evidence | `e.input.missing.evidence.f` |
-| E15 | A segment carries no endorsement | the bytes verify; the segment counts toward no threshold |
+| E15 | A **relayed** segment carries no endorsement | the bytes verify; the segment counts toward no threshold |
+| E15b | A **first-hand** segment carries no endorsement | it counts: heti observed the delivery, so nothing is being asserted to it (`@hba6o7`) |
 | E16 | A segment's endorsement signature does not verify | `e.proof.endorsement-sig.f` |
-| E17 | **Forged quorum**: three segments, one branch, endorsements all from one AID (or absent) | one source, not three — a `threshold=3` call refuses |
+| E17 | **Forged quorum**: three relayed segments, one branch, endorsements all from one AID (or absent) | one source, not three — a `threshold=3` call refuses |
 | E18 | A segment carries no genus code, or one this build does not speak | `e.feature.unsupported.genus.f` — never a silent mis-frame |
 | E19 | The AID is delegated (`di` present) | `e.feature.unsupported.deleg-aid.f` |
 | E20 | The AID was abandoned — a rotation to an empty next-key list | a verdict, with `key_state.abandoned` true and no error raised |
