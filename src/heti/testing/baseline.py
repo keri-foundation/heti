@@ -21,6 +21,7 @@ from keri.core.counting import Counter
 from keri.kering import Version
 
 from heti.anchored.consume import Evidence, Segment, Source
+from heti.testing.mutations import BuildOp
 
 DEFAULT_SALT = b"heti-baseline!!!"
 """A fixed 16-byte salt, so a recipe names the same identifier every time it is built."""
@@ -28,8 +29,59 @@ DEFAULT_SALT = b"heti-baseline!!!"
 _CACHE: dict[tuple, tuple[str, tuple[str, ...], bytes]] = {}
 
 
+class Material:
+    """Anything a fixture can hand to a verifier: a baseline, or a deviation from one.
+
+    Subclasses supply :meth:`stream`, :attr:`aid` and :attr:`witnesses`; everything a test reaches
+    for — a segment, evidence, a further mutation — is expressed in terms of those.
+    """
+
+    def stream(self) -> bytes:
+        raise NotImplementedError
+
+    @property
+    def aid(self) -> str:
+        raise NotImplementedError
+
+    @property
+    def witnesses(self) -> tuple[str, ...]:
+        raise NotImplementedError
+
+    def segment(self, *, source_aid: str | None = "BWitness", first_hand: bool = True,
+                fn: int = 0, observed_at: str = "") -> Segment:
+        """Wrap the replay as one source's segment.
+
+        ``source_aid=None`` makes it unattributed: the bytes still verify, but nothing establishes
+        who supplied them, so it counts toward no threshold (@4ixjgb, @hba6o7).
+        """
+        source = None if source_aid is None else Source(
+            aid=source_aid, first_hand=first_hand, fn=fn, observed_at=observed_at,
+        )
+        return Segment(stream=self.stream(), source=source)
+
+    def evidence(self, *, sources: tuple[str | None, ...] = ("BWitness",),
+                 first_hand: bool = True) -> Evidence:
+        """The same replay as it would arrive from each of ``sources``."""
+        return Evidence(parts=tuple(
+            self.segment(source_aid=aid, first_hand=first_hand) for aid in sources
+        ))
+
+    def mutate(self, *ops) -> Material:
+        """Apply named deviations, leaving this material untouched.
+
+        Build operators are folded into the recipe and the material is rebuilt; stream operators
+        are applied to the finished replay, in the order given.
+        """
+        base = self
+        for op in ops:
+            if isinstance(op, BuildOp):
+                base = op.apply(base)
+        stream_ops = tuple(op for op in ops if not isinstance(op, BuildOp))
+        return Mutated(base=base, ops=stream_ops) if stream_ops else base
+
+
 @dataclass(frozen=True)
-class Baseline:
+class Baseline(Material):
     """A recipe for a valid, witnessed key event log.
 
     Build one with :meth:`inception` and extend it with :meth:`interact`, :meth:`rotate` or
@@ -41,6 +93,8 @@ class Baseline:
     witness_count: int = 0
     tally: int | None = None
     salt: bytes = DEFAULT_SALT
+    skip_receipts: frozenset[int] = frozenset()
+    """Steps, by index, whose witnesses withhold their receipts."""
 
     # --- building the recipe ---
 
@@ -92,30 +146,11 @@ class Baseline:
         """
         return self._built[2]
 
-    def segment(self, *, source_aid: str | None = "BWitness", first_hand: bool = True,
-                fn: int = 0, observed_at: str = "") -> Segment:
-        """Wrap the replay as one source's segment.
-
-        ``source_aid=None`` makes it unattributed: the bytes still verify, but nothing establishes
-        who supplied them, so it counts toward no threshold (@4ixjgb, @hba6o7).
-        """
-        source = None if source_aid is None else Source(
-            aid=source_aid, first_hand=first_hand, fn=fn, observed_at=observed_at,
-        )
-        return Segment(stream=self.stream(), source=source)
-
-    def evidence(self, *, sources: tuple[str | None, ...] = ("BWitness",),
-                 first_hand: bool = True) -> Evidence:
-        """The same replay as it would arrive from each of ``sources``."""
-        return Evidence(parts=tuple(
-            self.segment(source_aid=aid, first_hand=first_hand) for aid in sources
-        ))
-
     # --- materialization ---
 
     @property
     def _built(self) -> tuple[str, tuple[str, ...], bytes]:
-        key = (self.steps, self.witness_count, self.tally, self.salt)
+        key = (self.steps, self.witness_count, self.tally, self.salt, self.skip_receipts)
         if key not in _CACHE:
             _CACHE[key] = self._materialize()
         return _CACHE[key]
@@ -130,24 +165,23 @@ class Baseline:
         with habbing.openHby(name="heti-baseline", base="heti", salt=salter.qb64) as hby:
             hab = hby.makeHab(name="controller", **({"wits": wits, "toad": self.tally} if wits else {}))
             kevery = Kevery(db=hab.db, lax=False, local=False)
-            self._receipt(hab, kevery, witness_signers)
+            self._receipt(hab, kevery, witness_signers, 0)
 
-            for step in self.steps[1:]:
+            for index, step in enumerate(self.steps[1:], start=1):
                 if step == "ixn":
                     hab.interact()
                 elif step == "rot":
                     hab.rotate()
                 else:  # "abn" — rotate to a null pre-rotation commitment
                     hab.rotate(ncount=0, nsith="0")
-                self._receipt(hab, kevery, witness_signers)
+                self._receipt(hab, kevery, witness_signers, index)
 
             replay = b"".join(bytes(msg) for msg in hab.db.clonePreIter(pre=hab.pre))
             return hab.pre, tuple(wits), bytes(Counter.makeGVC(version=Version)) + replay
 
-    @staticmethod
-    def _receipt(hab, kevery, witness_signers) -> None:
+    def _receipt(self, hab, kevery, witness_signers, index) -> None:
         """Have every designated witness receipt the newest event, keripy's own way."""
-        if not witness_signers:
+        if not witness_signers or index in self.skip_receipts:
             return
         serder = hab.kever.serder
         wigers = [
@@ -159,3 +193,25 @@ class Baseline:
             serder=receipt(pre=serder.pre, sn=serder.sn, said=serder.said), wigers=wigers,
         )
         Parser().parse(ims=bytearray(message), kvy=kevery, local=True)
+
+
+@dataclass(frozen=True)
+class Mutated(Material):
+    """Material that has been deviated from at the wire level."""
+
+    base: Material
+    ops: tuple
+
+    @property
+    def aid(self) -> str:
+        return self.base.aid
+
+    @property
+    def witnesses(self) -> tuple[str, ...]:
+        return self.base.witnesses
+
+    def stream(self) -> bytes:
+        stream = self.base.stream()
+        for op in self.ops:
+            stream = op.apply(stream)
+        return stream

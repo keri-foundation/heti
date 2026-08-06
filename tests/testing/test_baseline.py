@@ -13,6 +13,7 @@ import pytest
 from keri.core import Kevery, Parser
 
 from heti.testing import Baseline
+from heti.testing.baseline import Material
 
 
 @pytest.fixture(scope="module")
@@ -116,3 +117,16 @@ def test_abandoning_rotates_to_a_null_pre_rotation_commitment():
     kel = Baseline.inception(witnesses=1, tally=1).abandon()
     state = _replay(kel.stream())[kel.aid]
     assert state.n == [], "an empty next-key list is how a controller says 'no more events'"
+
+
+# --- the shared contract ---
+
+def test_material_names_the_three_things_a_fixture_must_supply():
+    """Everything else — a segment, evidence, a mutation — is expressed in terms of these."""
+    incomplete = type("Incomplete", (Material,), {})()
+    with pytest.raises(NotImplementedError):
+        incomplete.stream()
+    with pytest.raises(NotImplementedError):
+        incomplete.aid
+    with pytest.raises(NotImplementedError):
+        incomplete.witnesses
