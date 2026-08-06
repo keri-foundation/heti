@@ -127,8 +127,11 @@ becomes a trusted oracle" — is superseded (`@oiuds2`). What replaces it:
    and heti cannot see it, so `Agreement` reports a count that must never be read as an assurance
    level.
 
-**v1: the in-process posture, behind the interface** (`@w3r5nk`) — which is keripy's own multi-witness
-key-state behavior, driven and perhaps hardened, not new heti code. `bakobo/watcher` is a **sibling**
+**v1: the in-process posture, behind the interface** (`@w3r5nk`) — realized as a `WitnessWatcher`
+per witness, fetching over keripy's unauthenticated `GET /query?typ=kel&pre=` route (`@pskhoz`).
+The posture is the *set*, not a component: pooling is what takes it. Keeping the fetch outside
+keripy's signed-`qry` layer is what lets the consume half stay keystore-free as literally written,
+and it means **v1 needs no hio bridge at all**. `bakobo/watcher` is a **sibling**
 keripy consumer optimized for bulk standing verification, not a heti embedder (`watcher@vdw662`), so
 the remote implementation of this interface is that service.
 

@@ -279,13 +279,15 @@ class Watcher(Protocol):
     """
     async def key_state(self, *, aid: str) -> Segment: ...
 
-class InProcessWatcher:
-    """keripy's own posture: query the witnesses, compare with `diffState`.
+class WitnessWatcher:
+    """A client for ONE witness's key-state endpoint (`@pskhoz`).
 
-    Wraps `keri.app.watching` but re-scoped off its `Hab` — `Adjudicator` reads watcher
-    registrations keyed by the caller's own AID, which the keystore-free posture cannot supply.
+    `GET /query?typ=kel&pre=<AID>` on keripy's witness server, which has no authenticator and
+    returns `clonePreIter` bytes — so no keystore, no AID of heti's own, and no hio. One witness
+    per watcher, because a component that queried several and merged them would destroy the
+    source-to-bytes binding; the in-process *posture* is a set of these that `gather` pools.
     """
-    def __init__(self, *, witnesses: tuple[str, ...], db=None) -> None: ...
+    def __init__(self, *, aid: str, url: str, timeout: float = 10.0, client=None) -> None: ...
 
 class RemoteWatcher:
     """Client for the `bakobo/watcher` service. Phase 2 (`@w3r5nk`)."""

@@ -8,6 +8,7 @@ license = { text = "Apache-2.0" }
 authors = [{ name = "Bakobo" }]
 dependencies = [
     "keri @ git+https://github.com/bakobo/keripy@6d55f8e226efa2cf3f78ed4c67275bcc77a188d7",
+    "httpx>=0.27",
 ]
 
 [dependency-groups]
