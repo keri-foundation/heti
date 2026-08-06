@@ -592,11 +592,10 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     Supersedes @2hsp3m's "on a trusted edge, a shortcut" clause and the sampled-replay
                     knob that followed from it; everything else in that node stands. Two facts kill the
                     shortcut. First, the protocol barely offers it: a key state notice carries no event
-                    and no inner envelope — KeyStateRecord is digests and derived values (keripy
-                    src/keri/recording.py:73), and its own docstring omits the anchor field because a
-                    notice's "main purpose ... is to trigger the download of the latest events." A KSN is
-                    a doorbell, not a delivery, which is why keripy's own cross-check has to reach into
-                    db.evts rather than into the notice. What a watcher can hand over that IS evidence is
+                    and no controller signature over one, and its own docstring omits the anchor field
+                    because a notice's "main purpose ... is to trigger the download of the latest
+                    events." A KSN is a doorbell, not a delivery, so nothing in it can be verified end to
+                    end. What a watcher can hand over that IS evidence is
                     the event stream carrying the controller's signatures and the witnesses' receipts —
                     the object @oiuds2's replay actually needs. Second, taking materials and declining to
                     replay them saves almost nothing: the expensive part of KERI verification is the
@@ -618,7 +617,20 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     coverage-dependent detection the corpus warns about applies only to OMISSION, which
                     pooling defends and replay never could. The watcher port is therefore a MATERIALS
                     SOURCE with a threshold, never an answer source, and @oiuds2's gradient stays true of
-                    watchers in general while heti simply never exercises its far end. Tradeoff: heti pays
+                    watchers in general while heti simply never exercises its far end.
+                    CORRECTED 2026-08-06 (reviews/2026-08-06-anchored-contract, SPC-F7): this node first
+                    said a KeyStateRecord is "digests and derived values" and that keripy's cross-check
+                    reaches into db.evts rather than into the notice. Both are wrong. A KeyStateRecord
+                    carries k, kt, n, nt, b, bt, c and di (keripy src/keri/recording.py:77, :113-131),
+                    and Adjudicator.adjudicate takes the WATCHER side from the notice store while only
+                    the local side is replayed state, comparing i, s and d alone
+                    (src/keri/app/watching.py:101, :108-109, :183-230). The conclusion survives on the
+                    other fact — a notice carries no event and no controller signature over one — but the
+                    correction cuts against this node's cost argument and is recorded rather than
+                    buried: keripy amortizes cross-source divergence detection over small notices where
+                    heti demands a full stream from every source in the set. A signed KSN used as a
+                    TRIPWIRE that triggers a full fetch defers no judgment, so it stays compatible with
+                    this decision and belongs to the watcher port's design, not to this node. Tradeoff: heti pays
                     local replay on every anchored consume, and cannot offer a "just tell me" call even to
                     an operator who would rationally accept one inside a single pod.
 
