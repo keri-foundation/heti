@@ -1,0 +1,161 @@
+"""Valid KERI material, built by keripy, ready to be deviated from.
+
+The rule (``this.i`` @4zqk7d): heti never hand-rolls KERI events. A homegrown builder would be a
+second implementation of event construction, and any bug it shared with heti's verifier would hide
+in both — the tests would pass and the code would be broken. So a baseline is keripy's own
+``Habery``/``eventing`` output, replayed exactly as ``clonePreIter`` emits it, and every
+adversarial fixture is a *named deviation* from that.
+
+A :class:`Baseline` is a **recipe**, not an open database: the steps are recorded and the material
+is built on demand inside a temporary keystore that is torn down before the bytes are returned.
+That keeps a fixture immutable, chainable, and free of anything to close.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+from keri.app import habbing
+from keri.core import Kevery, Parser, Salter, messagize, receipt
+from keri.core.counting import Counter
+from keri.kering import Version
+
+from heti.anchored.consume import Evidence, Segment, Source
+
+DEFAULT_SALT = b"heti-baseline!!!"
+"""A fixed 16-byte salt, so a recipe names the same identifier every time it is built."""
+
+_CACHE: dict[tuple, tuple[str, tuple[str, ...], bytes]] = {}
+
+
+@dataclass(frozen=True)
+class Baseline:
+    """A recipe for a valid, witnessed key event log.
+
+    Build one with :meth:`inception` and extend it with :meth:`interact`, :meth:`rotate` or
+    :meth:`abandon`. Each returns a *new* recipe, so a chain never mutates its own prefix and a
+    fixture handed to two tests cannot be changed by either.
+    """
+
+    steps: tuple[str, ...]
+    witness_count: int = 0
+    tally: int | None = None
+    salt: bytes = DEFAULT_SALT
+
+    # --- building the recipe ---
+
+    @classmethod
+    def inception(cls, *, witnesses: int = 0, tally: int | None = None,
+                  salt: bytes = DEFAULT_SALT) -> Baseline:
+        """Start a log with an inception event designating ``witnesses`` witnesses.
+
+        ``tally`` is the witness threshold (``toad``) the controller declares, defaulting to
+        keripy's own choice for the set size.
+        """
+        return cls(steps=("icp",), witness_count=witnesses, tally=tally, salt=salt)
+
+    def interact(self) -> Baseline:
+        """Append an interaction event — a non-establishment event that advances the log."""
+        return replace(self, steps=self.steps + ("ixn",))
+
+    def rotate(self) -> Baseline:
+        """Append a rotation event, moving to the pre-rotated keys."""
+        return replace(self, steps=self.steps + ("rot",))
+
+    def abandon(self) -> Baseline:
+        """Append a rotation to a **null** pre-rotation commitment.
+
+        That is how a controller says "no more events": the spec makes an empty next-key list mean
+        the identifier MUST be deemed abandoned, which is a fact a verifier acts on (@tynop7).
+        """
+        return replace(self, steps=self.steps + ("abn",))
+
+    # --- what was built ---
+
+    @property
+    def aid(self) -> str:
+        """The controller's transferable AID."""
+        return self._built[0]
+
+    @property
+    def witnesses(self) -> tuple[str, ...]:
+        """The designated witnesses' AIDs, in the order the events name them."""
+        return self._built[1]
+
+    def stream(self) -> bytes:
+        """The replay: key events with controller signatures and witness receipts attached.
+
+        Prefixed with the KERI/ACDC genus-version count code. keripy's own replay is *not*
+        genus-pinned, and the v1/v2 count-code tables reassign the same code points, so an unpinned
+        stream can be silently mis-framed by a parser defaulting to the other table instead of
+        cleanly rejected (@4ixjgb).
+        """
+        return self._built[2]
+
+    def segment(self, *, source_aid: str | None = "BWitness", first_hand: bool = True,
+                fn: int = 0, observed_at: str = "") -> Segment:
+        """Wrap the replay as one source's segment.
+
+        ``source_aid=None`` makes it unattributed: the bytes still verify, but nothing establishes
+        who supplied them, so it counts toward no threshold (@4ixjgb, @hba6o7).
+        """
+        source = None if source_aid is None else Source(
+            aid=source_aid, first_hand=first_hand, fn=fn, observed_at=observed_at,
+        )
+        return Segment(stream=self.stream(), source=source)
+
+    def evidence(self, *, sources: tuple[str | None, ...] = ("BWitness",),
+                 first_hand: bool = True) -> Evidence:
+        """The same replay as it would arrive from each of ``sources``."""
+        return Evidence(parts=tuple(
+            self.segment(source_aid=aid, first_hand=first_hand) for aid in sources
+        ))
+
+    # --- materialization ---
+
+    @property
+    def _built(self) -> tuple[str, tuple[str, ...], bytes]:
+        key = (self.steps, self.witness_count, self.tally, self.salt)
+        if key not in _CACHE:
+            _CACHE[key] = self._materialize()
+        return _CACHE[key]
+
+    def _materialize(self) -> tuple[str, tuple[str, ...], bytes]:
+        salter = Salter(raw=self.salt)
+        witness_signers = salter.signers(
+            count=self.witness_count, path="wit", transferable=False, temp=True,
+        )
+        wits = [signer.verfer.qb64 for signer in witness_signers]
+
+        with habbing.openHby(name="heti-baseline", base="heti", salt=salter.qb64) as hby:
+            hab = hby.makeHab(name="controller", **({"wits": wits, "toad": self.tally} if wits else {}))
+            kevery = Kevery(db=hab.db, lax=False, local=False)
+            self._receipt(hab, kevery, witness_signers)
+
+            for step in self.steps[1:]:
+                if step == "ixn":
+                    hab.interact()
+                elif step == "rot":
+                    hab.rotate()
+                else:  # "abn" — rotate to a null pre-rotation commitment
+                    hab.rotate(ncount=0, nsith="0")
+                self._receipt(hab, kevery, witness_signers)
+
+            replay = b"".join(bytes(msg) for msg in hab.db.clonePreIter(pre=hab.pre))
+            return hab.pre, tuple(wits), bytes(Counter.makeGVC(version=Version)) + replay
+
+    @staticmethod
+    def _receipt(hab, kevery, witness_signers) -> None:
+        """Have every designated witness receipt the newest event, keripy's own way."""
+        if not witness_signers:
+            return
+        serder = hab.kever.serder
+        wigers = [
+            signer.sign(serder.raw, index=hab.kever.wits.index(signer.verfer.qb64))
+            for signer in witness_signers
+            if signer.verfer.qb64 in hab.kever.wits
+        ]
+        message = messagize(
+            serder=receipt(pre=serder.pre, sn=serder.sn, said=serder.said), wigers=wigers,
+        )
+        Parser().parse(ims=bytearray(message), kvy=kevery, local=True)
