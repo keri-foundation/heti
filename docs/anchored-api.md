@@ -1,8 +1,10 @@
 # API surfaces — the ephemeral bundle as it stands, and the anchored one proposed
 
-*Working document, uncommitted, for the speculative interview (`dev/methodology.md` §5 step 1). Names
-here are **proposals**; the decisions they rest on are in `this.i` (`@lg5q7y`, `@oiuds2`, `@y3f6nk`,
-`@r5w4np`, `@j5r4mt`).*
+*Derived from `this.i`, which wins wherever the two disagree. Revised 2026-08-06 against the
+adversarial panel in [`reviews/2026-08-06-anchored-contract/`](../reviews/2026-08-06-anchored-contract/):
+the anchored decisions now are `@nh3txp` as amended by `@4ixjgb` (evidence), `@3j4skx` (agreement),
+`@vky5rj` (temporal addressing), `@tynop7` (verdict contents), `@axzxac` (delegated AIDs) and
+`@wrhnq3` (wire errors), over `@lg5q7y`, `@oiuds2`, `@y3f6nk`, `@r5w4np` and `@j5r4mt`.*
 
 ## 1. What ships today (`heti.ephemeral`)
 
@@ -73,46 +75,81 @@ test from `@y3f6nk`.
 ```python
 @dataclass(frozen=True)
 class Source:
-    """Which source supplied an item, and how current that source claimed to be."""
-    aid: str                     # the watcher or witness it came from
-    fn: int                      # keripy's first-seen ordinal
+    """Who endorsed a segment, recovered from the segment's own endorsement signature."""
+    aid: str                     # the endorser AID, verified against the attached signature
+    fn: int                      # first-seen ordinal, LOCAL to this source — never compared across sources
     observed_at: str             # ISO-8601, as reported — self-asserted, not checked
 
 @dataclass(frozen=True)
-class Evidence:
-    """Materials sufficient to establish key state locally, with per-item provenance.
+class Segment:
+    """One source's self-contained CESR replay: individually parseable, genus-pinned.
 
-    `stream` is CESR: key events with the controller's signatures and the witnesses' receipts
-    attached — the object a KSN only points at (`@lg5q7y`). `provenance` is what makes omission
-    detectable across a watcher set (`watcher@bv2wr4`); it is metadata about delivery, never
-    authority.
+    `stream` is CESR — key events with the controller's signatures and the witnesses' receipts
+    attached, the object a KSN only points at (`@lg5q7y`) — prefixed with the KERI/ACDC
+    genus-version count code so a consumer rejects a table it does not speak instead of
+    mis-framing it. `source` is `None` when the segment carried no endorsement: those bytes still
+    verify, but the segment counts toward no threshold (`@4ixjgb`).
     """
     stream: bytes
-    provenance: tuple[Source, ...]
+    source: Source | None
+
+@dataclass(frozen=True)
+class Evidence:
+    """Materials sufficient to establish key state locally, segmented by who supplied them."""
+    parts: tuple[Segment, ...]
+
+    @property
+    def stream(self) -> bytes: ...    # the concatenation, for callers that only want to feed a parser
 ```
 
-Representation choice this settles (open question 1's remainder): evidence is **CESR bytes plus a
-provenance sidecar**, not a structured proof set of parsed events. Raw CESR keeps the third-party
-re-verification property exact — the bytes are what any KERI implementation already consumes — and the
-sidecar carries what CESR cannot say, namely who handed it over and how current they claimed to be.
+Evidence is **raw CESR, one endorsed segment per source** — not a structured proof set of parsed
+events, and not one blob beside a flat sidecar (`@4ixjgb`). Raw CESR keeps the third-party
+re-verification property exact, because the bytes are what any KERI implementation already consumes.
+Segmenting keeps that property *per source* and makes omission a set difference over parts rather than
+a question nothing can answer: CESR is self-framing with no delimiters, so the join between two
+sources' replays inside one blob is invisible by construction.
+
+The endorsement is KERI's own: a non-controller, non-witness signature attached to a key event, whose
+attachment must carry the endorser's AID, and whose motivating case in the spec is a watcher replaying
+events (`spec-body.md:1275`). It is what makes a source *count* — an unsigned assertion of provenance
+would put an unverified value inside `Agreement`, which is a verdict field.
+
+`fn` stays inside a segment as what it is, a local acceptance ordinal. The spec is explicit that
+different copies of one KEL may assign different `fn` to the same event, so it orders nothing across
+sources; keripy's own `diffState` compares the sequence number and the digest, never `fn`.
 
 ### 2.2 The consume half
 
 ```python
 @dataclass(frozen=True)
 class KeyState:
+    """Mirrors keripy's KeyStateRecord: everything heti verified that a verifier acts on (`@tynop7`)."""
     aid: str
     sn: int
     said: str                        # digest of the latest event
     keys: tuple[str, ...]
     threshold: str                   # signing threshold (sith, possibly fractional)
+    next_keys: tuple[str, ...]       # pre-rotation commitment; empty means ABANDONED
+    next_threshold: str
     witnesses: tuple[str, ...]
     witness_threshold: int
+    traits: tuple[str, ...]          # config traits: EstablishmentOnly, DoNotDelegate, …
+    delegator: str | None            # the delegator's AID, or None for a root AID
     established_at: str              # SAID of the latest establishment event
+
+    @property
+    def abandoned(self) -> bool: ...  # next_keys == (): "MUST be deemed abandoned" (spec-body.md:340)
 
 @dataclass(frozen=True)
 class Agreement:
-    """How the sources compared. `silent` is the omission tell (`@oiuds2`)."""
+    """How the sources compared. `silent` is the omission tell (`@oiuds2`).
+
+    The threshold governs confidence about duplicity and omission. It is NOT a vote on which key
+    state is current: the verdict's state is the highest-sn state cryptographically valid on its
+    own evidence, so one source carrying a valid rotation is never outvoted by laggards
+    (`@3j4skx`). A count is a count — heti cannot see whether the sources are independent, and
+    three endpoints from one vendor are three sources and one observation.
+    """
     threshold: int
     agreed: tuple[str, ...]
     lagging: tuple[str, ...]
@@ -152,26 +189,57 @@ is the call the ephemeral bundle *refuses* when the signer is transferable
 The `covered` default on `AnchoredVerdict` is a wart — `resolve_key_state` has no covered components.
 The alternative is two result types, which costs more than the wart does.
 
+**v1 refuses delegated AIDs** with `e.feature.unsupported.deleg-aid.f` (`@axzxac`), which is the same
+move `@p3w5kq` makes one bundle down for transferable AIDs. keripy establishes a delegated AID's key
+state only with the delegator's KEL in hand, and every type here is single-AID, so the alternative is a
+`e.state.pending.escrow.r` that nothing will ever satisfy — fail-closed, but a liveness trap for a
+caller who believes the code. KERIA agent AIDs are delegated, so this is owed work, not a position
+(tick `7oxg`).
+
 #### `as_of` — the parameter only anchored evidence can offer
 
 Ephemeral evidence can answer exactly one question, "does this verify right now?" Anchored evidence can
-answer "was this authoritative *then*", which is what retrograde immunity means and the reason the
-bundle exists (`@z5n3rp`). So both verify calls take `as_of`, addressing a point in the KEL's own
-history:
+answer "was this signature valid under the key state *then*". So both verify calls take `as_of`,
+addressing a point in the KEL's own history:
 
 ```python
-as_of: int | str | None = None      # int = sequence number; str = event SAID; None = now
+as_of: int | str | None = None      # int = sequence number; str = event SAID; None = latest in evidence
 ```
 
-`None` meaning *now* is the fail-closed default, not merely the convenient one. A request carries a
-self-asserted signing timestamp, so defaulting to the moment the request claims would make heti trust
-an attacker's own clock: a signature made with a key that has since been rotated away would verify
-against the key state the attacker nominated. Defaulting to now rejects it, and auditing an old
-artifact — where accepting a past key state is the whole intent — becomes an explicit, visible
-argument.
+**What this is, precisely** (`@vky5rj`). It is historical key-state resolution, which the ephemeral
+bundle cannot do at all. It is *not* retrograde immunity: that is a property of **anchored artifacts**,
+where a seal binds data to the key state at the KEL location where the seal appears and the signer
+therefore cannot choose the position (`spec-body.md:1279`). `verify` derives no position — it answers
+the question the caller poses. Seal-anchored verification is a real operation heti will grow, and it
+arrives with the ACDC/TEL slice (tick `2lpy`).
+
+The verdict must not out-claim it either: `key_state` reporting sn 3 says the signature verifies under
+the keys authoritative at sn 3, never that the artifact *dates from* sn 3.
+
+`None` means **latest in evidence**, not "now". Verification is pure and does no I/O, so it cannot mean
+now, and under omission the latest event in evidence may be arbitrarily stale with nothing on the pure
+path to bound it. It is still the fail-closed default: a request carries a self-asserted signing
+timestamp, so defaulting to the moment the request *claims* would let an attacker nominate the key
+state to be judged against, and a signature made with a since-rotated key would pass. Deriving `as_of`
+from an artifact's own date reintroduces exactly that hazard in the caller's code — don't.
+
+An `int` names **the authoritative event at that sequence number** after superseding reconciliation,
+not the first one seen. keripy's superseding rules make that deterministic and stream-order
+independent, which is what keeps the ergonomic address an auditor actually has safe to offer.
+
+A `str` is a qb64 event SAID. A `str` that is not one but parses as a datetime raises
+`e.feature.unsupported.time-addressing.f` — `as_of='2026-03-03T00:00:00Z'` is well-typed, and
+`Source.observed_at` teaches in this same module that ISO-8601 instants are `str`, so without the
+discriminator the refusal below would never fire for the form a caller is likeliest to write.
 
 Asking as of a point the evidence does not reach raises `e.state.missing.kel.r`: retryable, because
 gathering more evidence is exactly the remedy.
+
+**Reconciliation order is heti's, and it is stated.** A pure replay holds no standing first-seen
+record, so the order is: segments in the order given, events within a segment in stream order. Two
+valid conflicting events at one sn still raise duplicity, so a hostile ordering cannot manufacture a
+clean verdict when a fork is present in the evidence; a fork *absent* from the evidence is omission,
+which pooling defends and ordering never could.
 
 **Time-addressed queries are refused, not omitted.** A wall-clock `as_of` cannot be answered from a KEL
 alone — it requires mapping an instant to a KEL location through *somebody's* asserted timestamps: the
@@ -181,14 +249,20 @@ smuggle in a silent choice of whose clock to believe, the same failure mode the 
 keyword exists to prevent (§3). So the two cryptographic forms ship, and a `datetime` raises
 `e.feature.unsupported.time-addressing.f` — an explicit refusal that names the missing capability rather
 than a `TypeError` — until a real caller needs it and can say whose clock they mean. The same YAGNI this
-repo already applied to the non-HTTP context and the vanilla producer.
+repo already applied to the non-HTTP context and the vanilla producer. The refusal covers the `str`
+form that parses as a datetime, not only a `datetime` object; otherwise it never fires for the spelling
+a caller reaches for first.
 
 ### 2.3 The watcher port
 
 ```python
 class Watcher(Protocol):
-    """A source of materials, never of answers (`@lg5q7y`)."""
-    async def key_state(self, *, aid: str) -> Evidence: ...
+    """A source of materials, never of answers (`@lg5q7y`).
+
+    One watcher answers with one `Segment` — its own endorsed, genus-pinned replay. `gather`
+    assembles the `Evidence` from the set, so the source→bytes binding is never lost in transit.
+    """
+    async def key_state(self, *, aid: str) -> Segment: ...
 
 class InProcessWatcher:
     """keripy's own posture: query the witnesses, compare with `diffState`.
@@ -201,6 +275,12 @@ class InProcessWatcher:
 class RemoteWatcher:
     """Client for the `bakobo/watcher` service. Phase 2 (`@w3r5nk`)."""
 ```
+
+One design note the panel surfaced, owed to the port rather than to a decision (`@lg5q7y`, corrected):
+keripy amortizes cross-source divergence detection over small **notices**, where heti demands a full
+stream from every source in the set. A signed KSN used as a *tripwire* — cheap to fetch, compared for
+divergence, triggering a full fetch when it disagrees — defers no judgment at all, so it stays
+compatible with "heti always verifies" and belongs in this port's design (tick `335c`).
 
 ### 2.4 The produce half — sketch only
 
@@ -234,12 +314,15 @@ first `.r` codes — everything ephemeral is `.f` because it is pure (`@x2r7mv`)
 | Code | Obstacle |
 |---|---|
 | `e.input.missing.evidence.f` | Asked to verify with no materials at all. |
-| `e.input.format.evidence.f` | The CESR stream is malformed — decidable without any lookup. |
+| `e.input.format.evidence.f` | A segment is **desynced** — bad tritet, unknown code, mis-framed group. Not truncation (`@wrhnq3`). |
+| `e.feature.unsupported.genus.f` | A segment's genus-version code names a CESR table this build does not speak. |
+| `e.feature.unsupported.deleg-aid.f` | The AID is delegated; v1's consume half cannot establish its key state (`@axzxac`). |
 | `e.proof.event-sig.f` | A key event's controller signature does not verify. |
+| `e.proof.endorsement-sig.f` | A segment's endorsement signature does not verify, so the source does not count. |
 | `e.proof.receipt-sig.f` | A witness receipt does not verify. |
 | `e.proof.request-sig.f` | The request signature does not verify — **the same code the ephemeral bundle already raises**, since codes classify by meaning and not by origin. |
 | `e.state.conflict.duplicity.f` | Two valid, conflicting versions of an event at one sequence number. |
-| `e.state.missing.kel.r` | No evidence for this AID yet; fetching may fix it. |
+| `e.state.missing.kel.r` | The evidence does not reach: no KEL for this AID, evidence about a different AID, a segment cut short, or an `as_of` beyond what was supplied. Fetching more is the remedy (`@wrhnq3`). |
 | `e.state.pending.escrow.r` | Out-of-order events awaiting a predecessor. |
 | `e.state.pending.agreement.r` | The source threshold is not met *yet*. |
 | `e.env.watcher-timeout.r` | A watcher did not answer. |
