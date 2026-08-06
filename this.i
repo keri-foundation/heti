@@ -501,14 +501,18 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                             made two copies of one standard in the org, and bakobo/errors is where they
                             converge. This is collecting a debt @cohnne booked, not correcting it.
                             heti.errors stays as the import site, now re-exporting, so no raise site and
-                            no registry moves. HetiError becomes an alias of BakoboError rather than a
-                            subclass: there is one exception class for all of Bakobo because callers are
-                            supposed to branch on the code, never on the class, and a subclass invites
-                            exactly the branching the taxonomy exists to replace. Tradeoff: `except
-                            HetiError` now also catches another repo's error in a process holding both — which
-                            is correct on the doctrine and surprising on first reading, so the alias is
-                            kept and documented rather than removed, because witness's contract test
-                            names HetiError and heti's public surface should not churn for this.
+                            no registry moves. HetiError is GONE rather than aliased: there is one
+                            exception class for all of Bakobo, because callers are supposed to branch on
+                            the code and never on the class, and a subclass would invite exactly the
+                            branching the taxonomy exists to replace. An alias was written first and
+                            rejected — it is a second name for a class that does not exist, so it keeps
+                            teaching a model the code no longer has, and `except HetiError` silently
+                            catching another repo's error in a process holding both is a surprise the name
+                            itself creates. Names carry the model, and this one stopped carrying it the
+                            moment the machinery moved. Tradeoff: `except HetiError` breaks for anyone
+                            who wrote it — one caller today, witness's contract test, fixed alongside —
+                            and that is cheap at v0.0.0, where the polished public surface is still
+                            gated on a first external consumer (@r5w4np), and gets steadily dearer.
                             Second tradeoff: heti gains a dependency it must bump to use a new first
                             descriptor, which is friction the closed set is supposed to have.
 
