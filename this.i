@@ -435,14 +435,22 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 makes on the record. Rejected a fixed internal sampling default (it would silently set the
                 detection lag for every consumer) and rejected replaying every verdict (that is simply not
                 using the watcher, and forfeits the amortization bakobo/watcher@lpxjwd exists for).
-                Consequence, refining @w3r5nk: heti's "in-process watcher" is not new heti code — it is
-                keripy's existing multi-witness key-state behavior, which heti drives and may need to
-                harden upstream. That puts heti on keripy's Doer-based transport path
-                (querying/agenting/indirecting), the very path bakobo/watcher@gdynr2 bypasses, so the
-                hio-to-asyncio bridge @y3f6nk owes is on the critical path for anchored CONSUME and not
-                only for produce. Tradeoff: a pure-recomputation first slice (replay over materials someone
-                else fetched) is still available and cheap, but it is not the whole consume half, and the
-                bridge cannot be pushed off onto the produce half.
+                Consequence, refining @w3r5nk: heti's "in-process watcher" is largely not new heti code —
+                keripy already ships the posture as ``keri.app.watching``, whose ``Adjudicator`` compares
+                each watcher's reported key state against local state and against its peers
+                (``diffState``) under a PER-CALL threshold (``toad``, defaulting to unanimity among
+                registered watchers) and reports one of four outcomes: consistent, lagging, update, or
+                duplicitous. heti drives that and may need to harden it upstream. keripy also already
+                draws the line this decision needs: ``adjudicate()`` is synchronous pure compute over the
+                local database, while only FETCHING key state is Doer-based (``querying``/``agenting``),
+                the path bakobo/watcher@gdynr2 bypasses. So a materials-in consume API — replay and
+                adjudicate over evidence someone else fetched — is hio-free, and the hio-to-asyncio
+                bridge @y3f6nk owes is needed only for the fetching convenience path. Tradeoff: two
+                entry shapes to keep coherent (bring-your-own-materials and fetch-for-me) instead of one.
+                Not reusable as-is, though: ``Adjudicator`` hangs off a ``Hab`` — it reads the watcher
+                registrations keyed by the caller's own AID (``db.obvs``) — so the keystore-free consume
+                posture (@r5w4np) can reuse the free-standing ``diffState`` but must re-scope adjudication
+                around a caller-supplied watcher set rather than a Hab's.
 
     Caching has three freshness tiers keyed to mutability = decision:
       id: j5r4mt
