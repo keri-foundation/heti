@@ -158,6 +158,29 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     is a real interop cost against watchers deployed today and may make thresholds
                     unmeetable before the ecosystem catches up.
 
+                A short stream is retryable; only a desynced one is malformed = decision:
+                  id: wrhnq3
+                  why: >
+                    CSR-F3, and the same reviewer's note on E9. The anchored table's first draft mapped
+                    any parse failure to e.input.format.evidence.f, on the rationale that malformation is
+                    "decidable without any lookup". For truncation it is not: CESR is self-framing, so a
+                    stream cut mid-primitive is indistinguishable from one whose remainder has not
+                    arrived, and keripy already draws the line — ShortageError means wait for more bytes
+                    and is what the streaming parser yields on, while ColdStartError is the fatal case.
+                    Under a gather-from-watchers design the remedy for a short segment is more bytes,
+                    which is what .r means. So the leaf splits: SHORT raises e.state.missing.kel.r,
+                    DESYNCED — bad tritet, unknown code, mis-framed group — keeps
+                    e.input.format.evidence.f. Rejected one code for both, which dresses a liveness loss
+                    as a soundness verdict: a proxy truncating a watcher's response would have yielded a
+                    permanent evidence failure for an AID whose evidence is well-formed at the source,
+                    and the kit's truncate operator would have ratified it in the suite.
+                    The same correction reaches E9. Evidence about a different AID than the one asked
+                    about is not a format error — the stream is well-formed and the wire is innocent. It
+                    is a relevance condition and raises e.state.missing.kel.r, because this AID's
+                    evidence has not been supplied and supplying it is the remedy. Tradeoff: heti must
+                    map keripy's parser exceptions by kind rather than collapsing them, so the mapping is
+                    one more thing to keep current with the pinned fork.
+
                 v1's consume half refuses delegated AIDs rather than half-verifying them = decision:
                   id: axzxac
                   why: >
