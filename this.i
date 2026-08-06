@@ -44,6 +44,68 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             split is good factoring independent of any external consumer. Rejected entangling verify with
             the keystore, which would foreclose the keystore-free posture (@r5w4np) and repeat the
             mistake imbu's Agent-seam warns against. Tradeoff: an enforced import boundary to maintain.
+          children:
+
+            The anchored-consume contract is one verdict over CESR-plus-provenance evidence = decision:
+              id: nh3txp
+              why: >
+                The interface @lg5q7y left to settle, fixed in four parts.
+                RESULT: one type, carrying the AID, the key state the signature was valid under, the
+                evidence it was computed from, and an agreement record — which sources agreed, lagged,
+                diverged, or stayed silent. One type rather than two because @lg5q7y removed the defer
+                mode a second, weaker type would have described.
+                EVIDENCE: CESR bytes plus a provenance sidecar naming, per item, the source AID, keripy's
+                first-seen ordinal, and the recency that source claimed. Chose raw CESR over a parsed proof
+                set because the bytes are what every KERI implementation already consumes, so a third
+                party's re-verification is exact rather than a re-derivation of heti's parse; chose the
+                sidecar because CESR cannot say who handed the material over, which is exactly what
+                omission detection compares (@oiuds2, bakobo/watcher@bv2wr4). Rejected a structured proof
+                set of parsed events, which would introduce heti's parse as a second thing to trust, and
+                rejected bare CESR with no sidecar, which makes omission undetectable in principle.
+                TEMPORAL ADDRESSING: both verify calls take `as_of`, addressing a point in the KEL's own
+                history — a sequence number or an event SAID — defaulting to None, meaning now. Chose
+                now-by-default because a request carries a self-asserted signing timestamp, so defaulting
+                to the moment the request CLAIMS would let an attacker nominate the key state to be judged
+                against, and a signature made under a since-rotated key would pass; auditing a past
+                artifact, where accepting a past key state is the whole intent, becomes an explicit
+                argument instead. A wall-clock `as_of` raises e.feature.unsupported.time-addressing.f
+                rather than being honoured, because mapping an instant to a KEL location runs through
+                somebody's asserted timestamps — the controller's own `dt`, which a malicious controller
+                writes, or a witness's locally observed first-seen — so accepting a bare datetime would
+                bury a choice of whose clock to believe. Rejected shipping it with a silent default source;
+                deferred until a caller can name the source, as with the non-HTTP context (@t6h3vz).
+                A VERDICT CARRIES ONLY WHAT HETI VERIFIED. Asserted values belong in provenance, marked as
+                delivery metadata, never among the verdict's own claims. Consequence for shipped code:
+                EphemeralVerdict — renamed from VerifyResult on @lg5q7y's vocabulary — drops its timestamp
+                field, because the caller supplied the headers it came from, so returning it added nothing
+                but an implication of endorsement heti had explicitly declined to earn (@p3w5kq). Also
+                EphemeralKey.sign returns qb64 bytes rather than a keripy Cigar, so no keripy type crosses
+                the public boundary at all. Tradeoff: both are breaking changes, free at v0.0.0 (@r5w4np).
+              children:
+
+                A Verifier session owns the watcher set and the tiered cache = decision:
+                  id: wklziv
+                  why: >
+                    The consume half is entered two ways, and the split is structural rather than a
+                    convenience. Module-level `verify`, `verify_request`, and `resolve_key_state` are pure
+                    and synchronous over evidence the caller already holds; a `Verifier` session holds the
+                    watcher set and the freshness-tiered cache (@j5r4mt) and gathers lazily behind async
+                    methods of the same names. Chose a session because the cache @j5r4mt requires has
+                    nowhere else to live — a module-level function cannot hold one — and because a watcher
+                    set is configuration a caller states once rather than repeats per call. Chose to keep
+                    the pure functions public rather than private helpers, because they are what a third
+                    party re-verifying from bytes alone needs (imbu@kp5l4o) and what a test suite can drive
+                    with no I/O whatsoever. Rejected a single always-async surface, which forces asyncio on
+                    callers who need none and forfeits @y3f6nk's property that exactly one function touches
+                    the hio bridge; rejected letting `evidence` be a parameter that might instead be a
+                    watcher set, which makes one name's purity depend on an argument's type. Tradeoff: two
+                    entry shapes to document and keep behaviourally identical, with real risk of drift.
+                    NAMING: the verb is `verify`, and the object is named only where a context binds it.
+                    `verify_request` assembles an HTTP signature base and delegates to `verify`, mirroring
+                    the split the ephemeral dialect already has internally, and a future file context adds
+                    `verify_file` beside it. Rejected `verify_request` as the general anchored verb:
+                    anchored evidence is verified about ACDCs, KELs, and arbitrary signed bytes, so naming
+                    the surface after HTTP would overfit the one context that happens to ship first.
 
         Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
           id: r5w4np
@@ -283,6 +345,26 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             breaking `except MissingSignature`. Error codes need no change, already being layer-free by
             @cohnne's construction. Tradeoff: one large mechanical diff across code, tests, README,
             docs/design.md, and this tree's own prose, all landing at once.
+
+    heti verifies; it does not validate, and holds no policy seam = decision:
+      id: 3pszqp
+      why: >
+        heti stops at evidentiary integrity. VALIDATION — verification plus business logic, such as
+        whether an issuer is one we accept — is a different verb with a different owner, and heti will not
+        carry it, not even as a seam applying a caller-supplied predicate. Chose the clean refusal over
+        defining the protocol while shipping no policies with it, because a policy seam inside heti is
+        exactly where imbu's authority layer would begin leaking down, which this tree's root goal
+        forbids; the glossary already draws the line as two separate evaluations, heti verifying
+        genuineness and imbu's policy engine evaluating constraint satisfaction. Rejected, for now, the
+        argument that consumers will each re-derive "verify, then check the issuer" and that such
+        duplication is what @q4m7tk exists to prevent: the duplication is a few lines of composition per
+        call site, whereas an authority boundary once breached is not recoverable, and no consumer has yet
+        asked. THAT is the falsifier — if the stewards, and cesrview independently grow the same
+        non-trivial composition, the seam earns its place and this decision should be revisited. Note the
+        error standard already reserves e.party.* for "another actor's conduct or choice", giving "we
+        don't accept this issuer" as its own example, so a consumer composing validation has a code space
+        to raise from without heti minting anything. Tradeoff: every consumer writes its own compose step,
+        and heti's surface stays narrower than the job most callers actually have.
 
     heti depends on the Bakobo keripy fork, pinned to a commit = decision:
       id: v7k2np
