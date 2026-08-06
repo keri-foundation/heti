@@ -158,6 +158,28 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     is a real interop cost against watchers deployed today and may make thresholds
                     unmeetable before the ecosystem catches up.
 
+                v1's consume half refuses delegated AIDs rather than half-verifying them = decision:
+                  id: axzxac
+                  why: >
+                    SKP-F1. Evidence, the Watcher port, gather, KeyState and the whole scenario catalogue
+                    are single-AID, while keripy establishes a delegated AID's key state only with the
+                    delegator's KEL in hand — it escrows and raises MissingDelegationError otherwise,
+                    then checks the delegator's doNotDelegate trait. So a delegated AID, and every KERIA
+                    agent AID is one, could only ever reach e.state.pending.escrow.r, permanently,
+                    because nothing in gather would ever fetch the delegator's KEL. Nothing unsound
+                    ships — it fails closed — but a permanently retryable error is a liveness trap for a
+                    caller who believes the code, and illegibility is worse than refusal.
+                    So v1 refuses, with e.feature.unsupported.deleg-aid.f, mirroring exactly what
+                    @p3w5kq does one bundle down for transferable AIDs: an explicit handoff naming the
+                    missing capability, rather than a path that half-works. Chose that over multi-AID
+                    evidence in v1 because the alternative is a genuine scope increase — evidence
+                    spanning a delegation chain of unbounded depth, a gather that walks it, an Agreement
+                    per AID in the chain — and none of it is forced yet. Rejected leaving the escrow
+                    behaviour undocumented and calling it deferred, which is how a trap gets shipped.
+                    Owed work rather than a position (tick 7oxg): any consumer talking to a KERIA-hosted
+                    party will need it. Tradeoff: heti's first anchored release cannot verify a signature
+                    from a KERIA agent AID at all, and that is a common shape in the ecosystem today.
+
                 A verdict carries everything heti verified that a verifier must act on = decision:
                   id: tynop7
                   why: >
