@@ -67,11 +67,41 @@ def test_evidence_that_stops_short_yields_the_state_it_reached(kel):
     assert verdict.key_state.sn == 0
 
 
-def test_unreceipted_events_never_reach_an_accepted_state(kel):
-    # keripy fails closed on an under-witnessed log: the events are held, not accepted.
+def test_unreceipted_events_are_named_as_awaiting_witnesses(kel):
+    """keripy fails closed on an under-witnessed log, and says so in its escrows.
+
+    The reason does not survive `parse`, but the *state* does: keripy files an event it cannot
+    accept into the escrow that names why. Reading that reports a fact about the database rather
+    than a guess about control flow.
+    """
     with pytest.raises(Exception) as caught:
         resolve_key_state(aid=kel.aid, evidence=kel.mutate(drop_receipts()).evidence())
-    assert caught.value.code == errors.MISSING_KEL.code
+    assert caught.value.code == errors.PENDING_WITNESS.code
+    assert caught.value.retryable is True, "more receipts may yet arrive"
+
+
+def test_an_event_whose_predecessor_is_missing_is_named_as_out_of_order(kel):
+    """Every event validly signed and validly receipted, and none of them acceptable.
+
+    Withholding the inception leaves the rest chaining from something never supplied — a different
+    obstacle from a witness shortfall, with a different remedy, so it gets a different code.
+    """
+    from heti.testing.mutations import drop_event
+
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=kel.mutate(drop_event(index=0)).evidence())
+    assert caught.value.code == errors.PENDING_ESCROW.code
+    assert caught.value.retryable is True
+    assert "1" in caught.value.detail, "it names where the gap starts"
+
+
+def test_evidence_for_an_identifier_never_seen_at_all_is_simply_missing(kel):
+    other = Baseline.inception(salt=b"a-stranger-here!")
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=other.evidence())
+    assert caught.value.code == errors.MISSING_KEL.code, (
+        "nothing was held back — there is simply no evidence about this identifier"
+    )
 
 
 # --- abandonment: reported, never acted on ---

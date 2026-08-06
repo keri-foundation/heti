@@ -137,6 +137,15 @@ PENDING_ESCROW = ErrorCode(
     args=("sn",),
 )
 
+PENDING_WITNESS = ErrorCode(
+    "e.state.pending.witness.r",
+    "The log isn't witnessed enough yet for me to accept it, so more receipts may settle it.",
+    detail="The events for {aid} are waiting on witness receipts to reach the threshold their "
+           "controller declared, so more receipts may settle it.",
+    args=("aid",),
+    hint="A witness quorum and a source threshold are different quorums; this is the first one.",
+)
+
 PENDING_AGREEMENT = ErrorCode(
     "e.state.pending.agreement.r",
     "Not enough sources agree yet, so I'm not ready to answer.",

@@ -50,6 +50,19 @@ def drop_receipts(*, sn: int | None = None) -> BuildOp:
     return BuildOp(apply)
 
 
+def drop_event(*, index: int = 0) -> BuildOp:
+    """Omit one event from the replay, by position in first-seen order.
+
+    Dropping the inception is how you get a stream whose events are all *out of order*: each one is
+    validly signed and validly receipted, and none of them can be accepted, because the event they
+    chain from was never supplied.
+    """
+    def apply(baseline):
+        return replace(baseline, skip_events=baseline.skip_events | frozenset({index}))
+
+    return BuildOp(apply)
+
+
 # --- stream operators ---
 
 def truncate(*, keep: int | None = None) -> StreamOp:

@@ -102,6 +102,9 @@ class Baseline(Material):
     skip_receipts: frozenset[int] = frozenset()
     """Steps, by index, whose witnesses withhold their receipts."""
 
+    skip_events: frozenset[int] = frozenset()
+    """Events, by position in first-seen order, omitted from the replay."""
+
     # --- building the recipe ---
 
     @classmethod
@@ -165,7 +168,8 @@ class Baseline(Material):
 
     @property
     def _built(self) -> tuple[str, tuple[str, ...], bytes]:
-        key = (self.steps, self.witness_count, self.tally, self.salt, self.skip_receipts)
+        key = (self.steps, self.witness_count, self.tally, self.salt, self.skip_receipts,
+               self.skip_events)
         with _CACHE_LOCK:
             if key not in _CACHE:
                 _CACHE[key] = self._materialize()
@@ -211,7 +215,10 @@ class Baseline(Material):
 
     def _materialize(self) -> tuple[str, tuple[str, ...], bytes]:
         with self._open() as (hab, wits):
-            replay = b"".join(bytes(msg) for msg in hab.db.clonePreIter(pre=hab.pre))
+            replay = b"".join(
+                bytes(msg) for position, msg in enumerate(hab.db.clonePreIter(pre=hab.pre))
+                if position not in self.skip_events
+            )
             return hab.pre, wits, bytes(Counter.makeGVC(version=Version)) + replay
 
     def _receipt(self, hab, kevery, witness_signers, index) -> None:

@@ -46,7 +46,7 @@ def resolve_key_state(*, aid: str, evidence, as_of=None, threshold: int | None =
     with scratch() as db:
         kevery = _accumulate(db, (part.stream for part in evidence.parts))
         if aid not in kevery.kevers:
-            raise errors.MISSING_KEL(aid=aid)
+            raise _why_nothing_was_established(db, aid)
         current = _key_state(kevery.kevers[aid].state())
         # Refuse before rewinding: being unable to verify this identifier at all is a fact about
         # heti's capability, not about the place in history you asked for (@axzxac).
@@ -141,6 +141,33 @@ def _rewind(db, aid, as_of):
             if kever.sn == as_of or kever.serder.said == as_of:
                 return kever.state()
     raise errors.MISSING_KEL(aid=aid)
+
+
+def _why_nothing_was_established(db, aid):
+    """Name the obstacle, by reading what keripy *held back* rather than what it logged.
+
+    The parser absorbs faults, so the reason a stream established nothing does not survive the
+    call. What does survive is state: keripy files an event it cannot accept into the escrow that
+    names why. Reading that is robust in a way that reconstructing the parse would not be — it
+    reports a fact about the database rather than a guess about control flow (@wrhnq3).
+
+    Order matters. A log whose inception is not yet witnessed also has every later event out of
+    order, so the witness shortfall is the root and the disorder is its consequence.
+    """
+    if _escrowed(db.pwes, aid):
+        return errors.PENDING_WITNESS(aid=aid)
+    if _escrowed(db.ooes, aid):
+        return errors.PENDING_ESCROW(sn=_escrowed_sn(db.ooes, aid))
+    return errors.MISSING_KEL(aid=aid)
+
+
+def _escrowed(sub, aid) -> bool:
+    return any(item[0][0] == aid for item in sub.getAllItemIter())
+
+
+def _escrowed_sn(sub, aid) -> int:
+    """The earliest sequence number held in this escrow for the identifier."""
+    return min(item[1] for item in sub.getAllItemIter() if item[0][0] == aid)
 
 
 def _key_state(record) -> KeyState:
