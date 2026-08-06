@@ -1,7 +1,8 @@
 # Test strategy for the anchored bundle
 
-*Working document, uncommitted. The test plan `dev/methodology.md` §5 step 6 requires be approved
-before implementation. Coverage target is unchanged: 100% branch of new code, CI-enforced (`@g7t4mp`).*
+*The test plan `dev/methodology.md` §5 step 6 requires be approved before implementation. Coverage
+target is unchanged: 100% branch of new code, CI-enforced (`@g7t4mp`). Revised 2026-08-06 against
+[`reviews/2026-08-06-anchored-contract/`](../reviews/2026-08-06-anchored-contract/).*
 
 ## 1. The fact that shapes everything
 
@@ -32,9 +33,14 @@ kel = baseline.inception(witnesses=3, tally=2).interact().rotate()   # keripy do
 evil = kel.mutate(resign_event(sn=2, with_=other_key))               # one named deviation
 ```
 
-Mutation operators the catalogue in §4 needs: `resign_event`, `break_prior_digest`, `fork_at`,
-`receipt_over`, `receipt_from_stranger`, `drop_receipts`, `truncate`, `reorder`, `drop_event`,
-`retarget_aid`.
+Mutation operators the catalogue in §4 needs. Over events: `resign_event`, `break_prior_digest`,
+`fork_at`, `receipt_over`, `receipt_from_stranger`, `drop_receipts`, `truncate`, `desync`, `reorder`,
+`drop_event`, `retarget_aid`, `abandon`. Over segments, which the endorsed-segment shape adds
+(`@4ixjgb`): `endorse`, `strip_endorsement`, `forge_endorsement`, `endorse_from_stranger`,
+`strip_genus`, `regenus`.
+
+`truncate` and `desync` are deliberately separate operators, because they assert opposite dispositions
+(`@wrhnq3`): a short segment is retryable, a desynced one is not.
 
 ### 2.2 A fake watcher — trivial, because the port is one method
 
@@ -49,12 +55,17 @@ than patching `datetime`, so tests stay parallel-safe and the dependency is visi
 
 ## 3. Where the builder lives
 
-A public `heti.testing` package from the first commit (`@4zqk7d`), because imbu and other consumers will both
-consume it shortly — each needs to test its own verification paths against adversarial evidence, and
-each would otherwise re-derive a KEL mutation kit. It sits above both bundles and may import either, so
-the import-boundary tests must know it belongs to neither. Being public API, it gets the same
-maintenance discipline as the rest of the surface, and it is not a place for test-only conveniences that
-consumers would come to depend on.
+A `heti.testing` package, built to public-API standard from the first commit (`@4zqk7d`) because imbu
+and another consumer will both consume it — each needs to test its own verification paths against adversarial
+evidence, and each would otherwise re-derive a KEL mutation kit. It sits above both bundles and may
+import either, so the import-boundary tests must know it belongs to neither. It is not a place for
+test-only conveniences that consumers would come to depend on.
+
+**Publication is held** until `Evidence` has settled (`@gsjd5k`, tick `3bw7`). The shapes the kit
+would freeze — `Evidence`, `Segment`, `Source`, `KeyState` — are the ones this review revised, and
+publishing first would turn each revision into a breaking change for two repos. The trigger to publish
+is a settled type, not a date; a consumer's test that someone needs before then and cannot write
+without the kit publishes it early.
 
 ## 4. Scenario catalogue
 
@@ -64,21 +75,33 @@ consumers would come to depend on.
 |---|---|---|
 | E1 | Event signed by a key that isn't in the current key state | `e.proof.event-sig.f` |
 | E2 | Prior-event digest doesn't chain | `e.proof.event-sig.f` |
-| E3 | Two valid conflicting events at one sequence number | `e.state.conflict.duplicity.f` |
+| E3 | Two valid conflicting events at one sn that the superseding rules do **not** reconcile (rot vs rot — rule A1) | `e.state.conflict.duplicity.f` |
 | E4 | Receipt is over a different event digest | `e.proof.receipt-sig.f` |
 | E5 | Receipt from an AID not in the designated witness set | `e.proof.receipt-sig.f` |
 | E6 | Fewer valid receipts than the controller's declared tally | `e.state.pending.agreement.r` |
-| E7 | Truncated or malformed CESR | `e.input.format.evidence.f` |
+| E7a | A segment is **desynced** — bad tritet, unknown code, mis-framed group | `e.input.format.evidence.f` |
+| E7b | A segment is **short** — ends mid-primitive or mid-group | `e.state.missing.kel.r` |
 | E8 | Out-of-order events, predecessor missing | `e.state.pending.escrow.r` |
-| E9 | Evidence is for a different AID than asked about | `e.input.format.evidence.f` |
-| E10 | Superseding recovery rotation (valid, and forks the log) | verdict on the recovered trunk |
-| E11 | **Retrograde**: signature valid at sn 3, evidence advanced past a rotation to sn 7 | `as_of=None` fails; `as_of=3` verifies |
+| E9 | Evidence is about a different AID than asked about | `e.state.missing.kel.r` |
+| E10 | Superseding recovery rotation — a `rot` superseding an `ixn` at one sn (valid, and forks the log) | verdict on the recovered trunk |
+| E11 | **Historical key state**: signature valid at sn 3, evidence advanced past a rotation to sn 7 | `as_of=None` fails; `as_of=3` verifies |
+| E11b | E10 crossed with E11: an attacker signs at sn 3, the controller's superseding rotation recovers at sn 3, evidence advances to sn 7 | `as_of=3` resolves to the **authoritative** event, so the attacker's signature fails |
 | E12 | `as_of` past what the evidence reaches | `e.state.missing.kel.r` |
-| E13 | `as_of` given a wall-clock instant | `e.feature.unsupported.time-addressing.f` |
+| E13 | `as_of` given a wall-clock `datetime` | `e.feature.unsupported.time-addressing.f` |
+| E13b | `as_of` given a `str` that is not a qb64 SAID but parses as a datetime | `e.feature.unsupported.time-addressing.f`, **not** `e.state.missing.kel.r` |
 | E14 | Empty evidence | `e.input.missing.evidence.f` |
+| E15 | A segment carries no endorsement | the bytes verify; the segment counts toward no threshold |
+| E16 | A segment's endorsement signature does not verify | `e.proof.endorsement-sig.f` |
+| E17 | **Forged quorum**: three segments, one branch, endorsements all from one AID (or absent) | one source, not three — a `threshold=3` call refuses |
+| E18 | A segment carries no genus code, or one this build does not speak | `e.feature.unsupported.genus.f` — never a silent mis-frame |
+| E19 | The AID is delegated (`di` present) | `e.feature.unsupported.deleg-aid.f` |
+| E20 | The AID was abandoned — a rotation to an empty next-key list | a verdict, with `key_state.abandoned` true and no error raised |
 
-E11 is the test that justifies the bundle's existence, and it is the one the ephemeral bundle cannot
-express at all. It should read as the headline test of the suite.
+E11 is the case the ephemeral bundle cannot express at all, and it earns its place at the head of the
+suite — but it demonstrates **historical key-state resolution**, not retrograde immunity, which is a
+property of seal-anchored artifacts heti does not yet verify (`@vky5rj`, tick `2lpy`). E11b is what
+keeps the `int` form of `as_of` honest, and E17 is what keeps `Agreement` from counting an adversary
+three times.
 
 ### 4.2 Watcher behaviours (fake watcher)
 
@@ -86,6 +109,7 @@ express at all. It should read as the headline test of the suite.
 |---|---|---|
 | W1 | A configured watcher never answers | reported in `Agreement.silent`; threshold judged on the rest |
 | W2 | A watcher answers with an older sequence number | `Agreement.lagging` |
+| W2b | **Rotation lag**: N−1 sources report sn 3, one supplies the valid rotation at sn 7 | the verdict is at sn 7, the rest are `lagging` — a majority never outvotes a valid rotation (`@3j4skx`) |
 | W3 | Two watchers return conflicting versions at one sn | `Agreement.duplicitous` |
 | W4 | **Omission**: a watcher withholds a rotation it holds | invisible from that source alone; detected once a second source supplies it |
 | W5 | A watcher times out | `e.env.watcher-timeout.r` |
@@ -110,6 +134,11 @@ The ephemeral bundle pinned RFC 9421's own Appendix B.2.6 vector rather than a s
 (`@s4v6kd`). The anchored equivalent: at least one KEL and receipt set from a producer that is **not**
 our builder — keripy's own test fixtures, or a captured keria/signify-ts KEL — so a builder bug cannot
 hide a verifier bug.
+
+A deployed KERIA or signify-ts KEL is likely to be CESR **v1**, which is exactly what makes it the
+right oracle for E18: the assertion is that an evidence stream whose genus the pinned parser does not
+support **raises**, rather than silently verifying with fewer signatures. Get that assertion in
+writing, not implied by the fixture passing.
 
 ## 5. Where property-based testing earns its place
 
