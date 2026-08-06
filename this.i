@@ -380,6 +380,58 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     Tradeoff: heti publishes a number whose security meaning depends on something heti
                     cannot see, and can only say so in prose.
 
+                Duplicity refuses, and no ordering of the evidence can hide it = decision:
+                  id: d6gxvs
+                  why: >
+                    Supersedes what @vky5rj CLAIMS about duplicity, not what it decides. That node
+                    records that two valid conflicting events at one sn still raise duplicity, so a
+                    hostile ordering cannot manufacture a clean verdict when a fork is present in the
+                    evidence. Measured against the pinned build, the opposite happened: a fork
+                    produced a clean verdict at the highest sn, and segment order decided which
+                    branch won. keripy's escrowLDEvent ended in self.db.addLde, a Baser method
+                    removed when the escrows moved onto subing instances, so every likely-duplicitous
+                    event raised AttributeError inside processEvent, which the parser re-raised as a
+                    routing error and discarded; db.ldes was never written, by anyone, ever. Fixed
+                    upstream-first (WebOfTrust/keripy#1586, PR #1587), carried meanwhile on the
+                    fork's bakobo/stack branch. Recorded here rather than only in the fix, because a
+                    claim that was true of the design and false of the code is exactly what a
+                    verified claim exists to prevent.
+                    DUPLICITY IS A REFUSAL. A duplicitous identifier has no key state heti can
+                    report: the finding is that the controller has signed two futures, so answering
+                    with either would be heti picking one. It raises e.state.conflict.duplicity.f
+                    rather than annotating a verdict, by both routes in — a fork inside one segment
+                    and a fork assembled from two sources are one fact about the identifier reached
+                    two ways. That is @3j4skx's rule that duplicity dominates any agreement count,
+                    written as control flow.
+                    ORDER INDEPENDENCE IS BOUGHT, NOT ASSUMED. keripy's superseding rules are
+                    order-sensitive exactly where it matters: a rot recovering over an ixn at one sn
+                    reconciles when the ixn is seen first, and files the ixn as likely duplicitous
+                    when the rot is seen first. The same lawful recovery therefore reads as a fork or
+                    not depending on which source answered first, and a naive read of the escrow
+                    would refuse a controller who had done nothing wrong — the E10-against-E3
+                    confusion the test plan warns about, arriving through arrival order rather than
+                    through the events. So heti asks keripy twice: a conflict found in the order
+                    given is re-tested with the segments reversed, and duplicity is reported only
+                    when no ordering reconciles it. Chose that over comparing the escrowed event's
+                    ilk against the accepted one, which is keripy's recovery predicate copied into
+                    heti — @4zqk7d's argument against a second implementation of event construction
+                    applies to a second interpretation of the superseding rules just as well, and
+                    this way keripy stays the only thing that decides what supersedes what. Rejected
+                    normalizing the order heti feeds evidence in, which would make heti the author of
+                    a reconciliation policy rather than a reader of one, and would have to supersede
+                    @vky5rj's stated first-seen order to do it.
+                    WHAT AGREEMENT REPORTS. duplicitous names the sources whose segments disagree at
+                    the forked sequence number, so a caller sees which supplied which branch rather
+                    than only that a fork exists — the field @nh3txp reserved, populated at last. It
+                    travels on the raised error, there being no verdict for it to travel on. Chose to
+                    keep the field over retiring it as unreachable: the sources are what a caller
+                    acts on, being who to stop believing, and a count without names would leave that
+                    caller to re-derive them from bytes heti has already walked.
+                    Tradeoff: the unhappy path pays a second full replay, which is the right place to
+                    spend it; the guarantee is "no ordering heti tried", which is two of them rather
+                    than a proof over every permutation; and heti now depends on a keripy fix
+                    upstream has not yet taken, so the fork carries it until it does.
+
         Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
           id: r5w4np
           why: >
