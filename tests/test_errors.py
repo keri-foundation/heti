@@ -3,6 +3,10 @@
 Grades against ``dev/standards/error-codes.md`` (``this.i`` @cohnne): the three matching modes, a
 static title and detail template per code, positional args on the wire, and a length cap so an
 untrusted value can never be echoed unbounded into a message.
+
+Fixture codes here sit on a ``fixture`` leaf, which no repo will ever mint. A first descriptor is a
+category and never a code, so the bare ``e.env.r`` and ``e.proof.f`` these tests used are illegal —
+and once the shared package refuses an illegal code at construction, the first would fail at import.
 """
 
 import pytest
@@ -20,7 +24,7 @@ _WITH_ARGS = ErrorCode(
     args=("keyid", "size"),
     hint="Send the raw public key, base64url-encoded, as the JWK x value.",
 )
-_RETRYABLE = ErrorCode("e.env.r", "I couldn't reach a service I depend on.")
+_RETRYABLE = ErrorCode("e.env.fixture.r", "I couldn't reach a service I depend on.")
 
 
 def test_a_pattern_without_a_wildcard_or_trailing_dot_matches_exactly():
@@ -32,17 +36,17 @@ def test_a_pattern_without_a_wildcard_or_trailing_dot_matches_exactly():
 def test_a_pattern_ending_in_a_dot_matches_by_prefix():
     assert matches("e.input.missing.sig.f", "e.input.")
     assert matches("e.input.missing.sig.f", "e.input.missing.")
-    assert not matches("e.proof.f", "e.input.")
+    assert not matches("e.proof.fixture.f", "e.input.")
 
 
 def test_a_pattern_containing_a_star_matches_as_a_glob():
     assert matches("e.input.format.key.f", "e.input.format.*")
     assert matches("e.input.format.key.f", "e.input.*")
-    assert not matches("e.proof.f", "e.input.*")
+    assert not matches("e.proof.fixture.f", "e.input.*")
 
 
 def test_a_glob_can_select_a_disposition_across_every_descriptor():
-    assert matches("e.env.r", "*.r")
+    assert matches("e.env.fixture.r", "*.r")
     assert matches("e.state.pending.r", "*.r")
     assert not matches("e.input.missing.sig.f", "*.r")
 
@@ -107,4 +111,4 @@ def test_an_error_matches_patterns_against_its_own_code():
     err = _NO_ARGS()
     assert err.matches("e.input.")
     assert err.matches("e.input.missing.sig.f")
-    assert not err.matches("e.proof.f")
+    assert not err.matches("e.proof.fixture.f")
