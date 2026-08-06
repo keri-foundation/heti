@@ -106,6 +106,23 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     `verify_file` beside it. Rejected `verify_request` as the general anchored verb:
                     anchored evidence is verified about ACDCs, KELs, and arbitrary signed bytes, so naming
                     the surface after HTTP would overfit the one context that happens to ship first.
+                    NUANCED 2026-08-06, on contact with keripy. "Pure" here means no NETWORK I/O, no
+                    shared state, deterministic, and nothing external to trust — not that the call
+                    touches no filesystem API at all. keripy's Kevery accumulates into a Baser, and LMDB
+                    has no anonymous mode, so replay needs a path even though it never needs a peer.
+                    That costs less than it sounds: LMDB is memory-mapped and keripy's temp environment
+                    lands under the system temp directory, which is RAM-backed on the platforms heti
+                    targets, so measured here an environment costs about as much as the replay it hosts
+                    (4.8ms against 5.6ms) and no disk is touched. Two consequences, neither a change of
+                    direction. heti points its scratch environment at a RAM-backed directory where one
+                    exists rather than inheriting whatever TMPDIR happens to name, because on a box
+                    where that is a real filesystem the same code would write to disk. And because a
+                    fresh environment roughly doubles the cost of a verify, the pure functions take an
+                    OPTIONAL caller-supplied one and make their own when none is given, while the
+                    Verifier session holds one for its lifetime — so the promise this node makes, that
+                    the pure entry takes nothing but evidence the caller already holds, survives as
+                    stated. Rejected making the environment a required parameter, which would have paid
+                    for the honesty of the signature with the ergonomics the split exists to provide.
 
                 Evidence is one endorsed, genus-pinned segment per source, not a blob beside a sidecar = decision:
                   id: 4ixjgb

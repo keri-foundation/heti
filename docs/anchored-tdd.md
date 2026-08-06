@@ -6,8 +6,10 @@ target is unchanged: 100% branch of new code, CI-enforced (`@g7t4mp`). Revised 2
 
 ## 1. The fact that shapes everything
 
-`@lg5q7y` made verification **pure**: it takes evidence bytes and returns a verdict, with no I/O.
-So almost every adversarial case is **data, not behaviour**. A malicious witness is a byte string. A
+`@lg5q7y` made verification **pure**: it takes evidence bytes and returns a verdict, consulting no
+peer. (Pure means no *network* I/O and nothing external to trust — replay still accumulates into a
+memory-mapped keripy database, since LMDB has no anonymous mode; see `@wklziv`.) So almost every
+adversarial case is **data, not behaviour**. A malicious witness is a byte string. A
 forked KEL is a byte string. A colluding witness set is a byte string. None of them need a mock, a
 patch, or a fake collaborator — they need a *fixture*.
 

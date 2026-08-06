@@ -352,5 +352,9 @@ free of anything heti-specific so it can be lifted to `bakobo.errors` wholesale.
 
 Only `gather` and the produce operations are `async`. `verify_request` and `resolve_key_state` are
 sync, which looks like a deviation from `@y3f6nk` until you read it precisely: it makes every
-*I/O-bearing* call async, and after `@lg5q7y` verification is not I/O-bearing. keripy draws the same
+*network*-bearing call async, and after `@lg5q7y` verification consults no peer. keripy draws the same
 line — `Adjudicator.adjudicate()` is synchronous pure compute; only fetching runs on Doers.
+
+Replay does need a keripy database to accumulate into, since LMDB has no anonymous mode. That is a
+memory-mapped scratch environment, not a peer and not a dependency: the pure calls take an optional
+one and make their own otherwise, and `Verifier` holds one for the session (`@wklziv`).
