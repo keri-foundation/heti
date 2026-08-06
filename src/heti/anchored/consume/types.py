@@ -64,6 +64,13 @@ class Evidence:
 
     parts: tuple[Segment, ...] = ()
 
+    silent: tuple[str, ...] = ()
+    """Sources that were asked and did not answer.
+
+    Only a gather can know this — a caller handing over bytes it already held asked nobody — and it
+    has to survive into the verdict, because silence is the omission tell (@oiuds2).
+    """
+
     @property
     def stream(self) -> bytes:
         """The segments concatenated, for a caller that only wants to feed a parser."""

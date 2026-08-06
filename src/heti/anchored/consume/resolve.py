@@ -240,7 +240,7 @@ def _agreement(aid, evidence, key_state, threshold) -> Agreement:
         agreed=tuple(agreed),
         lagging=tuple(lagging),
         duplicitous=(),
-        silent=(),
+        silent=evidence.silent,
     )
 
 

@@ -13,5 +13,6 @@ import-boundary tests know it.
 """
 
 from .baseline import Baseline
+from .watchers import FakeWatcher
 
-__all__ = ["Baseline"]
+__all__ = ["Baseline", "FakeWatcher"]
