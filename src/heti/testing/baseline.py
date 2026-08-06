@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
 from keri.app import habbing
-from keri.core import Kevery, Parser, Salter, SealEvent, messagize, receipt
+from keri.core import (Kevery, Parser, Salter, SealEvent, interact, messagize, receipt)
 from keri.core.counting import Counter
 from keri.kering import Version
 
@@ -141,6 +141,31 @@ class Baseline(Material):
     skip_events: frozenset[int] = frozenset()
     """Events, by position in first-seen order, omitted from the replay."""
 
+    resigned: frozenset[int] = frozenset()
+    """Events, by sequence number, signed by a key outside the key state."""
+
+    forged_receipts: frozenset[int] = frozenset()
+    """Events whose witnesses receipt something other than the event they name."""
+
+    stranger_receipts: frozenset[int] = frozenset()
+    """Events additionally receipted by an AID with no standing as a witness."""
+
+    broken_chain: bool = False
+    """Whether to append a validly signed event whose prior digest chains to nothing."""
+
+    event_order: tuple[int, ...] | str | None = None
+    """A permutation of the replay's events, or ``"reverse"``, or ``None`` for as-accepted."""
+
+    @property
+    def _assembled(self) -> bool:
+        """Whether the replay must be built event by event rather than cloned wholesale.
+
+        ``clonePreIter`` is kept for the pristine baseline so the happy path stays the production
+        shape; an operator that hands keripy deliberately wrong inputs needs the message built from
+        its parts instead (@4zqk7d — it is still keripy assembling).
+        """
+        return bool(self.resigned)
+
     # --- building the recipe ---
 
     @classmethod
@@ -210,7 +235,8 @@ class Baseline(Material):
     @property
     def _built(self) -> tuple[str, tuple[str, ...], bytes]:
         key = (self.steps, self.witness_count, self.tally, self.salt, self.skip_receipts,
-               self.skip_events)
+               self.skip_events, self.resigned, self.forged_receipts, self.stranger_receipts,
+               self.broken_chain, self.event_order)
         with _CACHE_LOCK:
             if key not in _CACHE:
                 _CACHE[key] = self._materialize()
@@ -286,19 +312,96 @@ class Baseline(Material):
 
     def _materialize(self) -> tuple[str, tuple[str, ...], bytes]:
         with self._open() as (hab, wits):
-            replay = b"".join(
-                bytes(msg) for position, msg in enumerate(hab.db.clonePreIter(pre=hab.pre))
+            messages = self._assemble(hab) if self._assembled else [
+                bytes(msg) for msg in hab.db.clonePreIter(pre=hab.pre)
+            ]
+            messages = [
+                message for position, message in enumerate(messages)
                 if position not in self.skip_events
-            )
+            ]
+            messages = self._ordered(messages)
+            messages.extend(self._stranger_receipts(hab))
+            if self.broken_chain:
+                messages.append(self._astray(hab))
+            replay = b"".join(messages)
             return hab.pre, wits, bytes(Counter.makeGVC(version=Version)) + replay
+
+    def _assemble(self, hab) -> list[bytes]:
+        """Rebuild the replay one event at a time, so an operator can hand keripy a wrong part.
+
+        Still keripy assembling — ``messagize`` frames the message from the event and the
+        signatures over it — but with a signature the key state will not accept in place of the
+        one the log holds (@4zqk7d).
+        """
+        stranger = Salter(raw=self.salt).signers(
+            count=1, path="stranger", transferable=False, temp=True,
+        )[0]
+        messages = []
+        for serder in self._accepted(hab):
+            sigers = hab.db.sigs.get(keys=(hab.pre, serder.said))
+            if serder.sn in self.resigned:
+                sigers = [stranger.sign(serder.raw, index=0)]
+            wigers = hab.db.wigs.get(keys=(hab.pre, serder.said))
+            messages.append(bytes(messagize(serder=serder, sigers=sigers,
+                                            wigers=wigers or None)))
+        return messages
+
+    @staticmethod
+    def _accepted(hab) -> list:
+        """The authoritative event at each sequence number, in order.
+
+        The last entry at a sn rather than the first, so a recipe that ends in a superseding
+        recovery yields the branch the log actually stands on.
+        """
+        events = []
+        for sn in range(hab.kever.sn + 1):
+            said = hab.db.kels.getLast(keys=hab.pre, on=sn)
+            events.append(hab.db.evts.get(keys=(hab.pre, said)))
+        return events
+
+    def _stranger_receipts(self, hab) -> list[bytes]:
+        """Receipts from an AID with no standing, as a receipt couple carrying its own key.
+
+        This is the shape KERI gives a non-controller, non-witness signature over a key event, so
+        the signer is identified by the attachment rather than by position in a witness list —
+        which is exactly why it verifies and still counts for nothing.
+        """
+        if not self.stranger_receipts:
+            return []
+        stranger = Salter(raw=self.salt).signers(
+            count=1, path="outsider", transferable=False, temp=True,
+        )[0]
+        return [
+            bytes(messagize(serder=receipt(pre=hab.pre, sn=serder.sn, said=serder.said),
+                            cigars=[stranger.sign(serder.raw)]))
+            for serder in self._accepted(hab) if serder.sn in self.stranger_receipts
+        ]
+
+    def _astray(self, hab) -> bytes:
+        """One more event, validly signed, whose prior digest matches nothing in the log.
+
+        Built by keripy from a deliberately wrong prior, which is what a mutation operator should
+        hand it. It sits at the end, where the controller's current keys are the authoritative
+        ones, so the signature is beyond question and only the chain is broken.
+        """
+        astray = interact(pre=hab.pre, dig="E" + "A" * 43, sn=hab.kever.sn + 1, data=[])
+        return bytes(messagize(serder=astray, sigers=hab.sign(ser=astray.raw, indexed=True)))
+
+    def _ordered(self, messages: list[bytes]) -> list[bytes]:
+        if self.event_order is None:
+            return messages
+        if self.event_order == "reverse":
+            return list(reversed(messages))
+        return [messages[position] for position in self.event_order]
 
     def _receipt(self, hab, kevery, witness_signers, index) -> None:
         """Have every designated witness receipt the newest event, keripy's own way."""
         if not witness_signers or index in self.skip_receipts:
             return
         serder = hab.kever.serder
+        over = b"not the event this receipt names" if index in self.forged_receipts else serder.raw
         wigers = [
-            signer.sign(serder.raw, index=hab.kever.wits.index(signer.verfer.qb64))
+            signer.sign(over, index=hab.kever.wits.index(signer.verfer.qb64))
             for signer in witness_signers
             if signer.verfer.qb64 in hab.kever.wits
         ]
