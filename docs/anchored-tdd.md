@@ -2,7 +2,9 @@
 
 *The test plan `dev/methodology.md` §5 step 6 requires be approved before implementation. Coverage
 target is unchanged: 100% branch of new code, CI-enforced (`@g7t4mp`). Revised 2026-08-06 against
-[`reviews/2026-08-06-anchored-contract/`](../reviews/2026-08-06-anchored-contract/).*
+[`reviews/2026-08-06-anchored-contract/`](../reviews/2026-08-06-anchored-contract/), and again the
+same day against the kit as built — where three rows turned out to be asserting behaviour keripy
+does not offer, and one to be asserting the wrong disposition.*
 
 ## 1. The fact that shapes everything
 
@@ -37,10 +39,24 @@ evil = kel.mutate(resign_event(sn=2, with_=other_key))               # one named
 ```
 
 Mutation operators the catalogue in §4 needs. Over events: `resign_event`, `break_prior_digest`,
-`fork_at`, `receipt_over`, `receipt_from_stranger`, `drop_receipts`, `truncate`, `desync`, `reorder`,
-`drop_event`, `retarget_aid`, `abandon`. Over segments, which the endorsed-segment shape adds
-(`@4ixjgb`): `endorse`, `strip_endorsement`, `forge_endorsement`, `endorse_from_stranger`,
-`strip_genus`, `regenus`.
+`receipt_over`, `receipt_from_stranger`, `drop_receipts`, `truncate`, `desync`, `reorder`,
+`drop_event`, `abandon`. Over segments, which the endorsed-segment shape adds (`@4ixjgb`):
+`endorse`, `strip_endorsement`, `forge_endorsement`, `endorse_from_stranger`, `strip_genus`,
+`regenus`.
+
+Two the first draft named are gone. A **fork** is not an operator at all: two recipes off one trunk
+share a salt, so they share the identifier and the keys up to the divergence, and `forked_with`
+joins the branches keripy signed — which is why `@d6gxvs` can leave to keripy the question of
+whether a fork is duplicity or lawful recovery. And **`retarget_aid`** was never needed: evidence
+about a different identifier is a second `Baseline` with a different salt, which `test_resolve.py`
+has used since it was written, while rewriting `i` in place would invalidate every signature and
+SAID, leaving no valid material to deviate from.
+
+`resign_event` is what forces the per-event assembly path: the replay is framed by `messagize` from
+the event and the signatures over it rather than cloned wholesale, so keripy still assembles and is
+simply handed a wrong part. `clonePreIter` stays for the pristine baseline, so the happy path keeps
+the production shape, and a control test replays a reassembled but unmutated log — without it a
+defect in the reframing would be invisible in every fixture built on it and in none of their tests.
 
 `truncate` and `desync` are deliberately separate operators, because they assert opposite dispositions
 (`@wrhnq3`): a short segment is retryable, a desynced one is not.
@@ -82,19 +98,28 @@ established and reads faults only to explain a failure it has already found. Dis
 fault's `disp`, which keripy documents as its stable axis: `flush` means framing was lost, `resume`
 means a message-level fault the log-level checks already speak for.
 
+One correction to that, learned on contact. The escrows do **not** account for an event keripy
+refuses outright — a signature that verifies under no current key, a prior digest that chains to
+nothing — because such an event is not held back at all, it is dropped. Only the fault records it,
+and the escrows then show the *consequence*: every later event out of order behind a gap that will
+never be filled. So a refusal is read from the faults and outranks the escrows it caused, by an
+allow-list of kinds rather than a deny-list, since keripy documents `kind` as unpinned and an
+unrecognised name must fall through to the reading it would have had rather than be promoted to a
+permanent refusal.
+
 | # | Scenario | Expected |
 |---|---|---|
-| E1 | Event signed by a key that isn't in the current key state | `e.proof.event-sig.f` |
-| E2 | Prior-event digest doesn't chain | `e.proof.event-sig.f` |
-| E3 | Two valid conflicting events at one sn that the superseding rules do **not** reconcile (rot vs rot — rule A1) | `e.state.conflict.duplicity.f` |
-| E4 | Receipt is over a different event digest | `e.proof.receipt-sig.f` |
-| E5 | Receipt from an AID not in the designated witness set | `e.proof.receipt-sig.f` |
+| E1 | Event signed by a key that isn't in the current key state | `e.proof.event.sig.f` |
+| E2 | Prior-event digest doesn't chain | `e.proof.event.chain.f` — a distinct leaf, since keripy's `MisdigestError` now separates it from E1; match `e.proof.event.` for either (`@2mvzoq`) |
+| E3 | Two valid conflicting events at one sn that the superseding rules do **not** reconcile (rot vs rot — rule A1) | `e.state.conflict.duplicity.f`, and in either segment order (`@d6gxvs`) |
+| E4 | Receipt is over a different event digest | `e.state.pending.witness.r` — keripy drops the forgery, so the event is short of its tally and another honest witness settles it. **Not** `proof.receipt.sig`: a final code there would dress a liveness loss as a soundness verdict (`@2mvzoq`, `@wrhnq3`) |
+| E5 | Receipt from an AID not in the designated witness set | `e.state.pending.witness.r`, same reasoning. The assertion that carries the weight is the property: standing is not transferable, so a stranger's verifying receipt never stands in for a silent witness |
 | E7a | A segment is **desynced** — bad tritet, unknown code, mis-framed group | `e.input.format.evidence.f` |
 | E7b | A segment is **short** — ends mid-primitive or mid-group | `e.state.missing.kel.r` |
 | E6 | Fewer valid receipts than the controller's declared tally | `e.state.pending.witness.r` — **not** `pending.agreement`; a witness quorum and a source threshold are different quorums |
 | E8 | Out-of-order events, predecessor missing | `e.state.pending.escrow.r` |
 | E9 | Evidence is about a different AID than asked about | `e.state.missing.kel.r` |
-| E10 | Superseding recovery rotation — a `rot` superseding an `ixn` at one sn (valid, and forks the log) | verdict on the recovered trunk |
+| E10 | Superseding recovery rotation — a `rot` superseding an `ixn` at one sn (valid, and forks the log) | verdict on the recovered trunk, **whichever source answered first**: keripy reconciles this only when the `ixn` is seen first, so heti re-tests a conflict with the segments reversed (`@d6gxvs`) |
 | E11 | **Historical key state**: signature valid at sn 3, evidence advanced past a rotation to sn 7 | `as_of=None` fails; `as_of=3` verifies |
 | E11b | E10 crossed with E11: an attacker signs at sn 3, the controller's superseding rotation recovers at sn 3, evidence advances to sn 7 | `as_of=3` resolves to the **authoritative** event, so the attacker's signature fails |
 | E12 | `as_of` past what the evidence reaches | `e.state.missing.kel.r` |
@@ -103,7 +128,7 @@ means a message-level fault the log-level checks already speak for.
 | E14 | Empty evidence | `e.input.missing.evidence.f` |
 | E15 | A **relayed** segment carries no endorsement | the bytes verify; the segment counts toward no threshold |
 | E15b | A **first-hand** segment carries no endorsement | it counts: heti observed the delivery, so nothing is being asserted to it (`@hba6o7`) |
-| E16 | A segment's endorsement signature does not verify | `e.proof.endorsement-sig.f` |
+| E16 | A segment's endorsement signature does not verify | `e.proof.endorsement.sig.f` — owed, and blocked on pinning the attachment form (tick `6mov`) |
 | E17 | **Forged quorum**: three relayed segments, one branch, endorsements all from one AID (or absent) | one source, not three — a `threshold=3` call refuses |
 | E18 | A segment carries no genus code, or one this build does not speak | `e.feature.unsupported.genus.f` — never a silent mis-frame |
 | E19 | The AID is delegated (`di` present) | `e.feature.unsupported.deleg-aid.f` |
