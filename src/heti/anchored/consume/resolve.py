@@ -14,6 +14,8 @@ nothing with any other (@vpttan).
 
 from __future__ import annotations
 
+import datetime
+
 from keri.core import Kevery, Parser
 
 from heti.anchored import errors
@@ -37,14 +39,18 @@ def resolve_key_state(*, aid: str, evidence, as_of=None, threshold: int | None =
     """
     if not evidence.parts:
         raise errors.MISSING_EVIDENCE()
+    _reject_time_addressing(as_of)
 
-    state = _replay(part.stream for part in evidence.parts).get(aid)
-    if state is None:
-        raise errors.MISSING_KEL(aid=aid)
-
-    key_state = _key_state(state)
-    if key_state.delegator:
-        raise errors.UNSUPPORTED_DELEG_AID(aid=aid)
+    with scratch() as db:
+        kevery = _accumulate(db, (part.stream for part in evidence.parts))
+        if aid not in kevery.kevers:
+            raise errors.MISSING_KEL(aid=aid)
+        current = _key_state(kevery.kevers[aid].state())
+        # Refuse before rewinding: being unable to verify this identifier at all is a fact about
+        # heti's capability, not about the place in history you asked for (@axzxac).
+        if current.delegator:
+            raise errors.UNSUPPORTED_DELEG_AID(aid=aid)
+        key_state = current if as_of is None else _key_state(_rewind(db, aid, as_of))
 
     agreement = _agreement(aid, evidence, key_state, threshold)
     return AnchoredVerdict(
@@ -52,14 +58,59 @@ def resolve_key_state(*, aid: str, evidence, as_of=None, threshold: int | None =
     )
 
 
+def _accumulate(db, streams) -> Kevery:
+    """Walk streams into a database and return the Kevery that holds what they established."""
+    kevery = Kevery(db=db, lax=False, local=False)
+    for stream in streams:
+        Parser().parse(ims=bytearray(stream), kvy=kevery, local=False)
+    kevery.processEscrows()
+    return kevery
+
+
 def _replay(streams) -> dict:
     """Replay streams into one throwaway environment and return the key states they established."""
     with scratch() as db:
-        kevery = Kevery(db=db, lax=False, local=False)
-        for stream in streams:
-            Parser().parse(ims=bytearray(stream), kvy=kevery, local=False)
-        kevery.processEscrows()
+        kevery = _accumulate(db, streams)
         return {pre: kever.state() for pre, kever in kevery.kevers.items()}
+
+
+def _reject_time_addressing(as_of) -> None:
+    """Refuse a wall clock by name, in either spelling.
+
+    A `str` is admitted for event SAIDs, and `Source.observed_at` teaches in this same module that
+    ISO-8601 instants are strings — so without the second check the refusal would never fire for
+    the spelling a caller reaches for first, and a permanent mistake would surface as a retryable
+    error (@vky5rj).
+    """
+    if isinstance(as_of, datetime.datetime) or isinstance(as_of, datetime.date):
+        raise errors.UNSUPPORTED_TIME_ADDRESSING(given=str(as_of))
+    if isinstance(as_of, str):
+        try:
+            datetime.datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+        except ValueError:
+            return
+        raise errors.UNSUPPORTED_TIME_ADDRESSING(given=as_of)
+
+
+def _rewind(db, aid, as_of):
+    """Re-establish the state as it stood at a place in the identifier's own history.
+
+    Feeds the accepted log back one event at a time into a second environment and stops where
+    asked, so the state returned is the one the events themselves built up to that point. An `int`
+    therefore names the AUTHORITATIVE event at that sequence number after superseding
+    reconciliation, not the first one that happened to be seen (@vky5rj).
+    """
+    with scratch() as rewound:
+        kevery = Kevery(db=rewound, lax=False, local=False)
+        for message in db.clonePreIter(pre=aid):
+            Parser().parse(ims=bytearray(message), kvy=kevery, local=False)
+            kevery.processEscrows()
+            # clonePreIter yields only events the log already accepted, and the caller has been
+            # refused already if they could not be re-accepted alone, so this is established.
+            kever = kevery.kevers[aid]
+            if kever.sn == as_of or kever.serder.said == as_of:
+                return kever.state()
+    raise errors.MISSING_KEL(aid=aid)
 
 
 def _key_state(record) -> KeyState:

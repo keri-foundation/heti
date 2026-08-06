@@ -169,3 +169,87 @@ def test_the_alternative_to_refusing_is_a_permanently_retryable_error():
         resolve_key_state(aid=delegated.aid, evidence=delegated.unapproved().evidence())
     assert caught.value.code == errors.MISSING_KEL.code
     assert caught.value.retryable is True
+
+
+# --- as_of: a place in the key history, never a wall clock (@vky5rj) ---
+
+def test_by_default_the_state_is_the_latest_the_evidence_reaches(kel):
+    # Not "now": verification consults no peer, so it cannot know now. Under omission the latest
+    # event in evidence may be arbitrarily stale, and the pure path cannot bound that.
+    assert resolve_key_state(aid=kel.aid, evidence=kel.evidence()).key_state.sn == 2
+
+
+def test_a_sequence_number_addresses_a_place_in_the_history(kel):
+    verdict = resolve_key_state(aid=kel.aid, evidence=kel.evidence(), as_of=1)
+    assert verdict.key_state.sn == 1
+
+
+def kel_current_keys(state):
+    return state.keys
+
+
+def test_the_keys_at_a_past_place_are_the_ones_that_were_authoritative_then(kel):
+    before = resolve_key_state(aid=kel.aid, evidence=kel.evidence(), as_of=1).key_state
+    after = resolve_key_state(aid=kel.aid, evidence=kel.evidence(), as_of=2).key_state
+    assert before.keys != after.keys, "the rotation at sn 2 changed them"
+    assert after.keys == kel_current_keys(after), "and the later state carries the new ones"
+
+
+def test_an_event_said_addresses_the_same_place(kel):
+    by_number = resolve_key_state(aid=kel.aid, evidence=kel.evidence(), as_of=1).key_state
+    by_said = resolve_key_state(aid=kel.aid, evidence=kel.evidence(), as_of=by_number.said)
+    assert by_said.key_state.said == by_number.said
+    assert by_said.key_state.sn == 1
+
+
+def test_asking_beyond_what_the_evidence_reaches_is_retryable(kel):
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=kel.evidence(), as_of=99)
+    assert caught.value.code == errors.MISSING_KEL.code
+    assert caught.value.retryable is True, "gathering further evidence is exactly the remedy"
+
+
+def test_an_unknown_said_is_equally_out_of_reach(kel):
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=kel.evidence(), as_of="E" + "z" * 43)
+    assert caught.value.code == errors.MISSING_KEL.code
+
+
+def test_a_wall_clock_instant_is_refused_by_name(kel):
+    # Mapping an instant to a place in a key history runs through somebody's asserted clock — the
+    # controller's own `dt`, which a malicious controller writes, or a source's locally observed
+    # first-seen. Accepting one would bury a choice of whose clock to believe (@nh3txp).
+    import datetime
+
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(
+            aid=kel.aid, evidence=kel.evidence(),
+            as_of=datetime.datetime(2026, 3, 3, tzinfo=datetime.timezone.utc),
+        )
+    assert caught.value.code == errors.UNSUPPORTED_TIME_ADDRESSING.code
+
+
+def test_a_timestamp_spelled_as_a_string_is_refused_the_same_way(kel):
+    # SPC-F6: the union already admits `str`, and `Source.observed_at` teaches in the same module
+    # that ISO-8601 instants are strings — so without this the refusal would never fire for the
+    # spelling a caller reaches for first, and they would get a retryable error for a permanent
+    # mistake.
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=kel.evidence(), as_of="2026-03-03T00:00:00Z")
+    assert caught.value.code == errors.UNSUPPORTED_TIME_ADDRESSING.code
+    assert caught.value.retryable is False
+
+
+def test_the_refusal_names_what_was_asked_for(kel):
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=kel.evidence(), as_of="2026-03-03")
+    assert "2026-03-03" in caught.value.detail
+
+
+def test_a_delegated_identifier_is_refused_before_the_place_is_even_considered():
+    # Being unable to verify this identifier at all is a fact about heti's capability, not about
+    # the place in history that was asked for — so the answer is the same either way.
+    delegated = Baseline.inception(witnesses=1, tally=1).delegate()
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=delegated.aid, evidence=delegated.evidence(), as_of=0)
+    assert caught.value.code == errors.UNSUPPORTED_DELEG_AID.code
