@@ -451,6 +451,43 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 registrations keyed by the caller's own AID (``db.obvs``) — so the keystore-free consume
                 posture (@r5w4np) can reuse the free-standing ``diffState`` but must re-scope adjudication
                 around a caller-supplied watcher set rather than a Hab's.
+              children:
+
+                heti always verifies; a watcher amortizes fetching, never judgment = decision:
+                  id: lg5q7y
+                  why: >
+                    Supersedes @2hsp3m's "on a trusted edge, a shortcut" clause and the sampled-replay
+                    knob that followed from it; everything else in that node stands. Two facts kill the
+                    shortcut. First, the protocol barely offers it: a key state notice carries no event
+                    and no inner envelope — KeyStateRecord is digests and derived values (keripy
+                    src/keri/recording.py:73), and its own docstring omits the anchor field because a
+                    notice's "main purpose ... is to trigger the download of the latest events." A KSN is
+                    a doorbell, not a delivery, which is why keripy's own cross-check has to reach into
+                    db.evts rather than into the notice. What a watcher can hand over that IS evidence is
+                    the event stream carrying the controller's signatures and the witnesses' receipts —
+                    the object @oiuds2's replay actually needs. Second, taking materials and declining to
+                    replay them saves almost nothing: the expensive part of KERI verification is the
+                    standing background I/O, not the per-event crypto, which is cheap after a cached head
+                    (bakobo/watcher@lpxjwd). So the only shortcut worth having is skipping the FETCH, and
+                    heti verifies every answer it returns, always. Chose that over a caller-selectable
+                    verify/defer mode, which would trade the open-loop property (imbu@kp5l4o) for a saving
+                    measured in local hashing. Rejected keeping a defer mode for the in-process edge where
+                    deference is provably harmless (@oiuds2): harmless is not useful, and a knob nobody
+                    should turn is a liability waiting for the one caller who turns it in the wrong
+                    deployment.
+                    Consequences, all simplifying. There is ONE anchored-consume result type, carrying a
+                    verdict heti computed together with the evidence it computed from — which settles the
+                    SHAPE of the open contract question, leaving only how evidence is represented on the
+                    wire (raw CESR versus a structured proof set), a representation choice belonging to
+                    the API surface rather than an intent fork. The sampling rate @2hsp3m made a caller
+                    input is void: replay is not sampled but universal, so commission is caught
+                    immediately and completely rather than probabilistically, and the lagged,
+                    coverage-dependent detection the corpus warns about applies only to OMISSION, which
+                    pooling defends and replay never could. The watcher port is therefore a MATERIALS
+                    SOURCE with a threshold, never an answer source, and @oiuds2's gradient stays true of
+                    watchers in general while heti simply never exercises its far end. Tradeoff: heti pays
+                    local replay on every anchored consume, and cannot offer a "just tell me" call even to
+                    an operator who would rationally accept one inside a single pod.
 
     Caching has three freshness tiers keyed to mutability = decision:
       id: j5r4mt
