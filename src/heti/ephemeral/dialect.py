@@ -61,7 +61,7 @@ class Dialect(Protocol):
     """The shared ephemeral verify capability (@s4v6kd).
 
     A dialect maps an HTTP request plus its signature headers to a :class:`EphemeralVerdict`, or raises
-    a :class:`~heti.errors.HetiError` carrying an ephemeral code. Signing is a dialect-specific extension — only the
+    a :class:`~heti.errors.BakoboError` carrying an ephemeral code. Signing is a dialect-specific extension — only the
     KERI dialect signs today — so it is not part of this shared protocol.
     """
 

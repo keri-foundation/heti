@@ -138,7 +138,7 @@ guarantee KERI does not offer.
 |---|---|---|
 | C1 | An immutable item (past event, keyed by SAID) requested twice | fetched once |
 | C2 | Key state older than `max_age` | refetched |
-| C3 | A revocation-consulting call made with no `recency` | `TypeError` — a programmer contract violation, not a `HetiError` (`@cohnne`) |
+| C3 | A revocation-consulting call made with no `recency` | `TypeError` — a programmer contract violation, not a `BakoboError` (`@cohnne`) |
 
 ### 4.4 External oracles
 

@@ -79,16 +79,20 @@ signature over the wrong thing.
 
 ## Errors
 
-Every failure is a `HetiError` carrying a stable
+Every failure is a `BakoboError` carrying a stable
 [Bakobo error code](https://github.com/bakobo/dev/blob/main/standards/error-codes.md), and you branch
 on the code rather than on the prose.
 
+The class comes from [`bakobo/errors`](https://github.com/bakobo/errors) and is shared across every
+Bakobo library, so in a process that uses more than one, `except BakoboError` catches all of them.
+That is deliberate — the code is what identifies a failure, and `matches()` is how you narrow.
+
 ```python
-from heti.errors import HetiError
+from heti.errors import BakoboError
 
 try:
     verify_request(method="POST", path="/things", headers=request_headers)
-except HetiError as err:
+except BakoboError as err:
     err.code                        # e.g. 'e.proof.request-sig.f'
     err.matches("e.input.")         # prefix: the request was unusable, whatever the leaf
     err.matches("e.*.r")            # glob: is this worth retrying?
@@ -109,7 +113,7 @@ here:
 Every ephemeral code ends in `.f`, meaning **final**: this bundle does no I/O, so no failure here is
 ever fixed by retrying, and saying otherwise would be a lie (`@x2r7mv`).
 
-One failure is deliberately *not* a `HetiError`: passing heti a key of the wrong shape raises
+One failure is deliberately *not* a `BakoboError`: passing heti a key of the wrong shape raises
 `ValueError`. That is a contract violation by you, the calling programmer, caught before any request
 material is read, so it never crosses a wire and gets no wire-facing code (`@cohnne`).
 

@@ -13,9 +13,9 @@ permits that: ``heti.anchored`` may reuse ``heti.ephemeral``, never the reverse 
 from __future__ import annotations
 
 from heti.ephemeral.errors import SIG_MISMATCH  # noqa: F401 — re-exported deliberately; see below
-from heti.errors import ErrorCode, HetiError
+from heti.errors import BakoboError, ErrorCode
 
-__all__ = ["HetiError", "SIG_MISMATCH"]
+__all__ = ["BakoboError", "SIG_MISMATCH"]
 
 # --- the evidence you handed me ---
 

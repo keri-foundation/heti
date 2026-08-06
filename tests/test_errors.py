@@ -10,13 +10,13 @@ and the shared package refuses an illegal code at construction, so the first wou
 
 Since @k53atn these no longer test an implementation this repo owns — the machinery is
 ``bakobo.errors`` and is tested there. What they guard now is the seam: that ``heti.errors``
-still re-exports what heti's raise sites import, and that ``HetiError`` still names something
+still re-exports what heti's raise sites import, and that ``BakoboError`` still names something
 ``except`` can catch.
 """
 
 import pytest
 
-from heti.errors import ErrorCode, HetiError, matches
+from heti.errors import ErrorCode, BakoboError, matches
 
 _NO_ARGS = ErrorCode(
     "e.input.missing.sig.f",
@@ -58,7 +58,7 @@ def test_a_glob_can_select_a_disposition_across_every_descriptor():
 
 def test_raising_a_code_with_no_args_uses_the_title_as_the_detail():
     err = _NO_ARGS()
-    assert isinstance(err, HetiError)
+    assert isinstance(err, BakoboError)
     assert err.code == "e.input.missing.sig.f"
     assert err.title == "The request carries no signature to check."
     assert err.detail == err.title

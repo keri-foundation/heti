@@ -43,7 +43,7 @@ def verify_request(*, method, path, headers) -> EphemeralVerdict: ...
 Five conventions the anchored bundle should inherit, because they are already consistent here:
 
 1. **Keyword-only, everywhere.** No positional arguments in the public surface at all.
-2. **Raising, not statuses.** A returned value means it verified. Every failure is a `HetiError`
+2. **Raising, not statuses.** A returned value means it verified. Every failure is a `BakoboError`
    carrying a code; there is no `ok: bool` anywhere, and no `None` for "did not verify".
 3. **A protocol plus implementations, plus module-level conveniences** that bind the default
    implementation. `verify_request` is `_DEFAULT_DIALECT.verify`, nothing more.

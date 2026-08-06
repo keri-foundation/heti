@@ -11,15 +11,11 @@ repo, and the lift happened; what is left here is the import site, so no raise s
 registry moves (``this.i`` @k53atn). The shared package also refuses an illegal code where it is
 declared, which this module could not do alone.
 
-:class:`HetiError` is an **alias**, not a subclass. There is one exception class for all of Bakobo
-because callers are supposed to branch on the code — exactly, by prefix, or by glob — and never on
-the class. The consequence, stated so it is not discovered: in a process that holds heti and another
-Bakobo library at once, ``except HetiError`` catches that library's errors too. Narrow with
-:meth:`~bakobo.errors.BakoboError.matches` rather than with a class.
+There is no ``HetiError`` any more. Failures raise :class:`~bakobo.errors.BakoboError` — one class
+for all of Bakobo, because callers branch on the code, exactly or by prefix or by glob, and never on
+the class. Catch ``BakoboError`` and narrow with :meth:`~bakobo.errors.BakoboError.matches`.
 """
 
 from bakobo.errors import ARG_CAP, BakoboError, ErrorCode, matches
 
-HetiError = BakoboError
-
-__all__ = ["ARG_CAP", "ErrorCode", "HetiError", "matches"]
+__all__ = ["ARG_CAP", "BakoboError", "ErrorCode", "matches"]

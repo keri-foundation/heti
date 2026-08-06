@@ -13,9 +13,9 @@ and a static detail template, per ``dev/standards/error-codes.md``.
 
 from __future__ import annotations
 
-from heti.errors import ErrorCode, HetiError
+from heti.errors import BakoboError, ErrorCode
 
-__all__ = ["HetiError"]  # re-exported: what a consumer catches
+__all__ = ["BakoboError"]  # re-exported: what a consumer catches
 
 MISSING_SIG = ErrorCode(
     "e.input.missing.sig.f",
