@@ -107,6 +107,57 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     anchored evidence is verified about ACDCs, KELs, and arbitrary signed bytes, so naming
                     the surface after HTTP would overfit the one context that happens to ship first.
 
+                Evidence is one endorsed, genus-pinned segment per source, not a blob beside a sidecar = decision:
+                  id: 4ixjgb
+                  why: >
+                    Supersedes @nh3txp's EVIDENCE clause on two counts, keeping its choice of raw CESR
+                    over a parsed proof set, which the adversarial panel defended as firmly as the node
+                    did (reviews/2026-08-06-anchored-contract).
+                    FIRST, THE RATIONALE WAS FALSE. @nh3txp justified an unsigned sidecar on the ground
+                    that CESR cannot say who handed the material over. KERI defines exactly that: an
+                    ENDORSEMENT is a non-controller, non-witness signature attached to a key event whose
+                    attachment MUST include at least the AID of the endorser, and the spec names a
+                    Watcher replaying events as its motivating case (kswg-keri-specification
+                    spec/spec-body.md:1275). So provenance adopts that form. The unsigned sidecar was not
+                    merely weak, it was load-bearing on a verdict: Agreement is computed from it, so one
+                    adversary authoring three Source records manufactured a three-source quorum over a
+                    single self-consistent branch while every byte still verified — which breaks
+                    @nh3txp's own rule that a verdict carries only what heti verified. Consequence, and
+                    the fail-closed line: an endorsement is what makes a source COUNT. Unendorsed
+                    material still verifies, being the same bytes, but contributes no source to
+                    Agreement and cannot meet a threshold. Rejected trusting an unsigned assertion and
+                    marking it unverified in the verdict, which leaves the count itself unearned.
+                    SECOND, THE SHAPE COULD NOT DO PROVENANCE'S JOB. One concatenated blob beside a flat
+                    tuple binds no source to any item, and CESR is self-framing with no delimiters, so
+                    the join between two sources' replays is invisible by construction: the question
+                    omission detection exists to ask — which source failed to supply the rotation at
+                    sn 5 — is unanswerable without re-parsing and unanswerable even after it. Evidence is
+                    therefore SEGMENTED: one self-contained, individually parseable stream per source,
+                    each carrying that source's endorsement. Chose segmentation over binding each Source
+                    to the event SAIDs it accounted for, which also restores attribution but leaves heti
+                    asserting a segmentation the bytes cannot confirm; a per-source stream is exactly
+                    what a third party re-verifies, so the exact-re-verification property @nh3txp bought
+                    now holds per source rather than only in aggregate. It is also the shape incremental
+                    gathering and deduplication need, which a single blob forecloses.
+                    EVERY SEGMENT CARRIES THE KERI/ACDC GENUS-VERSION CODE. keripy's messagize defaults
+                    genusify=False and no call site in the fork passes True, so a replay is ungenused,
+                    while the consumer's count-code table is a parser-instance default and is never
+                    derived from the message body. The tables reassign meaning across the v1/v2 boundary
+                    — '-A' is ControllerIdxSigs in v1 and GenericGroup in v2 — so a v1 replay fed to a
+                    v2-defaulted parser drops the controller signatures SILENTLY and processes the event
+                    unauthenticated, rather than rejecting on a code it can see. Publishing a byte-level
+                    contract for third-party re-verification without pinning the genus would ship that
+                    ambiguity to every consumer, and through heti.testing's fixtures to imbu and other consumers.
+                    fn LEAVES THE CROSS-SOURCE SURFACE. The spec states that events in different copies
+                    of the same KEL may carry different fn because they were first seen in a different
+                    order (spec-body.md:1798), so ranking sources by it is meaningless; keripy's own
+                    diffState compares the sequence number and the digest, never fn. It remains
+                    available within a segment as what it is, a local acceptance ordinal.
+                    Tradeoff: a heavier Evidence type; heti must genusify what it gathers because keripy
+                    will not do it; and a watcher that does not endorse cannot be counted at all, which
+                    is a real interop cost against watchers deployed today and may make thresholds
+                    unmeetable before the ecosystem catches up.
+
         Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
           id: r5w4np
           why: >
