@@ -14,6 +14,7 @@ That keeps a fixture immutable, chainable, and free of anything to close.
 from __future__ import annotations
 
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
 from keri.app import habbing
@@ -170,7 +171,13 @@ class Baseline(Material):
                 _CACHE[key] = self._materialize()
             return _CACHE[key]
 
-    def _materialize(self) -> tuple[str, tuple[str, ...], bytes]:
+    @contextmanager
+    def _open(self):
+        """Build the log in a temporary keystore and yield the live controller.
+
+        Deterministic, so reopening a recipe reproduces the same identifier and the same keys —
+        which is what lets a fixture sign as the controller without holding a database open.
+        """
         salter = Salter(raw=self.salt)
         witness_signers = salter.signers(
             count=self.witness_count, path="wit", transferable=False, temp=True,
@@ -191,8 +198,21 @@ class Baseline(Material):
                     hab.rotate(ncount=0, nsith="0")
                 self._receipt(hab, kevery, witness_signers, index)
 
+            yield hab, tuple(wits)
+
+    def sign(self, data: bytes) -> bytes:
+        """Sign as the controller, with the keys authoritative at this point in the recipe.
+
+        Chain a rotation afterwards and the same signature becomes one made under a key that has
+        since been rotated away — which is the case the anchored bundle exists to judge.
+        """
+        with self._open() as (hab, _):
+            return hab.sign(ser=data, indexed=True)[0].qb64b
+
+    def _materialize(self) -> tuple[str, tuple[str, ...], bytes]:
+        with self._open() as (hab, wits):
             replay = b"".join(bytes(msg) for msg in hab.db.clonePreIter(pre=hab.pre))
-            return hab.pre, tuple(wits), bytes(Counter.makeGVC(version=Version)) + replay
+            return hab.pre, wits, bytes(Counter.makeGVC(version=Version)) + replay
 
     def _receipt(self, hab, kevery, witness_signers, index) -> None:
         """Have every designated witness receipt the newest event, keripy's own way."""

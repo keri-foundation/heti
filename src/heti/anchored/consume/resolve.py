@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import datetime
 
-from keri.core import Kevery, Parser
+from keri.core import Kevery, Parser, coring, indexing
 
 from heti.anchored import errors
 
@@ -160,3 +160,41 @@ def _agreement(aid, evidence, key_state, threshold) -> Agreement:
         duplicitous=(),
         silent=(),
     )
+
+
+def verify(*, aid: str, data: bytes, signature, evidence, as_of=None, threshold: int | None = None):
+    """Verify a signature over ``data`` against the key state at a place in ``aid``'s history.
+
+    This is historical key-state resolution, which the ephemeral bundle cannot do at all. It is
+    **not** retrograde immunity: the position is the one the caller poses, not one a seal fixes, so
+    the verdict says the signature verifies under the keys authoritative there — never that the
+    artifact dates from there (@vky5rj).
+    """
+    verdict = resolve_key_state(aid=aid, evidence=evidence, as_of=as_of, threshold=threshold)
+    _check_signature(verdict.key_state, data, signature)
+    return verdict
+
+
+def _check_signature(key_state, data, signature) -> None:
+    """Check one or more signatures against the key state, honouring its signing threshold.
+
+    A signature heti cannot even parse raises ``ValueError`` rather than a coded error: that is the
+    calling programmer handing heti the wrong thing, caught before any judgment is made, and it
+    never crosses a wire (@cohnne).
+    """
+    signatures = (signature,) if isinstance(signature, (bytes, bytearray, str)) else tuple(signature)
+    satisfied = []
+    for one in signatures:
+        try:
+            siger = indexing.Siger(qb64b=bytes(one) if not isinstance(one, str) else one.encode())
+        except Exception as ex:
+            raise ValueError(
+                f"{one!r} is not a CESR-qualified indexed signature, so there is nothing to check."
+            ) from ex
+        if siger.index < len(key_state.keys) and coring.Verfer(
+            qb64=key_state.keys[siger.index]
+        ).verify(siger.raw, data):
+            satisfied.append(siger.index)
+
+    if not coring.Tholder(sith=key_state.threshold).satisfy(satisfied):
+        raise errors.DATA_SIG_MISMATCH(aid=key_state.aid)

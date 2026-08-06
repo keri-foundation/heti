@@ -74,6 +74,16 @@ EVENT_SIG_MISMATCH = ErrorCode(
     args=("sn",),
 )
 
+DATA_SIG_MISMATCH = ErrorCode(
+    "e.proof.sig.f",
+    "The signature doesn't match the data under the signer's key state.",
+    detail="The signature over the data you gave me doesn't verify under {aid}'s key state, so I "
+           "can't treat it as authentic.",
+    args=("aid",),
+    hint="If the artifact is older than the key state you judged it against, say which place in "
+         "the key history you mean.",
+)
+
 RECEIPT_SIG_MISMATCH = ErrorCode(
     "e.proof.receipt-sig.f",
     "A witness receipt doesn't verify, so I can't count it toward the witness threshold.",
