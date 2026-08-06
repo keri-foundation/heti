@@ -160,6 +160,22 @@ isinstance(VanillaRfc9421Dialect(), Dialect)    # True
 a dialect-specific extension rather than part of the shared protocol — only the KERI dialect signs
 today.
 
+## Threads
+
+Every public entry is safe to call from any thread (`@vpttan`). The pure functions share nothing —
+each verification replays into its own memory-mapped scratch environment — and anything that holds
+state across calls serializes its own critical section rather than asking you to read a docstring
+first.
+
+The reason it is a promise rather than a caveat: keripy's `Kevery.kevers` *is* its database's
+key-state map, so two verifications sharing one database silently observe each other's half-built
+state. Measured, that returns a **stale sequence number and raises nothing**, which is a signature
+verifying under a key that has since been rotated away — the exact failure the anchored bundle
+exists to prevent. A wrong verdict is not an acceptable price for throughput.
+
+What that costs you: a session serializes verification, so concurrency within one session does not
+scale with threads. Use more sessions, or more processes.
+
 ## Conventions you can rely on
 
 1. **Keyword-only, everywhere.** No positional arguments in the public surface at all.

@@ -13,6 +13,7 @@ That keeps a fixture immutable, chainable, and free of anything to close.
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, replace
 
 from keri.app import habbing
@@ -27,6 +28,10 @@ DEFAULT_SALT = b"heti-baseline!!!"
 """A fixed 16-byte salt, so a recipe names the same identifier every time it is built."""
 
 _CACHE: dict[tuple, tuple[str, tuple[str, ...], bytes]] = {}
+_CACHE_LOCK = threading.Lock()
+"""Guards the recipe cache. Building is deterministic, so a race would only duplicate work — but
+heti's contract is that every public entry is safe from any thread (@vpttan), and the kit is held
+to the same standard as the rest of the surface (@4zqk7d)."""
 
 
 class Material:
@@ -151,9 +156,10 @@ class Baseline(Material):
     @property
     def _built(self) -> tuple[str, tuple[str, ...], bytes]:
         key = (self.steps, self.witness_count, self.tally, self.salt, self.skip_receipts)
-        if key not in _CACHE:
-            _CACHE[key] = self._materialize()
-        return _CACHE[key]
+        with _CACHE_LOCK:
+            if key not in _CACHE:
+                _CACHE[key] = self._materialize()
+            return _CACHE[key]
 
     def _materialize(self) -> tuple[str, tuple[str, ...], bytes]:
         salter = Salter(raw=self.salt)

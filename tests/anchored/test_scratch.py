@@ -54,3 +54,42 @@ def test_a_scratch_environment_can_actually_accept_a_replay():
         Parser().parse(ims=bytearray(kel.stream()), kvy=kevery, local=False)
         kevery.processEscrows()
         assert kevery.kevers[kel.aid].sn == 1
+
+
+# --- the concurrency contract (@vpttan) ---
+
+def test_concurrent_replays_into_their_own_environments_stay_correct():
+    """The property that makes the pure path thread-safe without a lock: nothing is shared.
+
+    Measured the other way round when this was decided — threads sharing one environment return
+    *stale* sequence numbers and raise nothing, because keripy's `Kevery.kevers` is `db.kevers`,
+    so a shared database is a shared key-state map. Silently stale key state is a signature
+    verifying under a since-rotated key, which is the hazard the bundle exists to prevent.
+    """
+    import threading
+
+    from keri.core import Kevery, Parser
+
+    from heti.testing import Baseline
+
+    kels = [Baseline.inception(witnesses=2, tally=1).interact(), Baseline.inception()]
+    for kel in kels:
+        kel.stream()  # materialize before the threads start, so this tests replay and not building
+
+    results: list = [None] * 8
+
+    def replay(index):
+        kel = kels[index % len(kels)]
+        with scratch() as env:
+            kevery = Kevery(db=env, lax=False, local=False)
+            Parser().parse(ims=bytearray(kel.stream()), kvy=kevery, local=False)
+            kevery.processEscrows()
+            results[index] = kevery.kevers[kel.aid].sn
+
+    threads = [threading.Thread(target=replay, args=(i,)) for i in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert results == [1, 0] * 4, "every replay must see only what its own evidence established"

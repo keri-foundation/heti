@@ -130,3 +130,21 @@ def test_material_names_the_three_things_a_fixture_must_supply():
         incomplete.aid
     with pytest.raises(NotImplementedError):
         incomplete.witnesses
+
+
+def test_building_the_same_recipe_from_many_threads_is_safe(kel):
+    """heti's contract is that every public entry is safe from any thread (@vpttan)."""
+    import threading
+
+    built = [None] * 8
+
+    def build(index):
+        built[index] = Baseline.inception(witnesses=2, tally=1).interact().stream()
+
+    threads = [threading.Thread(target=build, args=(i,)) for i in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(set(built)) == 1, "one recipe, one set of bytes, however many threads asked"
