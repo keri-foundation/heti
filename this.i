@@ -488,6 +488,29 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                         template with named placeholders, positional args, and a hint; args are
                         length-capped before interpolation, so untrusted header values cannot be echoed
                         unbounded into a message that may be logged.
+                      children:
+
+                        The stand-in is collected — heti imports bakobo/errors = decision:
+                          id: k53atn
+                          why: >
+                            @cohnne shaped heti.errors with nothing heti-specific so that lifting it
+                            would be "a file move plus an import change," and predicted the shared
+                            package would satisfy the ephemeral import allowance trivially by being
+                            third-party. Both held. another repo became the second consumer and vendored the
+                            module verbatim rather than depend on heti, which is a seam it mocks; that
+                            made two copies of one standard in the org, and bakobo/errors is where they
+                            converge. This is collecting a debt @cohnne booked, not correcting it.
+                            heti.errors stays as the import site, now re-exporting, so no raise site and
+                            no registry moves. HetiError becomes an alias of BakoboError rather than a
+                            subclass: there is one exception class for all of Bakobo because callers are
+                            supposed to branch on the code, never on the class, and a subclass invites
+                            exactly the branching the taxonomy exists to replace. Tradeoff: `except
+                            HetiError` now also catches another repo's error in a process holding both — which
+                            is correct on the doctrine and surprising on first reading, so the alias is
+                            kept and documented rather than removed, because witness's contract test
+                            names HetiError and heti's public surface should not churn for this.
+                            Second tradeoff: heti gains a dependency it must bump to use a new first
+                            descriptor, which is friction the closed set is supposed to have.
 
             The ephemeral dialect seam is realized as a Dialect protocol plus a second verify-only dialect = decision:
               id: s4v6kd

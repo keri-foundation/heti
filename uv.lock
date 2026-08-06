@@ -36,6 +36,11 @@ wheels = [
 ]
 
 [[package]]
+name = "bakobo-errors"
+version = "0.0.0"
+source = { git = "https://github.com/bakobo/errors?rev=c28bab768c5bfec03593bcc57dabc54b5e3f8626#c28bab768c5bfec03593bcc57dabc54b5e3f8626" }
+
+[[package]]
 name = "blake3"
 version = "1.0.8"
 source = { registry = "https://pypi.org/simple" }
@@ -289,6 +294,7 @@ name = "heti"
 version = "0.0.0"
 source = { editable = "." }
 dependencies = [
+    { name = "bakobo-errors" },
     { name = "httpx" },
     { name = "keri" },
 ]
@@ -302,6 +308,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "bakobo-errors", git = "https://github.com/bakobo/errors?rev=c28bab768c5bfec03593bcc57dabc54b5e3f8626" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "keri", git = "https://github.com/bakobo/keripy?rev=6d55f8e226efa2cf3f78ed4c67275bcc77a188d7" },
 ]

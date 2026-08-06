@@ -6,7 +6,12 @@ untrusted value can never be echoed unbounded into a message.
 
 Fixture codes here sit on a ``fixture`` leaf, which no repo will ever mint. A first descriptor is a
 category and never a code, so the bare ``e.env.r`` and ``e.proof.f`` these tests used are illegal —
-and once the shared package refuses an illegal code at construction, the first would fail at import.
+and the shared package refuses an illegal code at construction, so the first would fail at import.
+
+Since @k53atn these no longer test an implementation this repo owns — the machinery is
+``bakobo.errors`` and is tested there. What they guard now is the seam: that ``heti.errors``
+still re-exports what heti's raise sites import, and that ``HetiError`` still names something
+``except`` can catch.
 """
 
 import pytest
