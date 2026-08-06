@@ -158,6 +158,30 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     is a real interop cost against watchers deployed today and may make thresholds
                     unmeetable before the ecosystem catches up.
 
+                A verdict carries everything heti verified that a verifier must act on = decision:
+                  id: tynop7
+                  why: >
+                    The converse of @nh3txp's rule, and the panel's SEC-F6. "A verdict carries only what
+                    heti verified" bounds the result from above; this bounds it from below. KeyState as
+                    proposed dropped n (the pre-rotation commitment), nt, c (config traits) and di (the
+                    delegator), and at least one of those is a verifier OBLIGATION rather than policy:
+                    when the next-key field of a rotation is an empty list "the associated AID MUST be
+                    deemed abandoned, and no more key events MUST be allowed in its KEL"
+                    (kswg-keri-specification spec/spec-body.md:340, and :174). Abandonment is derived
+                    entirely from the KEL heti just replayed, so it is as evidentiary as the signature
+                    check, and withholding it hands imbu a policy question that is really an integrity
+                    fact. Chose to mirror keripy's own KeyStateRecord field set (src/keri/recording.py:77)
+                    because those are the fields a verifier acts on, heti computes every one of them
+                    while replaying, and a consumer forced to re-parse the CESR heti has already walked
+                    is being made to build the second parse @nh3txp refused to introduce. Rejected adding
+                    only n: di and c fail the same way, since without them a caller cannot tell a
+                    delegated AID from a root one or see the DoNotDelegate and EstablishmentOnly traits.
+                    heti REPORTS abandonment and does not act on it. Refusing to verify a signature
+                    against an abandoned AID's last key state would be a policy heti has no seam for
+                    (@3pszqp) and would be wrong for the audit case, where an artifact from before the
+                    abandonment is exactly what a caller is asking about. Tradeoff: a wider result type,
+                    and a field set heti must keep aligned with keripy's as the spec moves.
+
                 verify establishes historical key state; seal-anchored verification comes later = decision:
                   id: vky5rj
                   why: >
