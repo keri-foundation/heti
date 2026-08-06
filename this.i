@@ -834,3 +834,24 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             then depend on. It sits above both bundles and may import either, so the import-boundary tests
             have to know it belongs to neither. Tradeoff: publishing test infrastructure at v0.0.0 commits
             heti to its shape before heti's own suite has finished exercising it.
+          children:
+
+            heti.testing's publication is held until Evidence has settled = decision:
+              id: gsjd5k
+              why: >
+                Supersedes @4zqk7d's TIMING and nothing else: the kit is still API-shaped, still built by
+                mutating keripy-produced baselines, still owed to imbu and other consumers. SKP-F6 landed the
+                argument @4zqk7d invites against itself. That node rejected @r5w4np's gate pattern
+                because two consumers are NAMED rather than hypothetical, but the demand is still future
+                tense, and the shapes publication would have frozen on day one — Evidence, Source,
+                KeyState — are exactly the ones this review revised (@4ixjgb, @tynop7, @vky5rj). Shipping
+                first would have turned every one of those revisions into a breaking change for two
+                repos, which is the exposure the review existed to prevent; its own tradeoff line
+                predicted this and underestimated it.
+                So the kit is built now, to the same standard, and published once Evidence has settled
+                (tick 3bw7). Chose a property rather than a date or a version as the trigger because that
+                is what the risk actually tracks. The falsifier is concrete and near: an imbu or another consumer
+                test someone needs before then and cannot write without the kit — publish at that point,
+                because the duplication @q4m7tk exists to prevent outweighs a shape that is nearly
+                settled. Tradeoff: imbu and other consumers may each write a stopgap fixture meanwhile, which is
+                that same duplication, accepted for a shorter window than the breakage would have run.
