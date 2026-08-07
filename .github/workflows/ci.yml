@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # A push whose webhook is lost leaves main with no run at all, and a run is bound to the commit
+  # that made it, so there is no way to ask for one after the fact without a fresh commit. This
+  # trigger is that way. GitHub's 2026-08-06 outage is what proved it was missing.
+  workflow_dispatch:
 
 permissions:
   contents: read
