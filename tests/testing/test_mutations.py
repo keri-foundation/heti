@@ -135,3 +135,95 @@ def test_a_wrong_genus_label_misframes_the_attachments(kel):
 def test_receipts_can_be_dropped_from_one_event_only(kel):
     partial = kel.mutate(drop_receipts(sn=2)).stream()
     assert len(kel.mutate(drop_receipts()).stream()) < len(partial) < len(kel.stream())
+
+
+# --- the per-event assembly path: keripy still assembles, with wrong inputs (tick 2cqq) ---
+
+def test_a_reassembled_baseline_is_still_the_same_log(kel):
+    """The control that keeps the assembly path honest.
+
+    Once an operator needs per-event assembly, the replay stops being `clonePreIter`'s output and
+    becomes `messagize`'s. If that reframing lost anything, every fixture built on it would be
+    wrong in a way no individual operator's test would show.
+    """
+    from heti.testing.mutations import resign_event
+
+    reassembled = kel.mutate(resign_event(sn=99))  # a sn the recipe never reaches
+    assert _reached(reassembled.stream(), kel.aid) == 2
+
+
+def test_resigning_an_event_costs_the_log_everything_from_there(kel):
+    from heti.testing.mutations import resign_event
+
+    forged = kel.mutate(resign_event(sn=1))
+    assert _reached(forged.stream(), kel.aid) == 0, "the inception stands; nothing after it does"
+
+
+def test_resigning_the_inception_establishes_nothing_at_all(kel):
+    from heti.testing.mutations import resign_event
+
+    assert _reached(kel.mutate(resign_event(sn=0)).stream(), kel.aid) is None
+
+
+def test_breaking_the_prior_digest_leaves_a_validly_signed_event_that_chains_nowhere(kel):
+    """Distinct from a bad signature: the controller really did sign this one."""
+    from heti.testing.mutations import break_prior_digest
+
+    broken = kel.mutate(break_prior_digest())
+    assert _reached(broken.stream(), kel.aid) == 2, "the valid log still stands"
+    assert len(broken.stream()) > len(kel.stream()), "and carries one more event than it should"
+
+
+def test_reordering_does_not_cost_a_complete_log_anything(kel):
+    """Every event is present, merely out of order — and keripy's escrows recover it.
+
+    That is worth pinning because heti's reconciliation order is its own (@vky5rj): order decides
+    what is escrowed on the way through, and must not decide where the log ends up.
+    """
+    from heti.testing.mutations import reorder
+
+    assert _reached(kel.mutate(reorder()).stream(), kel.aid) == 2
+
+
+def test_reordering_can_be_asked_for_a_particular_permutation(kel):
+    from heti.testing.mutations import reorder
+
+    backwards = kel.mutate(reorder(order=(2, 1, 0)))
+    assert backwards.stream() != kel.stream()
+    assert _reached(backwards.stream(), kel.aid) == 2
+
+
+# --- receipts that do not verify (E4, E5) ---
+
+def test_a_receipt_over_the_wrong_digest_never_counts_toward_the_tally(kel):
+    """The security property, which is what E4 is really about.
+
+    keripy drops a receipt whose signature does not verify, so the event is left short of its
+    declared tally rather than accepted on the strength of a forgery.
+    """
+    from heti.testing.mutations import receipt_over
+
+    assert _reached(kel.mutate(receipt_over(sn=0)).stream(), kel.aid) is None
+
+
+def test_a_receipt_from_a_stranger_leaves_an_honest_quorum_alone(kel):
+    """E5, first half. The signature verifies perfectly — the signer simply has no standing.
+
+    An operator names exactly one thing it breaks, so this one only adds a receipt nobody asked
+    for. It must not disturb a log whose designated witnesses have already met the tally.
+    """
+    from heti.testing.mutations import receipt_from_stranger
+
+    assert _reached(kel.mutate(receipt_from_stranger(sn=0)).stream(), kel.aid) == 2
+
+
+def test_a_stranger_cannot_stand_in_for_the_witnesses_who_stayed_silent(kel):
+    """E5, second half, and the property that matters: standing is not transferable.
+
+    Withhold the designated witnesses' receipts and let a stranger receipt instead. The event is
+    receipted, by someone, with a signature that verifies — and it is still short of its tally.
+    """
+    from heti.testing.mutations import drop_receipts, receipt_from_stranger
+
+    forged = kel.mutate(drop_receipts(sn=0), receipt_from_stranger(sn=0))
+    assert _reached(forged.stream(), kel.aid) is None

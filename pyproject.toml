@@ -7,7 +7,7 @@ requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Bakobo" }]
 dependencies = [
-    "keri @ git+https://github.com/bakobo/keripy@6d55f8e226efa2cf3f78ed4c67275bcc77a188d7",
+    "keri @ git+https://github.com/bakobo/keripy@e77335c255fb9a14507f9ed54c21d721d9c8c0aa",
     "httpx>=0.27",
     # The shared error machinery this repo's errors module used to stand in for (@k53atn).
     # Public, so it needs no credential; pinned to a commit for the same reason keripy is.

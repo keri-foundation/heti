@@ -55,7 +55,13 @@ def resolve_key_state(*, aid: str, evidence, as_of=None, threshold: int | None =
         # heti's capability, not about the place in history you asked for (@axzxac).
         if current.delegator:
             raise errors.UNSUPPORTED_DELEG_AID(aid=aid)
-        key_state = current if as_of is None else _key_state(_rewind(db, aid, as_of))
+        forks = _forks(db, aid)
+        key_state = current if as_of is None else _key_state(_rewind(db, aid, as_of, faults))
+
+    # A duplicitous identifier has no key state heti can report, so this dominates everything
+    # below it, threshold included (@d6gxvs, @3j4skx).
+    if forks and (unreconciled := forks & _forks_reversed(aid, evidence)):
+        raise _duplicity(aid, evidence, min(unreconciled), threshold)
 
     agreement = _agreement(aid, evidence, key_state, threshold)
     return AnchoredVerdict(
@@ -93,6 +99,34 @@ def _check_genus(stream: bytes) -> None:
 SHORTAGE_KINDS = frozenset({"ShortageError"})
 """Fault kinds meaning the stream merely ended early, so more bytes are the remedy."""
 
+REJECTED_KINDS = {
+    "ValidationError": lambda: errors.EVENT_SIG_MISMATCH,
+    "MisdigestError": lambda: errors.EVENT_CHAIN_BROKEN,
+}
+"""Fault kinds where keripy refused an event outright rather than holding it back.
+
+An allow-list, not a deny-list, and the difference matters. keripy documents ``kind`` as unpinned
+across releases, so a name heti does not recognise must fall through to the escrow reading it would
+have got anyway — where a deny-list would promote it to a permanent refusal and turn a recoverable
+log into an unrecoverable one. ``ValidationError`` is safe to name because it is the root of
+keripy's validation family: ``faultKind`` reports the most derived class, so an escrowing condition
+like ``MissingWitnessSignatureError`` never arrives under it.
+"""
+
+
+def _rejected(faults, aid):
+    """The error for the first event keripy refused outright, if it refused one.
+
+    Earliest first, because a refused event leaves every later one chaining from something never
+    accepted — the refusal is the root and the disorder is its consequence, exactly as a witness
+    shortfall is the root of the disorder it causes. Reporting the consequence would offer a retry
+    that can never succeed.
+    """
+    for fault in faults or ():
+        if fault.pre == aid and fault.kind in REJECTED_KINDS:
+            return REJECTED_KINDS[fault.kind]()(sn=fault.sn)
+    return None
+
 
 def _accumulate(db, streams, faults=None) -> Kevery:
     """Walk streams into a database and return the Kevery that holds what they established.
@@ -118,6 +152,67 @@ def _replay(streams) -> dict:
         return {pre: kever.state() for pre, kever in kevery.kevers.items()}
 
 
+def _forks(db, aid) -> frozenset[int]:
+    """Sequence numbers where keripy held back a conflicting version of this identifier's event.
+
+    Read rather than inferred: keripy files an event it accepted nowhere but cannot dismiss into
+    the duplicitous escrow, which is the record the spec treats as the evidence of a fork — a parse
+    fault is explicitly not that (keripy's own ``Fault`` docstring).
+    """
+    return frozenset(sn for (pre,), sn, _ in db.ldes.getAllItemIter() if pre == aid)
+
+
+def _forks_reversed(aid, evidence) -> frozenset[int]:
+    """The same question asked of the evidence in the opposite order.
+
+    keripy's superseding rules reconcile a recovery rotation over an interaction only when the
+    interaction is seen first, so a lawful recovery reads as a fork whenever the sources happened to
+    answer the other way round. Asking twice makes the finding depend on the events rather than on
+    who replied first, and keeps keripy the only interpreter of what supersedes what (@d6gxvs).
+    """
+    with scratch() as db:
+        _accumulate(db, tuple(part.stream for part in reversed(evidence.parts)))
+        return _forks(db, aid)
+
+
+def _duplicity(aid, evidence, sn, threshold):
+    """The refusal, carrying the agreement record that says who supplied which branch."""
+    error = errors.DUPLICITY(sn=sn)
+    error.agreement = Agreement(
+        threshold=0 if threshold is None else threshold,
+        agreed=(),
+        lagging=(),
+        duplicitous=_disagreeing(aid, evidence, sn),
+        silent=evidence.silent,
+    )
+    return error
+
+
+def _disagreeing(aid, evidence, sn) -> tuple[str, ...]:
+    """The sources that supplied a version of the forked event, when they did not all supply one.
+
+    A source that supplied both branches itself is named alone, which is the honest reading: it is
+    the one holding a fork. A fork reaching heti only through unattributed bytes names nobody,
+    because nothing establishes who supplied them (@4ixjgb, @hba6o7).
+    """
+    supplied: dict[str, list[str]] = {}
+    for part in evidence.parts:
+        if part.source is None or not part.source.first_hand:
+            continue
+        for said in _versions(part.stream, aid, sn):
+            supplied.setdefault(said, []).append(part.source.aid)
+    if len(supplied) < 2:
+        return ()
+    return tuple(sorted({name for names in supplied.values() for name in names}))
+
+
+def _versions(stream, aid, sn) -> frozenset[str]:
+    """Every event this one segment carries at ``sn``, accepted or held back as duplicitous."""
+    with scratch() as db:
+        _accumulate(db, (stream,))
+        return frozenset(db.kels.get(keys=aid, on=sn)) | frozenset(db.ldes.get(keys=aid, on=sn))
+
+
 def _reject_time_addressing(as_of) -> None:
     """Refuse a wall clock by name, in either spelling.
 
@@ -136,7 +231,7 @@ def _reject_time_addressing(as_of) -> None:
         raise errors.UNSUPPORTED_TIME_ADDRESSING(given=as_of)
 
 
-def _rewind(db, aid, as_of):
+def _rewind(db, aid, as_of, faults=None):
     """Re-establish the state as it stood at a place in the identifier's own history.
 
     Feeds the accepted log back one event at a time into a second environment and stops where
@@ -154,7 +249,10 @@ def _rewind(db, aid, as_of):
             kever = kevery.kevers[aid]
             if kever.sn == as_of or kever.serder.said == as_of:
                 return kever.state()
-    raise errors.MISSING_KEL(aid=aid)
+    # The place asked for is past where the evidence reaches, which is ordinarily a matter of
+    # gathering more. Where an event keripy refused outright is what stopped the log short, it is
+    # not: no further evidence repairs a broken chain, so say so rather than offering a retry.
+    raise _rejected(faults, aid) or errors.MISSING_KEL(aid=aid)
 
 
 def _why_nothing_was_established(db, aid, faults):
@@ -166,8 +264,12 @@ def _why_nothing_was_established(db, aid, faults):
     reports a fact about the database rather than a guess about control flow (@wrhnq3).
 
     Order matters. A log whose inception is not yet witnessed also has every later event out of
-    order, so the witness shortfall is the root and the disorder is its consequence.
+    order, so the witness shortfall is the root and the disorder is its consequence. An event
+    keripy refused outright is a root of the same kind, and outranks both, because nothing that
+    could still arrive would change it.
     """
+    if rejected := _rejected(faults, aid):
+        return rejected
     if _escrowed(db.pwes, aid):
         return errors.PENDING_WITNESS(aid=aid)
     if _escrowed(db.ooes, aid):

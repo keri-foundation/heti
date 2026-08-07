@@ -50,6 +50,70 @@ def drop_receipts(*, sn: int | None = None) -> BuildOp:
     return BuildOp(apply)
 
 
+def resign_event(*, sn: int = 0) -> BuildOp:
+    """Sign one event with a key that is not in the key state it must verify under.
+
+    The event body is keripy's own and the signature is a real Ed25519 signature; what is wrong is
+    only whose key made it. Everything from that event onward is unestablished, because a log is
+    only as authentic as its weakest link.
+    """
+    def apply(baseline):
+        return replace(baseline, resigned=baseline.resigned | frozenset({sn}))
+
+    return BuildOp(apply)
+
+
+def break_prior_digest() -> BuildOp:
+    """Append an event that is validly signed and chains from nothing.
+
+    Distinct from :func:`resign_event`: the controller really did sign this one, so the failure is
+    the backward hash chain rather than the keys. keripy builds the event; it is simply handed a
+    prior digest that matches no event in the log.
+    """
+    def apply(baseline):
+        return replace(baseline, broken_chain=True)
+
+    return BuildOp(apply)
+
+
+def reorder(*, order: tuple[int, ...] | None = None) -> BuildOp:
+    """Replay the events in some order other than the one they were accepted in.
+
+    Every event is still present and still valid, so a log that reaches a state in one order must
+    reach the same state in any other — which is what keripy's out-of-order escrow is for, and what
+    keeps heti's own reconciliation order (@vky5rj) from deciding an outcome.
+    """
+    def apply(baseline):
+        return replace(baseline, event_order=order or "reverse")
+
+    return BuildOp(apply)
+
+
+def receipt_over(*, sn: int = 0) -> BuildOp:
+    """Have a designated witness receipt something other than the event it names.
+
+    A real witness, a real signature, over the wrong bytes. keripy drops it, so the event is left
+    short of its declared tally rather than accepted on the strength of a forgery.
+    """
+    def apply(baseline):
+        return replace(baseline, forged_receipts=baseline.forged_receipts | frozenset({sn}))
+
+    return BuildOp(apply)
+
+
+def receipt_from_stranger(*, sn: int = 0) -> BuildOp:
+    """Receipt the event from an AID that is not in the designated witness set.
+
+    The signature verifies perfectly; the signer simply has no standing. Pairs with
+    :func:`receipt_over` to separate "the signature is wrong" from "the signer is wrong", which are
+    different findings about different parties.
+    """
+    def apply(baseline):
+        return replace(baseline, stranger_receipts=baseline.stranger_receipts | frozenset({sn}))
+
+    return BuildOp(apply)
+
+
 def drop_event(*, index: int = 0) -> BuildOp:
     """Omit one event from the replay, by position in first-seen order.
 

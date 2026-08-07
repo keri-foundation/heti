@@ -380,6 +380,117 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     Tradeoff: heti publishes a number whose security meaning depends on something heti
                     cannot see, and can only say so in prose.
 
+                Duplicity refuses, and no ordering of the evidence can hide it = decision:
+                  id: d6gxvs
+                  why: >
+                    Supersedes what @vky5rj CLAIMS about duplicity, not what it decides. That node
+                    records that two valid conflicting events at one sn still raise duplicity, so a
+                    hostile ordering cannot manufacture a clean verdict when a fork is present in the
+                    evidence. Measured against the pinned build, the opposite happened: a fork
+                    produced a clean verdict at the highest sn, and segment order decided which
+                    branch won. keripy's escrowLDEvent ended in self.db.addLde, a Baser method
+                    removed when the escrows moved onto subing instances, so every likely-duplicitous
+                    event raised AttributeError inside processEvent, which the parser re-raised as a
+                    routing error and discarded; db.ldes was never written, by anyone, ever. Fixed
+                    upstream-first (WebOfTrust/keripy#1586, PR #1587), carried meanwhile on the
+                    fork's bakobo/stack branch. Recorded here rather than only in the fix, because a
+                    claim that was true of the design and false of the code is exactly what a
+                    verified claim exists to prevent.
+                    DUPLICITY IS A REFUSAL. A duplicitous identifier has no key state heti can
+                    report: the finding is that the controller has signed two futures, so answering
+                    with either would be heti picking one. It raises e.state.conflict.duplicity.f
+                    rather than annotating a verdict, by both routes in — a fork inside one segment
+                    and a fork assembled from two sources are one fact about the identifier reached
+                    two ways. That is @3j4skx's rule that duplicity dominates any agreement count,
+                    written as control flow.
+                    ORDER INDEPENDENCE IS BOUGHT, NOT ASSUMED. keripy's superseding rules are
+                    order-sensitive exactly where it matters: a rot recovering over an ixn at one sn
+                    reconciles when the ixn is seen first, and files the ixn as likely duplicitous
+                    when the rot is seen first. The same lawful recovery therefore reads as a fork or
+                    not depending on which source answered first, and a naive read of the escrow
+                    would refuse a controller who had done nothing wrong — the E10-against-E3
+                    confusion the test plan warns about, arriving through arrival order rather than
+                    through the events. So heti asks keripy twice: a conflict found in the order
+                    given is re-tested with the segments reversed, and duplicity is reported only
+                    when no ordering reconciles it. Chose that over comparing the escrowed event's
+                    ilk against the accepted one, which is keripy's recovery predicate copied into
+                    heti — @4zqk7d's argument against a second implementation of event construction
+                    applies to a second interpretation of the superseding rules just as well, and
+                    this way keripy stays the only thing that decides what supersedes what. Rejected
+                    normalizing the order heti feeds evidence in, which would make heti the author of
+                    a reconciliation policy rather than a reader of one, and would have to supersede
+                    @vky5rj's stated first-seen order to do it.
+                    WHAT AGREEMENT REPORTS. duplicitous names the sources whose segments disagree at
+                    the forked sequence number, so a caller sees which supplied which branch rather
+                    than only that a fork exists — the field @nh3txp reserved, populated at last. It
+                    travels on the raised error, there being no verdict for it to travel on. Chose to
+                    keep the field over retiring it as unreachable: the sources are what a caller
+                    acts on, being who to stop believing, and a count without names would leave that
+                    caller to re-derive them from bytes heti has already walked.
+                    Tradeoff: the unhappy path pays a second full replay, which is the right place to
+                    spend it; the guarantee is "no ordering heti tried", which is two of them rather
+                    than a proof over every permutation; and heti now depends on a keripy fix
+                    upstream has not yet taken, so the fork carries it until it does.
+
+                A compound leaf spends the prefix-matching a code exists to offer = decision:
+                  id: 2mvzoq
+                  why: >
+                    Corrects a shape @cohnne's own rule forbids and its first registry then used.
+                    That node made every code prefix-matchable — a handler written against
+                    e.input. keeps handling leaves minted after it — and abbreviated leaves "where
+                    unambiguous in the domain". e.proof.event-sig.f took the licence too far: the
+                    hyphen joins two levels of a hierarchy rather than spelling one name, so the
+                    prefix a caller actually wants, "anything wrong with the proof on an EVENT",
+                    does not exist to match. A compound leaf is a hierarchy flattened into a token,
+                    and flattening it is precisely what spends the property the grammar was chosen
+                    for. So the codes are e.proof.event.sig.f and e.proof.event.chain.f, and a
+                    caller indifferent to which matches e.proof.event.; e.proof.endorsement.sig.f
+                    moves with them. The hyphen keeps the cases it is genuinely for — deleg-aid,
+                    time-addressing — where it spells one concept's name rather than joining two.
+                    CONFORMANT, NOT AN EXCEPTION, as of the same day. error-codes.md now carries
+                    both halves of this: a hyphen joins one name while a dot separates levels, and
+                    levels are ordered by descending effect on what a recipient does — subject
+                    before predicate — with event.sig as a worked example. This node was reasoned
+                    out before that landed and arrives at the same place, so it records agreement
+                    rather than a local variance, and heti owes the corpus re-mint nothing here.
+                    Two consequences worth stating. The competing order, mechanism above instance
+                    (e.proof.sig.event.f), is not merely a taste: it would delete the very prefix
+                    this node exists to buy. It is also unnecessary, because the other axis is
+                    served by a glob rather than by re-nesting — e.proof.*.sig.f gathers every
+                    signature failure whatever its subject — so the prefix goes to the axis heti's
+                    callers branch on, which is the subject, and nothing is lost. And
+                    watcher-timeout, which this node first cited as a legitimate hyphen, is not
+                    one: a watcher can fail in more ways than by timing out, so it is a subject with
+                    a predicate under it. It is left alone here regardless, being a code heti did
+                    not mint in this tranche and one the corpus-wide re-mint owns.
+                    TWO LEAVES ONLY BECAUSE HETI CAN TELL THEM APART. Against the previous pin both
+                    conditions arrived as bare ValidationError, identical in kind, disp, pre and sn,
+                    differing only in message prose keripy documents as unbranchable. Minting a
+                    second code would have been minting a code nothing could ever raise, which is
+                    the fault tick 5rx5 exists to close rather than to widen. keripy's MisdigestError
+                    (WebOfTrust/keripy#1590, carried on bakobo/stack) is what buys the distinction,
+                    so the taxonomy grew only after the evidence for it did.
+                    E4 AND E5 ARE A SHORTFALL, NOT A PROOF FAILURE. The catalogue expected
+                    e.proof.receipt.sig.f for a receipt over the wrong digest and for one from an
+                    AID with no standing. Both are wrong, on @wrhnq3's own reasoning: keripy drops a
+                    receipt that does not verify, so the event is left short of its declared tally
+                    rather than accepted, and another honest witness genuinely settles it. A final
+                    code there would dress a liveness loss as a soundness verdict, which is the
+                    error that node corrected for truncation. So both raise
+                    e.state.pending.witness.r, and what the suite asserts is the property that
+                    actually matters — a forged or unstanding receipt never counts toward the tally,
+                    so standing is not transferable. e.proof.receipt.sig.f leaves the registry
+                    rather than sitting in it unraised. Rejected extending keripy again to report a
+                    dropped receipt: the signal would only let heti relabel an outcome that is
+                    already correct and already legible.
+                    Tradeoff: renaming a code is a wire-contract change, free here only because
+                    v0.0.0 has no external consumer and the polished surface is still gated on the
+                    first one (@r5w4np) — the same licence @cohnne spent, and the last time it is
+                    this cheap. The ephemeral bundle's e.proof.request-sig.f carries the same shape
+                    and is deliberately left alone, because whether it is one obstacle in two
+                    contexts with e.proof.sig.f is an open question and renaming it now would
+                    presume the answer.
+
         Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
           id: r5w4np
           why: >
