@@ -123,15 +123,15 @@ permanent refusal.
 | E11 | **Historical key state**: signature valid at sn 3, evidence advanced past a rotation to sn 7 | `as_of=None` fails; `as_of=3` verifies |
 | E11b | E10 crossed with E11: an attacker signs at sn 3, the controller's superseding rotation recovers at sn 3, evidence advances to sn 7 | `as_of=3` resolves to the **authoritative** event, so the attacker's signature fails |
 | E12 | `as_of` past what the evidence reaches | `e.state.missing.kel.r` |
-| E13 | `as_of` given a wall-clock `datetime` | `e.feature.unsupported.time-addressing.f` |
-| E13b | `as_of` given a `str` that is not a qb64 SAID but parses as a datetime | `e.feature.unsupported.time-addressing.f`, **not** `e.state.missing.kel.r` |
+| E13 | `as_of` given a wall-clock `datetime` | `e.feature.unsupported.addressing.time.f` |
+| E13b | `as_of` given a `str` that is not a qb64 SAID but parses as a datetime | `e.feature.unsupported.addressing.time.f`, **not** `e.state.missing.kel.r` |
 | E14 | Empty evidence | `e.input.missing.evidence.f` |
 | E15 | A **relayed** segment carries no endorsement | the bytes verify; the segment counts toward no threshold |
 | E15b | A **first-hand** segment carries no endorsement | it counts: heti observed the delivery, so nothing is being asserted to it (`@hba6o7`) |
 | E16 | A segment's endorsement signature does not verify | `e.proof.endorsement.sig.f` — owed, and blocked on pinning the attachment form (tick `6mov`) |
 | E17 | **Forged quorum**: three relayed segments, one branch, endorsements all from one AID (or absent) | one source, not three — a `threshold=3` call refuses |
 | E18 | A segment carries no genus code, or one this build does not speak | `e.feature.unsupported.genus.f` — never a silent mis-frame |
-| E19 | The AID is delegated (`di` present) | `e.feature.unsupported.deleg-aid.f` |
+| E19 | The AID is delegated (`di` present) | `e.feature.unsupported.aid.deleg.f` |
 | E20 | The AID was abandoned — a rotation to an empty next-key list | a verdict, with `key_state.abandoned` true and no error raised |
 
 E11 is the case the ephemeral bundle cannot express at all, and it earns its place at the head of the
@@ -149,7 +149,7 @@ three times.
 | W2b | **Rotation lag**: N−1 sources report sn 3, one supplies the valid rotation at sn 7 | the verdict is at sn 7, the rest are `lagging` — a majority never outvotes a valid rotation (`@3j4skx`) |
 | W3 | Two watchers return conflicting versions at one sn | `Agreement.duplicitous` |
 | W4 | **Omission**: a watcher withholds a rotation it holds | invisible from that source alone; detected once a second source supplies it |
-| W5 | A watcher times out | `e.env.watcher-timeout.r` |
+| W5 | A watcher times out | `e.env.watcher.timeout.r` |
 | W6 | Fewer agreeing sources than the requested threshold | `e.state.pending.agreement.r` |
 
 W4 is the test that proves pooling earns its keep. It must be written so that the single-source case

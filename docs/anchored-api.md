@@ -199,12 +199,12 @@ async def gather(*, aid, watchers, threshold=None, max_age=None) -> Evidence: ..
 
 `verify_request` is deliberately the same name and nearly the same signature as the ephemeral one: it
 is the call the ephemeral bundle *refuses* when the signer is transferable
-(`e.feature.unsupported.trans-aid.f`, `@p3w5kq`), so the handoff should read as one.
+(`e.feature.unsupported.aid.trans.f`, `@p3w5kq`), so the handoff should read as one.
 
 The `covered` default on `AnchoredVerdict` is a wart — `resolve_key_state` has no covered components.
 The alternative is two result types, which costs more than the wart does.
 
-**v1 refuses delegated AIDs** with `e.feature.unsupported.deleg-aid.f` (`@axzxac`), which is the same
+**v1 refuses delegated AIDs** with `e.feature.unsupported.aid.deleg.f` (`@axzxac`), which is the same
 move `@p3w5kq` makes one bundle down for transferable AIDs. keripy establishes a delegated AID's key
 state only with the delegator's KEL in hand, and every type here is single-AID, so the alternative is a
 `e.state.pending.escrow.r` that nothing will ever satisfy — fail-closed, but a liveness trap for a
@@ -243,7 +243,7 @@ not the first one seen. keripy's superseding rules make that deterministic and s
 independent, which is what keeps the ergonomic address an auditor actually has safe to offer.
 
 A `str` is a qb64 event SAID. A `str` that is not one but parses as a datetime raises
-`e.feature.unsupported.time-addressing.f` — `as_of='2026-03-03T00:00:00Z'` is well-typed, and
+`e.feature.unsupported.addressing.time.f` — `as_of='2026-03-03T00:00:00Z'` is well-typed, and
 `Source.observed_at` teaches in this same module that ISO-8601 instants are `str`, so without the
 discriminator the refusal below would never fire for the form a caller is likeliest to write.
 
@@ -262,7 +262,7 @@ controller's own `dt` in the event, which a malicious controller writes, or a wi
 first-seen datetime, which is locally observed and not global truth. Accepting a bare `datetime` would
 smuggle in a silent choice of whose clock to believe, the same failure mode the required `recency`
 keyword exists to prevent (§3). So the two cryptographic forms ship, and a `datetime` raises
-`e.feature.unsupported.time-addressing.f` — an explicit refusal that names the missing capability rather
+`e.feature.unsupported.addressing.time.f` — an explicit refusal that names the missing capability rather
 than a `TypeError` — until a real caller needs it and can say whose clock they mean. The same YAGNI this
 repo already applied to the non-HTTP context and the vanilla producer. The refusal covers the `str`
 form that parses as a datetime, not only a `datetime` object; otherwise it never fires for the spelling
@@ -333,19 +333,19 @@ first `.r` codes — everything ephemeral is `.f` because it is pure (`@x2r7mv`)
 | `e.input.missing.evidence.f` | Asked to verify with no materials at all. |
 | `e.input.format.evidence.f` | A segment is **desynced** — bad tritet, unknown code, mis-framed group. Not truncation (`@wrhnq3`). |
 | `e.feature.unsupported.genus.f` | A segment's genus-version code names a CESR table this build does not speak. |
-| `e.feature.unsupported.deleg-aid.f` | The AID is delegated; v1's consume half cannot establish its key state (`@axzxac`). |
+| `e.feature.unsupported.aid.deleg.f` | The AID is delegated; v1's consume half cannot establish its key state (`@axzxac`). |
 | `e.proof.event.sig.f` | A key event's controller signature does not verify. |
 | `e.proof.event.chain.f` | A key event's prior digest does not match the event before it. Match `e.proof.event.` for either (`@2mvzoq`). |
 | `e.proof.endorsement.sig.f` | A segment's endorsement signature does not verify, so the source does not count. |
-| `e.proof.request-sig.f` | The request signature does not verify — **the same code the ephemeral bundle already raises**, since codes classify by meaning and not by origin. |
+| `e.proof.request.sig.f` | The request signature does not verify — **the same code the ephemeral bundle already raises**, since codes classify by meaning and not by origin. |
 | `e.state.conflict.duplicity.f` | Two valid, conflicting versions of an event at one sequence number. |
 | `e.state.missing.kel.r` | The evidence does not reach: no KEL for this AID, evidence about a different AID, a segment cut short, or an `as_of` beyond what was supplied. Fetching more is the remedy (`@wrhnq3`). |
 | `e.state.pending.escrow.r` | Out-of-order events awaiting a predecessor. |
 | `e.state.pending.agreement.r` | The source threshold is not met *yet*. |
-| `e.env.watcher-timeout.r` | A watcher did not answer. |
-| `e.feature.unsupported.time-addressing.f` | `as_of` was given a wall-clock instant; only sequence numbers and event SAIDs are answerable from evidence alone. |
+| `e.env.watcher.timeout.r` | A watcher did not answer. |
+| `e.feature.unsupported.addressing.time.f` | `as_of` was given a wall-clock instant; only sequence numbers and event SAIDs are answerable from evidence alone. |
 
-`e.proof.request-sig.f` is a structural finding, not just a table row: it already lives in
+`e.proof.request.sig.f` is a structural finding, not just a table row: it already lives in
 `heti.ephemeral.errors`, and the anchored bundle must raise the identical code for the identical
 obstacle. The one-way boundary permits `heti.anchored` to import it from `heti.ephemeral`, which is the
 cheap answer; the alternative — a shared registry — cannot go in `heti.errors`, which `@cohnne` keeps

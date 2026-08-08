@@ -53,7 +53,7 @@ UNSUPPORTED_GENUS = ErrorCode(
 # --- what I can't do ---
 
 UNSUPPORTED_DELEG_AID = ErrorCode(
-    "e.feature.unsupported.deleg-aid.f",
+    "e.feature.unsupported.aid.deleg.f",
     "This identifier is delegated, and I can't establish a delegated key state yet.",
     detail="The identifier {aid} is delegated, and establishing its key state needs the "
            "delegator's key history too, which I can't gather yet.",
@@ -63,7 +63,7 @@ UNSUPPORTED_DELEG_AID = ErrorCode(
 )
 
 UNSUPPORTED_TIME_ADDRESSING = ErrorCode(
-    "e.feature.unsupported.time-addressing.f",
+    "e.feature.unsupported.addressing.time.f",
     "I can't answer a question addressed by wall-clock time, only by a place in the key history.",
     detail="I can't answer as of {given}, because mapping an instant to a place in a key history "
            "runs through somebody's asserted clock, and you haven't said whose.",
@@ -168,7 +168,7 @@ PENDING_AGREEMENT = ErrorCode(
 # --- the world outside ---
 
 WATCHER_TIMEOUT = ErrorCode(
-    "e.env.watcher-timeout.r",
+    "e.env.watcher.timeout.r",
     "A source I asked didn't answer in time.",
     detail="The source {source} didn't answer within {timeout} seconds.",
     args=("source", "timeout"),

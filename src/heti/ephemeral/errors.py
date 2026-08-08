@@ -24,12 +24,12 @@ MISSING_SIG = ErrorCode(
 )
 
 MISSING_SIG_INPUT = ErrorCode(
-    "e.input.missing.sig-input.f",
+    "e.input.missing.sig.input.f",
     "The request has no Signature-Input header, so I don't know which components were signed.",
 )
 
 MISSING_SIG_LABEL = ErrorCode(
-    "e.input.missing.sig-label.f",
+    "e.input.missing.sig.label.f",
     "The signature headers carry no entry for the label I need.",
     detail='The signature headers carry no "{label}" entry, so there is no signature for me '
            "to verify.",
@@ -63,19 +63,19 @@ MALFORMED_SIG = ErrorCode(
 )
 
 MALFORMED_SIG_INPUT = ErrorCode(
-    "e.input.format.sig-input.f",
+    "e.input.format.sig.input.f",
     "I couldn't parse the Signature-Input header.",
     detail="I couldn't parse the Signature-Input header; I expected {expected}.",
     args=("expected",),
 )
 
 MALFORMED_SIG_LABEL = ErrorCode(
-    "e.input.format.sig-label.f",
+    "e.input.format.sig.label.f",
     "The Signature-Input and Signature headers must carry exactly one matching signature label.",
 )
 
 MALFORMED_SIG_VALUE = ErrorCode(
-    "e.input.format.sig-value.f",
+    "e.input.format.sig.value.f",
     "The Signature header's value isn't a byte sequence, so there is no signature to check.",
     hint="RFC 9421 carries the signature as an RFC-8941 byte sequence, wrapped in colons.",
 )
@@ -111,7 +111,7 @@ UNSUPPORTED_ALG = ErrorCode(
 )
 
 TRANSFERABLE_AID = ErrorCode(
-    "e.feature.unsupported.trans-aid.f",
+    "e.feature.unsupported.aid.trans.f",
     "The signer is a transferable AID, which I can't verify from ephemeral evidence alone.",
     detail='The Signify-Resource "{resource}" is a transferable AID, so verifying it needs its key '
            "history, which ephemeral verification doesn't replay.",
@@ -120,7 +120,7 @@ TRANSFERABLE_AID = ErrorCode(
 )
 
 SIG_MISMATCH = ErrorCode(
-    "e.proof.request-sig.f",
+    "e.proof.request.sig.f",
     "The signature doesn't match the request under the signer's key, so I can't treat the request "
     "as authentic.",
 )

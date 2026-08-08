@@ -108,7 +108,7 @@ def test_more_evidence_is_the_remedy_for_everything_retryable():
         "e.state.pending.escrow.r",
         "e.state.pending.witness.r",
         "e.state.pending.agreement.r",
-        "e.env.watcher-timeout.r",
+        "e.env.watcher.timeout.r",
     }
 
 
@@ -129,4 +129,4 @@ def test_the_request_signature_code_is_the_one_the_ephemeral_bundle_already_rais
     from heti.ephemeral import errors as ephemeral_errors
 
     assert errors.SIG_MISMATCH is ephemeral_errors.SIG_MISMATCH
-    assert errors.SIG_MISMATCH.code == "e.proof.request-sig.f"
+    assert errors.SIG_MISMATCH.code == "e.proof.request.sig.f"

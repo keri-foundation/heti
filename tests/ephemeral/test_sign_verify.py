@@ -204,10 +204,10 @@ def test_a_forged_signature_and_an_incomplete_request_are_different_failures(rai
     forged["Signify-Timestamp"] = "2099-01-01T00:00:00.000000+00:00"
     with raises_code(errors.SIG_MISMATCH) as caught:
         verify_request(method="POST", path="/boot", headers=forged)
-    assert caught.value.matches("e.proof.")
+    assert caught.value.is_a("e.proof")
 
     incomplete = sign_request(key=key, method="POST", path="/boot")
     del incomplete["Signify-Timestamp"]
     with raises_code(errors.MISSING_COVERED_COMP) as caught:
         verify_request(method="POST", path="/boot", headers=incomplete)
-    assert caught.value.matches("e.input.")
+    assert caught.value.is_a("e.input")

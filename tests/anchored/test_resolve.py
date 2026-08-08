@@ -506,8 +506,8 @@ def test_a_caller_indifferent_to_which_matches_the_shared_prefix(kel):
 
     with pytest.raises(Exception) as caught:
         resolve_key_state(aid=kel.aid, evidence=kel.mutate(resign_event(sn=0)).evidence())
-    assert caught.value.matches("e.proof.event.")
-    assert not caught.value.matches("e.state.")
+    assert caught.value.is_a("e.proof.event")
+    assert not caught.value.is_a("e.state")
 
 
 def test_a_forged_event_on_the_tail_does_not_cost_us_the_head(kel):

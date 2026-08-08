@@ -93,7 +93,7 @@ from heti.errors import BakoboError
 try:
     verify_request(method="POST", path="/things", headers=request_headers)
 except BakoboError as err:
-    err.code                        # e.g. 'e.proof.request-sig.f'
+    err.code                        # e.g. 'e.proof.request.sig.f'
     err.matches("e.input.")         # prefix: the request was unusable, whatever the leaf
     err.matches("e.*.r")            # glob: is this worth retrying?
     err.retryable                   # always False in this bundle — it is pure, so nothing retries
@@ -108,7 +108,7 @@ here:
 |---|---|
 | `e.input.` | the request was unusable — a header missing, unparseable, or malformed |
 | `e.feature.unsupported.` | heti understood you and declines: an unsupported component, algorithm, or AID kind |
-| `e.proof.` | the cryptography failed — `e.proof.request-sig.f` is a signature that does not verify |
+| `e.proof.` | the cryptography failed — `e.proof.request.sig.f` is a signature that does not verify |
 
 Every ephemeral code ends in `.f`, meaning **final**: this bundle does no I/O, so no failure here is
 ever fixed by retrying, and saying otherwise would be a lie (`@x2r7mv`).
@@ -121,7 +121,7 @@ material is read, so it never crosses a wire and gets no wire-facing code (`@coh
 
 `verify_request` accepts only **non-transferable** AIDs (`B…`), whose verifying key is recoverable
 from the AID string itself with no key history. A transferable AID (`D…`) raises
-`e.feature.unsupported.trans-aid.f`.
+`e.feature.unsupported.aid.trans.f`.
 
 That refusal is the point. A transferable AID's current key can only be established by replaying its
 KEL, so "verifying now" against whatever key the AID string encodes would be an ephemeral check

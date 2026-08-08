@@ -13,9 +13,10 @@ declared, which this module could not do alone.
 
 There is no ``HetiError`` any more. Failures raise :class:`~bakobo.errors.BakoboError` — one class
 for all of Bakobo, because callers branch on the code, exactly or by prefix or by glob, and never on
-the class. Catch ``BakoboError`` and narrow with :meth:`~bakobo.errors.BakoboError.matches`.
+the class. Catch ``BakoboError`` and narrow with :meth:`~bakobo.errors.BakoboError.is_a`,
+which is ``instanceof`` over the dotted tree.
 """
 
-from bakobo.errors import ARG_CAP, BakoboError, ErrorCode, matches
+from bakobo.errors import ARG_CAP, BakoboError, ErrorCode, is_a, is_exactly, is_like
 
-__all__ = ["ARG_CAP", "BakoboError", "ErrorCode", "matches"]
+__all__ = ["ARG_CAP", "BakoboError", "ErrorCode", "is_a", "is_exactly", "is_like"]
