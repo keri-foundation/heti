@@ -68,7 +68,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 to the moment the request CLAIMS would let an attacker nominate the key state to be judged
                 against, and a signature made under a since-rotated key would pass; auditing a past
                 artifact, where accepting a past key state is the whole intent, becomes an explicit
-                argument instead. A wall-clock `as_of` raises e.feature.unsupported.time-addressing.f
+                argument instead. A wall-clock `as_of` raises e.feature.unsupported.addressing.time.f
                 rather than being honoured, because mapping an instant to a KEL location runs through
                 somebody's asserted timestamps — the controller's own `dt`, which a malicious controller
                 writes, or a witness's locally observed first-seen — so accepting a bare datetime would
@@ -244,7 +244,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     because nothing in gather would ever fetch the delegator's KEL. Nothing unsound
                     ships — it fails closed — but a permanently retryable error is a liveness trap for a
                     caller who believes the code, and illegibility is worse than refusal.
-                    So v1 refuses, with e.feature.unsupported.deleg-aid.f, mirroring exactly what
+                    So v1 refuses, with e.feature.unsupported.aid.deleg.f, mirroring exactly what
                     @p3w5kq does one bundle down for transferable AIDs: an explicit handoff naming the
                     missing capability, rather than a path that half-works. Chose that over multi-AID
                     evidence in v1 because the alternative is a genuine scope increase — evidence
@@ -313,7 +313,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     actually has is safe to keep. Rejected SAID-only addressing, which is unambiguous but
                     makes every caller obtain a digest before asking a question about a sequence number.
                     A str is a qb64 event SAID, and a str that is not one but parses as a datetime raises
-                    e.feature.unsupported.time-addressing.f rather than falling through to
+                    e.feature.unsupported.addressing.time.f rather than falling through to
                     e.state.missing.kel.r — as_of='2026-03-03T00:00:00Z' is well-typed today, and
                     Source.observed_at teaches in the same module that ISO-8601 instants are str, so the
                     refusal @nh3txp minted would never fire for the form a caller is likeliest to write.
@@ -445,8 +445,13 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     and flattening it is precisely what spends the property the grammar was chosen
                     for. So the codes are e.proof.event.sig.f and e.proof.event.chain.f, and a
                     caller indifferent to which matches e.proof.event.; e.proof.endorsement.sig.f
-                    moves with them. The hyphen keeps the cases it is genuinely for — deleg-aid,
-                    time-addressing — where it spells one concept's name rather than joining two.
+                    moves with them. The hyphen keeps the cases it is genuinely for, where it
+                    spells one concept's name rather than joining two — but not deleg-aid or
+                    time-addressing, which this node cited here and which fail its own test for the
+                    same reason watcher-timeout does. A delegated AID IS-A an unsupported kind of
+                    AID, and addressing by time IS-A addressing, so both are levels. Like
+                    watcher-timeout they are left alone here and owned by the corpus-wide re-mint
+                    (@jqffos).
                     CONFORMANT, NOT AN EXCEPTION, as of the same day. error-codes.md now carries
                     both halves of this: a hyphen joins one name while a dot separates levels, and
                     levels are ordered by descending effect on what a recipient does — subject
@@ -486,10 +491,43 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     Tradeoff: renaming a code is a wire-contract change, free here only because
                     v0.0.0 has no external consumer and the polished surface is still gated on the
                     first one (@r5w4np) — the same licence @cohnne spent, and the last time it is
-                    this cheap. The ephemeral bundle's e.proof.request-sig.f carries the same shape
-                    and is deliberately left alone, because whether it is one obstacle in two
-                    contexts with e.proof.sig.f is an open question and renaming it now would
-                    presume the answer.
+                    this cheap. The ephemeral bundle's e.proof.request.sig.f carries the same shape
+                    and is left alone by THIS node, because whether it is one obstacle in two
+                    contexts with e.proof.sig.f is an open question and answering it was not this
+                    node's job. @jqffos repairs its spelling without presuming that answer.
+                  children:
+
+                    Every remaining compound leaf is re-minted against the IS-A test = decision:
+                      id: jqffos
+                      why: >
+                        @2mvzoq fixed the leaves it had just minted and left the rest, which is right
+                        for a session in flight and wrong as an end state: ten codes here still
+                        spelled a hierarchy as one token, so e.input.format.sig. and
+                        e.feature.unsupported.aid. gathered nothing. error-codes.md now states the
+                        theory both this node and that one were reaching for — a code is a path in an
+                        IS-A tree and a prefix match is instanceof — so the test is no longer
+                        grammatical: write a dot only where the child genuinely IS-A the parent.
+                        Three of these were argued over for a day and are worth recording. A
+                        delegated AID and a transferable one are KINDS of identifier, not AIDs
+                        failing for a delegation-shaped reason, and each IS-A an unsupported kind of
+                        AID: e.feature.unsupported.aid.deleg.f and .aid.trans.f, so
+                        e.feature.unsupported.aid. asks "is this an identifier type I cannot handle
+                        here". time-addressing becomes addressing.time and NOT time.addressing:
+                        addressing is the genus and wall-clock is the species, which the raise site
+                        shows plainly — the hint offers sequence number and event SAID as the
+                        alternatives. An earlier pass had it backwards, reading as "time, of the
+                        addressing kind". And e.proof.request-sig.f is re-spelled request.sig without
+                        answering whether it and e.proof.sig.f are one obstacle in two contexts; the
+                        hyphen was settled and the merge is not.
+                        covered-comp KEEPS its hyphen. "Covered components" is RFC 9421's own term
+                        for what a signature spans, no other kind of component goes missing here, and
+                        a level that would gather exactly one leaf buys no query. Recorded as a
+                        judgment rather than an omission, since the mechanical check flags it.
+                        No deprecation and no successors: heti is 0.0.0 with no external consumer and
+                        these codes have never been published, and because a shipped leaf can never
+                        gain a child, adding depth later would be a retire-and-replace rather than an
+                        extension. The cheap moment is now. Tradeoff: everything holding an old
+                        string reads stale, including witness's contract test.
 
         Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
           id: r5w4np
@@ -673,7 +711,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             verifying key is recoverable from the AID itself (Verfer(qb64=aid)) with no KEL — that
             keyless recovery is the ephemeral floor. A transferable ("D...") AID's current key must be
             established by replaying its KEL, which is anchored; so ephemeral verify rejects it with a typed
-            e.feature.unsupported.trans-aid.f error that hands off rather than "verifying now" against
+            e.feature.unsupported.aid.trans.f error that hands off rather than "verifying now" against
             whatever key the AID string encodes. Chose the explicit rejection over a silent
             best-effort check because the latter would be an ephemeral verification wearing anchored
             clothing — the exact retrograde-defenceless confusion @z5n3rp exists to prevent. Recorded

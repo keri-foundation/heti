@@ -61,7 +61,7 @@ never the reverse.
   to `siginput`; verify parses with `desiginput`/`designature` and mirrors `siginput`'s base assembly).
   Verify is gated to non-transferable AIDs, handing transferable ones to the anchored bundle (`@p3w5kq`), and every
   failure carries a Bakobo error code whose disposition is always final — `e.input.…f`, `e.feature.…f`,
-  `e.proof.request-sig.f` — because the bundle is pure and nothing here is fixed by retrying (`@x2r7mv`,
+  `e.proof.request.sig.f` — because the bundle is pure and nothing here is fixed by retrying (`@x2r7mv`,
   `@cohnne`). The **dialect** seam is proven by a
   second, verify-only `VanillaRfc9421Dialect` (`@s4v6kd`) — standard RFC 9421 + Ed25519, owning its
   own base builder (keripy's `ending` is the KERI flavor, nothing to wrap), conformance-pinned to RFC

@@ -112,7 +112,7 @@ def test_codes_are_unique():
 def test_a_handler_can_take_a_whole_branch_by_prefix():
     """The point of the grammar: coarse handling without enumerating leaves."""
     raised = [entry(**{arg: "x" for arg in entry.args}) for _, entry in _REGISTRY]
-    unusable = [err.code for err in raised if err.matches("e.input.")]
+    unusable = [err.code for err in raised if err.is_a("e.input")]
     assert len(unusable) == 12
     assert errors.SIG_MISMATCH.code not in unusable
-    assert errors.SIG_MISMATCH().matches("e.proof.")
+    assert errors.SIG_MISMATCH().is_a("e.proof")

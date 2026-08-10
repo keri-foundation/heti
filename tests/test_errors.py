@@ -16,7 +16,7 @@ still re-exports what heti's raise sites import, and that ``BakoboError`` still 
 
 import pytest
 
-from heti.errors import ErrorCode, BakoboError, matches
+from heti.errors import BakoboError, ErrorCode, is_a
 
 _NO_ARGS = ErrorCode(
     "e.input.missing.sig.f",
@@ -30,30 +30,6 @@ _WITH_ARGS = ErrorCode(
     hint="Send the raw public key, base64url-encoded, as the JWK x value.",
 )
 _RETRYABLE = ErrorCode("e.env.fixture.r", "I couldn't reach a service I depend on.")
-
-
-def test_a_pattern_without_a_wildcard_or_trailing_dot_matches_exactly():
-    assert matches("e.input.missing.sig.f", "e.input.missing.sig.f")
-    assert not matches("e.input.missing.sig.f", "e.input.missing")
-    assert not matches("e.input.missing.sig.f", "e.input.missing.sig-input.f")
-
-
-def test_a_pattern_ending_in_a_dot_matches_by_prefix():
-    assert matches("e.input.missing.sig.f", "e.input.")
-    assert matches("e.input.missing.sig.f", "e.input.missing.")
-    assert not matches("e.proof.fixture.f", "e.input.")
-
-
-def test_a_pattern_containing_a_star_matches_as_a_glob():
-    assert matches("e.input.format.key.f", "e.input.format.*")
-    assert matches("e.input.format.key.f", "e.input.*")
-    assert not matches("e.proof.fixture.f", "e.input.*")
-
-
-def test_a_glob_can_select_a_disposition_across_every_descriptor():
-    assert matches("e.env.fixture.r", "*.r")
-    assert matches("e.state.pending.r", "*.r")
-    assert not matches("e.input.missing.sig.f", "*.r")
 
 
 def test_raising_a_code_with_no_args_uses_the_title_as_the_detail():
@@ -112,8 +88,8 @@ def test_retryability_is_read_off_the_disposition_token():
     assert _NO_ARGS().retryable is False
 
 
-def test_an_error_matches_patterns_against_its_own_code():
-    err = _NO_ARGS()
-    assert err.matches("e.input.")
-    assert err.matches("e.input.missing.sig.f")
-    assert not err.matches("e.proof.fixture.f")
+
+def test_the_seam_still_re_exports_what_the_raise_sites_import():
+    """The machinery is bakobo.errors' and is tested there; what this guards is the import site."""
+    assert is_a("e.input.missing.sig.f", "e.input")
+    assert _NO_ARGS().is_a("e.input.missing")
