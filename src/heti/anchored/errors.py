@@ -62,6 +62,16 @@ UNSUPPORTED_DELEG_AID = ErrorCode(
          "half-verified answer.",
 )
 
+UNSUPPORTED_NONTRANS_AID = ErrorCode(
+    "e.feature.unsupported.nontrans-aid.f",
+    "This identifier can't rotate, so it has no key history for me to replay.",
+    detail="The identifier {aid} is non-transferable: its verifying key is recoverable from the "
+           "AID itself and it can never rotate, so there is no key history here to establish.",
+    args=("aid",),
+    hint="Verify it through heti's ephemeral path, which recovers the key from the AID with no "
+         "evidence at all.",
+)
+
 UNSUPPORTED_TIME_ADDRESSING = ErrorCode(
     "e.feature.unsupported.addressing.time.f",
     "I can't answer a question addressed by wall-clock time, only by a place in the key history.",

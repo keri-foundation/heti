@@ -31,7 +31,7 @@ def _key_state(**kwargs):
         "aid": _AID, "sn": 2, "said": "E" + "a" * 43, "keys": ("D" + "b" * 43,),
         "threshold": "1", "next_keys": ("E" + "c" * 43,), "next_threshold": "1",
         "witnesses": (_WIT,), "witness_threshold": 1, "traits": (), "delegator": None,
-        "established_at": "E" + "d" * 43, **kwargs,
+        "established_at": "E" + "d" * 43, "establishment_ilk": "rot", **kwargs,
     })
 
 

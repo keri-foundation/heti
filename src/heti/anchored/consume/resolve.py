@@ -41,6 +41,7 @@ def resolve_key_state(*, aid: str, evidence, as_of=None, threshold: int | None =
     attributable source by default would make that caller impossible to serve. Pooling defends
     omission, and a caller who wants that defence asks for it.
     """
+    _reject_kel_less(aid)
     if not evidence.parts:
         raise errors.MISSING_EVIDENCE()
     _reject_time_addressing(as_of)
@@ -213,6 +214,28 @@ def _versions(stream, aid, sn) -> frozenset[str]:
         return frozenset(db.kels.get(keys=aid, on=sn)) | frozenset(db.ldes.get(keys=aid, on=sn))
 
 
+def _reject_kel_less(aid: str) -> None:
+    """Refuse an identifier that cannot have a key history, before any evidence is read.
+
+    The mirror of the ephemeral bundle's refusal of transferable AIDs (@p3w5kq, @gg5s5j). A
+    non-transferable AID's verifying key is recoverable from the AID itself and it can never
+    rotate, so no evidence will ever establish a key state for it — and reporting that as a
+    shortfall would offer a retry that can never succeed.
+
+    The AID's own derivation code decides it, so this costs no replay. An AID heti cannot parse at
+    all is the calling programmer handing heti the wrong thing, caught before any material is read
+    and never crossing a wire, so it raises ValueError rather than a coded error (@cohnne).
+    """
+    try:
+        transferable = coring.Prefixer(qb64=aid).transferable
+    except Exception as ex:
+        raise ValueError(
+            f"{aid!r} is not a qualified KERI identifier, so there is nothing to verify about it."
+        ) from ex
+    if not transferable:
+        raise errors.UNSUPPORTED_NONTRANS_AID(aid=aid)
+
+
 def _reject_time_addressing(as_of) -> None:
     """Refuse a wall clock by name, in either spelling.
 
@@ -312,6 +335,7 @@ def _key_state(record) -> KeyState:
         traits=tuple(record.c),
         delegator=record.di or None,
         established_at=record.ee.d,
+        establishment_ilk=record.et,
     )
 
 

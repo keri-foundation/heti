@@ -578,3 +578,77 @@ def test_a_complete_log_resolves_the_same_however_it_was_ordered(kel):
 
     assert resolve_key_state(aid=kel.aid, evidence=kel.mutate(reorder()).evidence()).key_state \
         == resolve_key_state(aid=kel.aid, evidence=kel.evidence()).key_state
+
+
+# --- a KEL-less AID is the wrong door, and says so (@gg5s5j) ---
+
+def test_a_non_transferable_aid_is_refused_by_name(kel):
+    """The mirror of the ephemeral bundle's refusal of transferable AIDs.
+
+    A non-transferable AID cannot rotate, so it has no key history to reach and no evidence will
+    ever supply one. Reporting a shortfall would offer a retry that can never succeed.
+    """
+    from keri.core import Salter
+
+    bare = Salter(raw=b"heti-baseline!!!").signers(
+        count=1, path="bare", transferable=False, temp=True,
+    )[0]
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=bare.verfer.qb64, evidence=kel.evidence())
+    assert caught.value.code == errors.UNSUPPORTED_NONTRANS_AID.code
+    assert caught.value.retryable is False, "no evidence gives a bare key a key history"
+    assert "ephemeral" in caught.value.hint.lower(), "it names the door that does work"
+
+
+def test_the_refusal_costs_no_replay(kel):
+    """The AID's own derivation code decides it, so nothing has to be parsed to know."""
+    from keri.core import Salter
+
+    bare = Salter(raw=b"heti-baseline!!!").signers(
+        count=1, path="bare", transferable=False, temp=True,
+    )[0]
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=bare.verfer.qb64, evidence=Evidence())
+    assert caught.value.code == errors.UNSUPPORTED_NONTRANS_AID.code, (
+        "refused before the empty-evidence check, because the AID was never verifiable here"
+    )
+
+
+def test_an_unparseable_aid_is_a_programmer_error_not_a_coded_one(kel):
+    # Caught before any evidence is read and never crossing a wire, so it raises ValueError on
+    # the same reasoning @cohnne applied to a caller-supplied key of the wrong shape.
+    with pytest.raises(ValueError):
+        resolve_key_state(aid="not-an-aid-at-all", evidence=kel.evidence())
+
+
+# --- abandonment is a rotation's verdict, not an empty list's (@gg5s5j) ---
+
+def test_abandonment_is_reported_only_when_a_rotation_declared_it():
+    kel = Baseline.inception(witnesses=1, tally=1).abandon()
+    state = resolve_key_state(aid=kel.aid, evidence=kel.evidence()).key_state
+    assert state.abandoned is True
+    assert state.establishment_ilk == "rot"
+
+
+def test_a_live_identifier_is_not_abandoned(kel):
+    state = resolve_key_state(aid=kel.aid, evidence=kel.evidence()).key_state
+    assert state.abandoned is False
+    assert state.establishment_ilk == "rot", "the recipe ends in a rotation"
+
+
+def test_an_empty_next_list_at_inception_means_non_transferable_not_abandoned():
+    """spec-body.md:340 draws the distinction heti collapsed.
+
+    The same empty list means "no more events are allowed" either way, but only a rotation says the
+    controller *abandoned* an identifier it once could rotate. An inception saying it never had the
+    capability is a different fact, and @tynop7 makes a verifier act on the first one.
+    """
+    from heti.anchored.consume.types import KeyState
+
+    fields = dict(
+        aid="Bexample", sn=0, said="Eexample", keys=(), threshold="1", next_keys=(),
+        next_threshold="0", witnesses=(), witness_threshold=0, traits=(), delegator=None,
+        established_at="Eexample",
+    )
+    assert KeyState(**fields, establishment_ilk="icp").abandoned is False
+    assert KeyState(**fields, establishment_ilk="rot").abandoned is True

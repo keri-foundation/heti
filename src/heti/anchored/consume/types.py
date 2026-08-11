@@ -110,6 +110,13 @@ class KeyState:
     established_at: str
     """SAID of the latest establishment event."""
 
+    establishment_ilk: str
+    """Type of the latest establishment event: ``icp``, ``rot``, ``dip`` or ``drt``.
+
+    Carried because the same empty next-key list means two different things depending on it, and a
+    verifier acts on only one of them (@gg5s5j). keripy's ``KeyStateRecord`` calls it ``et``.
+    """
+
     @property
     def abandoned(self) -> bool:
         """Whether the controller rotated to a null pre-rotation commitment.
@@ -118,8 +125,12 @@ class KeyState:
         AID MUST be deemed abandoned, and no more key events MUST be allowed in its KEL" (KERI
         spec). That is derived entirely from the KEL heti just replayed, so it is as evidentiary
         as the signature check — heti reports it and does not act on it (@tynop7, @3pszqp).
+
+        The same sentence continues into the distinction this checks: an empty list in an
+        *inception* means the AID is **non-transferable**, not abandoned. Both forbid further
+        events; only one says a controller gave up a capability it had (@gg5s5j).
         """
-        return not self.next_keys
+        return not self.next_keys and self.establishment_ilk in ("rot", "drt")
 
 
 @dataclass(frozen=True)
