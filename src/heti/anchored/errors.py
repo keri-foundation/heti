@@ -63,7 +63,7 @@ UNSUPPORTED_DELEG_AID = ErrorCode(
 )
 
 UNSUPPORTED_NONTRANS_AID = ErrorCode(
-    "e.feature.unsupported.nontrans-aid.f",
+    "e.feature.unsupported.aid.nontrans.f",
     "This identifier can't rotate, so it has no key history for me to replay.",
     detail="The identifier {aid} is non-transferable: its verifying key is recoverable from the "
            "AID itself and it can never rotate, so there is no key history here to establish.",

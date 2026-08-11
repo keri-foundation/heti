@@ -9,6 +9,8 @@ The check that the material is real is that keripy itself accepts it — a fresh
 prior knowledge replays the stream and arrives at the key state we claim.
 """
 
+import inspect
+
 import pytest
 from keri.core import Kevery, Parser
 
@@ -238,3 +240,46 @@ def test_delegated_material_completes_the_same_contract():
     unapproved = delegated.unapproved()
     assert unapproved.aid == delegated.aid
     assert unapproved.witnesses == (), "the delegatee designates none of its own"
+
+
+# --- the published surface (@tax6he, closing @gsjd5k's hold) ---
+
+def test_every_operator_the_kit_offers_is_reachable_from_the_package():
+    """Publishing means the surface is the contract, so it is asserted rather than assumed.
+
+    A consumer writing against `heti.testing` should never have to reach into a submodule for an
+    operator; if one is missing here it is missing from the API, whatever the module holds.
+    """
+    import heti.testing as kit
+    from heti.testing import mutations
+
+    operators = {
+        name for name, value in vars(mutations).items()
+        if not name.startswith("_") and inspect.isfunction(value)
+        and value.__module__ == mutations.__name__
+    }
+    assert operators <= set(kit.__all__), "every operator is exported by name"
+    for name in kit.__all__:
+        assert hasattr(kit, name), f"{name} is exported but not importable"
+
+
+def test_the_operator_kinds_are_not_part_of_the_published_surface():
+    """`BuildOp` and `StreamOp` stay internal, deliberately.
+
+    They are how `mutate` dispatches, not something a consumer names. Publishing them would offer
+    an extension seam for writing new operators that nobody has asked for, and @4zqk7d is explicit
+    that the kit must not accumulate surface consumers then depend on.
+    """
+    import heti.testing as kit
+
+    assert "BuildOp" not in kit.__all__
+    assert "StreamOp" not in kit.__all__
+
+
+def test_material_is_published_because_it_is_the_type_a_fixture_has():
+    """`mutate` and `forked_with` return `Material`, not `Baseline`, so a consumer annotating a
+    helper needs the name. That is a typing obligation rather than an invitation to subclass."""
+    from heti.testing import Baseline, Material
+
+    kel = Baseline.inception(witnesses=1, tally=1)
+    assert isinstance(kel.mutate(), Material)

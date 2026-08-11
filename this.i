@@ -303,7 +303,11 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     and it fails the same way: illegible rather than unsound. So the anchored bundle
                     refuses by name and points back, symmetrical with the handoff going out. The AID
                     itself decides it — keripy's Prefixer reads transferability off the derivation
-                    code — so the refusal costs no replay and lands before one.
+                    code — so the refusal costs no replay and lands before one. The code takes the
+                    shape @jqffos settled while this was being written: a non-transferable AID is a
+                    KIND of identifier, so e.feature.unsupported.aid.nontrans.f sits beside .aid.deleg.f
+                    and the ephemeral bundle's .aid.trans.f, and e.feature.unsupported.aid. asks the
+                    question all three answer.
                     ABANDONMENT IS A ROTATION'S VERDICT, NOT AN EMPTY LIST'S. Found auditing this
                     tree's own citations against the spec rather than against a summary of it.
                     spec-body.md:340 draws a distinction heti collapsed: an empty next-key list in an

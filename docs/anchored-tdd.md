@@ -80,7 +80,7 @@ evidence, and each would otherwise re-derive a KEL mutation kit. It sits above b
 import either, so the import-boundary tests must know it belongs to neither. It is not a place for
 test-only conveniences that consumers would come to depend on.
 
-**Publication is held** until `Evidence` has settled (`@gsjd5k`, tick `3bw7`). The shapes the kit
+**Published** (`@tax6he`, closing `@gsjd5k`'s hold and tick `3bw7`); it *was* held until `Evidence` settled. The shapes the kit
 would freeze — `Evidence`, `Segment`, `Source`, `KeyState` — are the ones this review revised, and
 publishing first would turn each revision into a breaking change for two repos. The trigger to publish
 is a settled type, not a date; a consumer's test that someone needs before then and cannot write
