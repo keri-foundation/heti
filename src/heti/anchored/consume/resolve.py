@@ -225,6 +225,12 @@ def _reject_kel_less(aid: str) -> None:
     The AID's own derivation code decides it, so this costs no replay. An AID heti cannot parse at
     all is the calling programmer handing heti the wrong thing, caught before any material is read
     and never crossing a wire, so it raises ValueError rather than a coded error (@cohnne).
+
+    ~4onh — the derivation code is not the whole story. The spec expresses non-transferability as
+    an empty next-key commitment rather than as a prefix code, so a self-addressing AID incepted
+    with no next keys is non-transferable and passes this guard. That shape needs a different
+    answer, not this one: it HAS a KEL, so it verifies at sn 0 and only a later `as_of` is
+    unanswerable. keripy cannot currently produce it, which is why there is no test here.
     """
     try:
         transferable = coring.Prefixer(qb64=aid).transferable
