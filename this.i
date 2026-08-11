@@ -209,6 +209,62 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                         the process that gathered rather than of the bytes, so it does not survive
                         serialization — evidence carried to another process arrives relayed, which is
                         correct but will surprise someone.
+                      children:
+
+                        First-hand provenance is all v1 recognises, and that settles Evidence = decision:
+                          id: tax6he
+                          why: >
+                            Closes what @hba6o7 left as a fallback awaiting a format, by deciding it
+                            is the rule. Three findings, in the order they landed.
+                            THERE WAS NEVER A FORMAT TO PIN. The owed work said the spec does not say
+                            which CESR group carries an endorsement. It does: "CESR provides group
+                            codes for attaching signature Endorsements for both transferable and
+                            non-transferable AIDs with indexed and non-indexed signatures as
+                            applicable" (spec-body.md, §Endorsements, at the very line @4ixjgb
+                            already cited). Measured too — a receipt carrying a non-transferable
+                            couple parses, verifies and files the endorser's AID in keripy's rcts,
+                            distinct from the witness receipts in wigs. The gap was in a handoff
+                            summary of @4ixjgb, never in @4ixjgb and never in the spec, and the cost
+                            of not opening a citation already in hand was four arguments built on
+                            air.
+                            THE THREAT IS CONFINED TO WHAT IS NOT SEAL-ANCHORED. Concealing a
+                            rotation can flip a verdict only where the artifact's validity depends on
+                            key state resolved at replay time. For a sealed artifact it cannot: a
+                            seal binds data to the key state at the location in the KEL where the
+                            seal appears, so "the validity of the endorsement persists in spite of
+                            later changes to the key state" (spec-body.md, §Sealing) — and the spec
+                            names that persistence as the seal's advantage over a direct endorsement
+                            signature. So the case that would justify counting a relayed source is
+                            the bare signature over arbitrary data, which is the weakest artifact
+                            heti judges, while the artifacts anyone builds on are answered by
+                            seal-anchored verification (@vky5rj, tick 2lpy) rather than by counting
+                            sources.
+                            AND NOTHING IN v1 CONSUMES A RELAYED SEGMENT. The session gathers
+                            first-hand from its own watchers, and on the pure path @hba6o7 has
+                            already conceded that provenance is whatever the caller constructs,
+                            because a Python object boundary is not a trust boundary. The consumer
+                            that would need this is RemoteWatcher, which is phase 2 (@w3r5nk), has no
+                            stated requirement, and is exactly the persona @r5w4np declines to build
+                            a surface for before it is concrete.
+                            So v1 recognises first-hand provenance ONLY: a relayed segment verifies,
+                            is attributable when it carries an endorsement, and counts toward no
+                            threshold. Rejected pinning the form anyway so the kit could build
+                            endorse and forge_endorsement operators, which is fixtures for a code
+                            path that does not exist. THE FALSIFIER, stated because it is specific:
+                            a RemoteWatcher with a real deployment behind it. When it comes, expect
+                            the question to arrive attached to the TEL slice rather than to KEL
+                            replay, because the omission that threatens a sealed artifact is a
+                            withheld REVOCATION, which is the volatile tier's freshness problem
+                            (@j5r4mt, tick 5hmx) and not a rotation at all.
+                            CONSEQUENCE: EVIDENCE IS SETTLED. @gsjd5k held heti.testing's publication
+                            on a property rather than a date — that Evidence had stopped moving — and
+                            this is what stops it: nothing further is owed to Segment or Source,
+                            because the endorsement they were waiting on is not coming in v1. So the
+                            kit publishes, which is the duplication @q4m7tk exists to prevent, no
+                            longer deferred. Tradeoff: a consumer who later needs relayed sources to
+                            count will find that the shape they count with was decided without them
+                            in the room, and reopening it is a breaking change heti will by then be
+                            paying full price for.
 
                 A short stream is retryable; only a desynced one is malformed = decision:
                   id: wrhnq3
@@ -232,6 +288,39 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     evidence has not been supplied and supplying it is the remedy. Tradeoff: heti must
                     map keripy's parser exceptions by kind rather than collapsing them, so the mapping is
                     one more thing to keep current with the pinned fork.
+
+                A KEL-less AID is refused too, and abandonment means what the spec means = decision:
+                  id: gg5s5j
+                  why: >
+                    The mirror of @p3w5kq, owed and never built. That node has the ephemeral bundle
+                    refuse a TRANSFERABLE AID by name and hand it to the anchored one, because a
+                    transferable AID's current key must be established by replaying its KEL. The
+                    converse was never written, and measured: handing a non-transferable AID to
+                    anchored resolve returns e.state.missing.kel.r — retryable, permanently, for a
+                    question no evidence can ever answer, because a non-transferable AID cannot have
+                    a rotation and so has no key history to reach. That is precisely the liveness
+                    trap @axzxac refused to ship for delegated AIDs, arrived at from the other side,
+                    and it fails the same way: illegible rather than unsound. So the anchored bundle
+                    refuses by name and points back, symmetrical with the handoff going out. The AID
+                    itself decides it — keripy's Prefixer reads transferability off the derivation
+                    code — so the refusal costs no replay and lands before one.
+                    ABANDONMENT IS A ROTATION'S VERDICT, NOT AN EMPTY LIST'S. Found auditing this
+                    tree's own citations against the spec rather than against a summary of it.
+                    spec-body.md:340 draws a distinction heti collapsed: an empty next-key list in an
+                    INCEPTION means the AID MUST be deemed non-transferable, while an empty list in a
+                    ROTATION means it MUST be deemed abandoned. heti computed abandoned as "the
+                    next-key list is empty" and would have reported a non-transferable AID's trivial
+                    KEL — which spec-body.md:174 expressly permits — as an abandoned identifier,
+                    which is a different fact about a different situation and one @tynop7 makes a
+                    verifier act on. The fix is @tynop7's own rule applied where heti had not
+                    finished applying it: KeyState mirrors keripy's KeyStateRecord field set, and et,
+                    the latest establishment event's type, is a field of that record heti had
+                    dropped. Carrying it makes the distinction derivable rather than guessed.
+                    Rejected computing abandonment only when the AID is transferable, which reaches
+                    the same answer today by leaning on the refusal above rather than on the spec,
+                    and so would silently misreport again the moment any other path reached
+                    _key_state. Tradeoff: one more field on a type @tynop7 already widened once, and
+                    a second refusal a caller may meet before learning which door to use.
 
                 v1's consume half refuses delegated AIDs rather than half-verifying them = decision:
                   id: axzxac
@@ -412,7 +501,15 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     confusion the test plan warns about, arriving through arrival order rather than
                     through the events. So heti asks keripy twice: a conflict found in the order
                     given is re-tested with the segments reversed, and duplicity is reported only
-                    when no ordering reconciles it. Chose that over comparing the escrowed event's
+                    when no ordering reconciles it. The spec supplies the principle this was first
+                    justified by keripy's behaviour alone: different copies of a KEL may assign
+                    different first-seen ordinals to the same event, "but consistent copies of the
+                    KEL will have the same version of the event at every location", and an event
+                    that may not supersede another at the same location "cannot be first seen at all
+                    by that KEL" (spec-body.md, §Superseding Recovery). Two acceptance orders are
+                    two copies, so asking twice is that consistency criterion applied — heti reports
+                    a fork when the copies disagree about which version stands at a location, which
+                    is what duplicity is. Chose that over comparing the escrowed event's
                     ilk against the accepted one, which is keripy's recovery predicate copied into
                     heti — @4zqk7d's argument against a second implementation of event construction
                     applies to a second interpretation of the superseding rules just as well, and
