@@ -505,15 +505,21 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     confusion the test plan warns about, arriving through arrival order rather than
                     through the events. So heti asks keripy twice: a conflict found in the order
                     given is re-tested with the segments reversed, and duplicity is reported only
-                    when no ordering reconciles it. The spec supplies the principle this was first
-                    justified by keripy's behaviour alone: different copies of a KEL may assign
-                    different first-seen ordinals to the same event, "but consistent copies of the
-                    KEL will have the same version of the event at every location", and an event
-                    that may not supersede another at the same location "cannot be first seen at all
-                    by that KEL" (spec-body.md, §Superseding Recovery). Two acceptance orders are
-                    two copies, so asking twice is that consistency criterion applied — heti reports
-                    a fork when the copies disagree about which version stands at a location, which
-                    is what duplicity is. Chose that over comparing the escrowed event's
+                    when no ordering reconciles it. The spec supplies both the principle and the
+                    obligation this was first justified by keripy's behaviour alone. The principle:
+                    different copies of a KEL may assign different first-seen ordinals to the same
+                    event, "but consistent copies of the KEL will have the same version of the event
+                    at every location", and an event that may not supersede another at the same
+                    location "cannot be first seen at all by that KEL" (spec-body.md, §Superseding
+                    Recovery). Two acceptance orders are two copies, so asking twice is that
+                    criterion applied — heti reports a fork when the copies disagree about which
+                    version stands at a location, which is what duplicity is. The obligation is
+                    normative rather than inferred: "An honest validator MUST trust when there is no
+                    evidence of duplicity and MUST NOT trust when there is any evidence of duplicity
+                    unless and until the duplicity has been reconciled" (spec-body.md:53), and an
+                    irreconcilable KEL — one where validators cannot universally find the same
+                    undisputed trunk — is not trusted (§Reconciliation). Refusing is what the spec
+                    requires of a validator, not a posture heti chose. Chose that over comparing the escrowed event's
                     ilk against the accepted one, which is keripy's recovery predicate copied into
                     heti — @4zqk7d's argument against a second implementation of event construction
                     applies to a second interpretation of the superseding rules just as well, and
