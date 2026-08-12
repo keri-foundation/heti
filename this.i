@@ -317,9 +317,22 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     KEL — which spec-body.md:174 expressly permits — as an abandoned identifier,
                     which is a different fact about a different situation and one @tynop7 makes a
                     verifier act on. The fix is @tynop7's own rule applied where heti had not
-                    finished applying it: KeyState mirrors keripy's KeyStateRecord field set, and et,
-                    the latest establishment event's type, is a field of that record heti had
-                    dropped. Carrying it makes the distinction derivable rather than guessed.
+                    finished applying it: KeyState mirrors keripy's KeyStateRecord field set, and et
+                    is a field of that record heti had dropped. Carrying it makes the distinction
+                    derivable rather than guessed.
+                    WHAT et ACTUALLY IS, corrected 2026-08-12 when the produce half started writing
+                    interaction events and could measure it. This node called et "the latest
+                    establishment event's type", and it is not — it is the latest event's type of
+                    any kind, and after an interaction it reads ixn. The record carries no field
+                    holding the establishment event's type at all: ee has a sequence number, a
+                    digest and the witness cuts and adds, and no ilk. So heti's field is named
+                    latest_ilk, which is what it holds. The abandonment test survives the correction
+                    intact, because an empty next-key list can only have been written by an
+                    inception or by a rotation and both forbid anything after them — so whenever the
+                    question arises the latest event IS the establishment event. It is now spelled
+                    "not an inception" rather than "is a rotation", so that a log which somehow
+                    carries a later event reads as abandoned rather than as live: fail closed, which
+                    is the direction that reports a lost capability rather than hiding one.
                     Rejected computing abandonment only when the AID is transferable, which reaches
                     the same answer today by leaning on the refusal above rather than on the spec,
                     and so would silently misreport again the moment any other path reached
