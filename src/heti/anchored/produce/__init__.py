@@ -1,0 +1,17 @@
+"""The half that holds keys: maintain your own facets and produce anchored evidence with them.
+
+A LOCKBOX is the store, a FACET is one face a party presents — exactly one transferable AID with
+its own KEL — and a party is many of them (`this.i` @3v6pr7st, @9ezdh7cn). ``OwnFacet`` adds what
+only a key-holder can do; ``OtherFacet`` adds what only applies to somebody else's.
+
+heti owns the lockbox and everything keripy inside it (@3qsuwul8): no ``Habery``, ``Hab``,
+``Keeper``, ``Manager``, ``Doer`` or ``Doist`` crosses this boundary in either direction.
+
+The consume half must never import this package. That is the keystore-free posture @r5w4np
+preserves, and it is enforced structurally rather than by review.
+"""
+
+from .facets import Facet, OtherFacet, OwnFacet
+from .lockbox import Lockbox
+
+__all__ = ["Facet", "Lockbox", "OtherFacet", "OwnFacet"]

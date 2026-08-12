@@ -51,13 +51,13 @@ def resolve_key_state(*, aid: str, evidence, as_of=None, threshold: int | None =
         kevery = _accumulate(db, (part.stream for part in evidence.parts), faults)
         if aid not in kevery.kevers:
             raise _why_nothing_was_established(db, aid, faults)
-        current = _key_state(kevery.kevers[aid].state())
+        current = read_key_state(kevery.kevers[aid].state())
         # Refuse before rewinding: being unable to verify this identifier at all is a fact about
         # heti's capability, not about the place in history you asked for (@axzxac).
         if current.delegator:
             raise errors.UNSUPPORTED_DELEG_AID(aid=aid)
         forks = _forks(db, aid)
-        key_state = current if as_of is None else _key_state(_rewind(db, aid, as_of, faults))
+        key_state = current if as_of is None else read_key_state(_rewind(db, aid, as_of, faults))
 
     # A duplicitous identifier has no key state heti can report, so this dominates everything
     # below it, threshold included (@d6gxvs, @3j4skx).
@@ -326,8 +326,14 @@ def _escrowed_sn(sub, aid) -> int:
     return min(item[1] for item in sub.getAllItemIter() if item[0][0] == aid)
 
 
-def _key_state(record) -> KeyState:
-    """Carry keripy's key-state record across the boundary as plain data (@tynop7)."""
+def read_key_state(record) -> KeyState:
+    """Carry keripy's key-state record across the boundary as plain data (@tynop7).
+
+    Named rather than private because the produce half needs the identical mapping for a facet it
+    controls, and two copies of a field-by-field translation would drift the first time keripy's
+    record grows a field. The one-way boundary permits produce to reach in here; the reverse stays
+    forbidden (@r5w4np).
+    """
     return KeyState(
         aid=record.i,
         sn=int(record.s, 16),
