@@ -753,6 +753,106 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 Tradeoff: every caller states a witness set, including the ones who would rather not
                 think about it, and heti's ergonomics are worse than a library that quietly picks
                 something. That is the intended direction of the trade.
+              children:
+
+                The hio bridge is one Doist pumped from a coroutine, bounded by an injected clock = decision:
+                  nid: 8hxytgpm
+                  why: >
+                    Pays the debt @y3f6nk booked and @0wrjurj0 pointed at. Witnessing is the bridge's
+                    first caller and, until now, its only justification, so the shape was chosen
+                    against a measurement rather than in the abstract.
+                    THE SHAPE. heti holds one hio Doist per lockbox, enters it lazily on the first
+                    operation that needs the network, and drives it from an async coroutine that
+                    calls doist.recur() and then awaits asyncio.sleep(tock). Every wait is a
+                    predicate over heti's own database — has the receipt count reached toad — never a
+                    keripy cue, and every loop is bounded by a deadline read from an injected clock,
+                    so a timeout is reachable in a test without a real wait and without patching
+                    datetime. Nothing about hio crosses the public boundary: the Doist, the Doers and
+                    the clients are private attributes, which is the property @y3f6nk's structural
+                    test already checks.
+                    MEASURED 2026-08-12 rather than assumed, on the loopback harness: two witnesses,
+                    inception receipted 2 of 2 through this loop, and the longest single recur() was
+                    10ms. That is the number that decides the design, because the objection to
+                    pumping a synchronous scheduler from an event loop is that it blocks the loop.
+                    10ms at a 31ms tock is a scheduler that is idle most of the time, and it is
+                    bounded by hio's own contract that a Doer yields rather than blocks.
+                    REJECTED RUNNING THE DOIST IN A THREAD, which is the obvious alternative and buys
+                    a loop that never stalls, at the price of every keripy structure the Doers touch
+                    becoming shared mutable state across a thread boundary — the LMDB environment,
+                    the Kevery, the manager's key state. @6gd83l6k measured what concurrent access to
+                    exactly those structures costs, and the answer was a destroyed identity. Putting
+                    the scheduler on the calling thread means the per-AID lock the mutators already
+                    take is the whole story; a thread would need a second, different discipline for
+                    the same data.
+                    Rejected asyncio.to_thread around a blocking receipt call for the same reason,
+                    and rejected hio's own Boss/Crew multiprocessing as a great deal of machinery for
+                    a loop that is idle 70% of the time.
+                    Tradeoff: a caller who blocks its event loop elsewhere slows heti's receipting,
+                    because heti's progress is paced by how often its coroutine is scheduled. That is
+                    visible as a longer wait, never as a wrong answer, and the deadline still fires.
+
+                Witness endpoints are learned by OOBI, and a witness heti cannot reach is refused at mint = decision:
+                  nid: 6rhk39t8
+                  why: >
+                    @0wrjurj0 says the caller states the witness set per AID and heti chooses nothing.
+                    It left open what a witness AID is worth on its own, and the answer is: nothing.
+                    An AID is not an address, so heti cannot send an event to a witness it has only
+                    been named, and a designation heti cannot act on is precisely the silent weak
+                    posture that node exists to forbid.
+                    SO A LOCKBOX LEARNS WHERE A WITNESS LIVES, BY RESOLVING ITS OOBI, and heti's
+                    resolver is plain HTTP rather than keripy's Doer-based Oobiery. Measured
+                    2026-08-12: GET /oobi/<aid>/controller against a keripy witness returns 1310
+                    bytes of CESR — the witness's own inception plus its signed end-role and
+                    loc-scheme replies — and parsing that into the lockbox's database makes
+                    fetchUrls answer. That is the same unauthenticated-read trick @pskhoz found for
+                    the consume half, on a second endpoint, so endpoint discovery needs no keystore
+                    and no bridge even though submission does.
+                    AND MINT REFUSES A DESIGNATED WITNESS WITH NO KNOWN ENDPOINT, before any event
+                    exists (e.state.missing.endpoint.f). Rejected reporting it as unreachable after
+                    inception, which was the other arm of the open question. The witness set is
+                    written into the inception event and is therefore permanent, so a set containing
+                    an address heti has never had is a defect the caller can fix in one line before
+                    minting and can never fix afterwards without a rotation. Refusing early is also
+                    the only reading that keeps "never a silent zero-receipt success" true in the
+                    case that matters — every witness unknown, toad unreachable by construction.
+                    Rejected the narrower rule "refuse only when toad becomes unreachable", which
+                    would let a three-witness set quietly become a two-witness set.
+                    Tradeoff: minting is a two-step ceremony — resolve each witness, then mint — and
+                    a caller restoring a lockbox from backup must re-resolve endpoints that the
+                    inception event already names. heti could seed those from the event and does not,
+                    because an endpoint learned from the controller's own designation would be
+                    unsigned by the witness it points at.
+
+                A mutator finishes its own unreceipted prior event or refuses; it never stacks = decision:
+                  nid: 0jqunqv7
+                  why: >
+                    Settles what a mutator does when the facet's own latest event has not reached
+                    toad — the plan's open R14, and with it M4 and R16, which turn out to be the same
+                    question asked three times.
+                    THE RULE. Every mutator first looks at the facet's latest event. If it is short
+                    of toad, the mutator drives receipting for THAT event and creates nothing new. If
+                    receipting then reaches toad, the mutator proceeds to its own work; if it does
+                    not, the mutator raises e.state.pending.witness.r and the KEL is exactly where it
+                    was. So retrying a mint that stalled completes the same AID, retrying a rotation
+                    that stalled completes the same rotation, and asking for a second rotation while
+                    the first is unwitnessed is that same retry wearing a different name.
+                    WHY REFUSE RATHER THAN QUEUE. @0wrjurj0 established that toad is where an event
+                    HAS occurred, so an event short of toad has not occurred yet and a successor
+                    built on it would be a KEL outrunning its own accountability. Queueing would
+                    also give heti something it has nowhere else: state that outlives a call, a
+                    background driver to drain it, and a delivery contract for results that arrive
+                    after the caller has gone. Rejected on that ground rather than on correctness —
+                    a queue could be made correct, and it would be the first stateful subsystem in a
+                    library whose every other operation completes or raises.
+                    WHY DRIVE THE PENDING EVENT FIRST rather than refusing outright. Refusing outright
+                    is simpler and leaves the caller no move except a receipting verb heti would then
+                    have to expose, which is a worse surface: it makes the common case — the witness
+                    was down for a minute and is back — a thing the caller has to know the name of.
+                    Retry-is-resume is also the shape the plan already assumes at M4 and R16.
+                    Tradeoff: a mutator can spend its whole timeout on an event the caller did not
+                    ask about and then refuse, so the slowest possible rotate() is two receipting
+                    rounds. The alternative spends the same time and gives the caller a KEL it
+                    cannot use.
 
         Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
           id: r5w4np
