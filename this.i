@@ -904,25 +904,46 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     because heti's progress is paced by how often its coroutine is scheduled. That is
                     visible as a longer wait, never as a wrong answer, and the deadline still fires.
 
-                Witness endpoints are learned by OOBI, and a witness heti cannot reach is refused at mint = decision:
+                A lockbox learns other AIDs by resolving OOBIs, over plain HTTP = decision:
                   nid: 6rhk39t8
                   why: >
-                    @0wrjurj0 says the caller states the witness set per AID and heti chooses nothing.
-                    It left open what a witness AID is worth on its own, and the answer is: nothing.
-                    An AID is not an address, so heti cannot send an event to a witness it has only
-                    been named, and a designation heti cannot act on is precisely the silent weak
-                    posture that node exists to forbid.
-                    SO A LOCKBOX LEARNS WHERE A WITNESS LIVES, BY RESOLVING ITS OOBI, and heti's
-                    resolver is plain HTTP rather than keripy's Doer-based Oobiery. Measured
+                    ONE MECHANISM, TWO CALLERS. An AID is not an address. heti cannot send an event
+                    to a witness it has only been named, and it cannot begin the consume half's
+                    gather at a counterparty it has only been named either, so both needs are the
+                    same need: fetch what an OOBI serves, verify it, and write what it establishes
+                    into the lockbox. Originally written for witnesses alone and generalised
+                    2026-08-12 when imbu asked for the counterparty case — a home's metadata names
+                    the controller AID that created it, and reaching that controller needs the
+                    address book to say how to reach it and how sure we are (imbu@p3t7mz).
+                    THE RESOLVER IS PLAIN HTTP, not keripy's Doer-based Oobiery. Measured
                     2026-08-12: GET /oobi/<aid>/controller against a keripy witness returns 1310
-                    bytes of CESR — the witness's own inception plus its signed end-role and
-                    loc-scheme replies — and parsing that into the lockbox's database makes
-                    fetchUrls answer. That is the same unauthenticated-read trick @pskhoz found for
-                    the consume half, on a second endpoint, so endpoint discovery needs no keystore
-                    and no bridge even though submission does.
-                    AND MINT REFUSES A DESIGNATED WITNESS WITH NO KNOWN ENDPOINT, before any event
+                    bytes of CESR — the AID's own inception plus its signed end-role and loc-scheme
+                    replies — and parsing that into the lockbox's database makes fetchUrls answer.
+                    That is the same unauthenticated-read trick @pskhoz found for the consume half,
+                    on a second endpoint, so discovery needs no keystore and no bridge even though
+                    submission does. Only /oobi/<aid>/<role> is accepted: the bare /oobi
+                    self-introduction, the .well-known form and a data OOBI naming a SAID either do
+                    not say whose they are or are not about an identifier at all, and guessing
+                    between them is how the wrong key state gets learned.
+                    WHAT RESOLUTION ESTABLISHES, AND WHAT IT DOES NOT. It establishes the AID's key
+                    state by replaying the KEL that came back, and it accepts an endpoint only when
+                    the designation is signed by that AID's own controller — both of which are
+                    keripy's checks, over heti's own database, so heti reports only what it computed
+                    (@lg5q7y). It establishes NOTHING about who is behind the identifier. So a
+                    resolved contact arrives with `confirmed` false and heti has no code path that
+                    sets that flag without a human act: the gap between proved and guessed is where
+                    a man in the middle lives, and the source is blunter still — "never automate the
+                    verification of the proof" (papers/oia.md:86). This will look like a missing
+                    feature to whoever writes the caller, and it is not one.
+                    TWO VERBS OVER THE ONE MECHANISM, because what they produce differs and so does
+                    what a failure means. learn_witness returns an AID and exists to make a
+                    designation possible; add_other returns an OtherFacet and puts an entry in the
+                    address book. A witness is not a facet — it is non-transferable, it has no
+                    KEL to extend, and it is nobody's counterparty — so folding them into one call
+                    would need a union return type to say so.
+                    MINT REFUSES A DESIGNATED WITNESS WITH NO KNOWN ENDPOINT, before any event
                     exists (e.state.missing.endpoint.f). Rejected reporting it as unreachable after
-                    inception, which was the other arm of the open question. The witness set is
+                    inception, which was the other arm of that open question. The witness set is
                     written into the inception event and is therefore permanent, so a set containing
                     an address heti has never had is a defect the caller can fix in one line before
                     minting and can never fix afterwards without a rotation. Refusing early is also
@@ -930,6 +951,30 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     case that matters — every witness unknown, toad unreachable by construction.
                     Rejected the narrower rule "refuse only when toad becomes unreachable", which
                     would let a three-witness set quietly become a two-witness set.
+                    RE-RESOLVING UPDATES AND NEVER DUPLICATES, and the changed-endpoint case — which
+                    is exactly where an attacker would push — needs nothing extra, because it is
+                    already the hardest thing in the exchange. An endpoint designation is a reply
+                    signed by the subject's own controller, ordered by keripy's BADA rules, so an
+                    attacker who can change it can already sign as that AID and heti's address book
+                    is not the thing to defend. What re-resolution must NOT do is touch `confirmed`:
+                    a human confirmed who is behind an identifier, not where it was reachable last
+                    Tuesday, and silently clearing that on an authorized address change would train
+                    people to re-confirm without thinking.
+                    ERRORS REUSE THE CONSUME HALF'S. An OOBI that answers with a KEL for a different
+                    AID than it names raises e.state.missing.kel.r, not a format error and not a new
+                    leaf: @wrhnq3 already ruled that evidence about the wrong AID is a relevance
+                    condition, and the fact from heti's side is the same one — I have no key history
+                    for the identifier you asked about, and better material is the remedy. An OOBI
+                    that does not answer is e.env.oobi.timeout.r. Adding an AID that is already one
+                    of this lockbox's own facets is e.state.conflict.facet.mine.f: a facet is mine
+                    or theirs and never both, and the entry that would result is a party filing
+                    itself in its own address book as a stranger.
+                    THE ADDRESS-BOOK WRITE TAKES THE ENVIRONMENT-WIDE LOCK, which is a third answer
+                    beside @6gd83l6k's two. It is not a per-AID mutator — the AID is somebody
+                    else's and heti holds no keys for it — but the parse writes through the shared
+                    Kevery and the environment-wide kevers map, which is the second of the two
+                    places @6gd83l6k found keripy breaking per-AID independence. So the coarse lock
+                    is the correct one here rather than a concession.
                     Tradeoff: minting is a two-step ceremony — resolve each witness, then mint — and
                     a caller restoring a lockbox from backup must re-resolve endpoints that the
                     inception event already names. heti could seed those from the event and does not,
