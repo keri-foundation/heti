@@ -1,0 +1,251 @@
+"""The produce registry, graded against the code grammar and against what actually raises it.
+
+The grading rules are the anchored bundle's, and `tests/anchored/test_registry.py` states them:
+the grammar, the closed first-descriptor set, the reserved disposition token, complete-sentence
+titles, and detail templates that agree with their declared arguments. This file applies the same
+grading to the produce leaves and then adds the discipline `~5rx5` exists to enforce and that the
+plan's E group asks for — **every code is raised by a real code path, and nothing sits in the
+registry unraised**.
+
+That last one is the point of the file. A registry entry nobody raises is a promise heti made to a
+consumer and then never kept: a caller writes a handler for it, the handler is never reached, and
+the absence looks like the condition never happening rather than like the code being decorative.
+"""
+
+import re
+import string
+
+import pytest
+
+from heti.anchored.produce import errors
+from heti.errors import ErrorCode
+
+_TAXONOMY = {
+    "input": {"missing", "format", "range", "multi"},
+    "id": {"missing", "invalid", "expired"},
+    "grant": {"missing", "scope", "quota"},
+    "feature": {"unsupported", "unlicensed", "deprecated"},
+    "proof": set(),
+    "party": set(),
+    "state": {"conflict", "missing", "pending"},
+    "env": set(),
+    "self": {"resource", "config", "corrupt"},
+    "rule": set(),
+}
+_GRAMMAR = re.compile(r"^[ew](\.[a-z0-9]+(-[a-z0-9]+)*)+\.[fr]$")
+
+_MINTED_HERE = {
+    "BAD_PASSCODE", "SHORT_PASSCODE", "LOCKBOX_EXISTS", "LOCKBOX_OPEN", "LOCKBOX_CLOSED",
+    "NO_LOCKBOX", "NO_PARENT", "FILESYSTEM_REFUSED", "NO_SUCH_FACET", "AMBIGUOUS_ALIAS",
+    "MALFORMED_WITNESS", "TRANSFERABLE_WITNESS", "DUPLICATE_WITNESS", "UNDESIGNATED_WITNESS",
+    "WITNESS_CUT_AND_ADDED", "BAD_TOAD", "ALREADY_MINE", "MALFORMED_SEAL", "TRAIT_FORBIDS",
+    "OOBI_UNANSWERED", "NO_ENDPOINT", "ABANDONED", "ROTATION_DIGEST_MISMATCH",
+}
+"""The leaves this half minted, as opposed to the ones it re-exports from the consume half.
+
+Written out rather than discovered, because this set is what the raise-site sweep below is graded
+against and a discovered set would grade itself.
+"""
+
+_REGISTRY = sorted(
+    ((name, entry) for name, entry in vars(errors).items() if isinstance(entry, ErrorCode)),
+    key=lambda pair: pair[0],
+)
+_IDS = [name for name, _ in _REGISTRY]
+
+
+def _placeholders(template):
+    return {field for _, field, _, _ in string.Formatter().parse(template) if field is not None}
+
+
+# --- the grammar, applied to this half's leaves ---
+
+def test_the_registry_holds_what_this_half_minted_plus_what_it_reuses():
+    """Reuse is deliberate: a code classifies by meaning and never by origin (@cohnne)."""
+    found = {name for name, _ in _REGISTRY}
+    assert _MINTED_HERE <= found, f"missing from the registry: {_MINTED_HERE - found}"
+    assert found - _MINTED_HERE == {"DUPLICITY", "MISSING_KEL", "PENDING_WITNESS"}
+
+
+@pytest.mark.parametrize("name,entry", _REGISTRY, ids=_IDS)
+def test_each_code_obeys_the_grammar(name, entry):
+    assert _GRAMMAR.match(entry.code), f"{name}: {entry.code} isn't a well-formed code"
+
+
+@pytest.mark.parametrize("name,entry", _REGISTRY, ids=_IDS)
+def test_each_code_sits_under_the_closed_taxonomy(name, entry):
+    tokens = entry.code.split(".")
+    descriptor = tokens[1]
+    assert descriptor in _TAXONOMY, f"{name}: {descriptor} isn't a first descriptor"
+    assert len(tokens) > 3, f"{name}: {entry.code} is a bare descriptor"
+    if standard := _TAXONOMY[descriptor]:
+        assert tokens[2] in standard, (
+            f"{name}: {tokens[2]} isn't one of {descriptor}'s standard sub-descriptors"
+        )
+
+
+@pytest.mark.parametrize("name,entry", _REGISTRY, ids=_IDS)
+def test_the_disposition_token_is_reserved(name, entry):
+    tokens = entry.code.split(".")
+    assert tokens[-1] in ("f", "r")
+    assert "f" not in tokens[1:-1] and "r" not in tokens[1:-1]
+
+
+@pytest.mark.parametrize("name,entry", _REGISTRY, ids=_IDS)
+def test_each_title_is_a_complete_sentence(name, entry):
+    assert entry.title[0].isupper(), f"{name}: a title starts as a sentence does"
+    assert entry.title.endswith("."), f"{name}: a title ends as a sentence does"
+    assert _placeholders(entry.title) == set(), f"{name}: a title never varies with the occurrence"
+
+
+@pytest.mark.parametrize("name,entry", _REGISTRY, ids=_IDS)
+def test_the_detail_template_and_the_declared_args_agree(name, entry):
+    if entry.detail is None:
+        assert entry.args == ()
+        return
+    assert _placeholders(entry.detail) == set(entry.args)
+    assert entry.detail.endswith(".")
+
+
+def test_codes_are_unique():
+    codes = [entry.code for _, entry in _REGISTRY]
+    assert len(set(codes)) == len(codes)
+
+
+# --- E1, E2: every code is raised, and nothing decorative sits here ---
+
+RAISED_BY = {
+    "BAD_PASSCODE": "test_lockbox.py",
+    "SHORT_PASSCODE": "test_lockbox.py",
+    "LOCKBOX_EXISTS": "test_lockbox.py",
+    "LOCKBOX_OPEN": "test_lockbox.py",
+    "LOCKBOX_CLOSED": "test_lockbox.py",
+    "NO_LOCKBOX": "test_lockbox.py",
+    "NO_PARENT": "test_lockbox.py",
+    "FILESYSTEM_REFUSED": "test_lockbox.py",
+    "NO_SUCH_FACET": "test_lockbox.py",
+    "AMBIGUOUS_ALIAS": "test_lockbox.py",
+    "MALFORMED_WITNESS": "test_designation.py",
+    "TRANSFERABLE_WITNESS": "test_designation.py",
+    "DUPLICATE_WITNESS": "test_designation.py",
+    "UNDESIGNATED_WITNESS": "test_designation.py",
+    "WITNESS_CUT_AND_ADDED": "test_designation.py",
+    "BAD_TOAD": "test_designation.py",
+    "NO_ENDPOINT": "test_witnessing.py",
+    "OOBI_UNANSWERED": "test_witnessing.py",
+    "PENDING_WITNESS": "test_witnessing.py",
+    "ABANDONED": "test_rotate.py",
+    "ROTATION_DIGEST_MISMATCH": "test_rotate.py",
+    "MALFORMED_SEAL": "test_anchor.py",
+    "TRAIT_FORBIDS": "test_anchor.py",
+    "ALREADY_MINE": "test_others.py",
+    "MISSING_KEL": "test_others.py",
+    "DUPLICITY": "test_others.py",
+}
+"""Where each code is provoked by a real operation, rather than constructed in a registry test.
+
+A map rather than a count, so that deleting the test which reaches a code makes this file fail
+instead of quietly leaving the code unreachable — which is exactly how a registry rots.
+"""
+
+
+def test_every_code_in_the_registry_has_a_raise_site():
+    """E1, E2. `~5rx5`'s discipline: a code nobody raises is a promise heti never keeps."""
+    assert set(RAISED_BY) == {name for name, _ in _REGISTRY}
+
+
+def test_every_named_raise_site_actually_names_that_code():
+    """The map above is only worth having if it is checked against the files it names."""
+    import pathlib
+
+    here = pathlib.Path(__file__).parent
+    for name, filename in sorted(RAISED_BY.items()):
+        source = (here / filename).read_text(encoding="utf-8")
+        assert f"errors.{name}" in source, f"{filename} does not reach {name}"
+
+
+@pytest.mark.parametrize("name,entry", _REGISTRY, ids=_IDS)
+def test_each_entry_can_actually_be_raised(name, entry):
+    raised = entry(**{arg: "x" for arg in entry.args})
+    assert raised.code == entry.code
+    assert raised.retryable is entry.code.endswith(".r")
+
+
+# --- E3: prefix matching over the new codes ---
+
+def test_the_lockbox_lifecycle_conflicts_gather_under_one_prefix():
+    """E3. A caller that only wants "the box was not in a state to do that" matches the parent."""
+    for entry in (errors.LOCKBOX_EXISTS, errors.LOCKBOX_OPEN, errors.LOCKBOX_CLOSED):
+        raised = entry(**{arg: "x" for arg in entry.args})
+        assert raised.is_a("e.state.conflict.lockbox")
+        assert raised.is_a("e.state.conflict")
+        assert raised.is_a("e.state")
+    assert not errors.NO_LOCKBOX(path="x", found="x").is_a("e.state.conflict.lockbox")
+
+
+def test_everything_wrong_with_a_named_witness_gathers_under_one_prefix():
+    """E3. Five leaves, one question: is something wrong with a witness I named? (@60sgyvuq)"""
+    family = (errors.MALFORMED_WITNESS, errors.TRANSFERABLE_WITNESS, errors.DUPLICATE_WITNESS,
+              errors.UNDESIGNATED_WITNESS, errors.WITNESS_CUT_AND_ADDED)
+    for entry in family:
+        raised = entry(**{arg: "x" for arg in entry.args})
+        assert raised.is_a("e.input.format.witness")
+        assert raised.is_a("e.input")
+    assert not errors.BAD_TOAD(toad=1, count=0).is_a("e.input.format.witness"), (
+        "a threshold out of range is a range problem, not a malformed witness"
+    )
+
+
+def test_the_pending_prefix_gathers_the_liveness_conditions():
+    """E3. `e.state.pending.` is "not yet", which is a different question from "not ever"."""
+    assert errors.PENDING_WITNESS(aid="E").is_a("e.state.pending")
+    assert not errors.ABANDONED(aid="E", sn=1).is_a("e.state.pending")
+
+
+# --- E4: the disposition is earned, code by code ---
+
+def test_exactly_three_codes_are_retryable_and_each_names_a_remedy():
+    """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
+    retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
+    assert retryable == {
+        "e.state.pending.witness.r",  # more receipts arrive, and the event is already in the KEL
+        "e.state.missing.kel.r",      # better material answers it
+        "e.env.oobi.timeout.r",       # nothing was written, so asking again is honest
+    }
+
+
+def test_the_permanent_codes_are_ones_no_retry_could_clear():
+    """E4's other half, spot-checked where the judgment was contestable."""
+    assert errors.ABANDONED(aid="E", sn=1).retryable is False, "abandonment has no undo"
+    assert errors.BAD_PASSCODE().retryable is False, "the same passcode will not work later"
+    assert errors.LOCKBOX_EXISTS(path="p").retryable is False, "the box will still be there"
+    assert errors.DUPLICITY(sn=1).retryable is False, "more evidence cannot unfork a log"
+    assert errors.NO_ENDPOINT(aid="B").retryable is False, (
+        "resolving the OOBI is a different act, not another attempt at this one"
+    )
+
+
+def test_a_digest_mismatch_is_proof_rather_than_state():
+    """E4 and `~6lzy`: it is a mechanical check of supplied material against a reference."""
+    raised = errors.ROTATION_DIGEST_MISMATCH(aid="E", digest="E")
+    assert raised.is_a("e.proof")
+    assert not raised.is_a("e.state")
+
+
+# --- E6: an untrusted value cannot be echoed unbounded ---
+
+def test_message_arguments_are_capped_before_they_reach_the_message():
+    """E6. An alias or a URL comes from outside, and a log line is somewhere it should not grow."""
+    from heti.errors import ARG_CAP
+
+    raised = errors.AMBIGUOUS_ALIAS(count=2, alias="A" * 10_000)
+    assert len(str(raised)) < ARG_CAP + 500
+    assert "A" * (ARG_CAP + 1) not in str(raised)
+
+
+def test_an_oobi_url_is_capped_too():
+    """The same guard on the other value a stranger supplies."""
+    from heti.errors import ARG_CAP
+
+    raised = errors.OOBI_UNANSWERED(oobi="http://" + "x" * 10_000, cause="ConnectError")
+    assert len(str(raised)) < ARG_CAP + 500

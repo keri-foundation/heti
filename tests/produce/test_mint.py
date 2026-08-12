@@ -2,8 +2,12 @@
 
 Everything here completes with no network at all, which is what makes it the right first slice: it
 pins the *shape* of ``mint`` — what it requires, what it refuses, what it registers — before the
-witnessing driver exists to complicate it. The rows that need real witnesses (M1, M3, M4, M5, and
-M10 through M15, M23 through M28) live in `test_witnessed.py`.
+witnessing driver complicates it. The rows that need real witnesses live next door: M1, M3, M4,
+M15, M23 and M26 in `test_witnessing.py`, M5 and M10 through M14 in `test_designation.py`, and M28
+as W1. M24, M25 and M27 — a witness receipting the wrong digest, a receipt from outside the
+designated set, and a receipt arriving after the timeout — are **not** covered here and are tracked
+at `~3jny`: each needs a witness that misbehaves rather than one that is merely absent, which the
+relay cannot do without forging receipts with the harness's own witness keys.
 
 ``mint`` is the verb rather than ``incept``, because inception is the KERI event while minting is
 what a relationship does to a facet, and the surface is named for the party's world rather than for

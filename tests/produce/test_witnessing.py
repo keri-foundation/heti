@@ -156,6 +156,34 @@ async def test_no_exception_from_parsing_a_reply_escapes_the_driver(box, pool, m
     assert reached == 1, "every reply was dropped, so the tally never moved"
 
 
+# --- M23, M26: counting receipts ---
+
+async def test_a_receipt_arriving_above_toad_is_kept_rather_than_discarded(box, pool):
+    """M23. Returning at toad is about when the caller stops waiting, not about what heti keeps.
+
+    The controller goes on pursuing the remaining witnesses after the event has occurred, and every
+    receipt collected makes the KEL stronger for whoever replays it later (@0wrjurj0).
+    """
+    witnesses = tuple([await box.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+    facet = await box.mint(witnesses=witnesses, toad=1, timeout=8.0)
+
+    assert witnessing.receipts(box._hab(facet.aid)) >= 1
+    assert await facet.publish(timeout=8.0) == len(witnesses), (
+        "a receipt above toad was thrown away"
+    )
+
+
+async def test_a_witness_receipting_twice_is_counted_once(box, pool):
+    """M26. The tally is over witnesses, not over messages, or one chatty witness meets any toad."""
+    witnesses = tuple([await box.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+    facet = await box.mint(witnesses=witnesses, toad=2, timeout=8.0)
+    settled = witnessing.receipts(box._hab(facet.aid))
+
+    for _ in range(3):
+        await facet.publish(timeout=4.0)
+    assert witnessing.receipts(box._hab(facet.aid)) == settled
+
+
 # --- W7, W9: the calls that cost nothing ---
 
 async def test_an_empty_witness_set_returns_without_any_request(box):

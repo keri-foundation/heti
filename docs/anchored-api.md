@@ -300,21 +300,79 @@ stream from every source in the set. A signed KSN used as a *tripwire* — cheap
 divergence, triggering a full fetch when it disagrees — defers no judgment at all, so it stays
 compatible with "heti always verifies" and belongs in this port's design (tick `335c`).
 
-### 2.4 The produce half — sketch only
+### 2.4 The produce half — shipped
 
-Deliberately thin: `@3zoj` (party construction and AID shape) is genuinely undecided, and nothing
-forces it until we build here.
+A **lockbox** is the store, a **facet** is one face a party presents — exactly one transferable AID
+with its own KEL — and a party is many of them (`@3v6pr7st`, `@9ezdh7cn`). This replaces an earlier
+sketch of a one-AID `Party`, which had the arity wrong: a single identifier worn across facets is
+exactly the correlation handle isolation exists to deny.
 
 ```python
-class Party:                                     # wraps keripy Habery/Hab; holds the keystore
+class Lockbox:
+    """One party's private store. heti opens it and owns its lifetime (`@3qsuwul8`)."""
     @classmethod
-    async def incept(cls, *, store, alias, witnesses, threshold) -> Party: ...
+    def create(cls, *, path, passcode, now=..., timeout=...) -> Lockbox: ...
+    @classmethod
+    def open(cls, *, path, passcode, now=..., timeout=...) -> Lockbox: ...
+    def close(self) -> None: ...                  # idempotent; also a context manager
+    @property
+    def closed(self) -> bool: ...
+    @property
+    def path(self) -> str: ...
+
+    def facets(self) -> tuple[Facet, ...]: ...    # mine and theirs; only the owner ever gets this
+    def facet(self, *, aid=None, alias=None) -> Facet: ...   # exactly one addressing mode
+
+    async def mint(self, *, witnesses, toad=None, alias=None,
+                   establishment_only=False, timeout=None) -> OwnFacet: ...
+    async def learn_witness(self, *, oobi, timeout=10.0) -> str: ...
+    async def add_other(self, *, oobi, alias=None, timeout=10.0) -> OtherFacet: ...
+
+class Facet:
+    """An address-book entry: what is true of any AID a party knows about."""
     @property
     def aid(self) -> str: ...
-    async def rotate(self, *, keys=None) -> KeyState: ...
-    async def anchor(self, *, seal) -> KeyState: ...
-    def sign(self, ser: bytes) -> bytes: ...     # pure, so sync
+    @property
+    def alias(self) -> str | None: ...            # a local nickname, never a key
+    @property
+    def oobis(self) -> tuple[str, ...]: ...       # bootstrap URL, widened from the KEL
+    @property
+    def key_state(self) -> KeyState: ...          # the same type the consume half returns
+    def kel(self) -> bytes: ...                   # genus-pinned CESR, ready for a `Segment`
+    def rename(self, *, alias) -> None: ...
+
+class OwnFacet(Facet):
+    """Keys this party holds."""
+    def sign(self, *, data: bytes) -> bytes: ...  # indexed qb64; sync, because it is pure
+    async def rotate(self, *, cuts=None, adds=None, toad=None, timeout=None) -> KeyState: ...
+    async def anchor(self, *, seals, timeout=None) -> KeyState: ...
+    async def abandon(self, *, timeout=None) -> KeyState: ...   # a one-way door, so its own verb
+    async def publish(self, *, timeout=None) -> int: ...        # finish a mint short of toad
+
+class OtherFacet(Facet):
+    """Somebody else's. No mutators at all, absent at the type level rather than raising."""
+    @property
+    def confirmed(self) -> bool: ...              # a human act, never automatic
+    def confirm(self) -> None: ...
+    async def refresh(self, *, timeout=10.0) -> KeyState: ...
 ```
+
+Five things worth reading twice, each of which cost a design argument:
+
+- **`witnesses` has no default and `toad` has none once witnesses are named.** Incepting without
+  witnesses is supported and is a bad posture, so a library default is precisely how the weak
+  posture gets adopted silently (`@0wrjurj0`). Applications may default; heti is not the layer that
+  knows a deployment's witnesses.
+- **A designated witness must already have a known address**, learned by resolving its OOBI. The
+  witness set goes into the inception event permanently, so a set naming somewhere heti cannot
+  reach is refused before an event exists (`@6rhk39t8`).
+- **Falling short of toad raises `e.state.pending.witness.r`, and the event still happened
+  locally.** Incepted and witnessed are separate states. A mutator whose own latest event is short
+  of toad settles that event and *stops*, so a retry is a resume rather than a second act
+  (`@0jqunqv7`); `publish` is the one verb for the case a mint leaves behind.
+- **`confirmed` arrives false and no code path sets it.** Resolving an OOBI establishes key state
+  and a signed endpoint designation, and nothing whatever about who holds the keys.
+- **An alias is never unique**, so an ambiguous lookup raises rather than choosing.
 
 ## 3. Freshness (`@j5r4mt`)
 
@@ -346,6 +404,13 @@ first `.r` codes — everything ephemeral is `.f` because it is pure (`@x2r7mv`)
 | `e.env.watcher.timeout.r` | A watcher did not answer. |
 | `e.feature.unsupported.addressing.time.f` | `as_of` was given a wall-clock instant; only sequence numbers and event SAIDs are answerable from evidence alone. |
 
+The produce half adds its own leaves in `heti.anchored.produce.errors`, graded the same way and
+listed in `this.i` `@60sgyvuq`. Three families are worth knowing from outside: a passcode that does
+not open a lockbox is one code whatever is wrong with it (`e.id.invalid.passcode.f`), the lockbox
+lifecycle conflicts gather under `e.state.conflict.lockbox.`, and everything wrong with a witness a
+caller *named* gathers under `e.input.format.witness.`. Only three of them are retryable —
+`e.state.pending.witness.r`, `e.state.missing.kel.r` and `e.env.oobi.timeout.r`.
+
 `e.proof.request.sig.f` is a structural finding, not just a table row: it already lives in
 `heti.ephemeral.errors`, and the anchored bundle must raise the identical code for the identical
 obstacle. The one-way boundary permits `heti.anchored` to import it from `heti.ephemeral`, which is the
@@ -354,7 +419,9 @@ free of anything heti-specific so it can be lifted to `bakobo.errors` wholesale.
 
 ## 5. What this surface implies for the async story
 
-Only `gather` and the produce operations are `async`. `verify_request` and `resolve_key_state` are
+Only `gather` and the produce operations that touch the network are `async`. `sign` is not, because
+it is local computation; nor are `create`, `open`, `facet`, `facets`, `rename`, `confirm` or
+`close`, which touch only the lockbox's own store. `verify_request` and `resolve_key_state` are
 sync, which looks like a deviation from `@y3f6nk` until you read it precisely: it makes every
 *network*-bearing call async, and after `@lg5q7y` verification consults no peer. keripy draws the same
 line — `Adjudicator.adjudicate()` is synchronous pure compute; only fetching runs on Doers.
