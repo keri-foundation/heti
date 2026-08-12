@@ -4,7 +4,7 @@ Pre-rotation is the property KERI exists to offer, and the loss it protects agai
 the spec calls unrecoverable. So the rows here are mostly about what happens when a rotation does
 *not* work: the keystore must stay in step with the KEL, the facet must still be able to rotate
 afterwards, and a refusal must name the cause it actually had rather than the one keripy reaches
-for first (`~6lzy`).
+for first.
 
 The witness-set arithmetic — cuts, adds, thresholds — is validated in `designation.py` and tested
 against every edge in `test_designation.py`, including with Hypothesis. What is tested here is that
@@ -269,7 +269,7 @@ async def test_a_rejected_rotation_leaves_the_keystore_in_step_with_the_kel(box,
 
 async def test_a_digest_mismatch_names_the_digest_and_not_the_threshold(box, facet):
     """R4. keripy blames the prior-next threshold when the real cause is a revealed key that does
-    not re-digest to what was committed (`~6lzy`), so heti checks the digest itself and says so.
+    not re-digest to what was committed, so heti checks the digest itself and says so.
 
     Reached by putting the keystore out of step with the KEL deliberately — which is precisely the
     state @6gd83l6k's race produces, so this is that failure caught early rather than an invention.
