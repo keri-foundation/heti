@@ -856,6 +856,51 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             hypothesis is wrong and heti must model ephemeral accountability as a distinct tier.
             Tradeoff: building around a hypothesis rather than a proven invariant; if it breaks, the
             party/non-party boundary and any code keyed to "counterparty implies wallet" must be revisited.
+          children:
+
+            A party is what it can do, not where its secrets live = decision:
+              nid: 86gf883t
+              why: >
+                Supersedes @w6k4tp entirely. That node's falsifier has fired, and it fired on the
+                first contact with a human rather than after long experience, which is itself the
+                finding.
+                THE IDENTIFICATION WAS FALSE. Accountability does not require anchoring: a bare key
+                can sign an assent and its holder can be held to it. @w6k4tp reached the opposite by
+                narrowing the word — it defined accountability as "held to account under terms,
+                durably, across time and rotations" and then observed, correctly, that the strong
+                sense needs anchored evidence. That is a stipulation dressed as a hypothesis, which
+                is why the falsifier it named could never fire: definitions are not refuted by
+                experience. What was actually uncertain, and never asked, was whether heti should
+                care about the strong sense only.
+                THE DEFINITION WAS A CATEGORY ERROR TOO, independently of the above. A wallet is
+                private storage — not an interface, and not a capability. Controlling one strongly
+                predicts being able to complete a ceremony, the way carrying a wallet predicts being
+                able to pay, but nobody hands the cashier their wallet. Defining a role by where its
+                secrets happen to live names the wrong thing.
+                SO A PARTY IS AN ACTOR THAT CONTROLS A TRANSFERABLE AID WHOSE KEL IT CAN EXTEND.
+                Capability, stated directly. That is what produce needs, what anchored evidence
+                requires, and what the glossary already says heti's halves are — "a produce half that
+                needs a transferable AID of its own and a consume half that needs none". @w6k4tp's
+                tiers survive intact and only the top label changes: observer (creates nothing, needs
+                no AID), unanchored actor (a naked non-transferable key, creating only ephemeral
+                evidence), party. "Ephemeral" stays evidentiary rather than temporal, as that node had
+                it. Rejected keeping accountability as the line, which would put imbu's vocabulary
+                inside heti and cut against @3pszqp's refusal of a policy seam; a party exists as a
+                heti object before imbu gives it a charter, and that ordering is what the refusal
+                protects.
+                NAMING. heti's storage construct is a LOCKBOX, minted in the glossary 2026-08-12,
+                never a "wallet". The word carries at least four incompatible senses — KERI's own
+                literature uses it for the edge controller application (spec-body.md:17, :61),
+                cryptocurrency for key custody plus a balance, Apple/Google for a container of cards,
+                and keripy for a one-method view over a credential Reger that holds no keys at all —
+                so a reader cannot tell which is meant. keripy's name for the passcode-protected store
+                is a KEYSTORE.
+                Tradeoff: this tree spent a tranche building around a hypothesis that was wrong on its
+                face, and the cost of the mistake was not the code (none was written to it) but the
+                interview time it consumed. The lesson worth carrying is that a node marked TENTATIVE
+                with a stated falsifier reads as rigorous while being unfalsifiable, and the tell was
+                available from the start: the falsifier quantified over experience when the claim was
+                about a definition.
 
     One OSS library, peer to keripy, with the ephemeral-signature subpackage carved off = decision:
       id: m4x7rc
