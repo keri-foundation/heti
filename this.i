@@ -712,6 +712,48 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     added later must ask which lock it takes, and getting that wrong destroys an
                     identity rather than returning a wrong answer.
 
+            Witnesses are stated per AID, and witnessing completes at toad = decision:
+              nid: 0wrjurj0
+              why: >
+                Two halves of one question — what heti asks of a caller about witnesses, and when it
+                says the witnessing is done.
+                HETI HAS NO DEFAULT WITNESS POSTURE. The caller states the witness set and the
+                threshold per AID, and heti does not choose. Incepting without witnesses is supported
+                and is NOT a good normal posture in any deployment, so a library default is precisely
+                how the weak posture would get adopted silently — the same reasoning that makes
+                `recency` a required keyword with no default on the volatile tier (@j5r4mt): a
+                security-relevant knob that degrades quietly has to be a decision the caller makes on
+                the record. Applications may and should default; heti is not the layer that knows a
+                deployment's witnesses. Rejected an empty default, which reads as neutral and is not:
+                it ships the weak posture to everyone who does not think about it. Consequence for the
+                first consumer: imbu's planned init incepts transferable with no witnesses and toad 0,
+                which is the shape this argues against, and that node is owed a correction on imbu's
+                side rather than a workaround on heti's.
+                WITNESSING COMPLETES AT TOAD, and this is a keripy API not to adopt rather than a
+                hazard to design around — the earlier reading, that receipting "blocks indefinitely",
+                was wrong about what blocks. Measured 2026-08-12: keripy accepts its own inception with
+                witnesses designated and zero receipts collected, accepted true and wigs empty, so
+                INCEPTED and WITNESSED are genuinely separate states. Nothing stalls in the protocol:
+                once toad is satisfied the event HAS occurred, the controller is accountable for it,
+                and every external party sees a valid event, while the controller legitimately goes on
+                pursuing the remaining witnesses forever through escrow. What never arrives is keripy's
+                notification — WitnessReceiptor pushes its completion cue only after every witness has
+                receipted (agenting.py receiptDo), with no threshold and no timeout. So heti reads toad
+                satisfaction off the receipt count and returns there, and the pursuit of stragglers
+                continues behind it. Rejected waiting on keripy's cue, which would make one unreachable
+                witness look like a failed inception when the inception succeeded; rejected folding
+                receipting into incept and rotate, which would inherit that wait and hide the
+                distinction the protocol draws.
+                OWED, NOT SETTLED HERE: how heti submits events to witnesses and collects receipts.
+                @pskhoz found an unauthenticated HTTP read endpoint that let the consume half fetch
+                without a keystore or the hio bridge, and the produce direction has no such luck —
+                submission goes through keripy's Doer-based messengers, so this is where @y3f6nk's
+                bridge finally has something behind it. That belongs to the witnessing slice's own
+                design.
+                Tradeoff: every caller states a witness set, including the ones who would rather not
+                think about it, and heti's ergonomics are worse than a library that quietly picks
+                something. That is the intended direction of the trade.
+
         Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
           id: r5w4np
           why: >
