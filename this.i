@@ -773,23 +773,44 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     "Database migrations must be run" until somebody deletes a directory they never
                     knew was created. One failing test poisoned this box for the rest of the session
                     and cost twenty minutes of looking in the wrong place.
-                    SO TWO GUARDS, both cheap. heti checks the target is writable BEFORE opening, so
-                    the fallback is unreachable in the case that actually happens. And for the cases
-                    it cannot foresee, it points hio's own fallback INSIDE the home for the duration
-                    of the open and then checks the store paths are the two it asked for — a
-                    relocation can then only land somewhere the caller already owns, and heti
-                    removes it and refuses. Rejected deleting under ~/.keri, which is where the
-                    stray would otherwise be: heti did not create that directory and cleaning up in
-                    it is not heti's business.
-                    Rejected trusting the pre-check alone, which is the same mistake in a new place
-                    — a writability probe is a guess about the future, and the check that matters is
-                    where the bytes went. Rejected reporting the relocation and continuing, because
-                    a lockbox somewhere the caller did not choose is a key-custody failure however
-                    loudly it is announced.
+                    SO HETI MAKES THE DIRECTORIES ITSELF, which does two jobs with one syscall.
+                    Daniel's suggestion, and better than the os.access pre-check this node first
+                    carried. It PROVES the location works by doing the actual thing rather than
+                    asking whether it would be allowed — a permission bit is not a read-only mount,
+                    a full disk, an ACL or an NFS squash, and mkdir knows about all of them, which
+                    the test demonstrates on a home that is perfectly writable and has a FILE where
+                    keri/ should be. And it REMOVES hio's creation path altogether, because
+                    Filer.remake only calls makedirs when the path does not already exist: a path
+                    that is already there is a path it cannot move. The refusal then carries the
+                    operating system's own words, which is what the plan's P10 row asked for.
+                    Rejected creating a probe file and deleting it again, the other form of the same
+                    idea: it proves the same fact and then hands the creation back to the library
+                    that gets it wrong. Leaving the directories in place is strictly stronger for
+                    the same cost.
+                    AND HETI STILL CHECKS WHERE THE STORE LANDED, because "hio will not reach its
+                    fallback" is a claim about somebody else's library. Filer has a SECOND fallback,
+                    on an access check for a path that already exists, so the creation path is not
+                    the only door. hio's fallback is pointed INSIDE the home for the duration of the
+                    open, so a relocation can only land somewhere the caller already owns; heti then
+                    compares the two store paths against the two it asked for, removes what was
+                    left, and refuses. Rejected deleting under ~/.keri, which is where the stray
+                    would otherwise be: heti did not create that directory and cleaning up in it is
+                    not heti's business. Rejected trusting the pre-creation alone, which is the same
+                    mistake in a new place — the check that matters is where the bytes went.
+                    REJECTED LETTING HIO PLACE THE STORE AND MOVING IT AFTERWARDS, the other
+                    candidate. Three reasons, in order of weight. Key material would already have
+                    been WRITTEN to a location nobody chose — possibly a different mount, a
+                    different backup regime, different permissions — and a move across filesystems
+                    copies before it deletes, so the original bytes survive on media the owner never
+                    consented to. The LMDB environment is open at that point, and moving files out
+                    from under it means close, move, reopen, where the reopen runs the same fallback
+                    logic again. And it would normalise the failure: a caller who asked for a
+                    read-only path would silently get a working lockbox, which is the exact
+                    behaviour this node exists to refuse. A relocation is a refusal, not a chore.
                     Tradeoff: heti mutates three keripy class attributes for the duration of an
-                    open, under a module lock, which is the kind of thing that ages badly if hio
-                    reorganises Filer. The check on the resulting paths is what makes that safe to
-                    get wrong: if the redirect stops working, the open fails closed.
+                    open, under a module lock, which ages badly if hio reorganises Filer. The check
+                    on the resulting paths is what makes that safe to get wrong: if the redirect
+                    stops working, the open fails closed.
 
             Witnesses are stated per AID, and witnessing completes at toad = decision:
               nid: 0wrjurj0
