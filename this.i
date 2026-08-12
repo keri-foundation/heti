@@ -930,12 +930,20 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     toad — the plan's open R14, and with it M4 and R16, which turn out to be the same
                     question asked three times.
                     THE RULE. Every mutator first looks at the facet's latest event. If it is short
-                    of toad, the mutator drives receipting for THAT event and creates nothing new. If
-                    receipting then reaches toad, the mutator proceeds to its own work; if it does
-                    not, the mutator raises e.state.pending.witness.r and the KEL is exactly where it
-                    was. So retrying a mint that stalled completes the same AID, retrying a rotation
-                    that stalled completes the same rotation, and asking for a second rotation while
-                    the first is unwitnessed is that same retry wearing a different name.
+                    of toad, the mutator drives receipting for THAT event, creates nothing new, and
+                    STOPS — returning the key state it settled. If receipting does not reach toad it
+                    raises e.state.pending.witness.r and the KEL is exactly where it was. So
+                    retrying a rotation that stalled completes the same rotation, and asking for a
+                    second rotation while the first is unwitnessed is that same retry wearing a
+                    different name.
+                    IT STOPS RATHER THAN PROCEEDING, corrected 2026-08-12 when the tests for the
+                    plan's R16 row caught the first version of this node. Saying "settle the old
+                    event, then do the new work" sounds more helpful and is wrong: a caller whose
+                    rotate() raised a RETRYABLE error and calls it again means finish what I asked
+                    for, so proceeding turns one intended rotation into two, and the second is a
+                    real key rotation nobody asked for. Nothing is ambiguous about when the rule
+                    applies, either — a facet's latest event is short of toad only because an
+                    earlier attempt left it that way.
                     WHY REFUSE RATHER THAN QUEUE. @0wrjurj0 established that toad is where an event
                     HAS occurred, so an event short of toad has not occurred yet and a successor
                     built on it would be a KEL outrunning its own accountability. Queueing would
@@ -949,10 +957,25 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     have to expose, which is a worse surface: it makes the common case — the witness
                     was down for a minute and is back — a thing the caller has to know the name of.
                     Retry-is-resume is also the shape the plan already assumes at M4 and R16.
+                    MINT IS THE ONE CASE THE RULE CANNOT CARRY, so heti exposes OwnFacet.publish.
+                    A mint that fell short leaves a facet that exists and is owed its receipts, and
+                    there is no follow-on mutation to resume it — the caller does not want to
+                    rotate, only to finish. This node's first version rejected exposing a receipting
+                    verb on the grounds that it would make the common case something a caller has to
+                    know the name of; with the mutators resuming by themselves that objection no
+                    longer applies, because the verb is reached in exactly one situation instead of
+                    every one. It reports a count rather than refusing, since whether falling short
+                    matters is the caller's judgment and not heti's.
+                    ABANDONMENT IS ITS OWN VERB for the same family of reasons and a stronger one.
+                    Rotating to an empty next-key commitment is a one-way door with no undo anywhere
+                    in the protocol, so it is OwnFacet.abandon rather than an argument to rotate: a
+                    caller cannot reach it by getting a keyword wrong. Afterwards the facet still
+                    signs and its key state still says it is abandoned — heti reports and does not
+                    act (@tynop7) — and what it refuses is only a mutation it would have to write.
                     Tradeoff: a mutator can spend its whole timeout on an event the caller did not
-                    ask about and then refuse, so the slowest possible rotate() is two receipting
-                    rounds. The alternative spends the same time and gives the caller a KEL it
-                    cannot use.
+                    ask about and then refuse, so the slowest possible rotate() is one full
+                    receipting round that accomplishes nothing the caller asked for. The alternative
+                    spends the same time and gives the caller a KEL it cannot use.
 
         Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
           id: r5w4np
