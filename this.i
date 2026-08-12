@@ -1050,7 +1050,56 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 interview time it consumed. The lesson worth carrying is that a node marked TENTATIVE
                 with a stated falsifier reads as rigorous while being unfalsifiable, and the tell was
                 available from the start: the falsifier quantified over experience when the claim was
-                about a definition.
+                about a definition. ARITY CORRECTED the same day by @3v6pr7st: a party controls MANY
+                AIDs, one per facet, and this node's singular reading is wrong.
+              children:
+
+                A party is many facets; a facet is one AID = decision:
+                  nid: 3v6pr7st
+                  why: >
+                    Corrects @86gf883t's arity and adds the structure that arity implies. That node
+                    got the definition right — capability, not storage — and then wrote it in the
+                    singular, so a first API sketch made a party equal one AID. It does not.
+                    THE PARTY IS THE WHOLE, A FACET IS ONE FACE OF IT. Identity is sameness, running
+                    along two axes: across time, which a counterparty is meant to see, and across
+                    FACETS, which only the owner is meant to see (papers/if.md). Each facet needs its
+                    own anchor, because "a single identifier worn across facets would be exactly the
+                    correlation handle that isolation exists to deny". Facets are minted by
+                    RELATIONSHIPS rather than chosen for privacy, and they accrete at the scale of a
+                    password manager — every entry there is one — so heti must expect hundreds per
+                    party, not a handful. So: a LOCKBOX holds one party's material, a PARTY is the
+                    actor, and a FACET is one transferable AID with its own KEL, its own keys and the
+                    credentials that have affinity for it.
+                    THREE CONSEQUENCES, each a constraint rather than a preference.
+                    ISOLATION IS AN INVARIANT ON THE PRODUCE API. Sameness across facets is meant to
+                    be perceptible to the owner and to nobody else, and revealing that two facets are
+                    one party is the owner's call, one relationship at a time — "never a default,
+                    never an inference a stranger is meant to draw, never a leak the software condones
+                    behind her back". heti must therefore never share key material across facets,
+                    never let one facet's evidence carry another's identifier, and never expose an
+                    enumeration of a party's facets to anything but the owner. Note this cuts against
+                    a witness set as a party-wide default: a shared witness pool is a correlation
+                    handle a counterparty can see, so it is a per-facet choice the owner makes, which
+                    is the same answer @0wrjurj0 reached from the accountability side and is now
+                    doubly required.
+                    WHICH FACET SIGNS IS THE CAPACITY THE ACT IS PERFORMED IN, and capacity is "the
+                    answer to a question with money attached: when this goes wrong, who pays?" A
+                    signature made in a representative capacity binds the represented company and not
+                    the signer, and some acts are genuinely valid in more than one capacity. So facet
+                    selection is legally load-bearing and heti must not default it, guess it, or
+                    silently reuse the last one. Where the choice is ambiguous the caller resolves it;
+                    heti's job is to make it explicit rather than convenient.
+                    AN ALIAS IS A NICKNAME, NEVER A KEY. It is local, non-unique, changeable, and
+                    "must never be parsed for meaning by anyone but its creator" (papers/oia.md). A
+                    first sketch used it as a lookup key, which quietly assumes uniqueness heti cannot
+                    offer. An alias may be a search hint over a party's own facets; it is never an
+                    identity, never a wire value, and never parsed. Rejected making it unique within a
+                    lockbox to buy the lookup, which would be heti redefining somebody else's term to
+                    suit an API.
+                    Tradeoff: the produce surface is two levels deep rather than one, every signing
+                    call must name a facet, and heti now carries a privacy invariant no test of
+                    cryptographic correctness will catch — an accidental correlation leak passes every
+                    signature check.
 
     One OSS library, peer to keripy, with the ephemeral-signature subpackage carved off = decision:
       id: m4x7rc
