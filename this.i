@@ -755,6 +755,42 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     added later must ask which lock it takes, and getting that wrong destroys an
                     identity rather than returning a wrong answer.
 
+                heti checks where the store actually landed, because hio will not refuse a path = decision:
+                  nid: 4ee64h25
+                  why: >
+                    @3qsuwul8 says heti owns the lockbox and its location. It turns out the library
+                    underneath does not agree, and found this out the hard way rather than by
+                    reading.
+                    MEASURED 2026-08-12. hio's Filer.remake wraps its makedirs in a try, and the
+                    handler is `except OSError: # use alt instead should always succeed` — it
+                    rewrites the path to ~/.keri and carries on. So habbing.Habery NEVER refuses an
+                    unusable path. Asked for a lockbox under a read-only directory it returns a
+                    perfectly working lockbox at ~/.keri/db/lockbox, with real key material in it,
+                    and says nothing. The plan's P10 row — refuse, surfacing the OS cause — is
+                    therefore not something heti can get by letting keripy try.
+                    IT IS WORSE THAN A WRONG LOCATION. The relocated store is half-built, so its
+                    version key is never written, and every LATER lockbox on that machine fails with
+                    "Database migrations must be run" until somebody deletes a directory they never
+                    knew was created. One failing test poisoned this box for the rest of the session
+                    and cost twenty minutes of looking in the wrong place.
+                    SO TWO GUARDS, both cheap. heti checks the target is writable BEFORE opening, so
+                    the fallback is unreachable in the case that actually happens. And for the cases
+                    it cannot foresee, it points hio's own fallback INSIDE the home for the duration
+                    of the open and then checks the store paths are the two it asked for — a
+                    relocation can then only land somewhere the caller already owns, and heti
+                    removes it and refuses. Rejected deleting under ~/.keri, which is where the
+                    stray would otherwise be: heti did not create that directory and cleaning up in
+                    it is not heti's business.
+                    Rejected trusting the pre-check alone, which is the same mistake in a new place
+                    — a writability probe is a guess about the future, and the check that matters is
+                    where the bytes went. Rejected reporting the relocation and continuing, because
+                    a lockbox somewhere the caller did not choose is a key-custody failure however
+                    loudly it is announced.
+                    Tradeoff: heti mutates three keripy class attributes for the duration of an
+                    open, under a module lock, which is the kind of thing that ages badly if hio
+                    reorganises Filer. The check on the resulting paths is what makes that safe to
+                    get wrong: if the redirect stops working, the open fails closed.
+
             Witnesses are stated per AID, and witnessing completes at toad = decision:
               nid: 0wrjurj0
               why: >
