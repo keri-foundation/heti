@@ -19,6 +19,9 @@ dev = [
     "pytest>=8",
     "pytest-asyncio>=1",
     "pytest-cov>=5",
+    # Earns its place on witness-set arithmetic only (docs/produce-tdd.md §4): the relation
+    # between the witness list, toad, cuts and adds, where an off-by-one hides.
+    "hypothesis>=6",
 ]
 
 [build-system]

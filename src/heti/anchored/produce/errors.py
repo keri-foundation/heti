@@ -118,3 +118,70 @@ AMBIGUOUS_ALIAS = ErrorCode(
     hint="An alias is a local nickname and was never promised to be unique. Address the facet by "
          "its AID.",
 )
+
+# --- the witnesses you named ---
+#
+# Every one of these is decidable by looking at the request, which is the standard's own boundary
+# for `input`, and none of them needs the network. They share a parent so a caller that only wants
+# "something is wrong with a witness I named" can match `e.input.format.witness.` (@60sgyvuq).
+
+MALFORMED_WITNESS = ErrorCode(
+    "e.input.format.witness.aid.f",
+    "One of the witnesses you named isn't a well-formed identifier.",
+    detail="{given} isn't a well-formed AID, so I stopped before creating anything.",
+    args=("given",),
+    hint="A witness is named by its AID, not by a URL or an alias.",
+)
+
+TRANSFERABLE_WITNESS = ErrorCode(
+    "e.input.format.witness.trans.f",
+    "A witness has to be non-transferable, and one you named can rotate its keys.",
+    detail="The witness {aid} is transferable. A receipt is only worth anything if the key that "
+           "signed it can be recovered from the identifier itself, which rotation destroys.",
+    args=("aid",),
+    hint="You can see this in the AID's own derivation code, which is why I can refuse before "
+         "asking anyone.",
+)
+
+DUPLICATE_WITNESS = ErrorCode(
+    "e.input.format.witness.dup.f",
+    "You named the same witness more than once, and I won't count it twice.",
+    detail="The witness {aid} appears more than once. Counted twice it would meet a threshold one "
+           "machine cannot meet alone.",
+    args=("aid",),
+)
+
+UNDESIGNATED_WITNESS = ErrorCode(
+    "e.input.format.witness.absent.f",
+    "You asked me to cut a witness this facet has not designated.",
+    detail="The witness {aid} is not in this facet's current set, so there is nothing to cut.",
+    args=("aid",),
+)
+
+WITNESS_CUT_AND_ADDED = ErrorCode(
+    "e.input.format.witness.overlap.f",
+    "You asked me to cut and add the same witness in one rotation.",
+    detail="The witness {aid} appears in both the cuts and the adds, and the result depends on an "
+           "order neither of us should be relying on.",
+    args=("aid",),
+    hint="If you meant to keep it, leave it out of both.",
+)
+
+BAD_TOAD = ErrorCode(
+    "e.input.range.toad.f",
+    "That witness threshold cannot be met by the witnesses you named.",
+    detail="A threshold of {toad} cannot be met by {count} witnesses.",
+    args=("toad", "count"),
+    hint="With witnesses designated the threshold is between 1 and their number; with none it is "
+         "0. heti will not compute one for you — it is a security decision (@0wrjurj0).",
+)
+
+NO_ENDPOINT = ErrorCode(
+    "e.state.missing.endpoint.f",
+    "I don't know where to reach one of the witnesses you named, so I won't designate it.",
+    detail="I have no endpoint for the witness {aid}. An AID is not an address, and a witness I "
+           "cannot reach can never receipt.",
+    args=("aid",),
+    hint="Resolve that witness's OOBI first. The designation goes into the event permanently, so "
+         "this is much cheaper to fix now than afterwards (@6rhk39t8).",
+)
