@@ -636,6 +636,40 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                         extension. The cheap moment is now. Tradeoff: everything holding an old
                         string reads stale, including witness's contract test.
 
+            heti owns the lockbox; no keripy handle crosses the boundary = decision:
+              nid: 3qsuwul8
+              why: >
+                The first structural question the produce half poses, and the one every other produce
+                decision rests on. heti OPENS the lockbox and owns its lifetime; a caller never
+                receives a keripy Habery, Hab, Keeper or Manager, and never opens one alongside
+                heti's. This extends @y3f6nk's no-hio-leak rule to the keystore and is guarded the
+                same way, structurally.
+                THE REASON IS CORRECTNESS, NOT TRUST, which is what makes it different from @hba6o7's
+                ruling that a Python object boundary is not a trust boundary. There, strictness bought
+                nothing because a caller can construct any dataclass it likes. Here a caller holding a
+                second handle to the same keystore can destroy key material heti is responsible for
+                (@6gd83l6k measured it), and heti CAN prevent that by owning the handle. A boundary that
+                cannot be enforced is theatre; this one can be.
+                ONE ENVIRONMENT PER HOME, NOT PER AID. A keripy Habery is a shared environment — one
+                keystore, one event database, one key manager — holding many Habs keyed by prefix, so
+                the choice is real: an environment per AID would remove every shared structure and
+                make the parallelism @6gd83l6k wants perfect, at the price of turning a home with ten
+                AIDs into ten keystores and ten LMDB environments. Chose per home because the core is
+                meant to be one movable, backup-able unit (imbu@t5q2nb, @cioa4e) and fragmenting it to
+                optimize inception — the rarest operation there is — trades the property a consumer
+                depends on for perfection where it is least needed. Rejected per-AID environments on
+                that ground alone; the parallelism they buy is recovered almost entirely by locking
+                per AID instead (@6gd83l6k).
+                WHAT A LOCKBOX IS ON DISK, measured 2026-08-12 rather than assumed: two LMDB
+                environments under one root, keri/ks/NAME/ for the keystore and keri/db/NAME/ for the
+                event database, four files. The files are not encrypted. Secret VALUES are, under a
+                key derived from the passcode, while public keys and AIDs sit in the clear — so
+                "encrypted at rest" is true of the secrets and false of the container, and heti's docs
+                must say which. Opening with the wrong passcode or none raises AuthError and yields
+                nothing, which is the right shape and is inherited rather than built.
+                Tradeoff: a caller who needs something heti has not wrapped must wait for heti to wrap
+                it, and heti owns a surface that will grow every time keripy offers something useful.
+                That is the price of being able to make any promise about key material at all.
         Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
           id: r5w4np
           why: >
