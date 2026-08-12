@@ -670,6 +670,48 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 Tradeoff: a caller who needs something heti has not wrapped must wait for heti to wrap
                 it, and heti owns a surface that will grow every time keripy offers something useful.
                 That is the price of being able to make any promise about key material at all.
+              children:
+
+                Produce serializes per AID, and per environment only where keripy forces it = decision:
+                  nid: 6gd83l6k
+                  why: >
+                    @vpttan gave every public entry a thread-safety contract and measured the consume
+                    half's failure: 24 threads sharing one database return STALE key state and raise
+                    nothing. The produce half's failure is worse in kind, and was measured the same
+                    way rather than reasoned from that one.
+                    MEASURED 2026-08-12. Four threads each calling rotate() five times on one AID,
+                    thirty trials against the pinned fork: the keystore ends out of sync with the KEL
+                    in 17 of 30, and in EVERY one of those the party can never rotate again. It can
+                    still sign, so nothing looks wrong from outside — the private key for the KEL's
+                    current key survives while the key state the manager holds has moved elsewhere. Of
+                    twenty requested rotations at most six land. A plain lock around the call fixes it
+                    completely: sn 20, in sync, thirty trials out of thirty.
+                    THAT FAILURE SHAPE DECIDES THE CONTRACT. A verifier returning stale key state is a
+                    wrong answer; a party that cannot rotate has lost rotation authority, which is the
+                    one thing pre-rotation exists to protect and the one loss KERI calls unrecoverable.
+                    It is also silent, and it fails while continuing to look healthy, which the org's
+                    fail-closed principle forbids twice over.
+                    THE GRANULARITY IS PER AID, because key states do not interact: each AID has its
+                    own KEL, its own key state, its own rotation history, so operating on one is
+                    logically independent of operating on another and the parallelism should be nearly
+                    perfect. keripy breaks that independence in exactly two places, both verified
+                    rather than assumed. Manager.incept reads and increments self.pidx, a plain
+                    attribute on the environment-wide key manager, so two inceptions race on a
+                    read-modify-write. And one Kevery serves every hab in the environment, with a
+                    single shared cues deck and db.kevers/db.prefixes as environment-wide dicts. So
+                    mutators — incept, rotate, interact — take a per-AID lock, and inception
+                    additionally takes an environment-wide one. Rejected a single environment-wide lock
+                    for everything, which is correct and throws away the parallelism the domain
+                    actually has.
+                    LMDB'S GUARANTEES DO NOT REACH THIS, and it is worth saying because they look like
+                    they should. LMDB is single-writer, many-reader, memory-mapped and crash-consistent
+                    on disk, and none of that engages: nothing on disk is corrupt after the race. The
+                    disagreement is between two Python-level structures, the manager's stored key state
+                    and the in-memory key state, so a database-level discipline cannot see it.
+                    Tradeoff: heti carries an invariant keripy does not, so every produce operation
+                    added later must ask which lock it takes, and getting that wrong destroys an
+                    identity rather than returning a wrong answer.
+
         Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
           id: r5w4np
           why: >
