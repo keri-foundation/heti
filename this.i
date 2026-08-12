@@ -54,16 +54,16 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 evidence it was computed from, and an agreement record — which sources agreed, lagged,
                 diverged, or stayed silent. One type rather than two because @lg5q7y removed the defer
                 mode a second, weaker type would have described.
-                EVIDENCE: CESR bytes plus a provenance sidecar naming, per item, the source AID, keripy's
-                first-seen ordinal, and the recency that source claimed. Chose raw CESR over a parsed proof
+                EVIDENCE: raw CESR, carrying its own provenance. Chose raw CESR over a parsed proof
                 set because the bytes are what every KERI implementation already consumes, so a third
-                party's re-verification is exact rather than a re-derivation of heti's parse; chose the
-                sidecar because CESR cannot say who handed the material over, which is exactly what
-                omission detection compares (@oiuds2, bakobo/watcher@bv2wr4). Rejected a structured proof
-                set of parsed events, which would introduce heti's parse as a second thing to trust, and
-                rejected bare CESR with no sidecar, which makes omission undetectable in principle.
+                party's re-verification is exact rather than a re-derivation of heti's parse. Rejected a
+                structured proof set of parsed events, which would introduce heti's parse as a second
+                thing to trust, and rejected bare CESR carrying no provenance at all, which makes
+                omission undetectable in principle (@oiuds2, bakobo/watcher@bv2wr4). How provenance is
+                carried is @4ixjgb's, and it is not a sidecar.
                 TEMPORAL ADDRESSING: both verify calls take `as_of`, addressing a point in the KEL's own
-                history — a sequence number or an event SAID — defaulting to None, meaning now. Chose
+                history — a sequence number or an event SAID — defaulting to None, which means the latest
+                event in the evidence and cannot mean now, because verification does no I/O. Chose
                 now-by-default because a request carries a self-asserted signing timestamp, so defaulting
                 to the moment the request CLAIMS would let an attacker nominate the key state to be judged
                 against, and a signature made under a since-rotated key would pass; auditing a past
@@ -127,11 +127,11 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 Evidence is one endorsed, genus-pinned segment per source, not a blob beside a sidecar = decision:
                   id: 4ixjgb
                   why: >
-                    Supersedes @nh3txp's EVIDENCE clause on two counts, keeping its choice of raw CESR
-                    over a parsed proof set, which the adversarial panel defended as firmly as the node
-                    did (reviews/2026-08-06-anchored-contract).
-                    FIRST, THE RATIONALE WAS FALSE. @nh3txp justified an unsigned sidecar on the ground
-                    that CESR cannot say who handed the material over. KERI defines exactly that: an
+                    Evidence is raw CESR rather than a parsed proof set, which the adversarial panel
+                    defended as firmly as this tree chose it (reviews/2026-08-06-anchored-contract).
+                    Two things about its SHAPE do not follow from that choice and were got wrong first.
+                    ONE, PROVENANCE NEEDS NO UNSIGNED SIDECAR. The tempting argument for one is that
+                    CESR cannot say who handed the material over. KERI defines exactly that: an
                     ENDORSEMENT is a non-controller, non-witness signature attached to a key event whose
                     attachment MUST include at least the AID of the endorser, and the spec names a
                     Watcher replaying events as its motivating case (kswg-keri-specification
@@ -179,8 +179,8 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     An endorsement is owed by a relayed segment, not by one heti observed itself = decision:
                       id: hba6o7
                       why: >
-                        Supersedes @4ixjgb's rule that an endorsement is what makes a source count, in the
-                        one case that node overlooked and would have broken. v1 ships the IN-PROCESS
+                        An endorsement is what makes a RELAYED source count, and the distinction matters
+                        in the case a flat rule overlooks and would break. v1 ships the IN-PROCESS
                         watcher posture, where heti queries witnesses directly, and the keystore-free
                         consume half (@r5w4np) holds no AID and no keys — so nothing on that path can
                         endorse anything, and read literally the parent made v1's only shipping watcher
@@ -388,8 +388,8 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 verify establishes historical key state; seal-anchored verification comes later = decision:
                   id: vky5rj
                   why: >
-                    Supersedes what @nh3txp's TEMPORAL ADDRESSING clause CLAIMS, not what it does
-                    (SPC-F1, SPC-F6, SKP-F2, SPC-F2).
+                    What temporal addressing establishes, stated precisely, because the loose reading
+                    of it claims a property the call does not have (SPC-F1, SPC-F6, SKP-F2, SPC-F2).
                     WHAT THE CALL ESTABLISHES. verify takes data, a signature, evidence and an as_of, and
                     answers whether the signature verifies under the key state at that point in the KEL's
                     own history. It never looks for a seal and no parameter could carry one. That is the
@@ -489,10 +489,9 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 Duplicity refuses, and no ordering of the evidence can hide it = decision:
                   id: d6gxvs
                   why: >
-                    Supersedes what @vky5rj CLAIMS about duplicity, not what it decides. That node
-                    records that two valid conflicting events at one sn still raise duplicity, so a
-                    hostile ordering cannot manufacture a clean verdict when a fork is present in the
-                    evidence. Measured against the pinned build, the opposite happened: a fork
+                    Two valid conflicting events at one sn raise duplicity, and no ordering of the
+                    evidence can hide it — which is what the tree assumed and what, measured against
+                    the pinned build, was false until this node. A fork
                     produced a clean verdict at the highest sn, and segment order decided which
                     branch won. keripy's escrowLDEvent ended in self.db.addLde, a Baser method
                     removed when the escrows moved onto subing instances, so every likely-duplicitous
@@ -555,11 +554,10 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 A compound leaf spends the prefix-matching a code exists to offer = decision:
                   id: 2mvzoq
                   why: >
-                    Corrects a shape @cohnne's own rule forbids and its first registry then used.
-                    That node made every code prefix-matchable — a handler written against
-                    e.input. keeps handling leaves minted after it — and abbreviated leaves "where
-                    unambiguous in the domain". e.proof.event-sig.f took the licence too far: the
-                    hyphen joins two levels of a hierarchy rather than spelling one name, so the
+                    A hyphen may spell one name and may never join two levels of a hierarchy, which
+                    is a distinction the abbreviation licence "where unambiguous in the domain" does
+                    not draw on its own. e.proof.event-sig.f is where that goes wrong: the
+                    hyphen joins two levels rather than spelling one name, so the
                     prefix a caller actually wants, "anything wrong with the proof on an EVENT",
                     does not exist to match. A compound leaf is a hierarchy flattened into a token,
                     and flattening it is precisely what spends the property the grammar was chosen
@@ -620,11 +618,11 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     Every remaining compound leaf is re-minted against the IS-A test = decision:
                       id: jqffos
                       why: >
-                        @2mvzoq fixed the leaves it had just minted and left the rest, which is right
-                        for a session in flight and wrong as an end state: ten codes here still
+                        Every compound leaf in the registry, not only the ones a session happened to
+                        be minting when the rule was found: ten codes still
                         spelled a hierarchy as one token, so e.input.format.sig. and
                         e.feature.unsupported.aid. gathered nothing. error-codes.md now states the
-                        theory both this node and that one were reaching for — a code is a path in an
+                        theory the hyphen rule was reaching for — a code is a path in an
                         IS-A tree and a prefix match is instanceof — so the test is no longer
                         grammatical: write a dot only where the child genuinely IS-A the parent.
                         Three of these were argued over for a day and are worth recording. A
@@ -1119,9 +1117,9 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 Ephemeral-bundle errors are a typed taxonomy with stable codes, all permanent = decision:
                   id: x2r7mv
                   why: >
-                    Every L0 failure surfaces as a typed HetiL0Error subclass carrying a stable
-                    symbolic code (HETI_L0_*) and a complete-sentence, house-voice message, and every
-                    one is marked permanent. Chose a typed taxonomy over generic exceptions so
+                    Every ephemeral-bundle failure surfaces with a stable symbolic code and a
+                    complete-sentence, house-voice message, and every one of them is permanent. What
+                    shape the code takes is @cohnne's. Chose a coded taxonomy over generic exceptions so
                     consumers branch on the kind of failure without string-matching prose (the
                     error-handling standard's first axis). Chose permanent-for-all because the ephemeral
                     bundle is pure and deterministic — no network, filesystem, or external service — so
@@ -1134,11 +1132,11 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     Errors adopt the Bakobo dotted code grammar, carried by one exception type = decision:
                       id: cohnne
                       why: >
-                        Supersedes the code shape @x2r7mv chose, not its finding. The HETI_L0_* codes
-                        name the library and the layer, which dev/standards/error-codes.md forbids
-                        (classify by meaning, never by origin), and they are not prefix-matchable. Every
-                        heti code is now <sorter>.<descriptor>[.<sub>...].<disposition> in lower
-                        kebab-case, and @x2r7mv's permanence finding survives as the trailing `.f` on
+                        Every heti code is <sorter>.<descriptor>[.<sub>...].<disposition> in lower
+                        kebab-case. The obvious alternative — a HETI_L0_* constant per failure — names
+                        the library and the layer, which dev/standards/error-codes.md forbids (classify
+                        by meaning, never by origin), and is not prefix-matchable. The
+                        everything-here-is-permanent finding survives as the trailing `.f` on
                         every one of them — a fact a prefix matcher can see, where a `permanent` boolean
                         was invisible to one. Leaves are abbreviated where unambiguous in the domain
                         (`sig`, `comp`, `alg`, `trans-aid`); the closed descriptor set stays spelled out
@@ -1160,8 +1158,8 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                         contract violation by the calling programmer, caught before any request material
                         is read, and it never crosses a wire, so minting a wire-facing code for it would
                         owe a catalog entry no one would ever look up. Rejected keeping it typed for the
-                        sake of @x2r7mv's "every L0 failure is a HetiL0Error" invariant; that invariant is
-                        deliberately narrowed here to "every failure attributable to the request."
+                        sake of an "every failure is a typed heti error" invariant; that is deliberately
+                        narrowed here to "every failure attributable to the request."
                         Tradeoff: `except HetiError` no longer catches misuse of heti's own API.
                         The ErrorCode/HetiError machinery lives in heti.errors as a local stand-in for the
                         shared bakobo.errors package error-codes.md names but which does not exist yet,
@@ -1302,9 +1300,9 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             A party is many facets; a facet is one AID = decision:
               nid: 3v6pr7st
               why: >
-                Corrects @86gf883t's arity and adds the structure that arity implies. That node
-                got the definition right — capability, not storage — and then wrote it in the
-                singular, so a first API sketch made a party equal one AID. It does not.
+                The structure a party's plurality implies. A model in which a party equals one AID
+                is not merely incomplete; it is the correlation handle facets exist to deny, so the
+                arity is load-bearing rather than a detail of counting.
                 THE PARTY IS THE WHOLE, A FACET IS ONE FACE OF IT. Identity is sameness, running
                 along two axes: across time, which a counterparty is meant to see, and across
                 FACETS, which only the owner is meant to see (papers/if.md). Each facet needs its
@@ -1406,8 +1404,8 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         The bundles are named ephemeral and anchored, never L0/L1/L2 = decision:
           id: vyv56d
           why: >
-            Supersedes the NAMES @m4x7rc used, not its boundary. The glossary — the single source of
-            truth for Bakobo vocabulary — forbids the numbering outright: heti offers "two feature
+            The glossary — the single source of truth for Bakobo vocabulary — forbids the L0/L1/L2
+            numbering outright, and the boundary @m4x7rc drew is untouched by the renaming: heti offers "two feature
             bundles, distinguished by the kind of evidence each deals in — degrees of sophistication for
             participating in the ecosystem, not layers," and directs "name the bundles, never L0/L1/L2,"
             because the numbering collides with executive/faculty/worker and with core/record/workspace
@@ -1550,9 +1548,11 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
       why: >
         A shared or remote watcher returns MATERIALS (events, witness receipts, TEL proofs), never a
         boolean verdict, and the verify path takes a configurable watcher SET with a threshold rather
-        than a single source. Chose evidence-not-verdicts because a watcher that returns "valid: true"
-        becomes a trusted oracle and rebuilds the closed loop open-loop rejects (imbu@kp5l4o) — you then
-        trust it only for completeness/liveness ("did you hide a rotation or duplicity?"). Chose
+        than a single source. Chose evidence-not-verdicts because a verdict crossing into a caller that
+        cannot replay it makes the watcher a trusted oracle and rebuilds the closed loop open-loop
+        rejects (imbu@kp5l4o) — you then trust it only for completeness/liveness ("did you hide a
+        rotation or duplicity?"). Where exactly that line falls is @oiuds2's, and it is a boundary
+        rather than a verdict. Chose
         poolable-with-threshold because a watcher is, by KERI's definition, the VERIFIER'S own chosen
         monitor, so consulting several is not a phone-home. Tradeoff: consumers re-run cheap local crypto
         over the returned materials rather than accepting a ready-made answer.
@@ -1614,9 +1614,10 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         Deference is bounded by the boundary a verdict crosses, not by verdict-vs-evidence = decision:
           id: oiuds2
           why: >
-            Supersedes @b6n4kq's absolute — "a watcher that returns a boolean becomes a trusted oracle
-            and rebuilds the closed loop" — while keeping its conclusion (a poolable watcher set with a
-            threshold) and everything it was protecting. Two corrections drive it. First, a WATCHER IS A
+            A watcher that returns a boolean does not always rebuild the closed loop, and where the
+            line actually falls is at a boundary rather than at a verdict. The conclusion a stricter
+            reading reached — a poolable watcher set with a threshold — survives intact, and so does
+            everything it was protecting. Two things decide it. First, a WATCHER IS A
             POSTURE toward KERI evidence, not necessarily a component in a deployment plan: the
             recommended default is the local-resolver pattern, where a watcher is "as simple as an
             in-process component in a verifier's own software stack that queries multiple witnesses
@@ -1675,8 +1676,8 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 objective-function realignment is precisely that this layer is optional and immature
                 (keri-bible bible/02-security-model-and-threat-posture.md:149, :186).
                 heti's own invariant stays absolute even though the watcher's does not: heti never returns
-                a verdict it did not compute itself. A watcher supplies materials, and on a trusted edge a
-                shortcut; it never supplies authority. That is "sources of data, never sources of
+                a verdict it did not compute itself. A watcher supplies materials and never authority,
+                and there is no trusted edge on which that softens (@lg5q7y). That is "sources of data, never sources of
                 authority" (@oiuds2) applied to heti's output, and it is what open-loop requires
                 (imbu@kp5l4o) — a third party re-verifying heti's answer from public bytes is doing
                 exactly what heti did, which cannot be true if heti forwarded someone else's judgment.
@@ -1708,9 +1709,9 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 heti always verifies; a watcher amortizes fetching, never judgment = decision:
                   id: lg5q7y
                   why: >
-                    Supersedes @2hsp3m's "on a trusted edge, a shortcut" clause and the sampled-replay
-                    knob that followed from it; everything else in that node stands. Two facts kill the
-                    shortcut. First, the protocol barely offers it: a key state notice carries no event
+                    heti always verifies, and there is no "on a trusted edge, a shortcut" clause and no
+                    sampled-replay knob. Two facts kill the shortcut. First, the protocol barely offers
+                    it: a key state notice carries no event
                     and no controller signature over one, and its own docstring omits the anchor field
                     because a notice's "main purpose ... is to trigger the download of the latest
                     events." A KSN is a doorbell, not a delivery, so nothing in it can be verified end to
@@ -1822,11 +1823,11 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             heti.testing's publication is held until Evidence has settled = decision:
               id: gsjd5k
               why: >
-                Supersedes @4zqk7d's TIMING and nothing else: the kit is still API-shaped, still built by
-                mutating keripy-produced baselines, still owed to imbu and other consumers. SKP-F6 landed the
-                argument @4zqk7d invites against itself. That node rejected @r5w4np's gate pattern
-                because two consumers are NAMED rather than hypothetical, but the demand is still future
-                tense, and the shapes publication would have frozen on day one — Evidence, Source,
+                WHEN the kit is published, and nothing else about it: it is still API-shaped, still
+                built by mutating keripy-produced baselines, still owed to imbu and other consumers. Publishing on
+                day one is tempting because two consumers are NAMED rather than hypothetical, and that
+                is not enough — the demand is still future tense, and the shapes publication would have
+                frozen then — Evidence, Source,
                 KeyState — are exactly the ones this review revised (@4ixjgb, @tynop7, @vky5rj). Shipping
                 first would have turned every one of those revisions into a breaking change for two
                 repos, which is the exposure the review existed to prevent; its own tradeoff line
