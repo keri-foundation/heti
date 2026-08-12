@@ -635,6 +635,49 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                         gain a child, adding depth later would be a retire-and-replace rather than an
                         extension. The cheap moment is now. Tradeoff: everything holding an old
                         string reads stale, including witness's contract test.
+                      children:
+
+                        The produce leaves, and the four judgments that shaped them = decision:
+                          nid: 60sgyvuq
+                          why: >
+                            Applies @jqffos's IS-A test to the produce half's obstacles. Recorded
+                            because four of the choices are contestable and the grammar does not
+                            decide them on its own.
+                            A PASSCODE IS AUTHENTICATION, so a lockbox that will not open under the
+                            one you gave raises e.id.invalid.passcode.f. Wrong, empty, and too short
+                            are ONE leaf, because from outside they are one fact — this passcode does
+                            not open this box — and distinguishing them would tell an attacker which
+                            half of the guess was right. The 21-character floor is checked on CREATE
+                            only, where it is a real refusal to build something weak; on open it is
+                            just a passcode that does not work. Rejected e.grant., which is about
+                            delegated authority and not about proving who you are.
+                            THE LOCKBOX LIFECYCLE CONFLICTS SHARE A PARENT, so e.state.conflict.lockbox.
+                            gathers .exists (create over key material that is already there), .open
+                            (a second handle in one process, which @3qsuwul8 forbids) and .closed
+                            (a facet used after close). Each IS-A a lockbox in the wrong condition for
+                            what was asked, which is the test @jqffos set, and a caller that only
+                            wants "the box was not in a state to do that" matches the parent.
+                            EVERYTHING WRONG WITH A NAMED WITNESS IS AN INPUT PROBLEM, under
+                            e.input.format.witness. — .aid (not a well-formed AID), .trans (a
+                            transferable AID cannot witness), .dup (named twice), .absent (cut but
+                            not in the set), .overlap (cut and added at once). All five are decidable
+                            by inspecting the request alone, which is the standard's own boundary for
+                            input, and none of them requires touching the network. Toad is the one
+                            exception and is e.input.range.toad.f, because a threshold out of range
+                            is a range problem and not a malformed witness. Rejected e.rule. for the
+                            transferable case: rule is a norm WE enforce, and non-transferability is
+                            KERI's requirement, visible in the prefix code.
+                            A DIGEST-CODE MISMATCH ON ROTATION IS e.proof.rotation.digest.f, which is
+                            the whole point of tick 6lzy. keripy blames the prior-next threshold when
+                            the real cause is that a revealed key did not re-digest to what was
+                            committed, so heti checks the digest itself and names it. It is proof
+                            rather than state because it is a mechanical check of supplied material
+                            against a reference, which is exactly what that descriptor is for — even
+                            though the material is heti's own, and in practice this fires when a
+                            keystore has drifted from its KEL (@6gd83l6k).
+                            Tradeoff: twenty-odd new leaves, every one of which must be raised by a
+                            real path or deleted (~5rx5's discipline), and five of them are only
+                            reachable by building a lockbox into a state a caller has to work at.
 
             heti owns the lockbox; no keripy handle crosses the boundary = decision:
               nid: 3qsuwul8
