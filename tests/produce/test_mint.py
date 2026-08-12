@@ -19,6 +19,17 @@ from heti.anchored.produce.locking import Locks
 NONE = dict(witnesses=(), toad=0)
 
 
+def a_witness_aid() -> str:
+    """A real non-transferable AID, because the validator checks the derivation code.
+
+    Invented strings do not survive that check, and a test that used one would be asserting the
+    wrong refusal.
+    """
+    from keri.core import signing
+
+    return signing.Signer(transferable=False).verfer.qb64
+
+
 @pytest.fixture
 def box(home, passcode):
     with produce.Lockbox.create(path=home, passcode=passcode) as opened:
@@ -92,7 +103,7 @@ async def test_witnesses_have_no_default(box):
 async def test_toad_has_no_default_when_witnesses_are_designated(box):
     """M9. heti does not compute a threshold on the caller's behalf; it is a security decision."""
     with pytest.raises(TypeError):
-        await box.mint(witnesses=("BAAAsomewitness____________________________",))
+        await box.mint(witnesses=(a_witness_aid(),))
 
 
 async def test_toad_may_be_omitted_when_there_are_no_witnesses(box):

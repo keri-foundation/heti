@@ -627,13 +627,13 @@ def test_abandonment_is_reported_only_when_a_rotation_declared_it():
     kel = Baseline.inception(witnesses=1, tally=1).abandon()
     state = resolve_key_state(aid=kel.aid, evidence=kel.evidence()).key_state
     assert state.abandoned is True
-    assert state.establishment_ilk == "rot"
+    assert state.latest_ilk == "rot"
 
 
 def test_a_live_identifier_is_not_abandoned(kel):
     state = resolve_key_state(aid=kel.aid, evidence=kel.evidence()).key_state
     assert state.abandoned is False
-    assert state.establishment_ilk == "rot", "the recipe ends in a rotation"
+    assert state.latest_ilk == "rot", "the recipe ends in a rotation"
 
 
 def test_an_empty_next_list_at_inception_means_non_transferable_not_abandoned():
@@ -650,5 +650,5 @@ def test_an_empty_next_list_at_inception_means_non_transferable_not_abandoned():
         next_threshold="0", witnesses=(), witness_threshold=0, traits=(), delegator=None,
         established_at="Eexample",
     )
-    assert KeyState(**fields, establishment_ilk="icp").abandoned is False
-    assert KeyState(**fields, establishment_ilk="rot").abandoned is True
+    assert KeyState(**fields, latest_ilk="icp").abandoned is False
+    assert KeyState(**fields, latest_ilk="rot").abandoned is True

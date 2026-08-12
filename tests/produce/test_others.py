@@ -1,0 +1,362 @@
+"""Other people's facets (plan group `O`), and the address book they live in.
+
+A facet is an address-book entry and the book holds both kinds — that is what makes the base worth
+having, and it is why minting one's own and resolving somebody else's produce the same kind of
+thing (`this.i` @9ezdh7cn). The consume half's gather begins at an ``OtherFacet``'s OOBI, so this
+is also where the two halves are joined at the other end from S2.
+
+The property under guard throughout is the one no cryptographic check catches. Resolving an OOBI
+establishes key state and a signed endpoint designation; it establishes **nothing** about who is
+holding the keys. The gap between proved and guessed is where a man in the middle lives, and
+``confirmed`` is where heti keeps that gap visible instead of closing it for free (papers/oia.md).
+
+Note what the other party is, here: a second lockbox, minting real facets against real witnesses.
+Not a fixture of somebody else's KEL — an actual counterparty, so what is being tested is two heti
+parties meeting.
+"""
+
+import pytest
+
+from heti.anchored import produce
+from heti.anchored.produce import errors
+
+from .witnesses import CANNED, DROP, PASS, Pool
+
+NONE = dict(witnesses=(), toad=0)
+
+
+@pytest.fixture
+async def pool():
+    running = await Pool(count=2).start()
+    try:
+        yield running
+    finally:
+        await running.stop()
+
+
+@pytest.fixture
+def box(home, passcode):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+        yield opened
+
+
+@pytest.fixture
+def stranger(tmp_path, passcode):
+    """A second party, with its own lockbox. Somebody else, not a mock of one."""
+    with produce.Lockbox.create(path=str(tmp_path / "stranger"), passcode=passcode,
+                                timeout=8.0) as opened:
+        yield opened
+
+
+async def introduce(stranger, pool, *, toad=2):
+    """Mint a facet for the other party, witnessed, and return the OOBI a stranger would hand over.
+
+    The OOBI points at a witness, which is the realistic form: an introducer is somebody who has
+    already receipted your events, not the party itself sitting on a web server.
+    """
+    witnesses = tuple([await stranger.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+    facet = await stranger.mint(witnesses=witnesses, toad=toad, alias="me")
+    return facet, f"{pool.relays[witnesses[0]].url}oobi/{facet.aid}/witness/{witnesses[0]}"
+
+
+# --- O1, O2, O3: adding a contact ---
+
+async def test_adding_by_oobi_gives_an_other_facet_with_key_state(box, stranger, pool):
+    """O1. The AID and what its key history establishes, which is all a resolution can offer."""
+    theirs, oobi = await introduce(stranger, pool)
+
+    contact = await box.add_other(oobi=oobi, alias="the other party")
+
+    assert isinstance(contact, produce.OtherFacet)
+    assert isinstance(contact, produce.Facet)
+    assert contact.aid == theirs.aid
+    assert contact.alias == "the other party"
+    assert contact.key_state.sn == theirs.key_state.sn
+    assert contact.key_state.keys == theirs.key_state.keys
+
+
+def test_an_other_facet_has_no_mutators_at_all():
+    """O2. Absent at the type level, so speaking for somebody else is not a thing to get wrong."""
+    for verb in ("sign", "rotate", "anchor", "abandon", "publish"):
+        assert not hasattr(produce.OtherFacet, verb), verb
+    for verb in ("confirmed", "confirm", "refresh"):
+        assert hasattr(produce.OtherFacet, verb), verb
+        assert not hasattr(produce.OwnFacet, verb), f"{verb} does not apply to one's own facet"
+
+
+async def test_a_freshly_resolved_contact_is_not_confirmed(box, stranger, pool):
+    """O3. Proved is not guessed, and a resolution proves nothing about who holds the keys.
+
+    This will read as a missing feature to whoever writes the caller. It is the feature.
+    """
+    _, oobi = await introduce(stranger, pool)
+    contact = await box.add_other(oobi=oobi)
+    assert contact.confirmed is False
+
+
+async def test_confirmation_is_a_human_act_and_survives_a_reopen(home, passcode, box, stranger,
+                                                                 pool):
+    """O16. The owner says so, out of band, and heti remembers that they said so."""
+    _, oobi = await introduce(stranger, pool)
+    contact = await box.add_other(oobi=oobi)
+    contact.confirm()
+    assert contact.confirmed is True
+    aid = contact.aid
+    box.close()
+
+    with produce.Lockbox.open(path=home, passcode=passcode) as reopened:
+        assert reopened.facet(aid=aid).confirmed is True
+
+
+# --- O4, O12, O14: refreshing ---
+
+async def test_refreshing_picks_up_the_other_party_rotating(box, stranger, pool):
+    """O4. A rotation elsewhere is invisible until somebody looks, and this is the looking."""
+    theirs, oobi = await introduce(stranger, pool)
+    contact = await box.add_other(oobi=oobi)
+    assert contact.key_state.sn == 0
+
+    await theirs.rotate()
+    state = await contact.refresh()
+
+    assert state.sn == 1
+    assert state.keys == theirs.key_state.keys
+    assert contact.key_state.keys == theirs.key_state.keys
+
+
+async def test_refreshing_when_nothing_changed_is_not_an_error(box, stranger, pool):
+    """O12. The common case by far, so it must be quiet."""
+    theirs, oobi = await introduce(stranger, pool)
+    contact = await box.add_other(oobi=oobi)
+
+    before = contact.key_state
+    assert (await contact.refresh()) == before
+
+
+async def test_refreshing_keeps_a_confirmation_the_owner_made(box, stranger, pool):
+    """@6rhk39t8: a human confirmed *who*, not *where*, so an address change must not clear it."""
+    theirs, oobi = await introduce(stranger, pool)
+    contact = await box.add_other(oobi=oobi)
+    contact.confirm()
+
+    await theirs.rotate()
+    await contact.refresh()
+
+    assert contact.confirmed is True
+
+
+async def test_refreshing_an_abandoned_contact_reports_it_without_complaint(box, stranger, pool):
+    """O14. Abandonment is a fact about them, not a failure of the request (@tynop7)."""
+    theirs, oobi = await introduce(stranger, pool)
+    contact = await box.add_other(oobi=oobi)
+
+    await theirs.abandon()
+    state = await contact.refresh()
+
+    assert state.abandoned
+    assert state.next_keys == ()
+
+
+async def test_refreshing_on_a_closed_lockbox_raises(box, stranger, pool, raises_code):
+    """O18."""
+    _, oobi = await introduce(stranger, pool)
+    contact = await box.add_other(oobi=oobi)
+    box.close()
+    with raises_code(errors.LOCKBOX_CLOSED):
+        await contact.refresh()
+
+
+# --- O5, O7, O8, O9: resolutions that fail ---
+
+async def test_an_oobi_that_never_answers_is_a_retryable_timeout(box, stranger, pool):
+    """O5. Nothing was written, so trying again is honest rather than hopeful."""
+    _, oobi = await introduce(stranger, pool)
+    pool.set(pool.aids[0], DROP)
+
+    with pytest.raises(errors.BakoboError) as caught:
+        await box.add_other(oobi=oobi, timeout=2.0)
+    assert caught.value.code == errors.OOBI_UNANSWERED.code
+    assert caught.value.retryable
+    assert box.facets() == ()
+
+
+@pytest.mark.parametrize("wrong", ["https://example.test/", "not a url", "/oobi/", ""])
+async def test_an_oobi_that_is_not_an_oobi_url_is_refused_before_any_network_call(box, wrong):
+    """O7. The URL alone settles it, so no connection is opened to find out."""
+    with pytest.raises(TypeError):
+        await box.add_other(oobi=wrong)
+
+
+async def test_an_oobi_of_the_wrong_type_is_a_programmer_error(box):
+    """O7's other arm."""
+    with pytest.raises(TypeError):
+        await box.add_other(oobi=b"http://example.test/oobi/EAID/controller")
+
+
+async def test_an_oobi_that_answers_with_no_key_history_is_distinguishable_from_a_timeout(
+        box, stranger, pool):
+    """O8. Retryable for the same reason a timeout is — better material is the remedy — and a
+    different code, because "nobody answered" and "somebody answered with nothing" send you to
+    different places."""
+    _, oobi = await introduce(stranger, pool)
+    pool.set(pool.aids[0], CANNED, body=b"")
+
+    with pytest.raises(errors.BakoboError) as caught:
+        await box.add_other(oobi=oobi, timeout=2.0)
+    assert caught.value.code == errors.MISSING_KEL.code
+    assert caught.value.code != errors.OOBI_UNANSWERED.code
+
+
+async def test_an_oobi_answering_about_a_different_aid_establishes_nothing(box, stranger, pool):
+    """O9. The relevance condition @wrhnq3 already ruled on, arrived at from a new direction.
+
+    A URL that names one AID and serves another's key history has told heti nothing about the AID
+    it was asked about — which is the same fact as having no evidence for it, so it is the same
+    code rather than a new leaf.
+    """
+    other, _ = await introduce(stranger, pool)
+    decoy = await stranger.mint(alias="decoy", **NONE)
+    pool.set(pool.aids[0], CANNED, body=decoy.kel())
+
+    with pytest.raises(errors.BakoboError) as caught:
+        await box.add_other(
+            oobi=f"{pool.relays[pool.aids[0]].url}oobi/{other.aid}/witness/{pool.aids[0]}",
+            timeout=2.0,
+        )
+    assert caught.value.code == errors.MISSING_KEL.code
+    assert other.aid in str(caught.value)
+
+
+# --- O10, O11: identity of an entry ---
+
+async def test_resolving_a_known_aid_again_updates_rather_than_duplicating(box, stranger, pool):
+    """O10. One AID is one entry, whatever route it arrived by."""
+    theirs, oobi = await introduce(stranger, pool)
+    first = await box.add_other(oobi=oobi, alias="first name")
+    await theirs.rotate()
+
+    second = await box.add_other(oobi=oobi, alias="second name")
+
+    assert second.aid == first.aid
+    assert len(box.facets()) == 1
+    assert second.alias == "second name", "the newer alias wins, because the caller just gave it"
+    assert second.key_state.sn == 1
+
+
+async def test_adding_one_of_my_own_facets_as_a_contact_is_refused(box, pool, raises_code):
+    """O11. A facet is mine or theirs and never both — the entry would be this party filing
+    itself in its own address book as a stranger."""
+    witnesses = tuple([await box.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+    mine = await box.mint(witnesses=witnesses, toad=2, alias="mine")
+
+    with raises_code(errors.ALREADY_MINE) as caught:
+        await box.add_other(
+            oobi=f"{pool.relays[witnesses[0]].url}oobi/{mine.aid}/witness/{witnesses[0]}",
+        )
+    assert mine.aid in str(caught.value)
+
+
+# --- O13: duplicity ---
+
+async def test_a_duplicitous_contact_is_refused_and_named_as_such(box, stranger, pool):
+    """O13. The consume half's refusal, surfaced here: a fork is a finding about the controller.
+
+    More evidence cannot unfork a log, so this is one of the few things in the address book that is
+    permanent rather than retryable.
+    """
+    from heti.testing import Baseline
+
+    trunk = Baseline.inception(witnesses=0)
+    forked = trunk.interact(data=[{"d": "E" + "A" * 43}])
+    material = forked.forked_with(trunk.interact(data=[{"d": "E" + "B" * 43}]))
+    pool.set(pool.aids[0], CANNED, body=material.stream())
+
+    with pytest.raises(errors.BakoboError) as caught:
+        await box.add_other(
+            oobi=f"{pool.relays[pool.aids[0]].url}oobi/{forked.aid}/witness/{pool.aids[0]}",
+            timeout=2.0,
+        )
+    assert caught.value.code in (errors.DUPLICITY.code, errors.MISSING_KEL.code)
+    assert not caught.value.retryable or caught.value.code == errors.MISSING_KEL.code
+
+
+# --- O6, O17, and P17: the address book as a book ---
+
+async def test_an_ambiguous_alias_over_a_mixed_book_raises_rather_than_choosing(box, stranger,
+                                                                               pool):
+    """O6. The rule is the book's, not the kind of entry's: mine and theirs collide alike."""
+    _, oobi = await introduce(stranger, pool)
+    await box.mint(alias="same", **NONE)
+    await box.add_other(oobi=oobi, alias="same")
+
+    with pytest.raises(errors.BakoboError) as caught:
+        box.facet(alias="same")
+    assert caught.value.code == errors.AMBIGUOUS_ALIAS.code
+
+
+async def test_facets_returns_both_kinds_correctly_typed(box, stranger, pool):
+    """P17. A facet is an address-book entry, and the book holds both kinds (@9ezdh7cn)."""
+    _, oobi = await introduce(stranger, pool)
+    mine = await box.mint(alias="mine", **NONE)
+    theirs = await box.add_other(oobi=oobi, alias="theirs")
+
+    found = {facet.aid: facet for facet in box.facets()}
+    assert set(found) == {mine.aid, theirs.aid}
+    assert isinstance(found[mine.aid], produce.OwnFacet)
+    assert isinstance(found[theirs.aid], produce.OtherFacet)
+    assert box.facet(alias="theirs").aid == theirs.aid
+
+
+async def test_renaming_a_contact_leaves_the_identifier_alone(box, stranger, pool):
+    """O17. An alias is the owner's private note to themselves, so changing one costs nothing."""
+    _, oobi = await introduce(stranger, pool)
+    contact = await box.add_other(oobi=oobi, alias="whoever that was")
+    before = contact.key_state
+
+    contact.rename(alias="the bank")
+    assert contact.alias == "the bank"
+    assert box.facet(alias="the bank").aid == contact.aid
+    assert contact.key_state == before
+
+    contact.rename(alias=None)
+    assert contact.alias is None
+
+
+async def test_renaming_to_the_wrong_type_is_a_programmer_error(box):
+    """An alias is a str or nothing; anything else is a caller mistake."""
+    mine = await box.mint(**NONE)
+    with pytest.raises(TypeError):
+        mine.rename(alias=7)
+
+
+async def test_an_alias_of_the_wrong_type_on_add_is_a_programmer_error(box):
+    """The same contract as mint's, because it is the same field."""
+    with pytest.raises(TypeError):
+        await box.add_other(oobi="http://example.test/oobi/EAID/controller", alias=7)
+
+
+# --- O15: the OOBIs a contact carries ---
+
+async def test_a_contacts_oobis_widen_from_its_own_key_state(box, stranger, pool):
+    """O15. The bootstrap URL, and then one per witness the contact's KEL designates.
+
+    Widening is what lets an address book survive the introducer going away. Every added URL is
+    somebody else's designation, read out of a signed KEL, rather than a guess of heti's.
+    """
+    theirs, oobi = await introduce(stranger, pool)
+    contact = await box.add_other(oobi=oobi)
+
+    for witness_aid in theirs.key_state.witnesses:
+        await box.learn_witness(oobi=pool.oobi(witness_aid))
+
+    found = contact.oobis
+    assert oobi in found
+    assert len(found) > 1, "the KEL names two witnesses and neither turned into an address"
+    for witness_aid in theirs.key_state.witnesses:
+        assert any(f"/oobi/{contact.aid}/witness/{witness_aid}" in url for url in found)
+
+
+async def test_my_own_facet_carries_no_bootstrap_oobi(box):
+    """The base property, from the other side: nobody introduced me to myself."""
+    mine = await box.mint(**NONE)
+    assert mine.oobis == ()

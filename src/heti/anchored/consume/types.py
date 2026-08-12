@@ -110,11 +110,14 @@ class KeyState:
     established_at: str
     """SAID of the latest establishment event."""
 
-    establishment_ilk: str
-    """Type of the latest establishment event: ``icp``, ``rot``, ``dip`` or ``drt``.
+    latest_ilk: str
+    """Type of the latest event of any kind: ``icp``, ``rot``, ``dip``, ``drt`` or ``ixn``.
 
     Carried because the same empty next-key list means two different things depending on it, and a
-    verifier acts on only one of them (@gg5s5j). keripy's ``KeyStateRecord`` calls it ``et``.
+    verifier acts on only one of them (@gg5s5j). keripy's ``KeyStateRecord`` calls this ``et``, and
+    measured 2026-08-12 it is the latest event's type and **not** the latest *establishment*
+    event's: after an interaction it reads ``ixn``. The record carries no field that holds the
+    establishment event's type, so nothing here can name one.
     """
 
     @property
@@ -129,8 +132,15 @@ class KeyState:
         The same sentence continues into the distinction this checks: an empty list in an
         *inception* means the AID is **non-transferable**, not abandoned. Both forbid further
         events; only one says a controller gave up a capability it had (@gg5s5j).
+
+        Read off the latest event rather than the latest establishment event, which is all keripy's
+        record offers — and enough, because an empty next-key list can only have been written by an
+        inception or by a rotation, and both forbid anything after them. So whenever this question
+        arises the latest event *is* the establishment event. Stated as "not an inception" rather
+        than "is a rotation" so that a KEL which somehow carries a later event still reads as
+        abandoned: fail closed, the way round that reports a lost capability rather than hiding one.
         """
-        return not self.next_keys and self.establishment_ilk in ("rot", "drt")
+        return not self.next_keys and self.latest_ilk not in ("icp", "dip")
 
 
 @dataclass(frozen=True)

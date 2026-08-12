@@ -20,6 +20,14 @@ _CONSUME = _SRC / "anchored" / "consume"
 
 
 def _imported(py, anchor):
+    """Every module name a file imports, including the ones spelled as a `from` target.
+
+    ``from heti.anchored import produce`` names a MODULE in ``node.names``, not in ``node.module``,
+    so yielding only the latter reports ``heti.anchored`` and the breach is invisible — and that
+    spelling is exactly the form a breach would take, since it is how the rest of this suite
+    imports the produce half. Found by the boundary sweep written for the produce side, which is
+    what a second pair of eyes over a structural test is for.
+    """
     tree = ast.parse(py.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -27,10 +35,13 @@ def _imported(py, anchor):
                 yield alias.name
         elif isinstance(node, ast.ImportFrom):
             if node.level == 0:
-                yield node.module
+                base = node.module
             else:
-                base = anchor[: len(anchor) - (node.level - 1)]
-                yield ".".join(base + ([node.module] if node.module else []))
+                stem = anchor[: len(anchor) - (node.level - 1)]
+                base = ".".join(stem + ([node.module] if node.module else []))
+            yield base
+            for alias in node.names:
+                yield f"{base}.{alias.name}"
 
 
 def test_the_consume_half_never_reaches_into_the_produce_half():

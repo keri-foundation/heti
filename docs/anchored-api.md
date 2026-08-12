@@ -150,6 +150,7 @@ class KeyState:
     traits: tuple[str, ...]          # config traits: EstablishmentOnly, DoNotDelegate, …
     delegator: str | None            # the delegator's AID, or None for a root AID
     established_at: str              # SAID of the latest establishment event
+    latest_ilk: str                  # type of the LATEST event, which may be an `ixn`
 
     @property
     def abandoned(self) -> bool: ...  # next_keys == (): "MUST be deemed abandoned" (spec-body.md:340)

@@ -1,0 +1,247 @@
+"""Real witnesses, in process — the whole investment of this tranche.
+
+Not a mock. keripy's ``indirecting.setupWitness`` stands up a genuine witness — real HTTP, real
+receipts, real escrow — as hio Doers, and keripy's own ``test_agenting`` drives three of them that
+way. Measured on this box: two witnesses on loopback, a controller designating both at toad 2,
+inception receipted 2 of 2 and a rotation receipted 2 of 2, in under a second with no daemon and no
+container. Docker stays available and unused; a container earns its place only when a witness must
+outlive a test process, which nothing here needs.
+
+A mock would be a second implementation of keripy, and a bug shared between the mock and heti's
+expectations would hide in both (`this.i` @4zqk7d). So the only thing here that is not keripy is a
+**relay**: a transparent TCP forwarder in front of each witness, which is how a test makes one slow,
+absent or broken without asking keripy to pretend. Every posture the plan needs — all up, one down,
+slow, none designated — is a relay mode, so the witnesses themselves are always genuine and always
+correct.
+
+The relay also solves the endpoint problem honestly. A real witness advertises its own URL through
+its config file, and heti learns it by resolving the OOBI (@6rhk39t8); here the URL the witness
+advertises is the relay's, so the discovery path under test is the production one and nothing is
+seeded behind heti's back.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import socket
+import time
+from dataclasses import dataclass, field
+
+from hio.base import doing
+from keri.app import configing, habbing, indirecting
+from keri.core import signing
+from keri.help import helping
+
+PASS = "pass"
+"""Forward everything, promptly. What a healthy witness looks like."""
+
+DROP = "drop"
+"""Accept the connection and close it. A witness that is down, from the client's point of view."""
+
+SLOW = "slow"
+"""Forward after a delay, so a driver's timeout is reachable without a real wait."""
+
+REFUSE = "refuse"
+"""Answer every request 503. A witness that is up and declining (plan row W5)."""
+
+GARBAGE = "garbage"
+"""Answer 200 with bytes that are not CESR at all (plan row W6)."""
+
+CANNED = "canned"
+"""Answer 200 with whatever ``Relay.body`` holds — for material no real witness would serve."""
+
+_REFUSAL = b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+_NONSENSE_BODY = b"this is not CESR and never was"
+_NONSENSE = (b"HTTP/1.1 200 OK\r\nContent-Type: application/cesr\r\n"
+             b"Content-Length: " + str(len(_NONSENSE_BODY)).encode() + b"\r\n"
+             b"Connection: close\r\n\r\n" + _NONSENSE_BODY)
+
+
+def _served(body: bytes) -> bytes:
+    """One HTTP 200 carrying ``body`` as CESR, for the cases a real witness cannot produce."""
+    return (b"HTTP/1.1 200 OK\r\nContent-Type: application/cesr\r\n"
+            b"Content-Length: " + str(len(body)).encode() + b"\r\n"
+            b"Connection: close\r\n\r\n" + body)
+
+
+def free_port() -> int:
+    """A port nobody is using, released immediately so the caller can bind it."""
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    return port
+
+
+@dataclass
+class Relay:
+    """A transparent TCP forwarder in front of one witness, with a switch on it.
+
+    It stays listening in every mode, including ``DROP``. A witness that accepts a connection and
+    then says nothing is a real failure — it is what a hung process or a black-holing firewall looks
+    like — and it keeps the port stable, so a test can bring a witness back up for a retry without
+    racing to rebind.
+    """
+
+    target: int
+    mode: str = PASS
+    delay: float = 0.5
+    body: bytes = b""
+    port: int = 0
+    server: object = None
+
+    async def start(self) -> Relay:
+        self.server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
+        self.port = self.server.sockets[0].getsockname()[1]
+        return self
+
+    async def stop(self) -> None:
+        self.server.close()
+        await self.server.wait_closed()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}/"
+
+    async def _serve(self, reader, writer) -> None:
+        if self.mode == DROP:
+            writer.close()
+            return
+        if self.mode in (REFUSE, GARBAGE, CANNED):
+            await reader.read(65536)  # let the client finish sending before answering it
+            if self.mode == CANNED:
+                writer.write(_served(self.body))
+            else:
+                writer.write(_REFUSAL if self.mode == REFUSE else _NONSENSE)
+            await writer.drain()
+            writer.close()
+            return
+        if self.mode == SLOW:
+            await asyncio.sleep(self.delay)
+
+        try:
+            upstream_reader, upstream_writer = await asyncio.open_connection("127.0.0.1",
+                                                                            self.target)
+        except OSError:  # pragma: no cover — the witness is in this process and is always up
+            writer.close()
+            return
+
+        await asyncio.gather(
+            self._pump(reader, upstream_writer),
+            self._pump(upstream_reader, writer),
+            return_exceptions=True,
+        )
+
+    @staticmethod
+    async def _pump(reader, writer) -> None:
+        try:
+            while chunk := await reader.read(65536):
+                writer.write(chunk)
+                await writer.drain()
+        finally:
+            writer.close()
+
+
+@dataclass
+class Pool:
+    """A set of real witnesses, each behind its own relay, under one hio scheduler.
+
+    The scheduler runs on a background asyncio task for the lifetime of the pool, so the witnesses
+    keep serving while the code under test drives a scheduler of its own. That is the shape of the
+    real world too: heti's Doist and a witness's Doist are different processes there, and different
+    tasks here.
+    """
+
+    count: int = 2
+    relays: dict = field(default_factory=dict)
+    aids: list = field(default_factory=list)
+    _closers: list = field(default_factory=list)
+    _doist: object = None
+    _pump: object = None
+
+    async def start(self) -> Pool:
+        names = [f"wit{which}" for which in range(self.count)]
+        ports = {name: free_port() for name in names}
+        relays = {name: await Relay(target=ports[name]).start() for name in names}
+
+        doers = []
+        for name in names:
+            configuration = configing.Configer(name=name, base="", temp=True, reopen=True,
+                                               clear=False)
+            configuration.put({name: {"dt": helping.nowIso8601(),
+                                      "curls": [relays[name].url]}})
+            environment = habbing.Habery(
+                name=name, base="", temp=True, cf=configuration,
+                salt=signing.Salter(raw=name.encode().ljust(16, b"-")).qb64,
+            )
+            self._closers.append(environment)
+            doers.extend(indirecting.setupWitness(alias=name, hby=environment,
+                                                  tcpPort=free_port(), httpPort=ports[name]))
+            self.aids.append(environment.habByName(name).pre)
+            self.relays[environment.habByName(name).pre] = relays[name]
+
+        self._doist = doing.Doist(tock=0.03125, doers=doers)
+        self._doist.enter()
+        self._pump = asyncio.create_task(self._serve())
+        await asyncio.sleep(0.2)  # let the HTTP servers finish binding before anyone asks
+        return self
+
+    async def _serve(self) -> None:
+        while True:
+            self._doist.recur()
+            await asyncio.sleep(self._doist.tock)
+
+    async def stop(self) -> None:
+        self._pump.cancel()
+        try:
+            await self._pump
+        except asyncio.CancelledError:
+            pass
+        self._doist.exit()
+        for relay in self.relays.values():
+            await relay.stop()
+        for environment in self._closers:
+            environment.close(clear=True)
+
+    # --- what a test says to it ---
+
+    def oobi(self, aid: str) -> str:
+        """The OOBI a caller would be handed out of band, pointing at the relay."""
+        return f"{self.relays[aid].url}oobi/{aid}/controller"
+
+    def set(self, aid: str, mode: str, *, delay: float = 0.5, body: bytes = b"") -> None:
+        """Change one witness's posture. Takes effect on the next connection."""
+        self.relays[aid].mode = mode
+        self.relays[aid].delay = delay
+        self.relays[aid].body = body
+
+    def receipts_seen_by(self, aid: str) -> int:
+        """How many events this witness has actually receipted, from its own database."""
+        environment = next(
+            held for held in self._closers if aid in held.habs
+        )
+        return sum(1 for _ in environment.db.getFelItemAllPreIter(key=b""))
+
+
+async def settle(seconds: float = 0.4) -> None:
+    """Give the witnesses' scheduler a few turns, for the rare test that must wait on them."""
+    await asyncio.sleep(seconds)
+
+
+def deadline_clock(*stops):
+    """A clock that reports the times given, then stays at the last one.
+
+    Receipting is bounded by a timeout, so the timeout has to be reachable without a real wait.
+    Passing ``now()`` in is what the consume half's ``Verifier`` already does, and it is why nothing
+    here patches ``datetime`` (plan §2.2).
+    """
+    remaining = list(stops)
+
+    def clock():
+        return remaining.pop(0) if len(remaining) > 1 else remaining[0]
+
+    return clock
+
+
+def real_clock():
+    return time.monotonic()

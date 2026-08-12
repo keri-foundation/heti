@@ -176,6 +176,62 @@ BAD_TOAD = ErrorCode(
          "0. heti will not compute one for you — it is a security decision (@0wrjurj0).",
 )
 
+ABANDONED = ErrorCode(
+    "e.state.conflict.abandoned.f",
+    "This facet was abandoned, so no further events are allowed in its key history.",
+    detail="{aid} rotated to an empty next-key commitment at sequence number {sn}. The spec is "
+           "absolute about what follows: no more key events are allowed in that log.",
+    args=("aid", "sn"),
+    hint="It still signs, and its key state still says it is abandoned. What is gone is the "
+         "ability to write anything more.",
+)
+
+ROTATION_DIGEST_MISMATCH = ErrorCode(
+    "e.proof.rotation.digest.f",
+    "The keys about to be revealed don't re-digest to what this key history committed to.",
+    detail="{aid} committed to the next-key digest {digest}, and the key this lockbox holds does "
+           "not produce it.",
+    args=("aid", "digest"),
+    hint="This usually means the keystore has drifted from the KEL. keripy reports the same "
+         "situation as a signing-threshold failure, which sends you looking in the wrong place.",
+)
+
+ALREADY_MINE = ErrorCode(
+    "e.state.conflict.facet.mine.f",
+    "That identifier is already one of this lockbox's own facets, so it cannot also be a contact.",
+    detail="{aid} is a facet this party controls. A facet is mine or theirs and never both, and an "
+           "entry filing it as a stranger would be this party in its own address book.",
+    args=("aid",),
+    hint="If you meant to reach your own facet, `facet(aid=...)` already has it.",
+)
+
+MALFORMED_SEAL = ErrorCode(
+    "e.input.format.seal.f",
+    "That is not a seal shape I can anchor, so I stopped before writing anything.",
+    detail="{seal} is not a seal KERI defines: a digest seal carries `d`, an event seal carries "
+           "`i`, `s` and `d`, and a registry seal carries `rd`.",
+    args=("seal",),
+    hint="An interaction event is permanent, and a seal nobody can resolve is worse than no event.",
+)
+
+TRAIT_FORBIDS = ErrorCode(
+    "e.state.conflict.trait.f",
+    "This facet's own configuration forbids the event you asked for.",
+    detail="{aid} carries the {trait} trait, so its key history admits establishment events only "
+           "and an interaction event cannot go in it.",
+    args=("aid", "trait"),
+    hint="That was fixed when the facet was minted and cannot be rotated away from.",
+)
+
+OOBI_UNANSWERED = ErrorCode(
+    "e.env.oobi.timeout.r",
+    "The OOBI I was given did not answer, so I learned nothing from it.",
+    detail="{oobi} did not answer ({cause}), so I learned nothing about who lives there.",
+    args=("oobi", "cause"),
+    hint="Retryable: an OOBI that is merely unreachable now may answer later, and heti has written "
+         "nothing either way.",
+)
+
 NO_ENDPOINT = ErrorCode(
     "e.state.missing.endpoint.f",
     "I don't know where to reach one of the witnesses you named, so I won't designate it.",

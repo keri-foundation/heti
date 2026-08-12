@@ -20,7 +20,10 @@ from keri.core import Counter
 from keri.kering import Version
 
 from heti.anchored.consume.resolve import read_key_state
+
 from heti.anchored.consume.types import KeyState
+
+from . import designation, errors, witnessing
 
 
 class Facet:
@@ -50,9 +53,33 @@ class Facet:
         return self._lockbox._alias_of(self._aid)
 
     @property
+    def oobis(self) -> tuple[str, ...]:
+        """Where this AID can be reached, widest first.
+
+        The URL it was bootstrapped from, and then one per witness its key state designates — built
+        in keripy's own ``/oobi/<aid>/witness/<witness>`` form. Widening from the KEL rather than
+        remembering only the bootstrap URL is what makes an address book survive the introducer
+        going away, and it is somebody else's designation rather than heti's guess.
+        """
+        self._lockbox._open_or_raise()
+        return self._lockbox._oobis_for(self._aid)
+
+    @property
     def key_state(self) -> KeyState:
         """Everything a verifier acts on, as plain data — the same shape the consume half returns."""
         return read_key_state(self._kever().state())
+
+    def rename(self, *, alias: str | None) -> None:
+        """Change this facet's local nickname, or drop it. The AID is untouched.
+
+        An alias is the owner's private note to themselves and nothing about the identifier, so
+        changing one is a local edit with no protocol consequence at all — which is precisely why
+        it must never be used as a key (papers/oia.md).
+        """
+        self._lockbox._open_or_raise()
+        if alias is not None and not isinstance(alias, str):
+            raise TypeError(f"alias must be a str or None, not {type(alias).__name__}")
+        self._lockbox._set_alias(self._aid, alias)
 
     def kel(self) -> bytes:
         """This facet's key history as CESR: events, controller signatures, witness receipts.
@@ -93,23 +120,257 @@ class OwnFacet(Facet):
         hab = self._lockbox._hab(self._aid)
         return hab.sign(ser=data, indexed=True)[0].qb64b
 
-    async def rotate(self) -> KeyState:
+    async def publish(self, *, timeout: float | None = None) -> int:
+        """Push this facet's latest event to its witnesses, and report the receipts reached.
+
+        The one verb @0jqunqv7 hoped not to need. Every mutator resumes an unreceipted prior event
+        by itself, so a caller reaches for this in exactly one situation: a *mint* fell short of
+        toad, there is no follow-on mutation to carry the retry, and the facet nonetheless exists
+        and is owed its receipts.
+
+        Reports rather than refuses. Whether falling short matters is the caller's judgment, and
+        this is also how a caller asks "where has this got to" without committing to anything.
+        """
+        return await self._lockbox._witness(self._aid, timeout=timeout)
+
+    async def rotate(self, *, cuts=None, adds=None, toad: int | None = None,
+                     timeout: float | None = None) -> KeyState:
         """Rotate to the pre-committed next keys, and return the state that results.
 
-        Serialized per AID: unguarded, concurrent rotation leaves the keystore out of sync with the
-        KEL and the facet unable to rotate ever again, while still signing perfectly well
-        (@6gd83l6k measured it at seventeen trials in thirty).
+        With every argument omitted the witness set and its threshold carry forward unchanged.
+        Silence means "as before"; it never means "as heti would have chosen", because heti has no
+        witness posture of its own to fall back on (@0wrjurj0).
+
+        Serialized per AID, because unguarded concurrent rotation leaves the keystore out of sync
+        with the KEL and the facet unable to rotate ever again, while still signing perfectly well
+        (@6gd83l6k measured that at seventeen trials in thirty).
+
+        The lock covers the keystore-and-KEL mutation, which is synchronous, and stops there:
+        receipting is I/O and a lock held across an await would hold the event loop, which is the
+        failure @vpttan names and L4 checks structurally. One consequence worth naming — two
+        *witnessed* rotations racing on one facet can both pass the pending check and produce two
+        events, of which the second outruns the first's receipts. The guarantee here is per call.
         """
+        current = self.key_state
+        _demand_live(current)
+        _, threshold = designation.redesignate(
+            current=current.witnesses, current_toad=current.witness_threshold,
+            cuts=cuts, adds=adds, toad=toad,
+        )
+        if await self._settle_prior(timeout):
+            return self.key_state
+
         with self._lockbox._locks.for_aid(self._aid):
             hab = self._lockbox._hab(self._aid)
-            hab.rotate()
+            _demand_committed(hab)
+            hab.rotate(toad=threshold, cuts=list(cuts or ()), adds=list(adds or ()))
+        await self._demand_witnessed(timeout)
         return self.key_state
+
+    async def anchor(self, *, seals, timeout: float | None = None) -> KeyState:
+        """Write seals into an interaction event, and return the state that results.
+
+        A seal binds data to a place in this key history, and the place is not the signer's to
+        choose — which is the property the whole anchored bundle is named for (@vky5rj). Ordering
+        is meaningful, so the seals go in exactly as given: heti does not sort them, deduplicate
+        them or look inside them beyond checking they are the shape KERI can carry.
+
+        Anchoring changes no keys. It advances the sequence number and nothing else, which is what
+        makes it cheap enough to do often.
+        """
+        state = self.key_state
+        _demand_live(state)
+        if "EO" in state.traits:
+            raise errors.TRAIT_FORBIDS(aid=self._aid, trait="EO")
+        anchored = _sealed(seals)
+
+        if await self._settle_prior(timeout):
+            return self.key_state
+
+        with self._lockbox._locks.for_aid(self._aid):
+            self._lockbox._hab(self._aid).interact(data=list(anchored))
+        await self._demand_witnessed(timeout)
+        return self.key_state
+
+    async def abandon(self, *, timeout: float | None = None) -> KeyState:
+        """Rotate to an empty next-key commitment, giving up this facet's future for good.
+
+        "When the Next, ``n`` field value in a Rotation ... is an empty list, then the associated
+        AID MUST be deemed abandoned, and no more key events MUST be allowed in its KEL." That is
+        a one-way door with no undo anywhere in the protocol, so it is its own verb rather than an
+        argument to ``rotate`` — a caller cannot reach it by getting a keyword wrong.
+
+        The facet goes on signing afterwards, and ``key_state.abandoned`` goes on saying so. heti
+        reports and does not act (@tynop7); what it refuses is only the mutation it would have to
+        write itself.
+        """
+        _demand_live(self.key_state)
+        if await self._settle_prior(timeout):
+            return self.key_state
+
+        with self._lockbox._locks.for_aid(self._aid):
+            self._lockbox._hab(self._aid).rotate(ncount=0, nsith="0")
+        await self._demand_witnessed(timeout)
+        return self.key_state
+
+    async def _settle_prior(self, timeout) -> bool:
+        """Finish this facet's own unreceipted latest event, and say whether there was one.
+
+        @0wrjurj0 put the line at toad: an event short of it has not occurred yet, so a successor
+        built on it would be a KEL outrunning its own accountability. Refusing outright would leave
+        a caller nothing to do, so a mutator drives the pending event instead — and then **stops**,
+        returning ``True``.
+
+        Stopping is what makes a retry a *resume* rather than a second act. A caller whose
+        ``rotate`` raised ``e.state.pending.witness.r`` and calls it again means "finish what I
+        asked for", and a rule that finished the old event and then performed a new rotation would
+        turn one intended rotation into two. Nothing is ambiguous about when this applies: the
+        latest event is short of toad only when an earlier attempt left it that way (@0jqunqv7).
+        """
+        hab = self._lockbox._hab(self._aid)
+        if witnessing.receipts(hab) >= hab.kever.toader.num:
+            return False
+        await self._demand_witnessed(timeout)
+        return True
+
+    async def _demand_witnessed(self, timeout) -> None:
+        hab = self._lockbox._hab(self._aid)
+        toad = hab.kever.toader.num
+        if await self._lockbox._witness(self._aid, timeout=timeout) < toad:
+            raise errors.PENDING_WITNESS(aid=self._aid)
+
+
+def _demand_live(state: KeyState) -> None:
+    """Refuse a mutation on a facet whose controller has given up the ability to make one."""
+    if state.abandoned:
+        raise errors.ABANDONED(aid=state.aid, sn=state.sn)
+
+
+def _demand_committed(hab) -> None:
+    """Check the keys about to be revealed against what the KEL committed to (`~6lzy`).
+
+    keripy will refuse this rotation too, and it will blame the prior-next signing threshold —
+    ``exposeds`` drops a key whose digest does not match and the caller then fails ``satisfy``, so
+    the message names a quorum when the cause is a digest. That is fail-closed and undiagnosable,
+    and the difference matters: a threshold failure suggests looking at the rotation being asked
+    for, while a digest failure means the keystore has drifted from the KEL, which is what
+    @6gd83l6k's race produces and what no amount of retrying will fix.
+    """
+    from keri.core import coring
+
+    committed = hab.kever.ndigers
+    held = hab.mgr.ks.sits.get(hab.pre)
+    revealed = {
+        coring.Diger(ser=public.encode(), code=digest.code).qb64
+        for public in held.nxt.pubs
+        for digest in committed
+    }
+    missing = [digest.qb64 for digest in committed if digest.qb64 not in revealed]
+    if missing:
+        raise errors.ROTATION_DIGEST_MISMATCH(aid=hab.pre, digest=missing[0])
 
 
 class OtherFacet(Facet):
     """Somebody else's facet: an address-book entry heti can refresh but never speak for.
 
-    It has no mutators, and that absence is at the type level rather than a method that exists and
-    raises — a runtime surprise a type could have prevented (@9ezdh7cn). ``confirmed`` and
-    ``refresh`` arrive with the slice that can resolve an OOBI.
+    It has no mutators over the *identifier* — no sign, no rotate, no anchor, no abandon — and that
+    absence is at the type level rather than a method that exists and raises, which is a runtime
+    surprise a type could have prevented (@9ezdh7cn). What it adds is the two things that are only
+    ever true of somebody else's: a refresh, and a flag saying whether a human has vouched for who
+    is behind the identifier.
     """
+
+    @property
+    def confirmed(self) -> bool:
+        """Whether a human confirmed who is behind this identifier, over a trusted channel.
+
+        Not on the base, because the question never arises for one's own facet. An alias for a
+        remote party asserts something about *who* is behind an identifier, and the gap between
+        proved and guessed is where a man in the middle lives — COIA flags that doubt with a leading
+        zero until a human clears it (papers/oia.md, @9ezdh7cn).
+
+        Nothing heti does sets this. Resolving an OOBI establishes key state and an endpoint
+        designation, and establishes nothing whatever about who holds the keys, so there is no code
+        path from a successful resolution to a true here. "Never automate the verification of the
+        proof" is the source's own instruction, and this is what obeying it looks like in an API.
+        """
+        self._lockbox._open_or_raise()
+        return self._lockbox._is_confirmed(self._aid)
+
+    def confirm(self) -> None:
+        """Record that a human has checked who is behind this identifier.
+
+        Synchronous and local: the act being recorded happened somewhere heti cannot see — a phone
+        call, a meeting, a shared secret — and all heti does is remember that the owner said so.
+        """
+        self._lockbox._open_or_raise()
+        self._lockbox._set_confirmed(self._aid, True)
+
+    async def refresh(self, *, timeout: float = 10.0) -> KeyState:
+        """Fetch this contact's key history again and take up whatever it now establishes.
+
+        A rotation by the other party is invisible until somebody looks, so this is the call that
+        looks. It re-resolves the OOBI the entry was built from, and everything the resolution
+        checks the first time it checks again — including duplicity, which is a finding about the
+        *controller* and not a problem with the request.
+
+        ``confirmed`` survives a refresh, deliberately. A human confirmed who is behind an
+        identifier, not where it was reachable last Tuesday; clearing the flag on an authorized
+        address change would train people to re-confirm without thinking (@6rhk39t8).
+        """
+        return await self._lockbox._resolve_other(aid=self._aid, timeout=timeout)
+
+
+SEAL_FIELDS = {
+    frozenset({"d"}): "a digest seal",
+    frozenset({"i", "s", "d"}): "an event seal",
+    frozenset({"rd"}): "a registry seal",
+}
+"""The seal shapes KERI defines, by the exact field set each one carries.
+
+An exact match rather than a subset test. A dict with an extra key is not a richer seal — it is a
+seal with something in it that no verifier will look at, which is a caller misunderstanding worth
+catching rather than carrying into a KEL forever.
+"""
+
+
+def _sealed(seals):
+    """Check the seals a caller handed over, and return them unchanged and in order.
+
+    Refused before any event exists, because an interaction event is permanent and a seal nobody
+    can resolve is worse than no event at all. What is *not* checked is whether the digest names
+    anything real: heti does not know what it is a digest of, and pretending to check would be a
+    claim it cannot make (@3pszqp).
+    """
+    if isinstance(seals, (str, bytes)) or not isinstance(seals, (list, tuple)):
+        raise TypeError(
+            f"seals must be a sequence of seal mappings, not {type(seals).__name__}."
+        )
+    if not seals:
+        raise TypeError(
+            "an interaction event that anchors nothing advances the sequence number for no reason "
+            "a reader could recover; pass at least one seal."
+        )
+    for seal in seals:
+        if not isinstance(seal, dict) or frozenset(seal) not in SEAL_FIELDS:
+            raise errors.MALFORMED_SEAL(seal=repr(seal))
+        _demand_said(seal)
+    return tuple(seals)
+
+
+def _demand_said(seal) -> None:
+    """Every seal shape carries a digest, and a digest that will not parse is not one."""
+    from keri.core import coring
+
+    for field in ("d", "rd"):
+        if field not in seal:
+            continue
+        try:
+            coring.Diger(qb64=seal[field])
+        except Exception as failure:
+            raise errors.MALFORMED_SEAL(seal=repr(seal)) from failure
+    if "s" in seal:
+        try:
+            int(str(seal["s"]), 16)
+        except ValueError as failure:
+            raise errors.MALFORMED_SEAL(seal=repr(seal)) from failure

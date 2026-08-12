@@ -19,13 +19,20 @@ import pathlib
 import secrets
 import shutil
 import threading
+import time
+import urllib.parse
 
+import httpx
 from keri import kering
 from keri.app import configing, habbing, keeping, organizing
+from keri.core import eventing, parsing, routing
 from keri.db import basing
 
-from . import errors
-from .facets import OwnFacet
+from heti.anchored.consume.resolve import read_key_state
+
+from . import designation, errors, witnessing
+from .bridge import Bridge
+from .facets import OtherFacet, OwnFacet
 from .locking import Locks
 
 PASSCODE_FLOOR = 21
@@ -35,7 +42,22 @@ ENVIRONMENT = "lockbox"
 """The keripy environment name inside a home. Fixed: one home holds one lockbox."""
 
 ALIAS_FIELD = "alias"
-"""Where an alias lives in keripy's contact store, for own facets and others alike."""
+"""Where an alias lives in keripy's contact store, for own facets and others alike.
+
+heti keeps no contact book of its own (@9ezdh7cn). keripy already has one — an ``Organizer`` over
+``db.cons`` — and own facets share it rather than using keripy's hab *name*, because that name is
+enforced unique and an alias must not be: uniqueness is not an alias's to promise, and two facets
+carrying one nickname is a case the API is required to allow.
+"""
+
+CONFIRMED_FIELD = "confirmed"
+"""Whether a human vouched for who is behind a contact's AID. Never set by anything automatic."""
+
+CONFIRMED_MARK = "yes"
+"""What that field holds when they have. Text, because keripy's field store takes no booleans."""
+
+OOBI_FIELD = "oobi"
+"""The URL a contact was bootstrapped from, kept so a refresh knows where to look again."""
 
 _CLAIMED: dict[str, None] = {}
 _CLAIMS = threading.Lock()
@@ -50,16 +72,20 @@ class Lockbox:
 
     # --- construction ---
 
-    def __init__(self, *, path: str, hby, locks: Locks) -> None:
+    def __init__(self, *, path: str, hby, locks: Locks, bridge: Bridge,
+                 timeout: float) -> None:
         """Private. Use :meth:`create` or :meth:`open`, which is what owns the lifetime."""
         self._path = path
         self._hby = hby
         self._locks = locks
+        self._bridge = bridge
+        self._timeout = timeout
         self._contacts = organizing.Organizer(hby=hby)
         self._closed = False
 
     @classmethod
-    def create(cls, *, path, passcode: str) -> Lockbox:
+    def create(cls, *, path, passcode: str, now=time.monotonic,
+               timeout: float = witnessing.DEFAULT_TIMEOUT) -> Lockbox:
         """Build a lockbox at ``path``, refusing anything already there.
 
         The passcode floor is checked here and nowhere else. On create it is a refusal to build
@@ -79,10 +105,12 @@ class Lockbox:
         _prepare(home)
 
         with _claim(home):
-            return cls(path=home, hby=_environment(home, passcode), locks=Locks())
+            return cls(path=home, hby=_environment(home, passcode), locks=Locks(),
+                       bridge=Bridge(now=now), timeout=timeout)
 
     @classmethod
-    def open(cls, *, path, passcode: str) -> Lockbox:
+    def open(cls, *, path, passcode: str, now=time.monotonic,
+             timeout: float = witnessing.DEFAULT_TIMEOUT) -> Lockbox:
         """Open the lockbox at ``path``, refusing if there is none or the passcode does not fit."""
         _check_passcode(passcode)
         home = _resolve(path)
@@ -91,7 +119,8 @@ class Lockbox:
         _prepare(home)
 
         with _claim(home):
-            return cls(path=home, hby=_environment(home, passcode), locks=Locks())
+            return cls(path=home, hby=_environment(home, passcode), locks=Locks(),
+                       bridge=Bridge(now=now), timeout=timeout)
 
     # --- the lifetime ---
 
@@ -110,6 +139,7 @@ class Lockbox:
             return
         self._closed = True
         try:
+            self._bridge.close()
             self._hby.close()
         finally:
             with _CLAIMS:
@@ -136,7 +166,13 @@ class Lockbox:
         handle isolation exists to deny, so nothing else in heti exposes one (@3v6pr7st).
         """
         self._open_or_raise()
-        return tuple(OwnFacet(lockbox=self, aid=aid) for aid in self._hby.habs)
+        mine = [OwnFacet(lockbox=self, aid=aid) for aid in self._hby.habs]
+        theirs = [
+            OtherFacet(lockbox=self, aid=entry["id"])
+            for entry in self._contacts.list()
+            if entry["id"] not in self._hby.habs
+        ]
+        return tuple(mine + theirs)
 
     def facet(self, *, aid: str | None = None, alias: str | None = None):
         """One facet, addressed by its AID or by an alias — never both, and never neither.
@@ -151,6 +187,8 @@ class Lockbox:
         if aid is not None:
             if aid in self._hby.habs:
                 return OwnFacet(lockbox=self, aid=aid)
+            if self._contacts.get(aid) is not None:
+                return OtherFacet(lockbox=self, aid=aid)
             raise errors.NO_SUCH_FACET(addressed=f"with the AID {aid}")
 
         matches = [facet for facet in self.facets() if facet.alias == alias]
@@ -160,37 +198,162 @@ class Lockbox:
             raise errors.AMBIGUOUS_ALIAS(count=len(matches), alias=alias)
         return matches[0]
 
+    # --- learning where a witness lives ---
+
+    async def learn_witness(self, *, oobi: str, timeout: float = 10.0) -> str:
+        """Resolve a witness's OOBI, so this lockbox knows an address and not merely a name.
+
+        An AID is not an address, so a witness heti has only been *named* is one it can never send
+        an event to. Resolution is plain HTTP rather than keripy's Doer-based ``Oobiery``: a
+        witness serves ``/oobi/<aid>/controller`` unauthenticated, and what comes back is its own
+        inception plus its signed end-role and loc-scheme replies — everything needed, signed by the
+        witness itself rather than asserted by whoever passed the URL along (@6rhk39t8).
+
+        Returns the AID the OOBI turned out to be for, which is the value a caller passes to
+        ``mint``.
+        """
+        self._open_or_raise()
+        named = _aid_in(oobi) if isinstance(oobi, str) else _demand_url(oobi)
+        content = await _fetch(oobi, timeout)
+
+        with self._locks.environment:
+            _absorb_replies(self._hby.db, content)
+        if not _endpoints(self._hby.db, named):
+            raise errors.NO_ENDPOINT(aid=named)
+        return named
+
+    async def add_other(self, *, oobi: str, alias: str | None = None,
+                        timeout: float = 10.0) -> OtherFacet:
+        """Resolve somebody else's OOBI and put them in this lockbox's address book.
+
+        The general form of the same mechanism ``learn_witness`` uses, and the one the consume
+        half's gather begins at (@9ezdh7cn). It establishes the AID's key state by replaying what
+        the OOBI served, and accepts an endpoint only where the designation is signed by that AID's
+        own controller.
+
+        It establishes **nothing** about who is behind the identifier, so the entry arrives with
+        ``confirmed`` false and stays that way until a human says otherwise. Resolving an AID that
+        is already known updates it rather than adding a second entry.
+        """
+        self._open_or_raise()
+        if alias is not None and not isinstance(alias, str):
+            raise TypeError(f"alias must be a str, not {type(alias).__name__}")
+        named = _aid_in(oobi) if isinstance(oobi, str) else _demand_url(oobi)
+        if named in self._hby.habs:
+            raise errors.ALREADY_MINE(aid=named)
+
+        await self._resolve_other(aid=named, oobi=oobi, timeout=timeout)
+        self._contacts.set(pre=named, field=OOBI_FIELD, val=oobi)
+        if alias is not None:
+            self._contacts.set(pre=named, field=ALIAS_FIELD, val=alias)
+        return OtherFacet(lockbox=self, aid=named)
+
+    async def _resolve_other(self, *, aid: str, oobi: str | None = None, timeout: float = 10.0):
+        """Fetch and absorb one contact's OOBI, and return the key state it established.
+
+        Shared by the first resolution and every later refresh, so the two cannot drift in what
+        they check. The environment-wide lock is the right one here and not a concession: the parse
+        writes through the shared ``Kevery`` and the environment-wide key-state map, which is the
+        second of the two places @6gd83l6k found keripy breaking per-AID independence.
+        """
+        self._open_or_raise()
+        where = oobi if oobi is not None else self._contacts.get(aid, OOBI_FIELD)
+        content = await _fetch(where, timeout)
+
+        with self._locks.environment:
+            _absorb_replies(self._hby.db, content)
+            if aid not in self._hby.kevers:
+                raise errors.MISSING_KEL(aid=aid)
+            forked = [sn for (pre,), sn, _ in self._hby.db.ldes.getAllItemIter() if pre == aid]
+            if forked:
+                raise errors.DUPLICITY(sn=min(forked))
+        return read_key_state(self._hby.kevers[aid].state())
+
     # --- making one ---
 
-    async def mint(self, *, witnesses, toad: int | None = None, alias: str | None = None):
+    async def mint(self, *, witnesses, toad: int | None = None, alias: str | None = None,
+                   establishment_only: bool = False, timeout: float | None = None):
         """Create a facet: a new transferable AID, witnessed as the caller says and no other way.
 
         ``witnesses`` has no default, because incepting without any is supported and is not a good
         posture in any deployment — so a library default is precisely how the weak posture would be
         adopted silently. Applications may and should default; heti is not the layer that knows a
         deployment's witnesses (@0wrjurj0).
+
+        Every designated witness must already have a known address, checked before an event exists.
+        The witness set is written into the inception event permanently, so a set naming somewhere
+        heti cannot reach is a defect the caller can fix in one line now and never afterwards
+        without a rotation (@6rhk39t8).
+
+        Falling short of toad raises ``e.state.pending.witness.r`` **and the facet still exists** —
+        incepted and witnessed are separate states, and the AID is in the local KEL either way.
+        ``OwnFacet.publish`` is how the receipts are then finished.
+
+        ``establishment_only`` fixes the ``EO`` trait into the inception event, restricting this
+        facet's key history to establishment events for good. It is a *narrowing*, so the default
+        is the ordinary posture rather than a weak one — but it cannot be rotated away from later,
+        which is why it is stated at mint or not at all.
         """
         self._open_or_raise()
         if alias is not None and not isinstance(alias, str):
             raise TypeError(f"alias must be a str, not {type(alias).__name__}")
-        designation = _designate(witnesses, toad)
+        designated, threshold = designation.designate(witnesses=witnesses, toad=toad)
+        for witness_aid in designated:
+            if not _endpoints(self._hby.db, witness_aid):
+                raise errors.NO_ENDPOINT(aid=witness_aid)
 
         with self._locks.environment:
             hab = self._hby.makeHab(
-                name=secrets.token_urlsafe(9),  # keripy insists this be unique; heti's alias need not be
+                name=secrets.token_urlsafe(9),  # keripy insists this be unique; an alias need not be
                 transferable=True,
-                wits=list(designation[0]),
-                toad=designation[1],
+                wits=list(designated),
+                toad=threshold,
+                estOnly=bool(establishment_only),
             )
         if alias is not None:
             self._contacts.set(pre=hab.pre, field=ALIAS_FIELD, val=alias)
-        return OwnFacet(lockbox=self, aid=hab.pre)
+
+        facet = OwnFacet(lockbox=self, aid=hab.pre)
+        if await self._witness(hab.pre, timeout=timeout) < threshold:
+            raise errors.PENDING_WITNESS(aid=hab.pre)
+        return facet
 
     # --- what a facet needs from its store, and nothing a caller can reach ---
 
     def _hab(self, aid: str):
         self._open_or_raise()
         return self._hby.habs[aid]
+
+    async def _witness(self, aid: str, *, timeout: float | None) -> int:
+        """Drive receipting for one facet's latest event, and report the count reached."""
+        return await witnessing.witness(
+            hab=self._hab(aid), bridge=self._bridge,
+            toad=self._hab(aid).kever.toader.num,
+            timeout=self._timeout if timeout is None else timeout,
+        )
+
+    def _set_alias(self, aid: str, alias: str | None) -> None:
+        self._contacts.set(pre=aid, field=ALIAS_FIELD, val=alias)
+
+    def _is_confirmed(self, aid: str) -> bool:
+        return (self._contacts.get(aid) or {}).get(CONFIRMED_FIELD) == CONFIRMED_MARK
+
+    def _set_confirmed(self, aid: str, settled: bool) -> None:
+        # keripy's field store takes text, so the flag is a word rather than a bool. Storing "yes"
+        # rather than "true" keeps it obvious in a raw dump that this was somebody's answer.
+        self._contacts.set(pre=aid, field=CONFIRMED_FIELD, val=CONFIRMED_MARK if settled else "")
+
+    def _oobis_for(self, aid: str) -> tuple[str, ...]:
+        """The bootstrap URL, then one per witness the AID's own key state designates."""
+        found = []
+        bootstrap = (self._contacts.get(aid) or {}).get(OOBI_FIELD)
+        if bootstrap:
+            found.append(bootstrap)
+        kever = self._hby.kevers.get(aid)
+        for witness_aid in (kever.wits if kever else ()):
+            for url in _endpoints(self._hby.db, witness_aid):
+                found.append(f"{url.rstrip('/')}/oobi/{aid}/witness/{witness_aid}")
+        return tuple(dict.fromkeys(found))
 
     def _alias_of(self, aid: str) -> str | None:
         return (self._contacts.get(aid) or {}).get(ALIAS_FIELD)
@@ -322,13 +485,63 @@ def _environment(home: str, passcode: str):
     return hby
 
 
-def _designate(witnesses, toad):
-    """Validate a witness designation, returning it normalised.
+def _aid_in(oobi: str) -> str:
+    """The AID an OOBI names, read out of its path.
 
-    Lives here in skeleton form only: the full arithmetic — duplicates, transferable witnesses,
-    malformed AIDs, cuts and adds — belongs to the mint and rotate slices and arrives with them.
+    heti resolves ``/oobi/<cid>/<role>`` and nothing else. The forms keripy also serves — a bare
+    ``/oobi`` self-introduction, a ``.well-known`` path, a data OOBI naming a SAID — either do not
+    say whose they are or are not about a witness at all, and guessing between them is how the
+    wrong key state gets learned.
     """
-    designated = tuple(witnesses)
-    if designated and toad is None:
-        raise TypeError("toad has no default when witnesses are designated; state the threshold")
-    return designated, 0 if toad is None else toad
+    parts = [part for part in urllib.parse.urlparse(oobi).path.split("/") if part]
+    if len(parts) < 2 or parts[0] != "oobi":
+        raise TypeError(
+            f"{oobi!r} is not an /oobi/<aid>/<role> URL, which is the only form heti resolves."
+        )
+    return parts[1]
+
+
+def _demand_url(oobi) -> str:
+    """An OOBI is a URL, and anything else is the calling programmer's mistake."""
+    raise TypeError(f"an oobi must be a str URL, not {type(oobi).__name__}")
+
+
+async def _fetch(oobi: str, timeout: float) -> bytes:
+    """GET an OOBI, translating every way it can fail to answer into one retryable code.
+
+    Nothing has been written when this raises, which is what makes retrying honest rather than
+    hopeful.
+    """
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            answer = await client.get(oobi)
+            answer.raise_for_status()
+    except httpx.HTTPError as failure:
+        raise errors.OOBI_UNANSWERED(oobi=oobi, cause=type(failure).__name__) from failure
+    return answer.content
+
+
+def _absorb_replies(db, stream: bytes) -> None:
+    """Parse a witness's own introduction into this lockbox's database.
+
+    Not lax about who signed what: the end-role and loc-scheme replies in an OOBI are signed by the
+    witness, and the parser verifies them against the inception event carried alongside. What is
+    unverified is dropped, so a URL that answers with somebody else's bytes teaches heti nothing.
+    """
+    router = routing.Router()
+    revery = routing.Revery(db=db, rtr=router, lax=True, local=False)
+    kevery = eventing.Kevery(db=db, lax=True, local=False, rvy=revery)
+    kevery.registerReplyRoutes(router=router)
+    parsing.Parser(framed=True, kvy=kevery, rvy=revery).parse(ims=bytearray(stream))
+
+
+def _endpoints(db, aid: str) -> tuple[str, ...]:
+    """The URLs this lockbox knows for ``aid``, by the same route keripy's own client takes.
+
+    ``Hab.fetchUrls`` is a read over ``db.locs`` and nothing else, so this asks the identical
+    question without needing a hab — which matters, because minting has to answer it before there
+    is one.
+    """
+    return tuple(
+        record.url for _, record in db.locs.getTopItemIter(keys=(aid, "")) if record.url
+    )

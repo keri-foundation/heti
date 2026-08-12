@@ -347,7 +347,7 @@ def read_key_state(record) -> KeyState:
         traits=tuple(record.c),
         delegator=record.di or None,
         established_at=record.ee.d,
-        establishment_ilk=record.et,
+        latest_ilk=record.et,
     )
 
 
