@@ -1069,11 +1069,11 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 that. Rejected recording this as a defect in @r5w4np, which it is not — that node's
                 reasoning and its structural test are untouched, and the surface it protects is still
                 the one a third party re-verifying from bytes actually uses.
-                THIS IS ALSO THE ONE TRUE THING @w6k4tp WAS REACHING FOR. A lockbox does track
-                counterparty-ness — not because accountability requires anchoring, which @86gf883t
-                refutes, but because signing terms you cannot rotate away from is not something a bare
-                key can do. The correlation is real and belongs to IPEX rather than to accountability,
-                which is why it survives here and not there.
+                A LOCKBOX DOES TRACK COUNTERPARTY-NESS, and this is the one place that correlation
+                is real — not because accountability requires anchoring, which @86gf883t refutes, but
+                because signing terms you cannot rotate away from is not something a bare key can do.
+                It belongs to IPEX rather than to accountability, which is why it holds here and
+                nowhere else.
                 Where the IPEX choreography itself lives is still open — the glossary leaves it
                 undecided between heti and imbu — and this node does not settle it. It settles only
                 that whoever performs it is a party. Tradeoff: heti now has a consume operation that
@@ -1258,173 +1258,137 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             Tradeoff: callers holding transferable AIDs get an explicit anchored handoff, not an
             ephemeral convenience path.
 
-        A party is a wallet-holder; the wallet is the accountability line (working hypothesis) = decision:
-          id: w6k4tp
+        A party is what it can do, not where its secrets live = decision:
+          nid: 86gf883t
           why: >
-            TENTATIVE — adopted as a working hypothesis to build around, to be confirmed or falsified by
-            experience, not locked. A "party" is exactly an actor that holds a WALLET (a keystore + a
-            transferable AID with witnesses + KEL/TEL — the produce half, @k7t2mq); everything else a
-            party can do bundles with the wallet. The wallet is a single threshold that coincides across
-            four capabilities: creating ANCHORED evidence, participating in IPEX (issue/present), holding
-            or issuing credentials, and being a COUNTERPARTY held to account under terms. Below the
-            wallet sit two non-party tiers: an OBSERVER (keystore-free consume half, @r5w4np — consumes
-            anchored and affidavit evidence, creates nothing, needs no AID) and an UNANCHORED ACTOR (a
-            naked non-transferable key, possibly long-lived and even reputationed — creates only
-            unanchored raw signatures = EPHEMERAL evidence in was.md's sense, retrograde-vulnerable;
-            cannot IPEX, cannot hold credentials, cannot even self-issue an affidavit ACDC because
-            issuance is itself anchored). "Ephemeral" here is ALWAYS evidentiary (testable only in the
-            present moment), never a statement about lifespan. Chose to make the wallet line and the
-            accountability/counterparty line the SAME line because the strong sense heti cares about —
-            "held to account under terms, durably, across time and rotations" — requires anchored
-            evidence: an unanchored actor can sign an assent, but that commitment is defenceless the
-            moment its key rotates or is exposed, so it is a producer of ephemeral claims, never a
-            counterparty. This nests the tiers cleanly (observer within unanchored-actor within party)
-            with nothing accountable below the wallet, which keeps imbu's authority layer — which adds
-            charter/controller/policy ONTO a heti party — cleanly above heti (a party exists as a heti
-            object before imbu gives it a charter). Rejected (for now) a ragged edge in which an
-            unanchored actor is a weak/ephemeral counterparty, because no such case is concrete yet;
-            THAT is the falsifier — if experience surfaces real accountability below the wallet, this
-            hypothesis is wrong and heti must model ephemeral accountability as a distinct tier.
-            Tradeoff: building around a hypothesis rather than a proven invariant; if it breaks, the
-            party/non-party boundary and any code keyed to "counterparty implies wallet" must be revisited.
+            A PARTY IS AN ACTOR THAT CONTROLS A TRANSFERABLE AID WHOSE KEL IT CAN EXTEND.
+            Capability, stated directly, and in the plural: a party controls MANY such AIDs, one
+            per facet (@3v6pr7st), so "the party's AID" is always wrong. That is what produce
+            needs, what anchored evidence requires, and what the glossary already says heti's
+            halves are — "a produce half that needs a transferable AID of its own and a consume
+            half that needs none".
+            THREE TIERS, of which party is the top: an OBSERVER creates nothing and needs no AID;
+            an UNANCHORED ACTOR holds a naked non-transferable key, possibly long-lived and even
+            reputationed, and creates only ephemeral evidence; a party can extend a KEL.
+            "Ephemeral" is always evidentiary here — testable only in the present moment — and
+            never a statement about lifespan.
+            REJECTED DEFINING A PARTY BY ITS STORAGE, which is what this tree did first and which
+            was wrong twice over. Accountability does not require anchoring: a bare key can sign
+            an assent and its holder can be held to it, so making the accountability line and the
+            storage line the same line only worked by narrowing "accountability" to the strong
+            sense — a stipulation dressed as a hypothesis, and one no experience could ever
+            refute. And a store is private storage rather than an interface or a capability:
+            controlling one strongly predicts being able to complete a ceremony, the way carrying
+            a wallet predicts being able to pay, but nobody hands the cashier their wallet.
+            Rejected keeping accountability as the line for a second reason too — it would put
+            imbu's vocabulary inside heti and cut against @3pszqp's refusal of a policy seam. A
+            party exists as a heti object before imbu gives it a charter, and that ordering is
+            what the refusal protects.
+            NAMING. heti's storage construct is a LOCKBOX, minted in the glossary 2026-08-12,
+            never a "wallet". The word carries at least four incompatible senses — KERI's own
+            literature uses it for the edge controller application (spec-body.md:17, :61),
+            cryptocurrency for key custody plus a balance, Apple/Google for a container of cards,
+            and keripy for a one-method view over a credential Reger that holds no keys at all —
+            so a reader cannot tell which is meant. keripy's name for the passcode-protected store
+            is a KEYSTORE.
+            Tradeoff: the definition is a capability test rather than a thing you can point at,
+            so "is this a party" is answered by asking what it can do rather than by looking in
+            one place. The lesson worth carrying from how this was got wrong: a node marked
+            TENTATIVE with a stated falsifier reads as rigorous while being unfalsifiable, and
+            the tell was available from the start — the falsifier quantified over experience
+            when the claim was about a definition.
           children:
 
-            A party is what it can do, not where its secrets live = decision:
-              nid: 86gf883t
+            A party is many facets; a facet is one AID = decision:
+              nid: 3v6pr7st
               why: >
-                Supersedes @w6k4tp entirely. That node's falsifier has fired, and it fired on the
-                first contact with a human rather than after long experience, which is itself the
-                finding.
-                THE IDENTIFICATION WAS FALSE. Accountability does not require anchoring: a bare key
-                can sign an assent and its holder can be held to it. @w6k4tp reached the opposite by
-                narrowing the word — it defined accountability as "held to account under terms,
-                durably, across time and rotations" and then observed, correctly, that the strong
-                sense needs anchored evidence. That is a stipulation dressed as a hypothesis, which
-                is why the falsifier it named could never fire: definitions are not refuted by
-                experience. What was actually uncertain, and never asked, was whether heti should
-                care about the strong sense only.
-                THE DEFINITION WAS A CATEGORY ERROR TOO, independently of the above. A wallet is
-                private storage — not an interface, and not a capability. Controlling one strongly
-                predicts being able to complete a ceremony, the way carrying a wallet predicts being
-                able to pay, but nobody hands the cashier their wallet. Defining a role by where its
-                secrets happen to live names the wrong thing.
-                SO A PARTY IS AN ACTOR THAT CONTROLS A TRANSFERABLE AID WHOSE KEL IT CAN EXTEND.
-                Capability, stated directly. That is what produce needs, what anchored evidence
-                requires, and what the glossary already says heti's halves are — "a produce half that
-                needs a transferable AID of its own and a consume half that needs none". @w6k4tp's
-                tiers survive intact and only the top label changes: observer (creates nothing, needs
-                no AID), unanchored actor (a naked non-transferable key, creating only ephemeral
-                evidence), party. "Ephemeral" stays evidentiary rather than temporal, as that node had
-                it. Rejected keeping accountability as the line, which would put imbu's vocabulary
-                inside heti and cut against @3pszqp's refusal of a policy seam; a party exists as a
-                heti object before imbu gives it a charter, and that ordering is what the refusal
-                protects.
-                NAMING. heti's storage construct is a LOCKBOX, minted in the glossary 2026-08-12,
-                never a "wallet". The word carries at least four incompatible senses — KERI's own
-                literature uses it for the edge controller application (spec-body.md:17, :61),
-                cryptocurrency for key custody plus a balance, Apple/Google for a container of cards,
-                and keripy for a one-method view over a credential Reger that holds no keys at all —
-                so a reader cannot tell which is meant. keripy's name for the passcode-protected store
-                is a KEYSTORE.
-                Tradeoff: this tree spent a tranche building around a hypothesis that was wrong on its
-                face, and the cost of the mistake was not the code (none was written to it) but the
-                interview time it consumed. The lesson worth carrying is that a node marked TENTATIVE
-                with a stated falsifier reads as rigorous while being unfalsifiable, and the tell was
-                available from the start: the falsifier quantified over experience when the claim was
-                about a definition. ARITY CORRECTED the same day by @3v6pr7st: a party controls MANY
-                AIDs, one per facet, and this node's singular reading is wrong.
+                Corrects @86gf883t's arity and adds the structure that arity implies. That node
+                got the definition right — capability, not storage — and then wrote it in the
+                singular, so a first API sketch made a party equal one AID. It does not.
+                THE PARTY IS THE WHOLE, A FACET IS ONE FACE OF IT. Identity is sameness, running
+                along two axes: across time, which a counterparty is meant to see, and across
+                FACETS, which only the owner is meant to see (papers/if.md). Each facet needs its
+                own anchor, because "a single identifier worn across facets would be exactly the
+                correlation handle that isolation exists to deny". Facets are minted by
+                RELATIONSHIPS rather than chosen for privacy, and they accrete at the scale of a
+                password manager — every entry there is one — so heti must expect hundreds per
+                party, not a handful. So: a LOCKBOX holds one party's material, a PARTY is the
+                actor, and a FACET is one transferable AID with its own KEL, its own keys and the
+                credentials that have affinity for it.
+                THREE CONSEQUENCES, each a constraint rather than a preference.
+                ISOLATION IS AN INVARIANT ON THE PRODUCE API. Sameness across facets is meant to
+                be perceptible to the owner and to nobody else, and revealing that two facets are
+                one party is the owner's call, one relationship at a time — "never a default,
+                never an inference a stranger is meant to draw, never a leak the software condones
+                behind her back". heti must therefore never share key material across facets,
+                never let one facet's evidence carry another's identifier, and never expose an
+                enumeration of a party's facets to anything but the owner. Note this cuts against
+                a witness set as a party-wide default: a shared witness pool is a correlation
+                handle a counterparty can see, so it is a per-facet choice the owner makes, which
+                is the same answer @0wrjurj0 reached from the accountability side and is now
+                doubly required.
+                WHICH FACET SIGNS IS THE CAPACITY THE ACT IS PERFORMED IN, and capacity is "the
+                answer to a question with money attached: when this goes wrong, who pays?" A
+                signature made in a representative capacity binds the represented company and not
+                the signer, and some acts are genuinely valid in more than one capacity. So facet
+                selection is legally load-bearing and heti must not default it, guess it, or
+                silently reuse the last one. Where the choice is ambiguous the caller resolves it;
+                heti's job is to make it explicit rather than convenient.
+                AN ALIAS IS A NICKNAME, NEVER A KEY. It is local, non-unique, changeable, and
+                "must never be parsed for meaning by anyone but its creator" (papers/oia.md). A
+                first sketch used it as a lookup key, which quietly assumes uniqueness heti cannot
+                offer. An alias may be a search hint over a party's own facets; it is never an
+                identity, never a wire value, and never parsed. Rejected making it unique within a
+                lockbox to buy the lookup, which would be heti redefining somebody else's term to
+                suit an API.
+                Tradeoff: the produce surface is two levels deep rather than one, every signing
+                call must name a facet, and heti now carries a privacy invariant no test of
+                cryptographic correctness will catch — an accidental correlation leak passes every
+                signature check.
               children:
 
-                A party is many facets; a facet is one AID = decision:
-                  nid: 3v6pr7st
+                The produce surface is a Lockbox over a Facet base with two specializations = decision:
+                  nid: 9ezdh7cn
                   why: >
-                    Corrects @86gf883t's arity and adds the structure that arity implies. That node
-                    got the definition right — capability, not storage — and then wrote it in the
-                    singular, so a first API sketch made a party equal one AID. It does not.
-                    THE PARTY IS THE WHOLE, A FACET IS ONE FACE OF IT. Identity is sameness, running
-                    along two axes: across time, which a counterparty is meant to see, and across
-                    FACETS, which only the owner is meant to see (papers/if.md). Each facet needs its
-                    own anchor, because "a single identifier worn across facets would be exactly the
-                    correlation handle that isolation exists to deny". Facets are minted by
-                    RELATIONSHIPS rather than chosen for privacy, and they accrete at the scale of a
-                    password manager — every entry there is one — so heti must expect hundreds per
-                    party, not a handful. So: a LOCKBOX holds one party's material, a PARTY is the
-                    actor, and a FACET is one transferable AID with its own KEL, its own keys and the
-                    credentials that have affinity for it.
-                    THREE CONSEQUENCES, each a constraint rather than a preference.
-                    ISOLATION IS AN INVARIANT ON THE PRODUCE API. Sameness across facets is meant to
-                    be perceptible to the owner and to nobody else, and revealing that two facets are
-                    one party is the owner's call, one relationship at a time — "never a default,
-                    never an inference a stranger is meant to draw, never a leak the software condones
-                    behind her back". heti must therefore never share key material across facets,
-                    never let one facet's evidence carry another's identifier, and never expose an
-                    enumeration of a party's facets to anything but the owner. Note this cuts against
-                    a witness set as a party-wide default: a shared witness pool is a correlation
-                    handle a counterparty can see, so it is a per-facet choice the owner makes, which
-                    is the same answer @0wrjurj0 reached from the accountability side and is now
-                    doubly required.
-                    WHICH FACET SIGNS IS THE CAPACITY THE ACT IS PERFORMED IN, and capacity is "the
-                    answer to a question with money attached: when this goes wrong, who pays?" A
-                    signature made in a representative capacity binds the represented company and not
-                    the signer, and some acts are genuinely valid in more than one capacity. So facet
-                    selection is legally load-bearing and heti must not default it, guess it, or
-                    silently reuse the last one. Where the choice is ambiguous the caller resolves it;
-                    heti's job is to make it explicit rather than convenient.
-                    AN ALIAS IS A NICKNAME, NEVER A KEY. It is local, non-unique, changeable, and
-                    "must never be parsed for meaning by anyone but its creator" (papers/oia.md). A
-                    first sketch used it as a lookup key, which quietly assumes uniqueness heti cannot
-                    offer. An alias may be a search hint over a party's own facets; it is never an
-                    identity, never a wire value, and never parsed. Rejected making it unique within a
-                    lockbox to buy the lookup, which would be heti redefining somebody else's term to
-                    suit an API.
-                    Tradeoff: the produce surface is two levels deep rather than one, every signing
-                    call must name a facet, and heti now carries a privacy invariant no test of
-                    cryptographic correctness will catch — an accidental correlation leak passes every
-                    signature check.
-                  children:
-
-                    The produce surface is a Lockbox over a Facet base with two specializations = decision:
-                      nid: 9ezdh7cn
-                      why: >
-                        The public shape @3v6pr7st's model implies, settled with Daniel 2026-08-12 and
-                        replacing docs/anchored-api.md §2.4's one-AID Party sketch.
-                        THREE TYPES. A LOCKBOX is the store — created or opened with a passcode, closed
-                        explicitly, holding one party's material and owning the environment (@3qsuwul8).
-                        A FACET is the base, carrying what is true of any AID one knows about: the aid,
-                        the alias, the OOBIs, its key state and its KEL. OWNFACET adds what only a
-                        key-holder can do — sign, rotate, anchor — and OTHERFACET adds what only
-                        applies to somebody else's — a refresh, and a `confirmed` flag. Chose a base
-                        with two specializations over one type with a `mine` flag because a method that
-                        exists and always raises is a runtime surprise a type could have prevented, and
-                        because the two sides genuinely add different members rather than merely
-                        subtracting.
-                        A FACET IS AN ADDRESS-BOOK ENTRY, and the book holds both kinds. That is what
-                        makes the base worth having: minting one's own facet and resolving somebody
-                        else's produce the same kind of thing, and the consume half's gather begins at
-                        an OtherFacet's OOBI.
-                        HETI STORES NO ALIAS AND NO CONTACT BOOK OF ITS OWN. keripy already pairs alias
-                        to prefix for one's own AIDs in HabitatRecord (hid, name) with habByName and
-                        habByPre, and already keeps an address book for others in Organizer over
-                        db.cons. So `alias` is a property over keripy's storage. Aliases are not
-                        enforced unique — they are local nicknames and uniqueness is not theirs to
-                        promise — but they are unique within one book nearly always, so lookup by an
-                        ambiguous alias RAISES rather than choosing: an unenforced convention is not a
-                        licence to pick silently between two contacts.
-                        `confirmed` LIVES ON OTHERFACET ONLY. An alias for a remote party asserts
-                        something about who is behind an identifier, and the gap between proved and
-                        guessed is where a man in the middle lives (papers/oia.md); COIA flags the
-                        doubt with a leading `0` until a human clears it over a trusted channel. heti
-                        must not render a guess with the confidence of a proof. The question never
-                        arises for one's own facet, which is why the flag is not on the base.
-                        VOCABULARY. `aid` is heti's public word, per the glossary; keripy's `pre` and
-                        `prefix` stay internal. `mint` is the verb for creating a facet rather than
-                        `incept`, because inception is the KERI event while minting is what a
-                        relationship does to a facet, and the surface is named for the party's world
-                        rather than for the protocol's.
-                        Tradeoff: heti's produce surface is wider than keripy's habbing in shape while
-                        strictly narrower in power, so a caller who knows keripy will look for verbs
-                        that are not there; and reading alias and contact data through keripy's stores
-                        means heti inherits their schema and must track it.
+                    The public shape @3v6pr7st's model implies, settled with Daniel 2026-08-12 and
+                    replacing docs/anchored-api.md §2.4's one-AID Party sketch.
+                    THREE TYPES. A LOCKBOX is the store — created or opened with a passcode, closed
+                    explicitly, holding one party's material and owning the environment (@3qsuwul8).
+                    A FACET is the base, carrying what is true of any AID one knows about: the aid,
+                    the alias, the OOBIs, its key state and its KEL. OWNFACET adds what only a
+                    key-holder can do — sign, rotate, anchor — and OTHERFACET adds what only
+                    applies to somebody else's — a refresh, and a `confirmed` flag. Chose a base
+                    with two specializations over one type with a `mine` flag because a method that
+                    exists and always raises is a runtime surprise a type could have prevented, and
+                    because the two sides genuinely add different members rather than merely
+                    subtracting.
+                    A FACET IS AN ADDRESS-BOOK ENTRY, and the book holds both kinds. That is what
+                    makes the base worth having: minting one's own facet and resolving somebody
+                    else's produce the same kind of thing, and the consume half's gather begins at
+                    an OtherFacet's OOBI.
+                    HETI STORES NO ALIAS AND NO CONTACT BOOK OF ITS OWN. keripy already pairs alias
+                    to prefix for one's own AIDs in HabitatRecord (hid, name) with habByName and
+                    habByPre, and already keeps an address book for others in Organizer over
+                    db.cons. So `alias` is a property over keripy's storage. Aliases are not
+                    enforced unique — they are local nicknames and uniqueness is not theirs to
+                    promise — but they are unique within one book nearly always, so lookup by an
+                    ambiguous alias RAISES rather than choosing: an unenforced convention is not a
+                    licence to pick silently between two contacts.
+                    `confirmed` LIVES ON OTHERFACET ONLY. An alias for a remote party asserts
+                    something about who is behind an identifier, and the gap between proved and
+                    guessed is where a man in the middle lives (papers/oia.md); COIA flags the
+                    doubt with a leading `0` until a human clears it over a trusted channel. heti
+                    must not render a guess with the confidence of a proof. The question never
+                    arises for one's own facet, which is why the flag is not on the base.
+                    VOCABULARY. `aid` is heti's public word, per the glossary; keripy's `pre` and
+                    `prefix` stay internal. `mint` is the verb for creating a facet rather than
+                    `incept`, because inception is the KERI event while minting is what a
+                    relationship does to a facet, and the surface is named for the party's world
+                    rather than for the protocol's.
+                    Tradeoff: heti's produce surface is wider than keripy's habbing in shape while
+                    strictly narrower in power, so a caller who knows keripy will look for verbs
+                    that are not there; and reading alias and contact data through keripy's stores
+                    means heti inherits their schema and must track it.
 
     One OSS library, peer to keripy, with the ephemeral-signature subpackage carved off = decision:
       id: m4x7rc
