@@ -1100,6 +1100,50 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     call must name a facet, and heti now carries a privacy invariant no test of
                     cryptographic correctness will catch — an accidental correlation leak passes every
                     signature check.
+                  children:
+
+                    The produce surface is a Lockbox over a Facet base with two specializations = decision:
+                      nid: 9ezdh7cn
+                      why: >
+                        The public shape @3v6pr7st's model implies, settled with Daniel 2026-08-12 and
+                        replacing docs/anchored-api.md §2.4's one-AID Party sketch.
+                        THREE TYPES. A LOCKBOX is the store — created or opened with a passcode, closed
+                        explicitly, holding one party's material and owning the environment (@3qsuwul8).
+                        A FACET is the base, carrying what is true of any AID one knows about: the aid,
+                        the alias, the OOBIs, its key state and its KEL. OWNFACET adds what only a
+                        key-holder can do — sign, rotate, anchor — and OTHERFACET adds what only
+                        applies to somebody else's — a refresh, and a `confirmed` flag. Chose a base
+                        with two specializations over one type with a `mine` flag because a method that
+                        exists and always raises is a runtime surprise a type could have prevented, and
+                        because the two sides genuinely add different members rather than merely
+                        subtracting.
+                        A FACET IS AN ADDRESS-BOOK ENTRY, and the book holds both kinds. That is what
+                        makes the base worth having: minting one's own facet and resolving somebody
+                        else's produce the same kind of thing, and the consume half's gather begins at
+                        an OtherFacet's OOBI.
+                        HETI STORES NO ALIAS AND NO CONTACT BOOK OF ITS OWN. keripy already pairs alias
+                        to prefix for one's own AIDs in HabitatRecord (hid, name) with habByName and
+                        habByPre, and already keeps an address book for others in Organizer over
+                        db.cons. So `alias` is a property over keripy's storage. Aliases are not
+                        enforced unique — they are local nicknames and uniqueness is not theirs to
+                        promise — but they are unique within one book nearly always, so lookup by an
+                        ambiguous alias RAISES rather than choosing: an unenforced convention is not a
+                        licence to pick silently between two contacts.
+                        `confirmed` LIVES ON OTHERFACET ONLY. An alias for a remote party asserts
+                        something about who is behind an identifier, and the gap between proved and
+                        guessed is where a man in the middle lives (papers/oia.md); COIA flags the
+                        doubt with a leading `0` until a human clears it over a trusted channel. heti
+                        must not render a guess with the confidence of a proof. The question never
+                        arises for one's own facet, which is why the flag is not on the base.
+                        VOCABULARY. `aid` is heti's public word, per the glossary; keripy's `pre` and
+                        `prefix` stay internal. `mint` is the verb for creating a facet rather than
+                        `incept`, because inception is the KERI event while minting is what a
+                        relationship does to a facet, and the surface is named for the party's world
+                        rather than for the protocol's.
+                        Tradeoff: heti's produce surface is wider than keripy's habbing in shape while
+                        strictly narrower in power, so a caller who knows keripy will look for verbs
+                        that are not there; and reading alias and contact data through keripy's stores
+                        means heti inherits their schema and must track it.
 
     One OSS library, peer to keripy, with the ephemeral-signature subpackage carved off = decision:
       id: m4x7rc
