@@ -648,6 +648,38 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             (expensive to undo, the Agent-seam lesson) and (b) building a public API for a persona that
             is not yet concrete (YAGNI). Approved-by: Daniel Hardman, 2026-07-24. Tradeoff: the boundary
             is tested from day one even though no external consumer ships in v1.
+          children:
+
+            Keystore-free covers published evidence; governed exchange makes the verifier a signer = decision:
+              nid: 9c4etmmp
+              why: >
+                Narrows @r5w4np's scope without touching its boundary. That node says the consume half
+                needs no keystore, and this tree has repeated the claim unqualified. It holds for one
+                of the two kinds of anchored evidence and not the other.
+                THE SPLIT IS PUBLISHED VERSUS EXCHANGED, not produce versus consume. Affidavit-like
+                evidence is published to the world and consumable by anyone: replay the KEL, check the
+                signature, no secrets required, which is exactly the posture @r5w4np preserves and the
+                one open-loop verification needs (imbu@kp5l4o). Credential-like evidence moves only
+                under governance, through IPEX, with terms and conditions the recipient must SIGN. So
+                verifying a credential makes the verifier a signer, which makes it a party (@86gf883t),
+                which means it needs a lockbox. It is a produce-half operation wearing a verify-shaped
+                name.
+                CONSEQUENCE, stated so nobody reads the posture wider than it goes: the keystore-free
+                consume half serves published anchored evidence. A caller who wants to participate in
+                credential exchange holds a lockbox, and no arrangement of the import boundary changes
+                that. Rejected recording this as a defect in @r5w4np, which it is not — that node's
+                reasoning and its structural test are untouched, and the surface it protects is still
+                the one a third party re-verifying from bytes actually uses.
+                THIS IS ALSO THE ONE TRUE THING @w6k4tp WAS REACHING FOR. A lockbox does track
+                counterparty-ness — not because accountability requires anchoring, which @86gf883t
+                refutes, but because signing terms you cannot rotate away from is not something a bare
+                key can do. The correlation is real and belongs to IPEX rather than to accountability,
+                which is why it survives here and not there.
+                Where the IPEX choreography itself lives is still open — the glossary leaves it
+                undecided between heti and imbu — and this node does not settle it. It settles only
+                that whoever performs it is a party. Tradeoff: heti now has a consume operation that
+                is not keystore-free, so "the consume half needs no keystore" can no longer be said
+                without a qualifier, and every doc that says it needs one.
 
         The ephemeral bundle has a dialect seam; only the KERI RFC-9421 dialect ships in v1 = decision:
           id: t6h3vz
