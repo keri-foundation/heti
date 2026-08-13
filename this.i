@@ -1010,12 +1010,23 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                         (kswg-keri-specification spec/spec-body.md:1849), so demanding more would be
                         heti imposing a posture @0wrjurj0 already refused to let it hold, and
                         accepting less would ignore the only statement on the subject that is signed.
-                        WHAT AGREEMENT MEANS IS @3j4skx'S, UNCHANGED. The state adopted is the
-                        highest-sn state cryptographically valid on its own evidence; the count
-                        governs confidence about omission and duplicity and never votes on which state
-                        is current. A witness lagging a rotation must not outvote the one carrying it,
-                        because a KEL is not a ballot. Falling short is e.state.pending.agreement.r —
-                        retryable, because the remedy is a witness answering.
+                        THE THRESHOLD COUNTS ANSWERS, NOT VOTES, and the difference is the whole
+                        design. keripy already refuses an event that has not reached toad — receipts
+                        travel with the KEL and a short event escrows — so the state adopted is fully
+                        witnessed BY CONSTRUCTION and needs no second opinion about its validity.
+                        What replay cannot see is a witness that WITHHOLDS a rotation it has receipted,
+                        and pooling defends that by union rather than by ballot: one honest witness
+                        supplying the rotation is enough to adopt it (@3j4skx — the highest-sn state
+                        valid on its own evidence, and a laggard never outvotes it). So the threshold
+                        asks how many designated witnesses CONTRIBUTED evidence at all, which is the
+                        quantity that actually bounds omission: to hide a rotation an attacker must
+                        control every witness that answered. Rejected requiring toad witnesses to
+                        AGREE on the final state, which buys nothing — a laggard conceals nothing an
+                        answering non-laggard has not already revealed — and reintroduces exactly the
+                        propagation-window outage @3j4skx priced and refused. Falling short of toad
+                        answers is e.state.pending.agreement.r, retryable, because the remedy is a
+                        witness replying. Who agreed and who lagged is still REPORTED, and gates
+                        nothing.
                         THE CARVE-OUT IS STRUCTURAL, NOT AN EXCEPTION. A witness is non-transferable,
                         its KEL is trivial, and it designates no witnesses of its own, so its toad is
                         0 and there is nothing to corroborate across; learn_witness therefore stops
