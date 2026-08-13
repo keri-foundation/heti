@@ -1,0 +1,58 @@
+# Test strategy for the delegation tranche
+
+*Approval gate: `dev/methodology.md` §5 step 6 requires this be approved before implementation.
+Coverage target is unchanged — 100% branch of new code, CI-enforced. The tranche's shape and the
+research behind it are in [`delegation-plan.md`](delegation-plan.md); this is the catalogue.
+Derived from `this.i`: `@7xvdw8yv` (corroboration) for T0, with the later groups' nodes recorded as
+each group is reached.*
+
+Group letters continue `docs/produce-tdd.md`'s (`P`, `M`, `R`, `A`, `S`, `O`, `L`, `X`, `W`, `E`) and
+do not reuse them. **[D]** marks a row whose failure would be a *design* defect rather than a coding
+one — the rows worth arguing about before they are written.
+
+## 1. What makes this tranche different from the last two
+
+The consume half's adversarial cases were byte strings; produce's were state and races. Delegation's
+are **relationships between two parties that neither can complete alone**, and the honest way to test
+that is to run both parties for real. `tests/produce/witnesses.py` already stands up genuine keripy
+witnesses behind controllable relays, and `tests/produce/test_others.py` already runs a second
+lockbox as a genuine counterparty rather than a mock of one. Both carry straight over: a delegator
+and a delegatee are two lockboxes, and every posture a test needs from a witness is a relay mode.
+
+The one thing that is genuinely new is that a **single answer now concerns several AIDs**. Every
+type in the anchored-consume contract was written single-AID (`@nh3txp`, `@4ixjgb`), so the rows
+below that look like they are about plumbing are really about that contract.
+
+## 2. Corroborated OOBI resolution (`C`) — T0, tick `5gpt`
+
+Resolution becomes two phases (`@7xvdw8yv`): bootstrap from the URL the caller was handed, which is
+the only step that can teach an endpoint at all, then corroborate the *proved* key state across the
+witnesses that state designates, requiring **toad answers** — not toad agreement.
+
+| # | Scenario | Expected |
+|---|---|---|
+| C1 | **[D]** Add a contact whose proved state designates 2 witnesses at toad 2, both up | Resolves; both witnesses were asked, not just the introducing one |
+| C2 | **[D]** Same, one witness down so only 1 of 2 answers | `e.state.pending.agreement.r`; **no contact is written** |
+| C3 | **[D]** Retry C2 with the witness back up | Resolves; no duplicate entry |
+| C4 | **[D]** Bootstrap OOBI names a witness the contact has since rotated *out* | Resolves anyway, corroborated by the current set; the stale witness's answer counts toward nothing and is not an error |
+| C5 | **[D]** `learn_witness` against a witness (non-transferable, designates none of its own) | Bootstrap only; no corroboration attempted, and toad 0 is satisfied trivially |
+| C6 | **[D]** Contact that is transferable but designates no witnesses | Bootstrap only; same carve-out, reached by a different route |
+| C7 | **[D]** Two witnesses serving conflicting versions of one event | `e.state.conflict.duplicity.f` — and it is only reachable *because* both were asked |
+| C8 | **[D]** One witness holds a rotation the other has not served yet | The rotation is adopted (union, not ballot); the laggard still counts toward toad |
+| C9 | Corroborating witness answers with garbage | Treated as no answer; toad is short by one |
+| C10 | Corroborating witness answers with a KEL for a different AID | Same as C9 — contributes nothing, and is not a format error (`@wrhnq3`) |
+| C11 | `refresh` on an existing contact | Corroborates the same way a first resolution does; the two share one path |
+| C12 | `refresh` after the contact rotated its **witness set** | Corroborates against the *new* set, not the set held before the refresh |
+| C13 | A key state notice arriving in an OOBI response | Not accepted from an untrusted source; `lax=False` (`@lg5q7y`) |
+| C14 | `oobis` on a resolved contact | Unchanged from O15 — widened from the KEL — but now every one of them has been fetched from |
+| C15 | Bootstrap URL that never answers | `e.env.oobi.timeout.r`, unchanged from O5: corroboration never begins |
+| C16 | Contact designating 3 witnesses at toad 2, all 3 up | Stops at toad rather than insisting on all three |
+
+Rows C1–C8 are the design surface. C9–C16 guard the edges the two-phase shape opens.
+
+## 3. Still to be written
+
+Groups for T2 (consume half, pure), T3 (gather over the OOBI route), T4 (produce delegatee) and T5
+(produce delegator) land as each group's `this.i` nodes are recorded. They are deliberately not
+sketched here: writing a catalogue before the decision it tests is how a test suite ends up
+ratifying an implementation instead of constraining it.
