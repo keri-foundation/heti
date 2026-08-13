@@ -32,7 +32,7 @@ witnesses that state designates, requiring **toad answers** — not toad agreeme
 | # | Scenario | Expected |
 |---|---|---|
 | C1 | **[D]** Add a contact whose proved state designates 2 witnesses at toad 2, both up | Resolves; both witnesses were asked, not just the introducing one |
-| C2 | **[D]** Same, one witness down so only 1 of 2 answers | `e.state.pending.agreement.r`; **no contact is written** |
+| C2 | **[D]** Same, one witness down so only 1 of 2 answers | `e.state.pending.corroboration.r`; **no contact is written** |
 | C3 | **[D]** Retry C2 with the witness back up | Resolves; no duplicate entry |
 | C4 | **[D]** Bootstrap OOBI names a witness the contact has since rotated *out* | Resolves anyway, corroborated by the current set; the stale witness's answer counts toward nothing and is not an error |
 | C5 | **[D]** `learn_witness` against a witness (non-transferable, designates none of its own) | Bootstrap only; no corroboration attempted, and toad 0 is satisfied trivially |
@@ -47,8 +47,17 @@ witnesses that state designates, requiring **toad answers** — not toad agreeme
 | C14 | `oobis` on a resolved contact | Unchanged from O15 — widened from the KEL — but now every one of them has been fetched from |
 | C15 | Bootstrap URL that never answers | `e.env.oobi.timeout.r`, unchanged from O5: corroboration never begins |
 | C16 | Contact designating 3 witnesses at toad 2, all 3 up | Stops at toad rather than insisting on all three |
+| C17 | **[D]** Contact rotates onto a witness the resolving party has no address for | Refuses, **naming** that witness — a partition must not silently lower a declared threshold |
+| C18 | Bootstrap host answers, then goes dark before it can teach the rest of the set | Reported as the shortfall it is, not raised as a transport failure |
 
-Rows C1–C8 are the design surface. C9–C16 guard the edges the two-phase shape opens.
+Rows C1–C8 are the design surface. C9–C16 guard the edges the two-phase shape opens. C17 and C18
+were **added during implementation**, and C17 is the more interesting of the two: it records a limit
+that only appeared once the code ran against three real witnesses. Only a witness can publish its own
+address — an OOBI response carries whatever loc-scheme replies its server happens to hold, and a
+witness does not hold its peers' — so a controller that rotates onto a witness nobody in the exchange
+has heard of leaves that witness unreachable, and asking the others harder does not fix it. C4 keeps
+its claim (a stale EID costs nothing) and C17 states the claim it does *not* make (reaching the
+current set is still required).
 
 ## 3. Still to be written
 

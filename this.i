@@ -1051,6 +1051,22 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                         one per witness in the proved current state rather than remembering the
                         bootstrap URL alone; what changes is that the derived set is fetched FROM
                         rather than merely reported.
+                        ONLY A WITNESS CAN PUBLISH ITS OWN ADDRESS, which bounds all of the above
+                        and was measured rather than reasoned to (2026-08-13, three keripy witnesses
+                        behind relays). An OOBI response carries whatever loc-scheme replies its
+                        server happens to hold, and a witness does not hold its peers' — asked for
+                        the witness ROLE, a witness answered with its own address and its
+                        co-witnesses' only where it had previously resolved them. So a controller
+                        that rotates onto a witness the resolving party has never heard of leaves
+                        that witness unreachable, and no amount of asking the others fixes it. heti
+                        asks the best-informed hosts it has — the witnesses that already corroborated
+                        the CURRENT state, since each demonstrably holds it, with the bootstrap host
+                        as the last resort — and where that still falls short it REFUSES AND NAMES
+                        THE WITNESS rather than writing the contact down on the word of the ones it
+                        could reach. Rejected treating an unreachable witness as absent from the set,
+                        which would let a network partition silently lower a controller's declared
+                        threshold. The remedy is a caller act, not a retry of this one, so the error
+                        says which OOBI to go and get.
                         CROSS-WITNESS DUPLICITY FALLS OUT FOR FREE. Absorbing several witnesses'
                         answers into one database makes db.ldes the same fork record the consume half
                         reads. A fork visible only ACROSS witnesses cannot appear in any single
