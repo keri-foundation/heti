@@ -2,7 +2,15 @@
 #
 # Source of truth for heti's intentions and the decisions that follow from them (dev/methodology.md).
 # Code and docs are derived from this tree. Each consequential decision is recorded here, in its own
-# commit, before the code that implements it. IDs are opaque base32 [a-z2-7]{6,12} and survive renames.
+# commit, before the code that implements it.
+#
+# Ids are opaque and survive renames, so an @ref keeps resolving. A v1 id lives in `nid:` and is
+# exactly 8 digit-first bech32 characters (alphabet qpzry9x8gf2tvdw0s3jn54khce6mu7l — no b, i, o or
+# 1); digit-first makes it lexically disjoint from prose, so an @ref in a commit message cannot
+# collide with an ordinary word. It is MINTED BY `i id` AND ONLY BY THE TOOL — never chosen by a
+# human or a model, which is what keeps meaning out of ids at the source. `id:` holds a grandfathered
+# legacy id ([a-z2-7]{6,12}); readers prefer `nid:` where a node carries both. Format owned by
+# dhh1128/intent — see its code-format.md §3.2.
 
 heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = goal:
   id: q4m7tk
@@ -978,6 +986,68 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     inception event already names. heti could seed those from the event and does not,
                     because an endpoint learned from the controller's own designation would be
                     unsigned by the witness it points at.
+                  children:
+
+                    Resolution corroborates across the witness set the key state it just proved = decision:
+                      nid: 7xvdw8yv
+                      why: >
+                        THE ASYMMETRY THAT FORCED THIS. The consume half pools a watcher set and
+                        counts sources against a threshold (@oiuds2, @3j4skx), while resolution above
+                        fetched ONE URL and took what it established. So heti wrote a contact into its
+                        address book on weaker evidence than it demands before believing a signature
+                        from that same contact — and the address book is precisely where a later
+                        gather begins, so the weaker step came first. Correcting the direction is the
+                        whole of this node.
+                        TWO PHASES, BECAUSE THEY LEARN DIFFERENT THINGS. The bootstrap fetch from the
+                        URL the caller was given is the only step that can teach an ENDPOINT at all:
+                        loc-scheme and end-role are replies signed by the subject, and for an AID heti
+                        has no address for there is nowhere else to ask. Corroboration then re-asks
+                        the witnesses the PROVED state designates. Rejected pooling in a single phase,
+                        which is not merely worse but impossible — the set to pool across is unknown
+                        until a first answer has been replayed.
+                        THE THRESHOLD IS THE CONTROLLER'S OWN toad, never a number heti picked. The
+                        witness tally IS the controller's declared threshold of accountability
+                        (kswg-keri-specification spec/spec-body.md:1849), so demanding more would be
+                        heti imposing a posture @0wrjurj0 already refused to let it hold, and
+                        accepting less would ignore the only statement on the subject that is signed.
+                        WHAT AGREEMENT MEANS IS @3j4skx'S, UNCHANGED. The state adopted is the
+                        highest-sn state cryptographically valid on its own evidence; the count
+                        governs confidence about omission and duplicity and never votes on which state
+                        is current. A witness lagging a rotation must not outvote the one carrying it,
+                        because a KEL is not a ballot. Falling short is e.state.pending.agreement.r —
+                        retryable, because the remedy is a witness answering.
+                        THE CARVE-OUT IS STRUCTURAL, NOT AN EXCEPTION. A witness is non-transferable,
+                        its KEL is trivial, and it designates no witnesses of its own, so its toad is
+                        0 and there is nothing to corroborate across; learn_witness therefore stops
+                        after the bootstrap, and so does any transferable AID that designates no
+                        witnesses. Rejected requiring one corroborating source universally, which
+                        would leave heti unable to learn a witness at all — the first thing it must do.
+                        A STALE OOBI IS NOT AN ERROR, AND THIS IS THE CASE THE DESIGN IS FOR. A
+                        rotation may amend the witness set (spec-body.md:1849), so the witness named
+                        in an OOBI need not still be one — the KEL is what proves whether it is, and
+                        it can only be read after that witness has answered. So the EID is parsed and
+                        used to decide whether the bootstrap answer COUNTS toward toad, and never to
+                        refuse. Rejected refusing an OOBI whose EID is absent from the proved set,
+                        which would make every written-down OOBI expire at the controller's next
+                        rotation and would punish a verifier for somebody else's lawful act.
+                        CANONICAL OOBIS ARE PLURAL, AND NOW LOAD-BEARING. _oobis_for already derived
+                        one per witness in the proved current state rather than remembering the
+                        bootstrap URL alone; what changes is that the derived set is fetched FROM
+                        rather than merely reported.
+                        CROSS-WITNESS DUPLICITY FALLS OUT FOR FREE. Absorbing several witnesses'
+                        answers into one database makes db.ldes the same fork record the consume half
+                        reads. A fork visible only ACROSS witnesses cannot appear in any single
+                        witness's answer, so the old shape could not have detected it at any effort.
+                        AND THE RESOLVER STOPS BEING PROMISCUOUS. lax=True left the /ksn/{aid} reply
+                        route able to accept a key state notice from an untrusted source — the one
+                        thing @lg5q7y refuses to treat as an answer. Nothing in heti reads knas, so
+                        nothing unsound shipped; the mode was simply wider than the job, and lax=False
+                        matches what the consume half's own replay already uses.
+                        Tradeoff: resolving one contact now costs up to toad+1 round trips instead of
+                        one, and a controller whose witnesses are partly down cannot be added to an
+                        address book at all rather than being added on a single witness's word. That
+                        is fail-closed in the same direction @0wrjurj0 chose for minting, and the
+                        retryable code says which way to push.
 
                 A mutator finishes its own unreceipted prior event or refuses; it never stacks = decision:
                   nid: 0jqunqv7
