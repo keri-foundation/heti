@@ -153,6 +153,41 @@ def _replay(streams) -> dict:
         return {pre: kever.state() for pre, kever in kevery.kevers.items()}
 
 
+def genusify(stream: bytes) -> bytes:
+    """State the count-code table these bytes are framed by, when they do not state it themselves.
+
+    keripy's own replay is not genus-pinned — ``messagize`` defaults ``genusify=False`` and no call
+    site in the fork passes ``True`` — while heti requires every segment to say which table frames
+    its attachments, precisely so a consumer rejects rather than mis-frames (@4ixjgb). heti states
+    it because heti is the one that knows what it just asked for.
+
+    Shared by the consume half's watcher and the produce half's corroboration, which fetch from the
+    same servers over different paths and would otherwise each carry a copy of this rule.
+    """
+    return stream if stream.startswith(b"-_A") else bytes(Counter.makeGVC(version=Version)) + stream
+
+
+def establishes(*, aid: str, stream: bytes) -> bool:
+    """Whether these bytes, **on their own**, establish a key state for ``aid``.
+
+    The question "did this source contribute anything about the identifier I asked about", which is
+    what separates a witness that answered from one that answered with something else. It is the
+    same test :func:`_agreement` applies per segment, named and made public because the produce
+    half's corroboration asks it too (@7xvdw8yv) and two copies would drift.
+
+    Alone is the operative word, and it is deliberate: a source is credited with what it supplied,
+    never with what it supplied *plus* what somebody else did. It also means this answers False for
+    a delegated AID whose delegator's KEL is elsewhere, which is correct here — that source did not
+    supply enough — and is the same fact tick ``7oxg`` has to generalise.
+    """
+    try:
+        return _replay((stream,)).get(aid) is not None
+    except Exception:
+        # Bytes that are not a stream heti can even begin to frame establish nothing, which is the
+        # answer the caller needs; distinguishing how they were malformed is not this call's job.
+        return False
+
+
 def _forks(db, aid) -> frozenset[int]:
     """Sequence numbers where keripy held back a conflicting version of this identifier's event.
 

@@ -17,9 +17,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from keri.core.counting import Counter
-from keri.kering import Version
-
+from .resolve import genusify
 from .types import Segment, Source
 
 CESR_CONTENT_TYPE = "application/cesr"
@@ -52,17 +50,6 @@ class WitnessWatcher:
                 response = await client.get(endpoint, params=params)
 
         response.raise_for_status()
-        return Segment(stream=_genusify(response.content), source=Source(
+        return Segment(stream=genusify(response.content), source=Source(
             aid=self.aid, first_hand=True, fn=0, observed_at="",
         ))
-
-
-def _genusify(stream: bytes) -> bytes:
-    """Prefix the genus-version code keripy's own replay does not carry.
-
-    ``messagize`` defaults ``genusify=False`` and no call site in the fork passes ``True``, so a
-    witness serves ungenused bytes — while heti requires every segment to state which count-code
-    table frames its attachments, precisely so a consumer rejects rather than mis-frames (@4ixjgb).
-    heti states it, because heti is the one that knows what it just asked for.
-    """
-    return stream if stream.startswith(b"-_A") else bytes(Counter.makeGVC(version=Version)) + stream

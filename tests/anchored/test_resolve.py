@@ -652,3 +652,30 @@ def test_an_empty_next_list_at_inception_means_non_transferable_not_abandoned():
     )
     assert KeyState(**fields, latest_ilk="icp").abandoned is False
     assert KeyState(**fields, latest_ilk="rot").abandoned is True
+
+
+# --- `establishes`: did this one source contribute anything about the AID I asked about? ---
+
+def test_a_source_that_supplied_a_usable_kel_is_credited(kel):
+    from heti.anchored.consume.resolve import establishes
+
+    assert establishes(aid=kel.aid, stream=kel.stream())
+
+
+def test_a_source_that_supplied_a_kel_about_somebody_else_is_not(kel):
+    from heti.anchored.consume.resolve import establishes
+
+    assert not establishes(aid="E" + "A" * 43, stream=kel.stream())
+
+
+def test_a_source_whose_bytes_heti_cannot_even_frame_is_not_credited(kel):
+    """A genus this build has no table for is refused by the replay rather than judged.
+
+    `establishes` answers one question — did this source supply enough — and every way of failing
+    to is the same answer. Which way it failed is a diagnosis for the caller that is actually
+    replaying evidence, not for the one deciding whether a witness answered.
+    """
+    from heti.anchored.consume.resolve import establishes
+    from heti.testing.mutations import unknown_genus
+
+    assert not establishes(aid=kel.aid, stream=kel.mutate(unknown_genus()).stream())

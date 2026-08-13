@@ -89,6 +89,21 @@ class Relay:
     body: bytes = b""
     port: int = 0
     server: object = None
+    fail_after: int | None = None
+    """Connections to serve before going dark, or ``None`` to keep serving.
+
+    Models a host that disappears part-way through an exchange, which is the only way to reach the
+    branches that run *between* two fetches to the same place — a bootstrap that succeeded followed
+    by a follow-up that cannot.
+    """
+
+    served: int = 0
+    """Connections handled since a test last zeroed it — how a test sees *who was asked*.
+
+    Corroboration is about reaching a set rather than reaching one endpoint, and nothing in a
+    resolution's return value says which witnesses were consulted. Counting at the relay observes
+    that from outside heti, without heti having to report on itself.
+    """
 
     async def start(self) -> Relay:
         self.server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
@@ -104,7 +119,8 @@ class Relay:
         return f"http://127.0.0.1:{self.port}/"
 
     async def _serve(self, reader, writer) -> None:
-        if self.mode == DROP:
+        self.served += 1
+        if self.mode == DROP or (self.fail_after is not None and self.served > self.fail_after):
             writer.close()
             return
         if self.mode in (REFUSE, GARBAGE, CANNED):
@@ -209,11 +225,13 @@ class Pool:
         """The OOBI a caller would be handed out of band, pointing at the relay."""
         return f"{self.relays[aid].url}oobi/{aid}/controller"
 
-    def set(self, aid: str, mode: str, *, delay: float = 0.5, body: bytes = b"") -> None:
+    def set(self, aid: str, mode: str, *, delay: float = 0.5, body: bytes = b"",
+            fail_after: int | None = None) -> None:
         """Change one witness's posture. Takes effect on the next connection."""
         self.relays[aid].mode = mode
         self.relays[aid].delay = delay
         self.relays[aid].body = body
+        self.relays[aid].fail_after = fail_after
 
     def receipts_seen_by(self, aid: str) -> int:
         """How many events this witness has actually receipted, from its own database."""

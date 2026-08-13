@@ -40,6 +40,7 @@ _MINTED_HERE = {
     "MALFORMED_WITNESS", "TRANSFERABLE_WITNESS", "DUPLICATE_WITNESS", "UNDESIGNATED_WITNESS",
     "WITNESS_CUT_AND_ADDED", "BAD_TOAD", "ALREADY_MINE", "MALFORMED_SEAL", "TRAIT_FORBIDS",
     "OOBI_UNANSWERED", "NO_ENDPOINT", "ABANDONED", "ROTATION_DIGEST_MISMATCH",
+    "PENDING_CORROBORATION",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -141,6 +142,7 @@ RAISED_BY = {
     "ALREADY_MINE": "test_others.py",
     "MISSING_KEL": "test_others.py",
     "DUPLICITY": "test_others.py",
+    "PENDING_CORROBORATION": "test_corroboration.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 
@@ -204,13 +206,14 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_three_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_four_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
-        "e.state.pending.witness.r",  # more receipts arrive, and the event is already in the KEL
-        "e.state.missing.kel.r",      # better material answers it
-        "e.env.oobi.timeout.r",       # nothing was written, so asking again is honest
+        "e.state.pending.witness.r",        # more receipts arrive, and the event is in the KEL
+        "e.state.missing.kel.r",            # better material answers it
+        "e.env.oobi.timeout.r",             # nothing was written, so asking again is honest
+        "e.state.pending.corroboration.r",  # a witness that was unreachable may reply later
     }
 
 

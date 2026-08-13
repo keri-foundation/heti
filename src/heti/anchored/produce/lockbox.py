@@ -28,7 +28,7 @@ from keri.app import configing, habbing, keeping, organizing
 from keri.core import eventing, parsing, routing
 from keri.db import basing
 
-from heti.anchored.consume.resolve import read_key_state
+from heti.anchored.consume.resolve import establishes, genusify, read_key_state
 
 from . import designation, errors, witnessing
 from .bridge import Bridge
@@ -249,12 +249,14 @@ class Lockbox:
         return OtherFacet(lockbox=self, aid=named)
 
     async def _resolve_other(self, *, aid: str, oobi: str | None = None, timeout: float = 10.0):
-        """Fetch and absorb one contact's OOBI, and return the key state it established.
+        """Resolve one contact: bootstrap from an OOBI, then corroborate across its own witnesses.
 
         Shared by the first resolution and every later refresh, so the two cannot drift in what
-        they check. The environment-wide lock is the right one here and not a concession: the parse
-        writes through the shared ``Kevery`` and the environment-wide key-state map, which is the
-        second of the two places @6gd83l6k found keripy breaking per-AID independence.
+        they check. Two phases, because they learn different things (@7xvdw8yv). The bootstrap is
+        the only step that can teach an ENDPOINT — loc-scheme and end-role are replies signed by
+        their subject, and for an AID heti has no address for there is nowhere else to ask.
+        Corroboration then re-asks the witnesses the *proved* state designates, which is a set
+        nothing could have known before that first answer was replayed.
         """
         self._open_or_raise()
         where = oobi if oobi is not None else self._contacts.get(aid, OOBI_FIELD)
@@ -262,12 +264,143 @@ class Lockbox:
 
         with self._locks.environment:
             _absorb_replies(self._hby.db, content)
-            if aid not in self._hby.kevers:
-                raise errors.MISSING_KEL(aid=aid)
-            forked = [sn for (pre,), sn, _ in self._hby.db.ldes.getAllItemIter() if pre == aid]
-            if forked:
-                raise errors.DUPLICITY(sn=min(forked))
+            state = self._established(aid)
+
+        # The introducing witness counts only if the state it just proved still designates it. An
+        # OOBI written down before a witness rotation names somebody who no longer witnesses
+        # anything, and that is the case this design exists for rather than an error (@7xvdw8yv).
+        introducer = _eid_in(where)
+        return await self._corroborate(
+            aid=aid, state=state, host=where,
+            credited={introducer} if introducer else set(),
+            timeout=timeout,
+        )
+
+    def _established(self, aid: str):
+        """What the lockbox's database now holds for ``aid``, or why it holds nothing usable.
+
+        Duplicity dominates, exactly as it does in the consume half: an identifier with two valid
+        versions of one event has no key state to report, so there is nothing for a caller to be
+        given (@d6gxvs). Under corroboration this is also the check that finally has something to
+        find — a fork between two witnesses cannot appear in either one's answer.
+        """
+        if aid not in self._hby.kevers:
+            raise errors.MISSING_KEL(aid=aid)
+        forked = [sn for (pre,), sn, _ in self._hby.db.ldes.getAllItemIter() if pre == aid]
+        if forked:
+            raise errors.DUPLICITY(sn=min(forked))
         return read_key_state(self._hby.kevers[aid].state())
+
+    async def _corroborate(self, *, aid, state, host, credited, timeout):
+        """Ask this identifier's own witnesses about it until ``toad`` of them have answered.
+
+        The threshold counts ANSWERS, not votes. keripy already escrows an event short of toad, so
+        whatever state a replay adopts is fully witnessed before heti sees it and needs no second
+        opinion about its validity; what a replay cannot see is a witness silently withholding a
+        rotation it receipted. Pooling defends that by union — one honest witness supplying the
+        rotation is enough to take it up — so the quantity worth bounding is how many designated
+        witnesses contributed at all (@7xvdw8yv, @3j4skx).
+
+        The set is re-derived after every answer, because an answer may carry a rotation that
+        changes it. A contact that has moved onto witnesses heti has not asked is a contact whose
+        controller has stopped standing behind the ones it did ask.
+
+        That re-derivation is what makes the loop look unbounded and is also what bounds it: every
+        pass either asks a witness or teaches a host, each at most once, and the only way to grow
+        either pool is to absorb a validly signed rotation — so the ceiling is the number of
+        distinct witnesses the supplied evidence names. There is no counter because there is
+        nothing for one to catch.
+
+        The environment-wide lock rather than a per-AID one, for @6gd83l6k's reason unchanged: the
+        parse writes through the shared ``Kevery`` and the environment-wide key-state map, which is
+        the second of the two places keripy breaks per-AID independence. It is held around each
+        write and never across an await.
+        """
+        asked, taught = set(credited), set()
+        while True:
+            wanted = state.witness_threshold
+            if sum(1 for witness in state.witnesses if witness in credited) >= wanted:
+                return state
+
+            unasked = [witness for witness in state.witnesses if witness not in asked]
+            reachable = [witness for witness in unasked if _endpoints(self._hby.db, witness)]
+            if not reachable:
+                if unasked and (teacher := self._who_knows_the_set(state, credited, host, taught)):
+                    taught.add(teacher)
+                    await self._learn_where_witnesses_live(aid, teacher, timeout)
+                    continue
+                raise errors.PENDING_CORROBORATION(
+                    aid=aid, threshold=wanted,
+                    answered=sum(1 for witness in state.witnesses if witness in credited),
+                    unreachable=", ".join(unasked) or "nowhere — every witness was asked",
+                )
+
+            witness = reachable[0]
+            asked.add(witness)
+            if await self._ask_witness(aid, witness, timeout):
+                credited.add(witness)
+            with self._locks.environment:
+                state = self._established(aid)
+
+    def _who_knows_the_set(self, state, credited, host, taught) -> str | None:
+        """A host that might know where the *current* witness set lives, best-informed first.
+
+        An address heti does not hold is not an answer it can chase, and the set to hold addresses
+        for is a moving target: an answer may carry the very rotation that adds a witness nobody has
+        yet said how to reach. The bootstrap host cannot help there — it listed the set as it stood
+        when it answered, which is the set that rotation replaced.
+
+        So the witnesses that have already corroborated the *current* state are asked first: each
+        one demonstrably holds that state, so each one holds the loc-schemes that go with it. The
+        bootstrap host stays as the last resort, for the first pass when nothing has corroborated
+        anything yet. Each host is asked at most once, since asking the same endpoint the same
+        question twice cannot produce a different answer.
+        """
+        for witness in state.witnesses:
+            if witness in credited:
+                for url in _endpoints(self._hby.db, witness):
+                    if (base := url.rstrip("/")) not in taught:
+                        return base
+        return None if (fallback := host.split("/oobi/")[0]) in taught else fallback
+
+    async def _learn_where_witnesses_live(self, aid: str, host: str, timeout: float) -> None:
+        """Ask one host for the whole witness role rather than the single witness a path named.
+
+        keripy's OOBI end filters loc-schemes by the EID in the path, so ``/oobi/<aid>/witness/<eid>``
+        teaches exactly one address while ``/oobi/<aid>/witness`` teaches the set. What comes back
+        is each witness's own signed loc-scheme reply — the host is relaying a designation, not
+        making one — so the standard @6rhk39t8 set for accepting an endpoint still holds.
+
+        Failure here is not an error. It leaves some witnesses unreachable, which the corroboration
+        loop already knows how to report.
+        """
+        role = f"{host.rstrip('/')}/oobi/{aid}/witness"
+        try:
+            content = await _fetch(role, timeout)
+        except errors.BakoboError:
+            return
+        with self._locks.environment:
+            _absorb_replies(self._hby.db, content)
+
+    async def _ask_witness(self, aid: str, witness: str, timeout: float) -> bool:
+        """Fetch one witness's answer about ``aid``, and say whether it contributed anything.
+
+        Contributed means the bytes establish this identifier **on their own** — the same test the
+        consume half applies per segment. A witness that answers about somebody else, or with
+        something that is not a stream at all, has not answered the question, and crediting it
+        toward the threshold would let one witness satisfy a quorum by replying with noise.
+        """
+        for url in _endpoints(self._hby.db, witness):
+            try:
+                content = await _fetch(f"{url.rstrip('/')}/oobi/{aid}/witness/{witness}", timeout)
+            except errors.BakoboError:
+                continue
+            if not establishes(aid=aid, stream=genusify(content)):
+                continue
+            with self._locks.environment:
+                _absorb_replies(self._hby.db, content)
+            return True
+        return False
 
     # --- making one ---
 
@@ -501,6 +634,18 @@ def _aid_in(oobi: str) -> str:
     return parts[1]
 
 
+def _eid_in(oobi: str) -> str | None:
+    """The endpoint provider an OOBI names, if it names one.
+
+    ``/oobi/<cid>/<role>/<eid>`` says which witness is making the introduction; ``/oobi/<cid>/<role>``
+    does not. Read rather than assumed, because whether that witness is still in the identifier's
+    designated set is what decides whether its answer counts toward the threshold — and it is never
+    what decides whether the OOBI is acceptable (@7xvdw8yv).
+    """
+    parts = [part for part in urllib.parse.urlparse(oobi).path.split("/") if part]
+    return parts[3] if len(parts) > 3 else None
+
+
 def _demand_url(oobi) -> str:
     """An OOBI is a URL, and anything else is the calling programmer's mistake."""
     raise TypeError(f"an oobi must be a str URL, not {type(oobi).__name__}")
@@ -529,8 +674,8 @@ def _absorb_replies(db, stream: bytes) -> None:
     unverified is dropped, so a URL that answers with somebody else's bytes teaches heti nothing.
     """
     router = routing.Router()
-    revery = routing.Revery(db=db, rtr=router, lax=True, local=False)
-    kevery = eventing.Kevery(db=db, lax=True, local=False, rvy=revery)
+    revery = routing.Revery(db=db, rtr=router, lax=False, local=False)
+    kevery = eventing.Kevery(db=db, lax=False, local=False, rvy=revery)
     kevery.registerReplyRoutes(router=router)
     parsing.Parser(framed=True, kvy=kevery, rvy=revery).parse(ims=bytearray(stream))
 
