@@ -368,6 +368,61 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     Owed work rather than a position (tick 7oxg): any consumer talking to a KERIA-hosted
                     party will need it. Tradeoff: heti's first anchored release cannot verify a signature
                     from a KERIA agent AID at all, and that is a common shape in the ecosystem today.
+                  children:
+
+                    The refusal becomes conditional — heti verifies a chain it was given = decision:
+                      nid: 8zy2zrh3
+                      why: >
+                        The owed work above, taken up. What this node reverses is the BLANKET part of
+                        the refusal, not its reasoning: a delegated AID heti cannot complete still
+                        gets an explicit refusal rather than a permanently retryable error, because
+                        that judgment was right and is the whole reason the trap never shipped. What
+                        changes is that "cannot complete" stops being every delegated AID.
+                        THE PREMISE THAT EXPIRED. @axzxac reasoned that nothing in gather would ever
+                        fetch the delegator's KEL. Measured 2026-08-13 against keripy main, that is
+                        false and was false when it was written: OOBIEnd serves a controller OOBI via
+                        hab.replay, which begins with db.cloneDelegation — a RECURSIVE walk yielding
+                        every delegator's KEL root-first ahead of the subject's own. So a single
+                        source's answer already carries the whole chain, and a delegated AID's
+                        evidence is a thing heti can simply be handed. What made it look impossible
+                        was the ROUTE: heti's watcher asks /query?typ=kel, which serves clonePreIter
+                        and omits the chain (tick 5t5x). A wrong endpoint, not a missing capability.
+                        SO EVIDENCE DOES NOT CHANGE SHAPE, which is the finding worth having. A
+                        Segment is one source's self-contained replay (@4ixjgb) and was never
+                        one-AID — nothing in the type says so, and an OOBI-route segment carrying a
+                        chain satisfies it exactly as written. Rejected minting a per-AID evidence
+                        structure, which would have made the caller assemble what the wire already
+                        delivers in one piece, and rejected a parallel "chain" field beside parts,
+                        which would let the two disagree about what was supplied.
+                        WHAT DOES CHANGE IS THE VERDICT, per @tynop7's rule rather than as an
+                        exception to it: a verifier acting on a delegated AID must act on facts about
+                        its delegators too — DoNotDelegate, abandonment that forecloses any further
+                        delegated rotation, duplicity anywhere above. Those are as evidentiary as the
+                        signature check, computed during the same replay, so withholding them would
+                        force a consumer to re-parse what heti already walked. The verdict therefore
+                        carries the chain's key states, immediate delegator first up to the root, and
+                        empty for a root AID. Rejected reporting only the immediate delegator, which
+                        is where DND at the root would go unreported.
+                        AND SO DOES WHAT A REFUSAL NAMES. Evidence that establishes the subject but
+                        not its delegator raises e.state.missing.kel.r naming THE DELEGATOR, read off
+                        keripy's partially-delegated escrow rather than guessed. A caller told only
+                        that the subject has no key history would go and fetch more of the subject.
+                        Duplicity gains the AID it was found in for the same reason: a fork in a
+                        delegator's KEL destroys the subject's verifiability, and "duplicity at sn 3"
+                        with no AID reads as a fact about the subject. Same code, since it IS-A the
+                        same fact in a different place (@jqffos) — a sibling leaf would say otherwise.
+                        DEPTH IS BOUNDED BY THE EVIDENCE, not by a number heti picked. The spec sets
+                        no limit and keripy's own walk is unbounded, but a pure replay only ever
+                        traverses what it was handed, so a chain is as deep as the bytes and no
+                        deeper. Rejected a configured maximum depth, which would refuse a lawful
+                        identifier for being far from its root — a property of somebody else's
+                        deployment that heti has no standing to judge. The gather side is a different
+                        question with a different answer, because walking DOES cost something there;
+                        it is decided where that walking is built and not here.
+                        Tradeoff: every consume-half check that was written per-AID has to become
+                        per-chain — rewind, agreement, the fork search — and each is a place the
+                        single-AID assumption can survive unnoticed, because the tests that would
+                        catch it all pass today.
 
                 A verdict carries everything heti verified that a verifier must act on = decision:
                   id: tynop7
