@@ -423,6 +423,39 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                         per-chain — rewind, agreement, the fork search — and each is a place the
                         single-AID assumption can survive unnoticed, because the tests that would
                         catch it all pass today.
+                      children:
+
+                        A replay drives escrows to a fixed point rather than once = decision:
+                          nid: 3gx32zqn
+                          why: >
+                            Measured 2026-08-13, and it decides whether delegation works at all
+                            beyond one level. heti's replay calls Kevery.processEscrows ONCE after
+                            parsing. For a two-deep chain — root delegates mid, mid delegates leaf —
+                            that establishes root and mid and leaves the leaf permanently escrowed,
+                            in EVERY input order, including one root-first blob. Two passes
+                            establish all three. The cause is not ordering: keripy's
+                            processEscrowPartialDels promotes what its inputs allow on the pass it
+                            is running, so a leaf whose delegator was itself promoted during that
+                            same pass has to wait for the next one. keripy is written to be driven
+                            by a Doer that calls it every tick and so never notices; heti calls it
+                            from a pure function and does.
+                            So the replay iterates until a pass changes nothing, comparing the
+                            established AIDs and their sequence numbers before and after. Chose the
+                            state snapshot over counting escrow entries because an escrow can shrink
+                            without anything being accepted — a dropped event leaves the escrow too
+                            — and "nothing was promoted" is the condition that matters.
+                            Termination is the evidence's, not a counter's: every pass that
+                            continues has accepted at least one more event from a finite stream, so
+                            the loop is bounded by the bytes the caller supplied. Rejected a fixed
+                            number of passes, which silently caps the delegation depth heti can
+                            verify and would fail a lawful identifier for being deep; rejected a
+                            configured maximum for the same reason @8zy2zrh3 rejected one on depth.
+                            Nothing unsound shipped before this: an unresolved escrow is a state
+                            heti REFUSES from, so the defect was a permanently retryable error on a
+                            verifiable identifier — the same liveness trap @axzxac named, reached by
+                            a different route, and invisible until something needed two levels.
+                            Tradeoff: a pure verify now costs one extra escrow pass in the ordinary
+                            single-level case, to prove the fixed point was reached.
 
                 A verdict carries everything heti verified that a verifier must act on = decision:
                   id: tynop7
