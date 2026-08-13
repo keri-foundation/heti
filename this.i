@@ -1023,10 +1023,16 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                         control every witness that answered. Rejected requiring toad witnesses to
                         AGREE on the final state, which buys nothing — a laggard conceals nothing an
                         answering non-laggard has not already revealed — and reintroduces exactly the
-                        propagation-window outage @3j4skx priced and refused. Falling short of toad
-                        answers is e.state.pending.agreement.r, retryable, because the remedy is a
-                        witness replying. Who agreed and who lagged is still REPORTED, and gates
-                        nothing.
+                        propagation-window outage @3j4skx priced and refused. Who agreed and who
+                        lagged is still REPORTED, and gates nothing.
+                        SO IT GETS ITS OWN LEAF, e.state.pending.corroboration.r. Reusing
+                        e.state.pending.agreement.r would put two different quantities under one
+                        code — that one counts sources that reached the SAME STATE, this one counts
+                        designated witnesses that ANSWERED — and its wording ("not enough sources
+                        agree") would then be false wherever it fired here. PENDING_WITNESS's hint
+                        already warns that a witness quorum and a source threshold are different
+                        quorums; there are now three, and naming the third is cheaper than blurring
+                        two. Minting is free at v0.0.0 (@60sgyvuq).
                         THE CARVE-OUT IS STRUCTURAL, NOT AN EXCEPTION. A witness is non-transferable,
                         its KEL is trivial, and it designates no witnesses of its own, so its toad is
                         0 and there is nothing to corroborate across; learn_witness therefore stops
