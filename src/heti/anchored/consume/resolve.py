@@ -142,8 +142,29 @@ def _accumulate(db, streams, faults=None) -> Kevery:
     for stream in streams:
         _check_genus(stream)
         Parser(faults=faults).parse(ims=bytearray(stream), kvy=kevery, local=False)
-    kevery.processEscrows()
+    _settle(kevery)
     return kevery
+
+
+def _settle(kevery) -> None:
+    """Drive escrows until a pass changes nothing (@3gx32zqn).
+
+    One pass is not enough, measured. keripy's escrow processing promotes what its inputs allow on
+    the pass it is running, so a delegated event whose own delegator was promoted *during* that pass
+    has to wait for the next one — which for a two-deep delegation chain means the leaf stays
+    escrowed forever. keripy never notices because it is driven by a Doer that calls this every
+    tick; heti calls it from a pure function and does.
+
+    Progress is measured as the established identifiers and their sequence numbers, rather than as
+    the size of the escrows: an escrow also shrinks when an event is dropped, and what matters here
+    is whether anything was *accepted*. Termination is the evidence's — every pass that continues
+    has accepted at least one more event from a finite stream — so there is no counter to cap the
+    delegation depth heti can verify.
+    """
+    settled = None
+    while settled != (reached := {pre: kever.sner.num for pre, kever in kevery.kevers.items()}):
+        settled = reached
+        kevery.processEscrows()
 
 
 def _replay(streams) -> dict:

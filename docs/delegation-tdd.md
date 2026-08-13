@@ -59,7 +59,23 @@ has heard of leaves that witness unreachable, and asking the others harder does 
 its claim (a stale EID costs nothing) and C17 states the claim it does *not* make (reaching the
 current set is still required).
 
-## 3. Still to be written
+## 3. Delegated identifiers in the consume half (`D`) — T2, tick `7oxg`
+
+Landing in two steps. The first is the escrow fixed point, which is a precondition for anything
+deeper than one link and is where the kit grows chains.
+
+| # | Scenario | Expected |
+|---|---|---|
+| D1 | One-deep chain, root + delegatee | Every link establishes |
+| D2 | **[D]** Two-deep chain | Every link establishes — the row the fixed point exists for (`@3gx32zqn`) |
+| D3 | Three-deep chain | Same, with no further help: a fixed point, not a second pass bolted on |
+| D4 | **[D]** Delegatee whose delegator sealed nothing | Still establishes nothing — iterating must not become a way of eventually accepting what fails closed |
+| D5 | **[D]** Root carrying `DND` | Only the root establishes; the identifier it purported to delegate does not (spec `:381`) |
+
+The remaining `D` rows — the verdict carrying the chain, per-chain rewind, duplicity found above the
+subject, and the refusal that names a missing delegator — land with the second step.
+
+## 4. Still to be written
 
 Groups for T2 (consume half, pure), T3 (gather over the OOBI route), T4 (produce delegatee) and T5
 (produce delegator) land as each group's `this.i` nodes are recorded. They are deliberately not

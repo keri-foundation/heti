@@ -462,45 +462,69 @@ def _ungenus(stream: bytes) -> bytes:
 
 @dataclass(frozen=True)
 class Delegated(Material):
-    """An identifier delegated by another, with the delegator's KEL alongside.
+    """An identifier delegated by another, with the whole delegation chain alongside.
 
-    Both halves are needed: keripy escrows a delegated inception until it finds the delegator's
-    approving seal, so a delegatee's KEL on its own establishes nothing at all. That failing closed
-    is what makes v1's explicit refusal a legibility fix rather than a soundness one (@axzxac).
+    Every link is needed: keripy escrows a delegated inception until it finds the approving seal, so
+    a delegatee's KEL on its own establishes nothing at all. The chain travels root-first, which is
+    what keripy's own OOBI replay serves for a delegated AID (``db.cloneDelegation``) and therefore
+    what a verifier actually receives (@8zy2zrh3).
+
+    ``depth`` is how many delegated links hang off the baseline. Depth 2 is not a bigger version of
+    depth 1 but a different case: it is the one that proves the escrow fixed point (@3gx32zqn),
+    because a leaf whose own delegator is promoted during a pass cannot be promoted by that same
+    pass.
     """
 
     delegator: Baseline
+    depth: int = 1
+    do_not_delegate: bool = False
+    """Whether the ROOT carries the ``DND`` trait, which a validator must refuse to delegate under."""
+
+    def delegate(self) -> Delegated:
+        """One more link on the chain, delegated by what is currently its deepest identifier."""
+        return replace(self, depth=self.depth + 1)
+
+    def refusing_to_delegate(self) -> Delegated:
+        """The same chain with a root that forbids delegation — which invalidates all of it."""
+        return replace(self, do_not_delegate=True)
 
     @property
     def aid(self) -> str:
-        return self._built[0]
+        """The deepest identifier: the one a verifier is being asked about."""
+        return self._built[0][-1]
 
     @property
     def delegator_aid(self) -> str:
-        return self._built[1]
+        """Its immediate delegator."""
+        return self._built[0][-2]
+
+    @property
+    def chain(self) -> tuple[str, ...]:
+        """Every identifier in the chain, root first, ending at :attr:`aid`."""
+        return self._built[0]
 
     @property
     def witnesses(self) -> tuple[str, ...]:
         return self.delegator.witnesses
 
     def stream(self) -> bytes:
-        """Both KELs, delegator first, so the approving seal is seen before what it approves."""
-        return self._built[2]
+        """The whole chain, root first, so each approving seal is seen before what it approves."""
+        return self._built[1]
 
     def unapproved(self) -> Material:
-        """The delegatee's KEL alone, with no delegator to approve it."""
+        """The deepest identifier's KEL alone, with no delegator to approve it."""
         return _Unapproved(parent=self)
 
     @property
-    def _built(self) -> tuple[str, str, bytes, bytes]:
+    def _built(self) -> tuple[tuple[str, ...], bytes, bytes]:
         key = ("delegated", self.delegator.steps, self.delegator.witness_count,
-               self.delegator.tally, self.delegator.salt)
+               self.delegator.tally, self.delegator.salt, self.depth, self.do_not_delegate)
         if key not in _CACHE:
             with _CACHE_LOCK:
                 _CACHE[key] = self._materialize()
         return _CACHE[key]
 
-    def _materialize(self) -> tuple[str, str, bytes, bytes]:
+    def _materialize(self) -> tuple[tuple[str, ...], bytes, bytes]:
         salter = Salter(raw=self.delegator.salt)
         witness_signers = salter.signers(
             count=self.delegator.witness_count, path="wit", transferable=False, temp=True,
@@ -509,20 +533,29 @@ class Delegated(Material):
 
         with habbing.openHby(name="heti-delegated", base="heti", salt=salter.qb64) as hby:
             top = hby.makeHab(
-                name="delegator", **({"wits": wits, "toad": self.delegator.tally} if wits else {}),
+                name="delegator", DnD=self.do_not_delegate,
+                **({"wits": wits, "toad": self.delegator.tally} if wits else {}),
             )
             kevery = Kevery(db=top.db, lax=False, local=False)
             self.delegator._receipt(top, kevery, witness_signers, 0)
 
-            sub = hby.makeHab(name="delegate", delpre=top.pre)
-            seal = SealEvent(i=sub.pre, s=sub.kever.serder.ked["s"], d=sub.kever.serder.said)
-            top.interact(data=[seal._asdict()])
-            self.delegator._receipt(top, kevery, witness_signers, 1)
+            chain = [top]
+            for link in range(self.depth):
+                parent = chain[-1]
+                child = hby.makeHab(name=f"delegate{link}", delpre=parent.pre)
+                seal = SealEvent(i=child.pre, s=child.kever.serder.ked["s"],
+                                 d=child.kever.serder.said)
+                parent.interact(data=[seal._asdict()])
+                if parent is top:
+                    # Only the baseline's own witnesses receipt; a delegated link designates none.
+                    self.delegator._receipt(top, kevery, witness_signers, top.kever.sn)
+                chain.append(child)
 
             genus = bytes(Counter.makeGVC(version=Version))
-            approving = b"".join(bytes(msg) for msg in hby.db.clonePreIter(pre=top.pre))
-            delegated = b"".join(bytes(msg) for msg in hby.db.clonePreIter(pre=sub.pre))
-            return sub.pre, top.pre, genus + approving + delegated, genus + delegated
+            replays = [b"".join(bytes(msg) for msg in hby.db.clonePreIter(pre=hab.pre))
+                       for hab in chain]
+            return (tuple(hab.pre for hab in chain), genus + b"".join(replays),
+                    genus + replays[-1])
 
 
 @dataclass(frozen=True)
@@ -540,4 +573,4 @@ class _Unapproved(Material):
         return ()
 
     def stream(self) -> bytes:
-        return self.parent._built[3]
+        return self.parent._built[2]
