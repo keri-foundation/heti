@@ -1822,19 +1822,27 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             Tradeoff: one more invariant to keep — a lock that must never span an await — and a session
             whose throughput is bounded by one replay at a time.
 
-    A shared watcher returns evidence, not verdicts, and is poolable with a threshold = decision:
+    heti's watcher port takes materials and a threshold, never an answer = decision:
       id: b6n4kq
       why: >
-        A shared or remote watcher returns MATERIALS (events, witness receipts, TEL proofs), never a
-        boolean verdict, and the verify path takes a configurable watcher SET with a threshold rather
-        than a single source. Chose evidence-not-verdicts because a verdict crossing into a caller that
-        cannot replay it makes the watcher a trusted oracle and rebuilds the closed loop open-loop
-        rejects (imbu@kp5l4o) — you then trust it only for completeness/liveness ("did you hide a
-        rotation or duplicity?"). Where exactly that line falls is @oiuds2's, and it is a boundary
-        rather than a verdict. Chose
+        heti's watcher port takes MATERIALS (events, witness receipts, TEL proofs), and the verify
+        path takes a configurable watcher SET with a threshold rather than a single source. Chose
+        materials-in because a verdict crossing into a caller that cannot replay it makes the watcher
+        a trusted oracle and rebuilds the closed loop open-loop rejects (imbu@kp5l4o) — you then
+        trust it only for completeness/liveness ("did you hide a rotation or duplicity?"). Where
+        exactly that line falls is @oiuds2's, and it is a boundary rather than a verdict.
+        NOTE WHAT THIS DOES NOT CLAIM, because an earlier wording of this node ("a shared watcher
+        returns evidence, not verdicts") was an absolute, was superseded by its own child @oiuds2 on
+        2026-08-05, and went on being read as live doctrine by a sibling repo for another week. It
+        constrains what HETI CONSUMES; it says nothing about what a watcher may offer. A shared
+        watcher MAY return verdicts, and what bounds the risk is the trust boundary a verdict
+        crosses rather than the verbosity of the answer (@oiuds2, bakobo/watcher@23idgj). heti's own
+        reason for replaying regardless is @lg5q7y's, and it is a choice about heti, not a limit on
+        watchers. Chose
         poolable-with-threshold because a watcher is, by KERI's definition, the VERIFIER'S own chosen
-        monitor, so consulting several is not a phone-home. Tradeoff: consumers re-run cheap local crypto
-        over the returned materials rather than accepting a ready-made answer.
+        monitor, so consulting several is not a phone-home. Tradeoff: heti re-runs cheap local crypto
+        over the returned materials rather than accepting a ready-made answer, and forgoes whatever a
+        verdict would have saved it on an edge it fully trusts.
       children:
 
         v1 ships an in-process watcher only, behind the interface = decision:
