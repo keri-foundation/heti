@@ -1,0 +1,103 @@
+# Test strategy for the ACDC tranche
+
+*Approval gate: `dev/methodology.md` §5 step 6 requires this be approved before implementation.
+Coverage target is unchanged — 100% branch of new heti code, CI-enforced; the keripy-side verifier
+(T2) is tested in keripy's own suite and idiom, but its rows are argued **here**, because the design
+surface is heti's responsibility even when the code's address is the fork. The tranche's shape and
+the research behind it are in [`acdc-plan.md`](acdc-plan.md); this is the catalogue. Derived from
+`this.i`: the `V` group's nodes are the T1 decisions the plan names (recorded before the code that
+implements them); later groups' nodes are recorded as each group is reached.*
+
+Group letters continue the earlier catalogues' and do not reuse any of `P M R A S O L X W E C D G
+K`. **[D]** marks a row whose failure would be a *design* defect rather than a coding one — the
+rows worth arguing about before they are written.
+
+## 1. What makes this tranche different from the last three
+
+The consume half's adversarial cases were byte strings; produce's were state and races;
+delegation's were relationships. The ACDC tranche's are **substitutions between artifacts that are
+each individually valid**: a real ACDC presented with a different registry's real chain, a real
+chain anchored in the wrong party's real KEL, a real update whose transaction SAID names a sibling
+credential. Every artifact verifies alone; the defect is in a binding *between* artifacts — which
+is why the panel's SEC-F1 finding survived every check rev 1 of the plan named. The rows below are
+organized around bindings first, artifacts second.
+
+Two mechanics carry over and one is new. Valid material is built with keripy's own builders —
+`regcept`/`blindate`/`acdcmap` for registry artifacts, real habs and `interact`/`rotate` for the
+anchoring KELs — and adversarial cases are reached by **named mutation operators**, never
+hand-rolled events (`@4zqk7d`). The spec text's BLID vectors (`spec-body.md:2166-2170`,
+`:2209-2213`) join the suite as conformance anchors, with the plan §4's honesty note standing: they
+share keripy's lineage, so they defend against drift, not against shared error. The new mechanic is
+that this tranche's tests live in **two repos**: the `V` rows land as keripy-style tests on the T2
+branch in bakobo/keripy (so the upstream PR carries its own evidence), and every later group lands
+in heti's suite under heti's coverage gate. A `V` row that heti's wrap depends on gets re-taken
+through `verify_acdc` when T4's group is catalogued — the same duplication discipline as
+delegation's C19: unit-level proof in one place, wire-level proof in the other.
+
+## 2. The registry verifier (`V`) — T2, tick `5s42`
+
+The verifier's obligations, per plan §6 T2 and the rules §7.3 pins. "Refused" always means a named
+refusal — the specific error, never a generic failure — and establishing nothing retryably is
+distinct from refusing permanently, per the house error grammar.
+
+Chain and fields:
+
+| # | Scenario | Expected |
+|---|---|---|
+| V1 | **[D]** `rip` → `upd`(issued), both anchored | Verifies; state *issued* at head `n` 1 |
+| V2 | **[D]** V1 plus a revoking `upd`, anchored | State *revoked* at head `n` 2 |
+| V3 | `rip` whose `n` is not `"0"` | Refused, malformed |
+| V4 | **[D]** A chain with an `n` gap (0, 2) | Refused, malformed — `n = prior + 1` exactly (§7.3); a gap is not an escrow candidate |
+| V5 | An update whose `p` is not the prior event's `d` | Refused, malformed |
+| V6 | An update whose `rd` is not the `rip`'s `d` | Refused, malformed |
+| V7 | Field-order and SAID mutations across all three event types | Each refused by `SerderACDC`'s validation — one row standing for the mutation battery |
+
+Anchors (the `2lpy` core):
+
+| # | Scenario | Expected |
+|---|---|---|
+| V8 | **[D]** An update never anchored in the issuer's KEL | Establishes nothing, **retryably** — the anchor may be in flight (the `maes` posture) |
+| V9 | **[D]** Every event anchored, but in a KEL whose controller is not `rip.i` | Refused — an endorsement is not a commitment (`:2015`), and the refusal names the mismatch |
+| V10 | **[D]** A seal carrying only the digest, no `s` | Accepted — matched by digest; `seal.s` is a lookup hint, never load-bearing |
+| V11 | **[D]** The anchoring KEL event carries several seals, ours among them | Accepted — multi-seal tolerance is required (`:2924`) |
+| V12 | **[D]** A registry whose "anchor" is an SMT root (digest matching no TEL event SAID, per `:2916`) | Refused **by name** (tick `4qij`) — not a generic "unanchored" |
+| V13 | A seal reference naming a KEL event that does not contain the seal | Establishes nothing, retryably — indistinguishable from an anchor not yet gathered |
+
+Bindings — the substitution family (panel SEC-F1, PRV-F4):
+
+| # | Scenario | Expected |
+|---|---|---|
+| V14 | **[D]** Revoked ACDC-A presented with sibling registry RB's genuine *issued* chain, same issuer | Refused: `td != acdc.d`. Every other check passes by construction; this row is the tranche's reason to exist |
+| V15 | **[D]** ACDC carrying `rd` that is not the presented `rip`'s `d` | Refused: the mutual binding fails |
+| V16 | **[D]** An `rd`-less ACDC, chain's `td` matches | Verifies, and the verdict **names the one-directional binding** (registry→ACDC only) so the caller's policy can care |
+| V17 | **[D]** Evidence containing two registries by one issuer, both committing `td` = the same ACDC, states disagreeing | Refused as a conflict — parallel-registry equivocation is duplicity one level up (§7.3) |
+
+Latest-state and duplicity:
+
+| # | Scenario | Expected |
+|---|---|---|
+| V18 | **[D]** Two verifying events at equal `n`, both anchored | Refused as registry duplicity, in **both** evidence orders (`@d6gxvs`'s discipline applied to TELs) |
+| V19 | **[D]** Evidence holding a later verifying event than the one the presenter relies on | The later state wins — evidence is evidence (§7.1) |
+
+Blinded registries, verify-side (production is deferred, `7vhf`; verification is not):
+
+| # | Scenario | Expected |
+|---|---|---|
+| V20 | **[D]** A `bup` chain with a disclosed blinded block that reproduces the BLID | State established from the disclosed `ts` |
+| V21 | A disclosed block that does not reproduce the anchored `b` | Refused — the disclosure proves nothing |
+| V22 | The spec text's BLID vectors (placeholder and issued) | Reproduced exactly — the conformance anchor, lineage caveat and all |
+| V23 | **[D]** The verify path's API surface | No parameter anywhere accepts a salt — the salt's absence from the signature is itself the row |
+| V24 | A registry mixing `upd` and `bup` (`:1962`) | Verifies; the mixed history is one chain, not two |
+
+V14 and V17 are the rows the review panel bought. V4, V10, V12 are heti's own rules where the spec
+is silent, each with its upstream question already filed (upstream-ledger `57ud`, `7skf`) so a future
+implementer can find the fork in the road.
+
+## 3. Still to be written
+
+Groups for T3 (the produce-side registry lifecycle), T4 (`verify_acdc` — which absorbs
+`anchored-tdd.md`'s long-dormant C3 row: `recency` missing is a `TypeError`, and adds the
+accepted-serialization-kinds battery), T5 (IPEX grant/admit/spurn with presenter-binding against
+current key state), and T6 (the end-to-end) land as each group's `this.i` nodes are recorded. They
+are deliberately not sketched here: writing a catalogue before the decision it tests is how a test
+suite ends up ratifying an implementation instead of constraining it.
