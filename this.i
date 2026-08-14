@@ -1224,6 +1224,94 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                     receipting round that accomplishes nothing the caller asked for. The alternative
                     spends the same time and gives the caller a KEL it cannot use.
 
+                Delegation is two verbs and an artifact the caller carries = decision:
+                  nid: 8vhr5458
+                  why: >
+                    A delegation is a pair of events in two KELs and neither party can finish it
+                    alone (kswg-keri-specification spec/spec-body.md:1609). That is not an
+                    inconvenience to engineer around; it is the security property — an attacker who
+                    compromises a delegatee's pre-rotated keys still cannot rotate it without also
+                    inducing the delegator to seal (spec-body.md:1687). So heti models the ceremony
+                    as what it is: the delegatee produces a REQUEST, somebody carries it, the
+                    delegator produces an APPROVAL, somebody carries that back.
+                    THE CALLER CARRIES IT, AND heti DOES NOT. keripy's own answer is the Anchorer —
+                    exn messages through mailboxes, a Poster, a WitnessInquisitor, a standing Doer
+                    that polls the delegator's KEL. Rejected all of it. It would commit heti to
+                    mailbox infrastructure, to keripy's forwarding layer and to a background loop,
+                    for a step whose transport is genuinely the deployment's business: two AIDs in
+                    one process share memory, two teams share a ticketing system, two organisations
+                    share email. An artifact of bytes serves every one of those and prejudges none.
+                    Rejected also a callback or a delegator URL, which is the same coupling wearing
+                    a smaller API.
+                    THE ARTIFACTS ARE BOTH JUST KEL BYTES, which is what makes this cheap. A request
+                    is the delegated establishment event with its controller signatures — keripy's
+                    own msgOwnEvent — and an approval is the delegator's KEL carrying the anchoring
+                    seal. Genus-pinned, like everything else heti emits (@4ixjgb). Neither is a new
+                    wire format heti has to defend, and a delegator can verify a request with the
+                    machinery it already has because a request is an event.
+                    MINTING A DELEGATED FACET RETURNS IT RATHER THAN RAISING, which departs from
+                    @0wrjurj0's "never a silent zero-receipt success" and does so deliberately. That
+                    rule governs work heti drives to completion ITSELF: witnessing is heti's to
+                    finish, so stopping short of toad is a failure and must read as one. Approval is
+                    not heti's to finish at all. An unapproved delegated facet is the only possible
+                    outcome of step one of a two-step ceremony, so raising would make the normal path
+                    an exception path. It is not silent either: the facet reports approved=False, and
+                    every verb that would produce something no verifier could accept refuses while it
+                    is false. Rejected raising e.state.pending.approval.r from mint, which reads as
+                    "something went wrong" for the case where nothing did.
+                    WHAT AN UNAPPROVED FACET REFUSES is everything that would emit a claim the
+                    ecosystem must reject: signing, rotating, anchoring, abandoning. keripy accepts
+                    a delegatee's own dip locally without approval — locallyOwned short-circuits
+                    validateDelegation — so the facet really does have a key state, and that is
+                    exactly the trap: it looks ready (@axzxac's landmine, .ignored/produce-handoff.md).
+                    A signature under an unapproved delegated AID verifies for nobody, because no
+                    validator will establish that AID's key state at all (spec-body.md:1779).
+                    Refusing is the difference between a library that fails closed and one that
+                    hands out unusable output.
+                    SO A DELEGATED ESTABLISHMENT EVENT HAS TWO GATES, not one: the delegator's seal
+                    and toad. @0jqunqv7's settle-then-stop rule extends to cover both, unchanged in
+                    shape — a mutator finishes what is pending and returns rather than stacking a
+                    second act on an unfinished first. Tradeoff: a delegated facet has more states
+                    than a root one, and a caller has to hold a request and an approval that a
+                    non-delegated caller never sees.
+
+                A delegator checks a request before it seals, and says no in one case = decision:
+                  nid: 9uedl5cg
+                  why: >
+                    The spec puts obligations on the delegator that are not the validator's
+                    (spec-body.md:1777), and they are the reason cooperative delegation is worth
+                    anything: "the event's delegator MUST first verify the event's Delegatee
+                    signatures and witness signatures (if witnessed) before it can accept that event
+                    into its copy". A delegator that seals whatever it is handed converts its own
+                    KEL into an oracle for somebody else's claims.
+                    SO approve() VERIFIES BEFORE IT ANCHORS: the request parses as a delegated
+                    establishment event, it names THIS facet as its delegator, its controller
+                    signatures verify, and it has reached its own declared toad. All four are
+                    checks heti can make from the bytes plus the delegatee's KEL, using the replay
+                    it already owns. None of them is policy — they are the spec's MUSTs, which is
+                    why they sit here and not behind the seam @3pszqp refuses to build.
+                    THE ONE REFUSAL THAT IS A JUDGMENT is the spec's SHOULD NOT: do not
+                    auto-approve a delegated rotation whose change to the witness pool is not below
+                    the pool's prior threshold. The attack it names is precise — an attacker holding
+                    the delegatee's pre-rotated keys issues a rotation that swaps in witnesses it
+                    controls, which is how it escapes the local-only protection a witness pool
+                    provides. heti cannot tell that from a lawful migration, and it will not ask a
+                    caller to tell it either, because a predicate seam here is the one @3pszqp
+                    forbids. So heti refuses, with an error that names the remedy: migrate in steps
+                    smaller than the prior toad. Rejected approving with a warning, which puts the
+                    judgment in a log nobody reads; rejected an override flag, which is a policy
+                    seam with a shorter name; rejected ignoring the SHOULD NOT, which would make
+                    heti's delegator the weakest link in the arrangement delegation exists to
+                    strengthen.
+                    A DELEGATOR CAN ALSO FORBID DELEGATION OUTRIGHT, at mint, with the DND config
+                    trait — inception-only, so stated then or never, exactly like establishment_only
+                    (@0wrjurj0's shape). A validator MUST drop delegated events whose delegator
+                    carries it, and keripy enforces that, so what heti adds is the ability to ASK
+                    for it rather than any enforcement of its own.
+                    Tradeoff: a delegator that genuinely wants to approve a wholesale witness change
+                    for a delegatee it trusts out of band has no way to say so, and must ask the
+                    delegatee to rotate in smaller steps.
+
         Keystore-free anchored-verify is a preserved, boundary-enforced posture = decision:
           id: r5w4np
           why: >
