@@ -1801,6 +1801,53 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             the port is for — the endpoint is one transport behind it, and a deployment whose
             witnesses speak something else supplies a different Watcher. heti also gains an HTTP
             client dependency it did not have.
+          children:
+
+            A watcher asks the OOBI route, and falls back to the query route = decision:
+              nid: 9ffgeyjj
+              why: >
+                @pskhoz picked /query?typ=kel because it is unauthenticated and serves clonePreIter
+                bytes. Both still true, and one thing it did not weigh: the SAME witness server also
+                mounts /oobi/<cid>/<role>/<eid>, equally unauthenticated, and the two disagree about
+                delegation. QueryEnd serves clonePreIter, which for a delegated AID omits the
+                delegator chain and therefore establishes nothing at all. OOBIEnd serves hab.replay,
+                which begins with a recursive db.cloneDelegation and hands over the whole chain
+                root-first. So the consume half could verify a delegated AID from evidence a caller
+                supplied (@8zy2zrh3) while being structurally unable to FETCH one — a capability
+                gap that was a wrong endpoint rather than a missing feature.
+                THE FALLBACK IS NOT BELT AND BRACES. Measured 2026-08-14: OOBIEnd additionally
+                refuses — 404, no body — when the AID's latest event is not yet fully witnessed,
+                where /query serves it happily. A controller mid-publication is an ordinary,
+                transient, entirely lawful state, and making it ungatherable would trade a
+                delegation capability for a liveness regression on every identifier. So a watcher
+                asks the OOBI route and, on 404, asks the query route. One source, one segment, two
+                attempts to get it — never two segments, which would break the source-to-bytes
+                binding @4ixjgb and @pskhoz both turn on.
+                WHAT THE FALLBACK CANNOT DO IS HIDDEN FROM NOBODY. Query-route bytes carry no chain,
+                so for a delegated AID they establish nothing — and that failure is already legible,
+                because @8zy2zrh3 made it name the missing delegator. Rejected suppressing the
+                fallback for delegated AIDs, which cannot be decided before fetching: whether an AID
+                is delegated is a fact in the KEL heti is trying to obtain. This is also what makes
+                tick 5t5x worth contributing upstream rather than merely noting — once QueryEnd
+                serves hab.replay, the fallback stops being lossy and this node's second half
+                becomes redundant.
+                AND THE REPLAY STOPS FAULTING ON WHAT A SERVER ACTUALLY SERVES. An OOBI response
+                carries signed loc-scheme and end-role replies alongside the key events, and heti's
+                Kevery was built with no Revery, so every one of them raised a ValidationError into
+                the fault sink. Measured harmless today only by accident: the faults carry the
+                WITNESS's prefix, so _rejected — which maps ValidationError to
+                e.proof.event.sig.f — does not match on the subject. It would match the moment a
+                server that is not one of the subject's witnesses answered, because then the
+                end-role replies carry the SUBJECT's prefix, and a healthy stream would be reported
+                as a controller signature that does not verify. So the replay registers reply routes
+                and consumes them. Key state is still derived from key events and from nothing else:
+                heti reads kevers and has never read the key-state-notice store, so a notice remains
+                what @lg5q7y says it is — a doorbell, not an answer. Rejected filtering replies out
+                of the stream before parsing, which would mean heti reframing CESR it did not write
+                and would put a second parse where @nh3txp refused to have one.
+                Tradeoff: the ordinary fetch is one request in the good case and two when a witness
+                has nothing fully witnessed to serve, and heti now depends on a second keripy route
+                convention rather than one.
 
         Deference is bounded by the boundary a verdict crosses, not by verdict-vs-evidence = decision:
           id: oiuds2
