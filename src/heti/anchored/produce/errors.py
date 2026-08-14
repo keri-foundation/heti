@@ -232,6 +232,58 @@ OOBI_UNANSWERED = ErrorCode(
          "nothing either way.",
 )
 
+NOT_DELEGATED = ErrorCode(
+    "e.state.conflict.not-delegated.f",
+    "That identifier has no delegator, so there is nothing for anybody to approve.",
+    detail="{aid} was incepted without a delegator, and a delegation is committed at inception — "
+           "so it cannot acquire one later.",
+    args=("aid",),
+    hint="A delegated AID is the digest of an inception naming its delegator, so the relationship "
+         "cannot be added afterwards. Mint again with delegator= if that is what was wanted.",
+)
+
+PENDING_APPROVAL = ErrorCode(
+    "e.state.pending.approval.r",
+    "This identifier's delegator hasn't approved its latest establishment event yet.",
+    detail="{aid} is delegated by {delegator}, which has not yet sealed its latest establishment "
+           "event, so nothing signed under it can be verified by anybody.",
+    args=("aid", "delegator"),
+    hint="Retryable, and the remedy is somebody else's act rather than another attempt at this "
+         "one: send approval_request() to the delegator and hand what it returns to accept(). "
+         "keripy accepts a delegatee's own event locally, so the facet looks ready before it is.",
+)
+
+WRONG_DELEGATOR = ErrorCode(
+    "e.state.conflict.delegator.f",
+    "That request asks a different identifier to approve it, so this one will not.",
+    detail="The request names {named} as its delegator, and this facet is {aid}. Sealing it would "
+           "put a claim into this identifier's own key history permanently.",
+    args=("aid", "named"),
+    hint="A delegated inception commits its delegator's AID, so this cannot be repointed — the "
+         "delegatee has to incept again against the right delegator.",
+)
+
+MALFORMED_REQUEST = ErrorCode(
+    "e.input.format.request.f",
+    "That isn't a delegated establishment event, so there is nothing here to approve.",
+    detail="I could not read a delegated inception or rotation out of the request ({cause}).",
+    args=("cause",),
+    hint="A request is what OwnFacet.approval_request() produces: the delegated event with its "
+         "controller signatures, genus-pinned.",
+)
+
+UNSAFE_WITNESS_CHANGE = ErrorCode(
+    "e.state.conflict.witness-change.f",
+    "That rotation changes the delegatee's witness pool too much for me to approve unseen.",
+    detail="The rotation changes {changed} of {aid}'s witnesses, which is not fewer than the {toad} "
+           "its previous key state required — so approving it would let whoever signed it replace "
+           "the pool that was protecting it.",
+    args=("aid", "changed", "toad"),
+    hint="This is the attack cooperative delegation exists to stop: an attacker holding the "
+         "delegatee's pre-rotated keys swaps in witnesses it controls. heti cannot tell that from "
+         "a lawful migration, so migrate in steps smaller than the prior threshold instead.",
+)
+
 PENDING_CORROBORATION = ErrorCode(
     "e.state.pending.corroboration.r",
     "Too few of this identifier's own witnesses answered for me to trust what I learned.",

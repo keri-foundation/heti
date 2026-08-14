@@ -108,7 +108,42 @@ identifier standing up in the produce harness, which is T4's work — heti canno
 and G2 prove the chain path at the unit level and against the stand-in; C19 proves the route against
 keripy. The gap between them closes when T4 lands.
 
-## 5. Still to be written
+## 5. The delegation ceremony (`K`) — T4 and T5, tick `5kyr`
+
+Two lockboxes, both real, against real keripy witnesses (`@8vhr5458`, `@9uedl5cg`). The ceremony is
+four verbs and two artifacts: `mint(delegator=…)` → `approval_request()` → `approve(request=…)` →
+`accept(approval=…)`, with both artifacts ordinary genus-pinned KEL bytes.
+
+| # | Scenario | Expected |
+|---|---|---|
+| K1 | A freshly minted delegatee | It has a key state and `approved` is False — keripy accepts its own `dip` locally, which is the landmine |
+| K2 | **[D]** What `mint(delegator=…)` does on the unapproved path | Returns the facet; approval is not heti's to finish, so its absence is not a failure |
+| K3 | **[D]** `sign`, `rotate`, `anchor`, `abandon` while unapproved | All refuse — each would emit something no validator could accept (spec `:1779`) |
+| K4 | A root facet | `approved` is True without anyone saying so; one shape, not two |
+| K5 | **[D]** The whole ceremony | Completes, and the delegatee signs |
+| K6 | **[D]** The approved delegatee through the consume half | Gathered over the OOBI route from real witnesses and verified, with the chain in the verdict |
+| K7 | **[D]** A delegated rotation | `approved` goes False again — every delegated establishment event is sealed, not just the first |
+| K8 | The artifacts | Both `bytes`, both genus-pinned, carried by the caller |
+| K9 | **[D]** A request naming a different delegator | Refused — sealing it would put an unbacked claim in this KEL permanently |
+| K10 | Bytes that are not a key history | Refused as malformed |
+| K11 | **[D]** A request short of the delegatee's own toad | `e.state.pending.witness.r` — the spec's MUST (`:1777`) |
+| K12 | **[D]** A rotation swapping the witness pool wholesale | Refused, naming the remedy — the spec's SHOULD NOT, and the attack delegation exists to stop |
+| K13 | **[D]** `do_not_delegate=True` at mint | `DND` in the traits; inception-only, so stated then or never |
+
+K6 closes the wire proof §4 owed: a delegated identifier standing up in front of real witnesses,
+fetched over the OOBI route, verified by the keystore-free consume half.
+
+**How the delegator's MUSTs are enforced is worth recording.** heti does not re-verify signatures or
+count receipts itself. A delegator cannot accept a delegatee's event into its own copy of that KEL —
+keripy holds it back precisely because the delegation is not sealed yet — but on the way there
+keripy verifies the controller signatures and requires the delegatee's own toad, and only an event
+that survives both reaches the **delegable escrow**. So heti reads that escrow, and the spec's
+obligations are enforced by the implementation that already knows how (`@4zqk7d`). The request is
+absorbed as **local**, which is the spec's own distinction: a delegator MUST NOT approve a
+remote-sourced delegable event, and a caller carrying the artifact by hand is the protected channel
+that rule is about.
+
+## 6. Still to be written
 
 Groups for T4 (produce delegatee) and T5 (produce delegator) land as each group's `this.i` nodes
 are recorded. They are deliberately not

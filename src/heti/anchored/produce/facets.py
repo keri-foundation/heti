@@ -104,6 +104,63 @@ class Facet:
 class OwnFacet(Facet):
     """A facet whose keys this party holds: it can sign, rotate and anchor."""
 
+    @property
+    def approved(self) -> bool:
+        """Whether this facet's latest establishment event has a delegator's seal behind it.
+
+        Always true for a root identifier — nothing above it, so nothing to wait for, and a caller
+        never has to test for two shapes (@8vhr5458).
+
+        For a delegated one it is the question that matters, because keripy accepts a delegatee's
+        own event locally without approval: ``locallyOwned`` short-circuits ``validateDelegation``,
+        so the facet has a key state and looks ready before any validator would accept it.
+        """
+        self._lockbox._open_or_raise()
+        kever = self._kever()
+        return kever.delpre is None or self._lockbox._sealed(self._aid)
+
+    def approval_request(self) -> bytes:
+        """This facet's latest delegated establishment event, for its delegator to seal.
+
+        Ordinary KEL bytes — keripy's own ``msgOwnEvent``, genus-pinned like everything else heti
+        emits (@4ixjgb) — so a caller carries it by whatever means the deployment already has, and
+        a delegator verifies it with the machinery it already owns (@8vhr5458).
+        """
+        self._lockbox._open_or_raise()
+        if self._kever().delpre is None:
+            raise errors.NOT_DELEGATED(aid=self._aid)
+        # The whole key history, not the one event. A delegator has to check the delegatee's WITNESS
+        # signatures as well as its controller's (spec-body.md:1777), and for a rotation it has to
+        # see the witness pool that is being changed — neither of which travels with a bare event.
+        return self.kel()
+
+    async def accept(self, *, approval: bytes, timeout: float | None = None) -> KeyState:
+        """Take up the delegator's approval, then finish this facet's own witnessing.
+
+        The seal is *found* rather than trusted: the approval is replayed into this lockbox and
+        heti looks for an event seal naming this facet's own latest event. What it then records is
+        keripy's authorizer event seal, which is what makes a later replay of this KEL carry the
+        ``-S`` couple that tells a third party where the approval lives.
+        """
+        self._lockbox._open_or_raise()
+        state = await self._lockbox._take_approval(self._aid, approval, timeout=timeout)
+        await self._demand_witnessed(timeout)
+        return state
+
+    async def approve(self, *, request: bytes, timeout: float | None = None) -> bytes:
+        """Check a delegatee's request and seal it into this facet's own key history.
+
+        The spec puts obligations on a delegator that are not a validator's (spec-body.md:1777),
+        and they are why cooperative delegation is worth anything: a delegator that seals whatever
+        it is handed turns its own KEL into an oracle for somebody else's claims. So the request
+        must be a delegated establishment event, name *this* facet, carry verifying controller
+        signatures, and have reached the delegatee's own toad (@9uedl5cg).
+
+        Returns this facet's key history, for the delegatee to ``accept``.
+        """
+        self._lockbox._open_or_raise()
+        return await self._lockbox._approve(self._aid, request, timeout=timeout)
+
     def sign(self, *, data: bytes) -> bytes:
         """Sign ``data`` with this facet's current key, returning CESR-qualified qb64.
 
@@ -117,6 +174,7 @@ class OwnFacet(Facet):
         """
         if not isinstance(data, bytes):
             raise TypeError(f"data must be bytes, not {type(data).__name__}")
+        self._demand_approved()
         hab = self._lockbox._hab(self._aid)
         return hab.sign(ser=data, indexed=True)[0].qb64b
 
@@ -153,6 +211,7 @@ class OwnFacet(Facet):
         """
         current = self.key_state
         _demand_live(current)
+        self._demand_approved()
         _, threshold = designation.redesignate(
             current=current.witnesses, current_toad=current.witness_threshold,
             cuts=cuts, adds=adds, toad=toad,
@@ -180,6 +239,7 @@ class OwnFacet(Facet):
         """
         state = self.key_state
         _demand_live(state)
+        self._demand_approved()
         if "EO" in state.traits:
             raise errors.TRAIT_FORBIDS(aid=self._aid, trait="EO")
         anchored = _sealed(seals)
@@ -205,6 +265,7 @@ class OwnFacet(Facet):
         write itself.
         """
         _demand_live(self.key_state)
+        self._demand_approved()
         if await self._settle_prior(timeout):
             return self.key_state
 
@@ -212,6 +273,19 @@ class OwnFacet(Facet):
             self._lockbox._hab(self._aid).rotate(ncount=0, nsith="0")
         await self._demand_witnessed(timeout)
         return self.key_state
+
+    def _demand_approved(self) -> None:
+        """Refuse anything that would emit a claim no validator could accept.
+
+        A signature under an unapproved delegated AID verifies for nobody, because no validator
+        will establish that AID's key state at all (spec-body.md:1779) — and a further event built
+        on an unapproved one compounds it. Refusing is the difference between failing closed and
+        handing a caller unusable output (@8vhr5458).
+        """
+        if not self.approved:
+            raise errors.PENDING_APPROVAL(
+                aid=self._aid, delegator=self._kever().delpre,
+            )
 
     async def _settle_prior(self, timeout) -> bool:
         """Finish this facet's own unreceipted latest event, and say whether there was one.

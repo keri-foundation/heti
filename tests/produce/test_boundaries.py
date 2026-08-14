@@ -43,6 +43,7 @@ import pytest
 
 from heti.anchored import consume, produce
 from heti.anchored.produce import lockbox as lockbox_module
+from heti.errors import BakoboError
 
 _SRC = pathlib.Path(__file__).resolve().parents[2] / "src" / "heti"
 _PRODUCE_DIR = _SRC / "anchored" / "produce"
@@ -61,7 +62,8 @@ def _imported(py, anchor):
     """Every module name a file imports, resolved to absolute form.
 
     Deliberately wider than the walker in `tests/anchored/test_import_boundary.py`: a
-    ``from heti.anchored import produce`` names the *package* in the AST, so a walker that yields
+    ``from heti.anchored import produce
+from heti.errors import BakoboError`` names the *package* in the AST, so a walker that yields
     only ``node.module`` reports ``heti.anchored`` and the breach goes unseen. Each imported alias
     is therefore also offered as a candidate submodule.
     """
@@ -271,8 +273,11 @@ async def _crossing_values(box, facets):
 
     A ``TypeError`` is a refusal rather than a fault. ``Lockbox.facet`` has a default for both of
     its parameters and still insists on exactly one of them, so it demands an identifier at runtime
-    where its signature could not say so; that refusal is the guard the sweep is looking for. Any
-    other failure is a published call that will not answer, and is reported.
+    where its signature could not say so; that refusal is the guard the sweep is looking for. A
+    ``BakoboError`` is the same thing said in heti's own vocabulary — ``approval_request`` on a
+    facet with no delegator, for instance — and is if anything stronger evidence of a guard, since
+    it carries a code a caller can act on. Any *other* failure is a published call that will not
+    answer, and is reported.
 
     ``abandon`` is the one call held back, and it is held back for what it *is* rather than for
     what it returns: rotating to an empty next-key commitment destroys a facet's future
@@ -295,7 +300,7 @@ async def _crossing_values(box, facets):
                     value = value()
                     if inspect.isawaitable(value):
                         value = await value
-            except TypeError:
+            except (TypeError, BakoboError):
                 continue
             except Exception as failure:  # noqa: BLE001 — the failure itself is the finding
                 failed.append(f"{label}: {type(failure).__name__}: {failure}")

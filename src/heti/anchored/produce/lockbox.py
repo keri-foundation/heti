@@ -24,9 +24,11 @@ import urllib.parse
 
 import httpx
 from keri import kering
+from keri.kering import Version
 from keri.app import configing, habbing, keeping, organizing
-from keri.core import eventing, parsing, routing
-from keri.db import basing
+from keri.core import coring, eventing, parsing, routing, serdering
+from keri.core.counting import Counter
+from keri.db import basing, dbing
 
 from heti.anchored.consume.resolve import establishes, genusify, read_key_state
 
@@ -405,7 +407,8 @@ class Lockbox:
     # --- making one ---
 
     async def mint(self, *, witnesses, toad: int | None = None, alias: str | None = None,
-                   establishment_only: bool = False, timeout: float | None = None):
+                   establishment_only: bool = False, do_not_delegate: bool = False,
+                   delegator: str | None = None, timeout: float | None = None):
         """Create a facet: a new transferable AID, witnessed as the caller says and no other way.
 
         ``witnesses`` has no default, because incepting without any is supported and is not a good
@@ -442,12 +445,21 @@ class Lockbox:
                 wits=list(designated),
                 toad=threshold,
                 estOnly=bool(establishment_only),
+                DnD=bool(do_not_delegate),
+                delpre=delegator,
             )
         if alias is not None:
             self._contacts.set(pre=hab.pre, field=ALIAS_FIELD, val=alias)
 
         facet = OwnFacet(lockbox=self, aid=hab.pre)
-        if await self._witness(hab.pre, timeout=timeout) < threshold:
+        reached = await self._witness(hab.pre, timeout=timeout)
+        if delegator is not None:
+            # Approval is not heti's to finish, so its absence is the normal outcome of step one
+            # rather than a failure — and an unwitnessed delegated event is expected too, since a
+            # delegator has not yet seen it (@8vhr5458). The facet says approved=False and refuses
+            # everything a verifier would reject.
+            return facet
+        if reached < threshold:
             raise errors.PENDING_WITNESS(aid=hab.pre)
         return facet
 
@@ -464,6 +476,68 @@ class Lockbox:
             toad=self._hab(aid).kever.toader.num,
             timeout=self._timeout if timeout is None else timeout,
         )
+
+    # --- delegation, which neither party can finish alone (@8vhr5458, @9uedl5cg) ---
+
+    def _sealed(self, aid: str) -> bool:
+        """Whether a delegator's approving seal for this facet's latest event is on record.
+
+        Read off keripy's authorizer-event-seal store, which is where ``accept`` puts it and where
+        ``clonePreIter`` later reads it from to attach the ``-S`` couple. So the question heti
+        answers is the same one a third party's replay will ask.
+        """
+        hab = self._hab(aid)
+        return self._hby.db.aess.get(keys=(aid.encode(), hab.kever.serder.saidb)) is not None
+
+    async def _take_approval(self, aid: str, approval: bytes, *, timeout):
+        """Absorb a delegator's KEL, find the seal for this facet's latest event, and record it."""
+        hab = self._hab(aid)
+        delegator = hab.kever.delpre
+        if delegator is None:
+            raise errors.NOT_DELEGATED(aid=aid)
+
+        with self._locks.environment:
+            _absorb_replies(self._hby.db, approval)
+            if delegator not in self._hby.kevers:
+                raise errors.MISSING_KEL(aid=delegator)
+            seal = dict(i=aid, s=hab.kever.serder.ked["s"], d=hab.kever.serder.said)
+            sealing = self._hby.db.fetchLastSealingEventByEventSeal(delegator, seal=seal)
+            if sealing is None:
+                raise errors.PENDING_APPROVAL(aid=aid, delegator=delegator)
+            # keripy's own move, from Anchorer.processUnanchoredEscrow: record the authorizer event
+            # seal so a later replay of this KEL says where the approval lives.
+            self._hby.db.aess.pin(
+                keys=(aid.encode(), hab.kever.serder.saidb),
+                val=(coring.Number(num=sealing.sn, code=coring.NumDex.Huge),
+                     coring.Diger(qb64b=sealing.saidb)),
+            )
+        return read_key_state(hab.kever.state())
+
+    async def _approve(self, aid: str, request: bytes, *, timeout) -> bytes:
+        """Check a delegatee's request against the spec's delegator obligations, then seal it."""
+        subject = _demand_request(request)
+
+        with self._locks.environment:
+            # LOCAL, deliberately. The spec forbids a delegator approving a remote-sourced delegable
+            # event (spec-body.md:1777), and heti's caller carrying the artifact by hand IS the
+            # protected channel that rule is about — a request that arrived any other way is the
+            # caller's to have refused before handing it over.
+            _absorb_replies(self._hby.db, request, local=True)
+            serder = _demand_delegable(self._hby.db, subject)
+            # Read AFTER absorbing, and it is still the state *before* the event under decision:
+            # keripy holds a delegable event in escrow rather than accepting it, which is the whole
+            # reason this method exists. So this is the witness pool the rotation is changing.
+            prior = self._hby.db.states.get(keys=subject)
+
+        named = serder.ked.get("di") if serder.ked["t"] == "dip" else (prior.di if prior else None)
+        if named != aid:
+            raise errors.WRONG_DELEGATOR(aid=aid, named=named or "nobody")
+        _demand_safe_witness_change(serder, prior)
+
+        await OwnFacet(lockbox=self, aid=aid).anchor(
+            seals=[dict(i=serder.pre, s=serder.ked["s"], d=serder.said)], timeout=timeout,
+        )
+        return self.facet(aid=aid).kel()
 
     def _set_alias(self, aid: str, alias: str | None) -> None:
         self._contacts.set(pre=aid, field=ALIAS_FIELD, val=alias)
@@ -618,6 +692,75 @@ def _environment(home: str, passcode: str):
     return hby
 
 
+def _demand_request(request) -> str:
+    """The identifier a request is about, or a refusal saying the bytes are not a key history."""
+    if not isinstance(request, (bytes, bytearray)):
+        raise TypeError(f"a request must be bytes, not {type(request).__name__}")
+    try:
+        body = bytes(request)[len(bytes(Counter.makeGVC(version=Version))):]
+        return serdering.SerderKERI(raw=body).pre
+    except Exception as failure:
+        raise errors.MALFORMED_REQUEST(cause=type(failure).__name__) from failure
+
+
+def _demand_delegable(db, subject: str):
+    """The spec's MUSTs, checked by letting keripy check them (:1777, @4zqk7d).
+
+    A delegator cannot simply accept a delegatee's event into its own copy of that KEL — keripy
+    holds it back precisely because the delegator has not sealed it yet, which is the whole point.
+    What keripy *does* do on the way there is verify the controller signatures and require the
+    delegatee's own toad, and only an event that survives both reaches the delegable escrow. So the
+    escrow is the record of "this is ready for a decision", and reading it is how heti gets the
+    spec's obligations enforced by the implementation that already knows how.
+
+    An event that got no further than the partially-signed or partially-witnessed escrows is not
+    there, and each says which shortfall it was.
+    """
+    # keripy's own iteration order, from processEscrowDelegables: the key is (pre, sn) and the
+    # value is the event's SAID.
+    waiting = sorted(
+        (int(sn, 16), said) for (pre, sn), said in db.delegables.getTopItemIter()
+        if pre == subject
+    )
+    if waiting:
+        return db.evts.get(keys=(subject.encode(), waiting[-1][1]))
+    if _escrowed_for(db.pwes, subject):
+        # Signatures satisfied the delegatee's own threshold — keripy kept the event — so what it
+        # is short of is receipts, which the spec makes the delegator's business (:1777).
+        raise errors.PENDING_WITNESS(aid=subject)
+    # Everything else lands here together, and deliberately so: a key history with no delegated
+    # event in it, and one whose signatures did not verify, are both "there is nothing here for a
+    # delegator to decide about". Reporting the second as a signature verdict would be a guess,
+    # since keripy drops what it cannot verify rather than telling heti why.
+    raise errors.MALFORMED_REQUEST(
+        cause=f"nothing in {subject}'s key history is waiting for this delegator's approval",
+    )
+
+
+def _escrowed_for(sub, aid: str) -> bool:
+    return any(item[0][0] == aid for item in sub.getAllItemIter())
+
+
+def _demand_safe_witness_change(serder, prior) -> None:
+    """The spec's SHOULD NOT, as a refusal (:1777, @9uedl5cg).
+
+    An attacker holding the delegatee's pre-rotated keys issues a rotation that swaps in witnesses
+    it controls, which is how it escapes the local-only protection a witness pool provides. heti
+    cannot tell that from a lawful migration and will not ask a caller to, so it refuses and names
+    the remedy: migrate in steps smaller than the prior threshold.
+    """
+    if serder.ked["t"] != "drt" or prior is None:
+        return  # an inception designates a pool rather than changing one
+    before = tuple(prior.b)
+    after = [witness for witness in before if witness not in serder.ked.get("br", ())]
+    after += [witness for witness in serder.ked.get("ba", ()) if witness not in after]
+    changed = len(set(before) ^ set(after))
+    if before and changed >= int(prior.bt, 16):
+        raise errors.UNSAFE_WITNESS_CHANGE(
+            aid=serder.pre, changed=changed, toad=int(prior.bt, 16),
+        )
+
+
 def _aid_in(oobi: str) -> str:
     """The AID an OOBI names, read out of its path.
 
@@ -666,7 +809,7 @@ async def _fetch(oobi: str, timeout: float) -> bytes:
     return answer.content
 
 
-def _absorb_replies(db, stream: bytes) -> None:
+def _absorb_replies(db, stream: bytes, *, local: bool = False) -> None:
     """Parse a witness's own introduction into this lockbox's database.
 
     Not lax about who signed what: the end-role and loc-scheme replies in an OOBI are signed by the
@@ -675,9 +818,10 @@ def _absorb_replies(db, stream: bytes) -> None:
     """
     router = routing.Router()
     revery = routing.Revery(db=db, rtr=router, lax=False, local=False)
-    kevery = eventing.Kevery(db=db, lax=False, local=False, rvy=revery)
+    kevery = eventing.Kevery(db=db, lax=False, local=local, rvy=revery)
     kevery.registerReplyRoutes(router=router)
-    parsing.Parser(framed=True, kvy=kevery, rvy=revery).parse(ims=bytearray(stream))
+    parsing.Parser(framed=True, kvy=kevery, rvy=revery).parse(ims=bytearray(stream), local=local)
+    kevery.processEscrows()
 
 
 def _endpoints(db, aid: str) -> tuple[str, ...]:
