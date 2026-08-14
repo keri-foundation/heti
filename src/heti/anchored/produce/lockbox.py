@@ -288,7 +288,7 @@ class Lockbox:
             raise errors.MISSING_KEL(aid=aid)
         forked = [sn for (pre,), sn, _ in self._hby.db.ldes.getAllItemIter() if pre == aid]
         if forked:
-            raise errors.DUPLICITY(sn=min(forked))
+            raise errors.DUPLICITY(aid=aid, sn=min(forked))
         return read_key_state(self._hby.kevers[aid].state())
 
     async def _corroborate(self, *, aid, state, host, credited, timeout):

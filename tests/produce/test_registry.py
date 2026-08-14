@@ -222,7 +222,7 @@ def test_the_permanent_codes_are_ones_no_retry_could_clear():
     assert errors.ABANDONED(aid="E", sn=1).retryable is False, "abandonment has no undo"
     assert errors.BAD_PASSCODE().retryable is False, "the same passcode will not work later"
     assert errors.LOCKBOX_EXISTS(path="p").retryable is False, "the box will still be there"
-    assert errors.DUPLICITY(sn=1).retryable is False, "more evidence cannot unfork a log"
+    assert errors.DUPLICITY(aid="E", sn=1).retryable is False, "more evidence cannot unfork a log"
     assert errors.NO_ENDPOINT(aid="B").retryable is False, (
         "resolving the OOBI is a different act, not another attempt at this one"
     )

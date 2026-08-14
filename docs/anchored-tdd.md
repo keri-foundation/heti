@@ -131,7 +131,7 @@ permanent refusal.
 | E16 | A segment's endorsement signature does not verify | `e.proof.endorsement.sig.f` — owed, and blocked on pinning the attachment form (tick `6mov`) |
 | E17 | **Forged quorum**: three relayed segments, one branch, endorsements all from one AID (or absent) | one source, not three — a `threshold=3` call refuses |
 | E18 | A segment carries no genus code, or one this build does not speak | `e.feature.unsupported.genus.f` — never a silent mis-frame |
-| E19 | The AID is delegated (`di` present) | `e.feature.unsupported.aid.deleg.f` |
+| E19 | The AID is delegated (`di` present) | ~~refused~~ — superseded by `@8zy2zrh3`; the chain verifies, and group `D` in `delegation-tdd.md` owns these rows |
 | E20 | The AID was abandoned — a rotation to an empty next-key list | a verdict, with `key_state.abandoned` true and no error raised |
 
 E11 is the case the ephemeral bundle cannot express at all, and it earns its place at the head of the

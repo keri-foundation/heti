@@ -52,16 +52,6 @@ UNSUPPORTED_GENUS = ErrorCode(
 
 # --- what I can't do ---
 
-UNSUPPORTED_DELEG_AID = ErrorCode(
-    "e.feature.unsupported.aid.deleg.f",
-    "This identifier is delegated, and I can't establish a delegated key state yet.",
-    detail="The identifier {aid} is delegated, and establishing its key state needs the "
-           "delegator's key history too, which I can't gather yet.",
-    args=("aid",),
-    hint="Delegated support is planned; today this is an explicit refusal rather than a "
-         "half-verified answer.",
-)
-
 UNSUPPORTED_NONTRANS_AID = ErrorCode(
     "e.feature.unsupported.aid.nontrans.f",
     "This identifier can't rotate, so it has no key history for me to replay.",
@@ -132,11 +122,14 @@ ENDORSEMENT_SIG_MISMATCH = ErrorCode(
 DUPLICITY = ErrorCode(
     "e.state.conflict.duplicity.f",
     "This identifier's key history forks: two valid, conflicting events share one place in it.",
-    detail="Two valid but conflicting events share sequence number {sn}, and the superseding "
-           "rules don't reconcile them, so this identifier is duplicitous.",
-    args=("sn",),
+    detail="Two valid but conflicting events share sequence number {sn} in the key history of "
+           "{aid}, and the superseding rules don't reconcile them, so that identifier is "
+           "duplicitous.",
+    args=("aid", "sn"),
     hint="Duplicity is a finding about the controller, not a problem with your request; more "
-         "evidence cannot unfork a log.",
+         "evidence cannot unfork a log. The identifier named may not be the one you asked "
+         "about: a fork in a delegator's key history destroys its delegatee's verifiability "
+         "just as surely as one in the delegatee's own.",
 )
 
 MISSING_KEL = ErrorCode(

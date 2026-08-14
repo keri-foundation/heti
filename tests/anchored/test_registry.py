@@ -40,7 +40,7 @@ def _placeholders(template):
 
 
 def test_the_registry_was_discovered():
-    assert len(_REGISTRY) == 18
+    assert len(_REGISTRY) == 17
 
 
 @pytest.mark.parametrize("name,entry", _REGISTRY, ids=_IDS)
@@ -121,7 +121,7 @@ def test_a_short_segment_is_retryable_but_a_desynced_one_is_not():
 
 
 def test_duplicity_is_final_because_more_evidence_cannot_unfork_a_log():
-    assert errors.DUPLICITY(sn=3).retryable is False
+    assert errors.DUPLICITY(aid="E", sn=3).retryable is False
 
 
 def test_the_request_signature_code_is_the_one_the_ephemeral_bundle_already_raises():

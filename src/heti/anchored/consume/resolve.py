@@ -52,22 +52,45 @@ def resolve_key_state(*, aid: str, evidence, as_of=None, threshold: int | None =
         if aid not in kevery.kevers:
             raise _why_nothing_was_established(db, aid, faults)
         current = read_key_state(kevery.kevers[aid].state())
-        # Refuse before rewinding: being unable to verify this identifier at all is a fact about
-        # heti's capability, not about the place in history you asked for (@axzxac).
-        if current.delegator:
-            raise errors.UNSUPPORTED_DELEG_AID(aid=aid)
-        forks = _forks(db, aid)
-        key_state = current if as_of is None else read_key_state(_rewind(db, aid, as_of, faults))
+        # The chain above the subject is part of what was verified, so it is walked here and
+        # reported (@8zy2zrh3). A delegated AID that reached this point reached it *because* its
+        # chain was present — keripy will not establish one without it.
+        chain = _chain(kevery, current)
+        # A fork anywhere in the chain destroys the subject's verifiability, so the search covers
+        # every link rather than only the identifier the caller named.
+        forks = {link.aid: found for link in (current, *chain) if (found := _forks(db, link.aid))}
+        key_state = current if as_of is None else read_key_state(
+            _rewind(db, aid, as_of, faults, chain=tuple(reversed([link.aid for link in chain]))),
+        )
 
     # A duplicitous identifier has no key state heti can report, so this dominates everything
     # below it, threshold included (@d6gxvs, @3j4skx).
-    if forks and (unreconciled := forks & _forks_reversed(aid, evidence)):
-        raise _duplicity(aid, evidence, min(unreconciled), threshold)
+    if forks:
+        reversed_forks = _forks_reversed(evidence)
+        for forked_aid, found in forks.items():
+            if unreconciled := found & reversed_forks.get(forked_aid, frozenset()):
+                raise _duplicity(forked_aid, evidence, min(unreconciled), threshold)
 
     agreement = _agreement(aid, evidence, key_state, threshold)
     return AnchoredVerdict(
         aid=aid, key_state=key_state, evidence=evidence, agreement=agreement,
+        delegation=chain,
     )
+
+
+def _chain(kevery, state) -> tuple[KeyState, ...]:
+    """The delegators above ``state``, immediate first, up to the root.
+
+    Walked from the key states the replay already established rather than re-read from the stream:
+    a delegated AID only enters ``kevers`` at all once its whole chain has been accepted, so every
+    link is necessarily there and none of this can fail (@8zy2zrh3).
+    """
+    links, seen = [], {state.aid}
+    while state.delegator and state.delegator not in seen:
+        seen.add(state.delegator)
+        state = read_key_state(kevery.kevers[state.delegator].state())
+        links.append(state)
+    return tuple(links)
 
 
 GENUS_CODE_LENGTH = len(Counter.makeGVC(version=Version))
@@ -219,7 +242,7 @@ def _forks(db, aid) -> frozenset[int]:
     return frozenset(sn for (pre,), sn, _ in db.ldes.getAllItemIter() if pre == aid)
 
 
-def _forks_reversed(aid, evidence) -> frozenset[int]:
+def _forks_reversed(evidence) -> dict:
     """The same question asked of the evidence in the opposite order.
 
     keripy's superseding rules reconcile a recovery rotation over an interaction only when the
@@ -229,12 +252,17 @@ def _forks_reversed(aid, evidence) -> frozenset[int]:
     """
     with scratch() as db:
         _accumulate(db, tuple(part.stream for part in reversed(evidence.parts)))
-        return _forks(db, aid)
+        found = {}
+        for (pre,), sn, _ in db.ldes.getAllItemIter():
+            found.setdefault(pre, set()).add(sn)
+        # Keyed by AID, because the question is now asked of every link in a chain and a fork above
+        # the subject invalidates it just as surely as one in its own KEL.
+        return {pre: frozenset(sns) for pre, sns in found.items()}
 
 
 def _duplicity(aid, evidence, sn, threshold):
     """The refusal, carrying the agreement record that says who supplied which branch."""
-    error = errors.DUPLICITY(sn=sn)
+    error = errors.DUPLICITY(aid=aid, sn=sn)
     error.agreement = Agreement(
         threshold=0 if threshold is None else threshold,
         agreed=(),
@@ -316,7 +344,7 @@ def _reject_time_addressing(as_of) -> None:
         raise errors.UNSUPPORTED_TIME_ADDRESSING(given=as_of)
 
 
-def _rewind(db, aid, as_of, faults=None):
+def _rewind(db, aid, as_of, faults=None, chain=()):
     """Re-establish the state as it stood at a place in the identifier's own history.
 
     Feeds the accepted log back one event at a time into a second environment and stops where
@@ -326,9 +354,16 @@ def _rewind(db, aid, as_of, faults=None):
     """
     with scratch() as rewound:
         kevery = Kevery(db=rewound, lax=False, local=False)
+        # The chain first and whole, root-first, because a delegated inception establishes nothing
+        # without the seal that approves it — so without this the subject never enters kevers and
+        # every as_of on a delegated AID would report a missing KEL (@8zy2zrh3).
+        for ancestor in chain:
+            for message in db.clonePreIter(pre=ancestor):
+                Parser().parse(ims=bytearray(message), kvy=kevery, local=False)
+        _settle(kevery)
         for message in db.clonePreIter(pre=aid):
             Parser().parse(ims=bytearray(message), kvy=kevery, local=False)
-            kevery.processEscrows()
+            _settle(kevery)
             # clonePreIter yields only events the log already accepted, and the caller has been
             # refused already if they could not be re-accepted alone, so this is established.
             kever = kevery.kevers[aid]
@@ -355,6 +390,12 @@ def _why_nothing_was_established(db, aid, faults):
     """
     if rejected := _rejected(faults, aid):
         return rejected
+    if missing := _missing_delegator(db, aid):
+        # Told only that the subject has no key history, a caller goes and fetches more of the
+        # subject — which is the material it already holds. The delegator is what is missing, and
+        # keripy's partially-delegated escrow is where that is recorded rather than guessed
+        # (@8zy2zrh3).
+        return errors.MISSING_KEL(aid=missing)
     if _escrowed(db.pwes, aid):
         return errors.PENDING_WITNESS(aid=aid)
     if _escrowed(db.ooes, aid):
@@ -371,6 +412,19 @@ def _why_nothing_was_established(db, aid, faults):
     if lost_framing and any(fault.kind not in SHORTAGE_KINDS for fault in lost_framing):
         return errors.MALFORMED_EVIDENCE(expected="a stream I could keep framing")
     return errors.MISSING_KEL(aid=aid)
+
+
+def _missing_delegator(db, aid) -> str | None:
+    """The delegator this identifier is waiting on, if that is what it is waiting on.
+
+    keripy escrows a delegated event it cannot approve into ``pdes`` and keeps the event body in
+    ``evts``, so the ``di`` field is still readable — which is how the delegator is named without
+    heti re-parsing the caller's stream to look for it.
+    """
+    for (pre,), _, said in db.pdes.getAllItemIter():
+        if pre == aid:
+            return db.evts.get(keys=(pre, said)).ked.get("di")
+    return None
 
 
 def _escrowed(sub, aid) -> bool:

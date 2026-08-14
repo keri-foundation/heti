@@ -480,6 +480,20 @@ class Delegated(Material):
     do_not_delegate: bool = False
     """Whether the ROOT carries the ``DND`` trait, which a validator must refuse to delegate under."""
 
+    delegator_extra: str | None = None
+    """Extra data committed alongside the approving seal, so two chains can share a delegator.
+
+    A fork is two validly signed versions of one event, and the only honest way to build one is to
+    let keripy sign both. Two chains off one salt share every identifier and every key, so a
+    delegating event that carries the seal *plus* this differs from one that carries the seal alone
+    while both remain valid and both still approve the same delegatee — which is a fork in the
+    DELEGATOR's KEL that leaves the subject's own KEL untouched (@d6gxvs).
+    """
+
+    def with_forked_delegator(self) -> Delegated:
+        """The same chain whose delegating event commits one more thing — the other branch."""
+        return replace(self, delegator_extra="forked")
+
     def delegate(self) -> Delegated:
         """One more link on the chain, delegated by what is currently its deepest identifier."""
         return replace(self, depth=self.depth + 1)
@@ -518,7 +532,8 @@ class Delegated(Material):
     @property
     def _built(self) -> tuple[tuple[str, ...], bytes, bytes]:
         key = ("delegated", self.delegator.steps, self.delegator.witness_count,
-               self.delegator.tally, self.delegator.salt, self.depth, self.do_not_delegate)
+               self.delegator.tally, self.delegator.salt, self.depth, self.do_not_delegate,
+               self.delegator_extra)
         if key not in _CACHE:
             with _CACHE_LOCK:
                 _CACHE[key] = self._materialize()
@@ -545,7 +560,10 @@ class Delegated(Material):
                 child = hby.makeHab(name=f"delegate{link}", delpre=parent.pre)
                 seal = SealEvent(i=child.pre, s=child.kever.serder.ked["s"],
                                  d=child.kever.serder.said)
-                parent.interact(data=[seal._asdict()])
+                committed = [seal._asdict()]
+                if self.delegator_extra is not None:
+                    committed.append({"d": "E" + self.delegator_extra.ljust(43, "A")})
+                parent.interact(data=committed)
                 if parent is top:
                     # Only the baseline's own witnesses receipt; a delegated link designates none.
                     self.delegator._receipt(top, kevery, witness_signers, top.kever.sn)

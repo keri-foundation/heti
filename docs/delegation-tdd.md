@@ -72,8 +72,17 @@ deeper than one link and is where the kit grows chains.
 | D4 | **[D]** Delegatee whose delegator sealed nothing | Still establishes nothing — iterating must not become a way of eventually accepting what fails closed |
 | D5 | **[D]** Root carrying `DND` | Only the root establishes; the identifier it purported to delegate does not (spec `:381`) |
 
-The remaining `D` rows — the verdict carrying the chain, per-chain rewind, duplicity found above the
-subject, and the refusal that names a missing delegator — land with the second step.
+| D6 | **[D]** A delegated identifier resolved rather than refused | The blanket refusal is gone (`@8zy2zrh3`) |
+| D7 | **[D]** `verdict.delegation` on a two-deep chain | The chain's key states, immediate delegator first, root last |
+| D8 | A root identifier | `delegation` is empty rather than absent — one shape, not two |
+| D9 | **[D]** Evidence with the subject but not its delegator | `e.state.missing.kel.r` **naming the delegator**, read off keripy's `pdes` escrow |
+| D10 | **[D]** `as_of` on a delegated identifier | Rewinds; the chain is loaded into the rewind environment before the subject replays |
+| D11 | **[D]** A fork in the **delegator's** KEL | `e.state.conflict.duplicity.f` naming the delegator — same code, since it IS-A the same fact elsewhere (`@jqffos`) |
+| D12 | An unapproved chain in evidence, asked about a *different* absent AID | The identifier asked about is the one named; somebody else's shortfall is not attributed to it |
+
+D9 and D11 are why two error contracts changed: `DUPLICITY` gained the AID it was found in, and the
+missing-KEL refusal learned to name somebody other than the subject. `e.feature.unsupported.aid.deleg.f`
+is **retired** — nothing raises it, and a registry entry nobody raises is a promise heti never keeps.
 
 ## 4. Still to be written
 

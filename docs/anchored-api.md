@@ -205,12 +205,15 @@ is the call the ephemeral bundle *refuses* when the signer is transferable
 The `covered` default on `AnchoredVerdict` is a wart — `resolve_key_state` has no covered components.
 The alternative is two result types, which costs more than the wart does.
 
-**v1 refuses delegated AIDs** with `e.feature.unsupported.aid.deleg.f` (`@axzxac`), which is the same
-move `@p3w5kq` makes one bundle down for transferable AIDs. keripy establishes a delegated AID's key
-state only with the delegator's KEL in hand, and every type here is single-AID, so the alternative is a
-`e.state.pending.escrow.r` that nothing will ever satisfy — fail-closed, but a liveness trap for a
-caller who believes the code. KERIA agent AIDs are delegated, so this is owed work, not a position
-(tick `7oxg`).
+**Delegated AIDs verify when the evidence carries the chain** (`@8zy2zrh3`). A delegation is a pair
+of events in two KELs, so the unit of evidence for a delegated AID is the chain from it up to a root
+— which is exactly what keripy's OOBI replay serves, root-first, via `db.cloneDelegation`. Evidence
+does not change shape to carry it: a `Segment` is one source's self-contained replay and was never
+one-AID. What the verdict gains is `delegation`, the chain's key states with the immediate delegator
+first, because a verifier must act on a delegator's `DND`, its abandonment, and any fork above the
+subject. Evidence that establishes the subject but not its delegator raises `e.state.missing.kel.r`
+**naming the delegator**, since a caller told only that the subject has no key history would go and
+fetch more of the subject.
 
 #### `as_of` — the parameter only anchored evidence can offer
 
@@ -392,7 +395,6 @@ first `.r` codes — everything ephemeral is `.f` because it is pure (`@x2r7mv`)
 | `e.input.missing.evidence.f` | Asked to verify with no materials at all. |
 | `e.input.format.evidence.f` | A segment is **desynced** — bad tritet, unknown code, mis-framed group. Not truncation (`@wrhnq3`). |
 | `e.feature.unsupported.genus.f` | A segment's genus-version code names a CESR table this build does not speak. |
-| `e.feature.unsupported.aid.deleg.f` | The AID is delegated; v1's consume half cannot establish its key state (`@axzxac`). |
 | `e.proof.event.sig.f` | A key event's controller signature does not verify. |
 | `e.proof.event.chain.f` | A key event's prior digest does not match the event before it. Match `e.proof.event.` for either (`@2mvzoq`). |
 | `e.proof.endorsement.sig.f` | A segment's endorsement signature does not verify, so the source does not count. |

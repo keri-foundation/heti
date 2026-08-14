@@ -187,5 +187,17 @@ class AnchoredVerdict:
     key_state: KeyState
     evidence: Evidence
     agreement: Agreement
+    delegation: tuple[KeyState, ...] = field(default=())
+    """This identifier's delegators, immediate first, up to the root. Empty for a root AID.
+
+    A verifier acting on a delegated identifier must act on facts about the identifiers above it —
+    ``DND``, an abandonment that forecloses any further delegated rotation, a fork anywhere in the
+    chain. Those are established by the same replay as the subject's own key state, so withholding
+    them would force a consumer to re-parse what heti has already walked (@tynop7, @8zy2zrh3).
+
+    Immediate delegator first, because that is the order a caller asks in: who authorised this, and
+    who authorised them. The last entry is always the root, whose own ``delegator`` is ``None``.
+    """
+
     covered: tuple[str, ...] = field(default=())
     """Request components the signature covers; empty when no context bound any."""

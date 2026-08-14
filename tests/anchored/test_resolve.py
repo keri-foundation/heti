@@ -275,21 +275,13 @@ def test_duplicity_dominates_a_threshold_that_was_otherwise_met(trunk):
     assert caught.value.code == errors.DUPLICITY.code, "never a verdict for a forked identifier"
 
 
-# --- delegated identifiers: refused, not half-verified (@axzxac) ---
+def test_a_delegatee_without_its_delegator_is_a_shortfall_of_evidence():
+    """Fail-closed, and now legibly so: the remedy is the delegator's KEL, and the error names it.
 
-def test_a_delegated_identifier_is_refused_by_name():
-    delegated = Baseline.inception(witnesses=1, tally=1).delegate()
-    with pytest.raises(Exception) as caught:
-        resolve_key_state(aid=delegated.aid, evidence=delegated.evidence())
-    assert caught.value.code == errors.UNSUPPORTED_DELEG_AID.code
-    assert caught.value.retryable is False, "more evidence will not make heti able to do this"
-
-
-def test_the_alternative_to_refusing_is_a_permanently_retryable_error():
-    """What v1 would otherwise hand a caller: `.r` for a question heti can never answer.
-
-    keripy escrows a delegated inception until its approving seal arrives, so a delegatee's KEL
-    alone establishes nothing. Fail-closed, but a liveness trap for a caller who believes the code.
+    This was the shape @axzxac refused to ship — a permanently retryable error for a question heti
+    could never answer. It is retryable now because it is true: more evidence really does settle it.
+    The full delegation rows live in `test_delegation.py`; this one stays here because it is the
+    consume half's own account of what a missing KEL means.
     """
     delegated = Baseline.inception(witnesses=1, tally=1).delegate()
     with pytest.raises(Exception) as caught:
@@ -373,13 +365,6 @@ def test_the_refusal_names_what_was_asked_for(kel):
     assert "2026-03-03" in caught.value.detail
 
 
-def test_a_delegated_identifier_is_refused_before_the_place_is_even_considered():
-    # Being unable to verify this identifier at all is a fact about heti's capability, not about
-    # the place in history that was asked for — so the answer is the same either way.
-    delegated = Baseline.inception(witnesses=1, tally=1).delegate()
-    with pytest.raises(Exception) as caught:
-        resolve_key_state(aid=delegated.aid, evidence=delegated.evidence(), as_of=0)
-    assert caught.value.code == errors.UNSUPPORTED_DELEG_AID.code
 
 
 # --- the genus, which decides how attachments are framed (@4ixjgb) ---
