@@ -191,6 +191,16 @@ class Baseline(Material):
         """Append a rotation event, moving to the pre-rotated keys."""
         return replace(self, steps=self.steps + (Step("rot", _encode(data)),))
 
+    def introduced(self) -> Material:
+        """The same replay plus the controller's own signed endpoint designations.
+
+        What an OOBI response actually looks like: key events and `rpy` messages in one stream
+        (@9ffgeyjj). It exists because those replies carry the SUBJECT's prefix, so a replay that
+        faults on them attributes the fault to the identifier under test — which is how a healthy
+        stream comes to be reported as a controller signature that does not verify.
+        """
+        return _Introduced(base=self)
+
     def delegate(self) -> Delegated:
         """A recipe for a *new* identifier delegated by this one.
 
@@ -574,6 +584,49 @@ class Delegated(Material):
                        for hab in chain]
             return (tuple(hab.pre for hab in chain), genus + b"".join(replays),
                     genus + replays[-1])
+
+
+@dataclass(frozen=True)
+class _Introduced(Material):
+    """A replay with the controller's own end-role replies appended, as an OOBI serves them."""
+
+    base: Baseline
+
+    @property
+    def aid(self) -> str:
+        return self.base.aid
+
+    @property
+    def witnesses(self) -> tuple[str, ...]:
+        return self.base.witnesses
+
+    def stream(self) -> bytes:
+        return self.base.stream() + _ungenus(self._replies())
+
+    def _replies(self) -> bytes:
+        key = ("introduced", self.base.steps, self.base.witness_count, self.base.tally,
+               self.base.salt)
+        if key not in _CACHE:
+            with _CACHE_LOCK:
+                _CACHE[key] = self._materialize()
+        return _CACHE[key]
+
+    def _materialize(self) -> bytes:
+        salter = Salter(raw=self.base.salt)
+        signers = salter.signers(count=max(self.base.witness_count, 1), path="wit",
+                                 transferable=False, temp=True)
+        wits = [signer.verfer.qb64 for signer in signers[:self.base.witness_count]]
+        # The same environment name, hab name and salt the baseline itself uses, so the reply is
+        # signed by and about the identifier under test. That is the shape that made the fault
+        # dangerous — keripy attributes it to the subject rather than to some endpoint.
+        # Nothing here may reach back into the baseline's own cache: _CACHE_LOCK is not reentrant,
+        # and this runs while holding it. That the reply really is about the identifier under test
+        # is asserted by the test that uses it, where it belongs.
+        with habbing.openHby(name="heti-baseline", base="heti", salt=salter.qb64) as hby:
+            hab = hby.makeHab(
+                name="controller", **({"wits": wits, "toad": self.base.tally} if wits else {}),
+            )
+            return bytes(hab.makeEndRole(eid=signers[0].verfer.qb64, role="witness"))
 
 
 @dataclass(frozen=True)

@@ -376,3 +376,55 @@ async def test_a_host_that_goes_dark_before_it_can_teach_the_set_is_reported_not
         await box.add_other(oobi=oobi, alias="them")
 
     assert raised.value.code == errors.PENDING_CORROBORATION.code
+
+
+# --- C19: the watcher's route, proved against a real keripy witness ---
+
+async def test_the_consume_half_gathers_over_the_route_a_real_witness_serves(box, stranger, pool):
+    """C19. `@9ffgeyjj` against keripy itself rather than against a stand-in.
+
+    The route move was decided from reading keripy's ends and measuring their bodies; this is the
+    row that proves heti speaks the convention keripy actually serves, over a real socket. It lives
+    here rather than beside the watcher's other tests because only this file has real witnesses —
+    and a produce test may use the consume half, which is the direction the boundary allows.
+    """
+    from heti.anchored.consume import WitnessWatcher, gather, resolve_key_state
+
+    theirs, _ = await introduce(stranger, pool, witnesses=2, toad=2)
+    watchers = [
+        WitnessWatcher(aid=aid, url=pool.relays[aid].url) for aid in pool.aids[:2]
+    ]
+
+    evidence = await gather(aid=theirs.aid, watchers=watchers)
+    verdict = resolve_key_state(aid=theirs.aid, evidence=evidence, threshold=2)
+
+    assert verdict.key_state.said == theirs.key_state.said
+    assert sorted(verdict.agreement.agreed) == sorted(pool.aids[:2])
+    assert verdict.delegation == (), "a root identifier, so nothing above it"
+
+
+async def test_the_fallback_carries_an_under_witnessed_identifier_a_real_oobi_refuses(
+    box, stranger, pool,
+):
+    """C19b. The measurement the fallback exists for, re-taken through heti's own client.
+
+    keripy's OOBI end 404s an identifier whose latest event has not reached toad. Without the
+    fallback this identifier would be ungatherable — not wrong, but silent — which is a liveness
+    regression on an ordinary transient state.
+    """
+    from heti.anchored.consume import WitnessWatcher, gather, resolve_key_state
+
+    theirs, _ = await introduce(stranger, pool, witnesses=2, toad=2)
+    pool.set(pool.aids[1], DROP)
+    with pytest.raises(errors.BakoboError):
+        await theirs.rotate()  # lands in the KEL, short of toad
+    await settle()
+
+    evidence = await gather(
+        aid=theirs.aid, watchers=[WitnessWatcher(aid=pool.aids[0], url=pool.relays[pool.aids[0]].url)],
+    )
+    verdict = resolve_key_state(aid=theirs.aid, evidence=evidence)
+
+    assert verdict.key_state.sn == 0, (
+        "the under-witnessed rotation is escrowed, so the last fully witnessed state is reported"
+    )

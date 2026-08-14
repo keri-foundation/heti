@@ -181,3 +181,55 @@ def test_somebody_elses_incomplete_chain_is_not_blamed_on_the_identifier_you_ask
     assert caught.value.code == "e.state.missing.kel.r"
     assert absent in caught.value.detail, "the identifier asked about is the one named"
     assert chain.delegator_aid not in caught.value.detail
+
+
+# --- D13: what a server actually serves alongside key events ---
+
+def test_a_replay_is_not_derailed_by_the_endpoint_replies_an_oobi_carries():
+    """D13. An OOBI response is key events *and* signed `rpy` messages in one stream (`@9ffgeyjj`).
+
+    Those replies carry the subject's own prefix, so a replay that faults on them attributes the
+    fault to the identifier under test — and `_rejected` maps a `ValidationError` to
+    `e.proof.event.sig.f`. Measured before the fix: a healthy KEL plus the controller's own
+    end-role reply was reported as a controller signature that does not verify, at "sequence number
+    None". Nothing was unsound, because the report only fires where something else already failed;
+    it was unfalsifiable rather than wrong, which is worse.
+    """
+    introduced = Baseline.inception(witnesses=1, tally=1).interact().introduced()
+
+    faults = []
+    with scratch() as db:
+        _pure._accumulate(db, (introduced.stream(),), faults)
+
+    assert _pure._rejected(faults, introduced.aid) is None, (
+        "an endpoint designation is not a malformed key event"
+    )
+
+
+def test_the_reply_really_is_about_the_identifier_under_test():
+    """The row above is only worth having if the fixture reproduces the dangerous shape."""
+    base = Baseline.inception(witnesses=1, tally=1).interact()
+
+    faults = []
+    with scratch() as db:
+        _pure._accumulate(db, (base.introduced().stream(),), faults)
+
+    assert base.aid.encode() in base.introduced().stream()
+    assert base.introduced().stream().startswith(base.stream())
+    assert base.introduced().witnesses == base.witnesses, (
+        "an introduction says where to reach an identifier; it never changes who witnesses it"
+    )
+
+
+def test_an_oobi_shaped_stream_still_rewinds():
+    """D13's consequence, which is where the misreport actually reached a caller.
+
+    `_rewind` falls back to `_rejected` when it runs off the end of the log, so asking for a place
+    past the evidence returned a signature-mismatch verdict instead of a shortfall of evidence.
+    """
+    introduced = Baseline.inception(witnesses=1, tally=1).interact().introduced()
+
+    with pytest.raises(Exception) as caught:
+        _pure.resolve_key_state(aid=introduced.aid, evidence=introduced.evidence(), as_of=9)
+
+    assert caught.value.code == "e.state.missing.kel.r"

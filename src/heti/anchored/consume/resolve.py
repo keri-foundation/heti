@@ -17,7 +17,7 @@ from __future__ import annotations
 import datetime
 from dataclasses import replace
 
-from keri.core import Kevery, Parser, coring, indexing
+from keri.core import Kevery, Parser, coring, indexing, routing
 from keri.core.counting import Counter
 from keri.kering import Version, Vrsn_1_0, Vrsn_2_0
 
@@ -161,11 +161,31 @@ def _accumulate(db, streams, faults=None) -> Kevery:
     the inception — so heti judges by what was established and reads faults only to explain a
     failure it has already found.
     """
-    kevery = Kevery(db=db, lax=False, local=False)
+    kevery = _kevery(db)
     for stream in streams:
         _check_genus(stream)
-        Parser(faults=faults).parse(ims=bytearray(stream), kvy=kevery, local=False)
+        Parser(faults=faults).parse(ims=bytearray(stream), kvy=kevery, rvy=kevery.rvy, local=False)
     _settle(kevery)
+    return kevery
+
+
+def _kevery(db) -> Kevery:
+    """A replay that can consume what a KERI server actually serves (@9ffgeyjj).
+
+    An OOBI response is key events and signed endpoint replies in one stream, and a Kevery built
+    without a Revery faults on every reply. Those faults carry the SUBJECT's prefix, and
+    :func:`_rejected` maps a ``ValidationError`` to a controller-signature failure — so a healthy
+    stream was reported as one that is not validly signed. Registering the routes makes the replies
+    ordinary parsed messages instead.
+
+    Key state is still derived from key events and from nothing else. heti reads ``kevers`` and has
+    never read the key-state-notice store, so a notice stays what @lg5q7y says it is — a doorbell,
+    not an answer — and ``lax=False`` refuses one from a source with no standing anyway.
+    """
+    router = routing.Router()
+    revery = routing.Revery(db=db, rtr=router, lax=False, local=False)
+    kevery = Kevery(db=db, lax=False, local=False, rvy=revery)
+    kevery.registerReplyRoutes(router=router)
     return kevery
 
 
@@ -353,7 +373,7 @@ def _rewind(db, aid, as_of, faults=None, chain=()):
     reconciliation, not the first one that happened to be seen (@vky5rj).
     """
     with scratch() as rewound:
-        kevery = Kevery(db=rewound, lax=False, local=False)
+        kevery = _kevery(rewound)
         # The chain first and whole, root-first, because a delegated inception establishes nothing
         # without the seal that approves it — so without this the subject never enters kevers and
         # every as_of on a delegated AID would report a missing KEL (@8zy2zrh3).

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import socket
+import threading
 import time
 from dataclasses import dataclass, field
 
@@ -64,13 +65,28 @@ def _served(body: bytes) -> bytes:
             b"Connection: close\r\n\r\n" + body)
 
 
+_HANDED_OUT: set[int] = set()
+_PORTS = threading.Lock()
+
+
 def free_port() -> int:
-    """A port nobody is using, released immediately so the caller can bind it."""
-    probe = socket.socket()
-    probe.bind(("127.0.0.1", 0))
-    port = probe.getsockname()[1]
-    probe.close()
-    return port
+    """A port nobody is using, released immediately so the caller can bind it.
+
+    Never the same port twice in one process. Asking the OS for port 0 and then closing leaves a
+    window in which a second caller can be handed the number the first has not bound yet — which
+    with enough pools in one run stops being theoretical and starts being a suite that fails
+    somewhere different every time. Remembering what was handed out closes the window for the case
+    that actually happens, which is one pytest process spinning up many witnesses.
+    """
+    with _PORTS:
+        while True:
+            probe = socket.socket()
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+            probe.close()
+            if port not in _HANDED_OUT:
+                _HANDED_OUT.add(port)
+                return port
 
 
 @dataclass

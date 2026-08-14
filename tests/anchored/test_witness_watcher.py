@@ -1,11 +1,17 @@
 """Fetching key state from a witness, over a real HTTP round trip.
 
-The route is keripy's own: `GET /query?typ=kel&pre=<AID>`, served on a bare falcon app with no
-authenticator, returning `clonePreIter` bytes as `application/cesr` (`this.i` @pskhoz). Nothing
-here holds a keystore, and nothing here touches hio — plain HTTP is asyncio natively.
+Two routes, both keripy's own and both unauthenticated on the same bare falcon app, and heti asks
+them in order (`this.i` @pskhoz, @9ffgeyjj):
 
-Tested against a real server rather than a mocked client, because what is being checked is that
-heti speaks the convention keripy serves, and a mock would only prove heti agrees with itself.
+- `GET /oobi/<aid>/witness/<eid>` — `hab.replay`, which begins with a recursive `db.cloneDelegation`
+  and so carries a delegated identifier's whole chain, root-first. Asked first, because it is the
+  only one that can establish a delegated AID at all.
+- `GET /query?typ=kel&pre=<AID>` — `clonePreIter`. Asked when the first answers 404, which keripy's
+  OOBI end does whenever the latest event is not yet fully witnessed.
+
+Nothing here holds a keystore, and nothing here touches hio — plain HTTP is asyncio natively.
+Tested against a real server rather than a mocked client, because what is being checked is that heti
+speaks the convention keripy serves, and a mock would only prove heti agrees with itself.
 """
 
 import threading
@@ -25,18 +31,44 @@ def kel():
 
 
 @pytest.fixture(scope="module")
-def witness(kel):
-    """A stand-in for keripy's witness `QueryEnd`, serving the same route the same way."""
-    served = {kel.aid: kel.stream()}
+def chain():
+    return Baseline.inception(witnesses=1, tally=1).delegate()
+
+
+@pytest.fixture
+def witness(kel, chain):
+    """A stand-in for keripy's witness, serving both routes the way keripy's own ends do.
+
+    `oobi` holds what `hab.replay` would serve — for a delegated AID, the chain root-first — and
+    `query` holds what `clonePreIter` would, which for the same AID is the subject's KEL alone. That
+    difference is the whole reason the route moved, so the fixture has to reproduce it rather than
+    serve one body from both paths.
+
+    `withheld` is the case measured against real keripy: the OOBI end 404s an identifier whose
+    latest event is not yet fully witnessed, while the query end serves it.
+    """
+    served = {
+        "oobi": {kel.aid: kel.stream(), chain.aid: chain.stream()},
+        "query": {kel.aid: kel.stream(), chain.aid: chain.unapproved().stream()},
+        "withheld": set(),
+    }
+
+    asked = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            asked.append(self.path)
             url = urlparse(self.path)
             params = parse_qs(url.query)
-            if url.path != "/query" or params.get("typ") != ["kel"]:
+            parts = [part for part in url.path.split("/") if part]
+            if parts[:1] == ["oobi"]:
+                aid = parts[1] if len(parts) > 1 else ""
+                body = None if aid in served["withheld"] else served["oobi"].get(aid)
+            elif url.path == "/query" and params.get("typ") == ["kel"]:
+                body = served["query"].get(params.get("pre", [""])[0])
+            else:
                 self.send_error(400, "'typ' query param is required")
                 return
-            body = served.get(params.get("pre", [""])[0])
             if body is None:
                 self.send_error(404, "unknown identifier")
                 return
@@ -52,66 +84,141 @@ def witness(kel):
     server = HTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    yield f"http://127.0.0.1:{server.server_port}"
+    server.served = served
+    server.asked = asked
+    yield server
     server.shutdown()
 
 
-def test_a_witness_watcher_satisfies_the_port(witness):
-    assert isinstance(WitnessWatcher(aid="BWit", url=witness), Watcher)
+@pytest.fixture
+def url(witness):
+    return f"http://127.0.0.1:{witness.server_port}"
 
 
-async def test_it_fetches_the_key_history_over_http(kel, witness):
-    segment = await WitnessWatcher(aid="BWit", url=witness).key_state(aid=kel.aid)
+def test_a_witness_watcher_satisfies_the_port(url):
+    assert isinstance(WitnessWatcher(aid="BWit", url=url), Watcher)
+
+
+async def test_it_fetches_the_key_history_over_http(kel, url):
+    segment = await WitnessWatcher(aid="BWit", url=url).key_state(aid=kel.aid)
     assert segment.stream == kel.stream()
     assert segment.source.aid == "BWit"
 
 
-async def test_what_it_fetched_is_first_hand(kel, witness):
+async def test_what_it_fetched_is_first_hand(kel, url):
     # heti opened the connection and saw what came back, so attribution is its own observation
     # and needs no endorsement to count (@hba6o7).
-    segment = await WitnessWatcher(aid="BWit", url=witness).key_state(aid=kel.aid)
+    segment = await WitnessWatcher(aid="BWit", url=url).key_state(aid=kel.aid)
     assert segment.source.first_hand is True
 
 
-async def test_what_it_fetched_verifies(kel, witness):
-    evidence = await gather(aid=kel.aid, watchers=[WitnessWatcher(aid="BWit", url=witness)])
+async def test_what_it_fetched_verifies(kel, url):
+    evidence = await gather(aid=kel.aid, watchers=[WitnessWatcher(aid="BWit", url=url)])
     verdict = resolve_key_state(aid=kel.aid, evidence=evidence)
     assert verdict.key_state.sn == 2
     assert verdict.agreement.agreed == ("BWit",)
 
 
-async def test_the_posture_is_a_set_of_them_rather_than_one_component(kel, witness):
+async def test_the_posture_is_a_set_of_them_rather_than_one_component(kel, url):
     """@oiuds2 in code: a watcher is a posture toward evidence, and pooling is what takes it."""
     evidence = await gather(aid=kel.aid, watchers=[
-        WitnessWatcher(aid="BOne", url=witness), WitnessWatcher(aid="BTwo", url=witness),
+        WitnessWatcher(aid="BOne", url=url), WitnessWatcher(aid="BTwo", url=url),
     ])
     assert [part.source.aid for part in evidence.parts] == ["BOne", "BTwo"]
 
 
-async def test_an_identifier_the_witness_does_not_hold_is_silence_not_a_crash(kel, witness):
+async def test_an_identifier_the_witness_does_not_hold_is_silence_not_a_crash(kel, url):
     other = Baseline.inception(salt=b"unknown-to-this!")
     with pytest.raises(Exception) as caught:
-        await gather(aid=other.aid, watchers=[WitnessWatcher(aid="BWit", url=witness)])
+        await gather(aid=other.aid, watchers=[WitnessWatcher(aid="BWit", url=url)])
     assert caught.value.code == errors.WATCHER_TIMEOUT.code, (
         "nobody answered, which is the one case with nothing to judge"
     )
 
 
-async def test_a_witness_that_is_not_there_is_silence_too(kel, witness):
+async def test_a_witness_that_is_not_there_is_silence_too(kel, url):
     evidence = await gather(aid=kel.aid, watchers=[
         WitnessWatcher(aid="BGone", url="http://127.0.0.1:1"),
-        WitnessWatcher(aid="BWit", url=witness),
+        WitnessWatcher(aid="BWit", url=url),
     ])
     assert evidence.silent == ("BGone",)
     assert len(evidence.parts) == 1
 
 
-async def test_a_caller_may_supply_a_client_to_reuse(kel, witness):
+async def test_a_caller_may_supply_a_client_to_reuse(kel, url):
     """A session fetching from many witnesses should not open a connection pool per request."""
     import httpx
 
     async with httpx.AsyncClient() as client:
-        watcher = WitnessWatcher(aid="BWit", url=witness, client=client)
+        watcher = WitnessWatcher(aid="BWit", url=url, client=client)
         first = await watcher.key_state(aid=kel.aid)
         second = await watcher.key_state(aid=kel.aid)
     assert first.stream == second.stream == kel.stream()
+
+
+# --- the OOBI route, and the fallback (@9ffgeyjj) ---
+
+async def test_it_asks_the_oobi_route_first(kel, url, witness):
+    """Only that route carries a delegation chain, so it is the one worth asking first."""
+    await WitnessWatcher(aid="BWit", url=url).key_state(aid=kel.aid)
+    assert witness.asked and witness.asked[0].startswith("/oobi/"), (
+        f"expected the OOBI route first, got {witness.asked}"
+    )
+
+
+async def test_a_delegated_identifier_gathers_and_verifies_end_to_end(chain, url):
+    """The capability the route move exists for.
+
+    The consume half could already verify a chain a caller handed it (`@8zy2zrh3`); what it could
+    not do was *fetch* one, because the query route serves `clonePreIter` and omits the delegator.
+    """
+    evidence = await gather(aid=chain.aid, watchers=[WitnessWatcher(aid="BWit", url=url)])
+    verdict = resolve_key_state(aid=chain.aid, evidence=evidence)
+
+    assert verdict.key_state.aid == chain.aid
+    assert [state.aid for state in verdict.delegation] == [chain.delegator_aid]
+
+
+async def test_a_404_from_the_oobi_route_falls_back_to_the_query_route(kel, url, witness):
+    """keripy's OOBI end refuses an identifier whose latest event is not yet fully witnessed.
+
+    Measured against real witnesses, not assumed. That is an ordinary, transient, lawful state, so
+    making it ungatherable would trade a liveness regression on every identifier for a delegation
+    capability — a bad bargain, and the reason the fallback is load-bearing rather than defensive.
+    """
+    witness.served["withheld"].add(kel.aid)
+
+    segment = await WitnessWatcher(aid="BWit", url=url).key_state(aid=kel.aid)
+
+    assert segment.stream == kel.stream()
+    assert [path.split("?")[0] for path in witness.asked] == [f"/oobi/{kel.aid}/witness/BWit",
+                                                             "/query"]
+
+
+async def test_the_fallback_is_one_source_and_one_segment(kel, url, witness):
+    """Two attempts to get one answer, never two answers — the source-to-bytes binding is the
+    whole point of segmenting (`@4ixjgb`)."""
+    witness.served["withheld"].add(kel.aid)
+
+    evidence = await gather(aid=kel.aid, watchers=[WitnessWatcher(aid="BWit", url=url)])
+
+    assert len(evidence.parts) == 1
+    assert evidence.parts[0].source.aid == "BWit"
+
+
+async def test_the_fallback_cannot_establish_a_delegated_identifier_and_says_so(chain, url,
+                                                                                witness):
+    """What the fallback loses is exactly what the query route never carried.
+
+    Not hidden: the refusal names the delegator, because `@8zy2zrh3` made a missing chain legible.
+    Suppressing the fallback for delegated AIDs is not available — whether an AID is delegated is a
+    fact in the KEL heti is trying to obtain.
+    """
+    witness.served["withheld"].add(chain.aid)
+
+    evidence = await gather(aid=chain.aid, watchers=[WitnessWatcher(aid="BWit", url=url)])
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=chain.aid, evidence=evidence)
+
+    assert caught.value.code == errors.MISSING_KEL.code
+    assert chain.delegator_aid in caught.value.detail

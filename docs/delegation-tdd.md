@@ -84,9 +84,33 @@ D9 and D11 are why two error contracts changed: `DUPLICITY` gained the AID it wa
 missing-KEL refusal learned to name somebody other than the subject. `e.feature.unsupported.aid.deleg.f`
 is **retired** — nothing raises it, and a registry entry nobody raises is a promise heti never keeps.
 
-## 4. Still to be written
+## 4. Gathering a chain (`G`) — T3, tick `7oxg`
 
-Groups for T2 (consume half, pure), T3 (gather over the OOBI route), T4 (produce delegatee) and T5
-(produce delegator) land as each group's `this.i` nodes are recorded. They are deliberately not
+The watcher asks `/oobi/<aid>/witness/<eid>` and falls back to `/query?typ=kel` on a 404
+(`@9ffgeyjj`). Rows G1–G5 run against a stand-in that serves both routes the way keripy's own ends
+do — including the difference that motivated the move, since serving one body from both paths would
+test nothing. C19 and C19b in `tests/produce/test_corroboration.py` re-take the same measurements
+against real keripy witnesses over a real socket.
+
+| # | Scenario | Expected |
+|---|---|---|
+| G1 | **[D]** Which route is asked first | The OOBI route — the only one that can establish a delegated AID |
+| G2 | **[D]** A delegated AID gathered end to end | Verifies, and the verdict carries its delegator |
+| G3 | **[D]** OOBI route 404s (latest event short of toad) | Falls back to `/query` and still gathers |
+| G4 | The fallback's shape | One source, one segment — two attempts at one answer, never two answers |
+| G5 | **[D]** The fallback on a *delegated* AID | Cannot establish it, and the refusal names the delegator |
+| D13 | **[D]** A stream carrying the endpoint replies an OOBI serves | No fault attributed to the subject; before the fix a healthy stream read as a bad controller signature |
+| C19 | Gather over the real keripy OOBI route | Verifies at threshold 2 against two real witnesses |
+| C19b | A real OOBI 404 on an under-witnessed identifier | The fallback carries it; the last fully witnessed state is reported |
+
+**Still owed:** the wire proof for a *delegated* AID against real witnesses. It needs a delegated
+identifier standing up in the produce harness, which is T4's work — heti cannot yet mint one. D13
+and G2 prove the chain path at the unit level and against the stand-in; C19 proves the route against
+keripy. The gap between them closes when T4 lands.
+
+## 5. Still to be written
+
+Groups for T4 (produce delegatee) and T5 (produce delegator) land as each group's `this.i` nodes
+are recorded. They are deliberately not
 sketched here: writing a catalogue before the decision it tests is how a test suite ends up
 ratifying an implementation instead of constraining it.
