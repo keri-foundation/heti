@@ -25,8 +25,10 @@ import urllib.parse
 import httpx
 from keri import kering
 from keri.kering import Version
+from keri.acdc.regbasing import RegBaser
+from keri.acdc.registring import Rever
 from keri.app import configing, habbing, keeping, organizing
-from keri.core import coring, eventing, parsing, routing, serdering
+from keri.core import coring, eventing, parsing, routing, scheming, serdering
 from keri.core.counting import Counter
 from keri.db import basing, dbing
 
@@ -83,6 +85,7 @@ class Lockbox:
         self._bridge = bridge
         self._timeout = timeout
         self._contacts = organizing.Organizer(hby=hby)
+        self._registries = None
         self._closed = False
 
     @classmethod
@@ -142,6 +145,8 @@ class Lockbox:
         self._closed = True
         try:
             self._bridge.close()
+            if self._registries is not None:
+                self._registries.close(clear=False)
             self._hby.close()
         finally:
             with _CLAIMS:
@@ -168,11 +173,12 @@ class Lockbox:
         handle isolation exists to deny, so nothing else in heti exposes one (@3v6pr7st).
         """
         self._open_or_raise()
+        registries = self._rips()
         mine = [OwnFacet(lockbox=self, aid=aid) for aid in self._hby.habs]
         theirs = [
             OtherFacet(lockbox=self, aid=entry["id"])
             for entry in self._contacts.list()
-            if entry["id"] not in self._hby.habs
+            if entry["id"] not in self._hby.habs and entry["id"] not in registries
         ]
         return tuple(mine + theirs)
 
@@ -189,7 +195,9 @@ class Lockbox:
         if aid is not None:
             if aid in self._hby.habs:
                 return OwnFacet(lockbox=self, aid=aid)
-            if self._contacts.get(aid) is not None:
+            # A registry's nickname lives in the same store a contact's does, and a registry is
+            # not a facet — neither mine nor theirs — so its SAID must never come back as one.
+            if self._contacts.get(aid) is not None and aid not in self._rips():
                 return OtherFacet(lockbox=self, aid=aid)
             raise errors.NO_SUCH_FACET(addressed=f"with the AID {aid}")
 
@@ -463,6 +471,85 @@ class Lockbox:
             raise errors.PENDING_WITNESS(aid=hab.pre)
         return facet
 
+    # --- the schema tier: immutable, SAID-keyed, loaded before anything issues against it ---
+
+    def learn_schema(self, *, raw: bytes) -> str:
+        """Store a credential schema in this lockbox's immutable tier, and return its SAID.
+
+        Immutable because content-addressed: the key is the SAID computed over the schema with its
+        ``$id`` empty, so the same bytes land on the same key and different bytes cannot collide
+        with them. A schema whose ``$id`` does not reproduce that SAID is refused — a name that is
+        not tamper-evident is not a name an issuer can safely promise a verifier.
+        """
+        self._open_or_raise()
+        if not isinstance(raw, (bytes, bytearray)):
+            raise TypeError(f"a schema must be bytes, not {type(raw).__name__}")
+        try:
+            schemer = scheming.Schemer(raw=bytes(raw))
+        except Exception as failure:
+            raise errors.MALFORMED_SCHEMA(cause=str(failure)) from failure
+        self._hby.db.schema.pin(keys=schemer.said, val=schemer)
+        return schemer.said
+
+    def _schema(self, said):
+        """The stored schema behind a SAID, or the refusal Y7 names — before anything anchors."""
+        if not isinstance(said, str):
+            raise TypeError(f"a schema is named by its SAID, a str, not {type(said).__name__}")
+        found = self._hby.db.schema.get(keys=said)
+        if found is None:
+            raise errors.UNKNOWN_SCHEMA(said=said)
+        return found
+
+    # --- the registry store: RegBaser in this environment, fed through the fork's verifier ---
+
+    @property
+    def _reger(self):
+        """The registry event store, opened the first time a registry needs it.
+
+        Lazy for the same reason the bridge is: most lockboxes hold no registries, and those pay
+        nothing. It lives inside this lockbox's home like every other store (@3qsuwul8), and
+        :meth:`close` shuts it with the rest.
+        """
+        if self._registries is None:
+            self._registries = RegBaser(name=ENVIRONMENT, base="", temp=False,
+                                        headDirPath=self._path, reopen=True)
+        return self._registries
+
+    def _ingest(self, serder) -> None:
+        """Run one of this lockbox's own registry events through the fork's verifier (@7wd9j4m4).
+
+        heti's produce side runs its own events through the verifier it ships, so an event heti
+        cannot verify is an event heti refuses to have issued — which is why this happens *before*
+        the anchoring act exists. The missing anchor is therefore expected: the event sits in the
+        store's escrow, and :meth:`_drain` accepts it once its couple has settled at toad. The
+        acceptance markers are the settle state, not a parallel bookkeeping.
+        """
+        with self._locks.environment:
+            try:
+                Rever(reger=self._reger, db=self._hby.db).processEvent(serder)
+            except kering.MissingAnchorError:
+                pass  # escrowed, as designed; acceptance is the drain's job
+
+    def _drain(self) -> None:
+        """Re-attempt acceptance of escrowed registry events, after anchors have settled."""
+        with self._locks.environment:
+            Rever(reger=self._reger, db=self._hby.db).processEscrowMissingAnchors()
+
+    def _rips(self, aid: str | None = None) -> tuple[str, ...]:
+        """SAIDs of the registry inceptions in the store — one facet's, or everyone's.
+
+        Escrowed ones included: a registry short of its receipts exists, the way a minted facet
+        short of its receipts exists. Answers without opening the store when no registry was ever
+        created here, so a lockbox that holds none never pays for one.
+        """
+        if self._registries is None and not _registry_store(self._path).exists():
+            return ()
+        return tuple(
+            keys[-1]
+            for keys, serder in self._reger.evts.getTopItemIter()
+            if serder.ilk == kering.Ilks.rip and (aid is None or serder.sad["i"] == aid)
+        )
+
     # --- what a facet needs from its store, and nothing a caller can reach ---
 
     def _hab(self, aid: str):
@@ -587,6 +674,11 @@ def _keystore(home: str) -> pathlib.Path:
 def _events(home: str) -> pathlib.Path:
     """And where it puts the event database — the other half of a lockbox on disk."""
     return pathlib.Path(home) / "keri" / "db" / ENVIRONMENT
+
+
+def _registry_store(home: str) -> pathlib.Path:
+    """Where keripy's RegBaser puts the registry event store, inside the same home."""
+    return pathlib.Path(home) / "keri" / "acdc" / "reg" / ENVIRONMENT
 
 
 def _describe(home: str) -> str:

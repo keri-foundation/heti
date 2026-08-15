@@ -42,6 +42,8 @@ _MINTED_HERE = {
     "OOBI_UNANSWERED", "NO_ENDPOINT", "ABANDONED", "ROTATION_DIGEST_MISMATCH",
     "PENDING_CORROBORATION", "PENDING_APPROVAL", "WRONG_DELEGATOR",
     "MALFORMED_REQUEST", "UNSAFE_WITNESS_CHANGE", "NOT_DELEGATED",
+    "MALFORMED_SCHEMA", "UNKNOWN_SCHEMA", "SCHEMA_MISMATCH",
+    "ALREADY_REVOKED", "NOT_ISSUED", "PRIOR_SETTLED",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -149,6 +151,12 @@ RAISED_BY = {
     "MALFORMED_REQUEST": "test_delegating.py",
     "UNSAFE_WITNESS_CHANGE": "test_delegating.py",
     "NOT_DELEGATED": "test_delegating.py",
+    "MALFORMED_SCHEMA": "test_registries.py",
+    "UNKNOWN_SCHEMA": "test_registries.py",
+    "SCHEMA_MISMATCH": "test_registries.py",
+    "ALREADY_REVOKED": "test_registries.py",
+    "NOT_ISSUED": "test_registries.py",
+    "PRIOR_SETTLED": "test_registries.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 
@@ -212,7 +220,7 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_five_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_six_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
@@ -221,6 +229,7 @@ def test_exactly_five_codes_are_retryable_and_each_names_a_remedy():
         "e.env.oobi.timeout.r",             # nothing was written, so asking again is honest
         "e.state.pending.corroboration.r",  # a witness that was unreachable may reply later
         "e.state.pending.approval.r",       # the delegator may still seal it
+        "e.state.pending.prior.r",          # the prior act settled; asking again performs yours
     }
 
 

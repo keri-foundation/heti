@@ -209,7 +209,8 @@ MALFORMED_SEAL = ErrorCode(
     "e.input.format.seal.f",
     "That is not a seal shape I can anchor, so I stopped before writing anything.",
     detail="{seal} is not a seal KERI defines: a digest seal carries `d`, an event seal carries "
-           "`i`, `s` and `d`, and a registry seal carries `rd`.",
+           "`i`, `s` and `d`, a transaction event seal carries `s` and `d`, and a registry seal "
+           "carries `rd`.",
     args=("seal",),
     hint="An interaction event is permanent, and a seal nobody can resolve is worse than no event.",
 )
@@ -282,6 +283,63 @@ UNSAFE_WITNESS_CHANGE = ErrorCode(
     hint="This is the attack cooperative delegation exists to stop: an attacker holding the "
          "delegatee's pre-rotated keys swaps in witnesses it controls. heti cannot tell that from "
          "a lawful migration, so migrate in steps smaller than the prior threshold instead.",
+)
+
+# --- the registry lifecycle (@7wd9j4m4) ---
+
+MALFORMED_SCHEMA = ErrorCode(
+    "e.input.format.schema.f",
+    "That schema does not address itself, so I won't store it.",
+    detail="I could not accept the schema ({cause}): a schema names itself by carrying its own "
+           "SAID under $id, and this one does not.",
+    args=("cause",),
+    hint="Compute the $id over the schema with the $id field empty, which is what makes the name "
+         "tamper-evident. keripy's Schemer does this for you.",
+)
+
+UNKNOWN_SCHEMA = ErrorCode(
+    "e.state.missing.schema.f",
+    "I don't hold the schema you named, so I won't issue what I cannot validate.",
+    detail="No schema with the SAID {said} is in this lockbox, and an issuer that cannot validate "
+           "its own credential must not commit to it.",
+    args=("said",),
+    hint="Load it first with Lockbox.learn_schema(). Nothing was anchored.",
+)
+
+SCHEMA_MISMATCH = ErrorCode(
+    "e.input.format.acdc.f",
+    "The credential you asked for does not fit the schema you named, so nothing was issued.",
+    detail="The ACDC built from your attributes fails validation against the schema {said}: "
+           "{cause}.",
+    args=("said", "cause"),
+    hint="The schema is the issuer's own promise about shape, so this is checked before anything "
+         "anchors.",
+)
+
+ALREADY_REVOKED = ErrorCode(
+    "e.state.conflict.revoked.f",
+    "That credential is already revoked, and revoking it again would add nothing but noise.",
+    detail="The registry {regid} already records {said} as revoked at its head, so the chain "
+           "gains nothing from another revocation.",
+    args=("regid", "said"),
+)
+
+NOT_ISSUED = ErrorCode(
+    "e.state.missing.issuance.f",
+    "This registry does not currently attest that credential, so there is nothing to revoke.",
+    detail="The registry {regid} does not commit to {said} at its head. A revocation of it here "
+           "would attest a state nothing established.",
+    args=("regid", "said"),
+)
+
+PRIOR_SETTLED = ErrorCode(
+    "e.state.pending.prior.r",
+    "This facet's previous act was still short of its witnesses, so I finished that instead.",
+    detail="{aid}'s latest event was short of its witness threshold when you called. Receipting "
+           "for it is complete now, and nothing you asked for was created.",
+    args=("aid",),
+    hint="Retryable, and the retry is clean: nothing is pending any more, so asking again "
+         "performs your act (@0jqunqv7).",
 )
 
 PENDING_CORROBORATION = ErrorCode(

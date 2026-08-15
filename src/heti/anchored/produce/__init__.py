@@ -13,5 +13,6 @@ preserves, and it is enforced structurally rather than by review.
 
 from .facets import Facet, OtherFacet, OwnFacet
 from .lockbox import Lockbox
+from .registries import Issuance, Registry, Revocation
 
-__all__ = ["Facet", "Lockbox", "OtherFacet", "OwnFacet"]
+__all__ = ["Facet", "Issuance", "Lockbox", "OtherFacet", "OwnFacet", "Registry", "Revocation"]

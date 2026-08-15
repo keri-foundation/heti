@@ -274,6 +274,33 @@ class OwnFacet(Facet):
         await self._demand_witnessed(timeout)
         return self.key_state
 
+    async def create_registry(self, *, alias: str | None = None,
+                              timeout: float | None = None):
+        """Open a credential registry under this facet, anchored into its own key history.
+
+        A registry inception is a ``rip`` event, and the commitment to it is its ``{s, d}`` couple
+        sealed into this facet's KEL — the issuer's only signature-equivalent over the registry, so
+        the couple settles at toad like any other act (@7wd9j4m4). The event itself goes through
+        the fork's own verifier before heti will call it issued.
+
+        Falling short of toad raises ``e.state.pending.witness.r`` and the registry still exists,
+        exactly as a facet short of its receipts exists; calling this again resumes the same
+        registry rather than incepting a second one (@0jqunqv7).
+        """
+        from . import registries
+
+        return await registries.create(facet=self, alias=alias, timeout=timeout)
+
+    def registries(self) -> tuple:
+        """Every registry this facet has incepted, and no other facet's.
+
+        Per facet and only per facet, because facet isolation extends to registries: a listing
+        that crossed facets would correlate faces the owner meant to keep apart (@3v6pr7st).
+        """
+        from . import registries
+
+        return registries.owned(lockbox=self._lockbox, aid=self._aid)
+
     def _demand_approved(self) -> None:
         """Refuse anything that would emit a claim no validator could accept.
 
@@ -398,6 +425,7 @@ class OtherFacet(Facet):
 SEAL_FIELDS = {
     frozenset({"d"}): "a digest seal",
     frozenset({"i", "s", "d"}): "an event seal",
+    frozenset({"s", "d"}): "a transaction event seal",
     frozenset({"rd"}): "a registry seal",
 }
 """The seal shapes KERI defines, by the exact field set each one carries.
@@ -405,6 +433,10 @@ SEAL_FIELDS = {
 An exact match rather than a subset test. A dict with an extra key is not a richer seal — it is a
 seal with something in it that no verifier will look at, which is a caller misunderstanding worth
 catching rather than carrying into a KEL forever.
+
+The ``{s, d}`` couple is the v2 registry shape: the TEL event's sequence number and SAID, which is
+what ``create_registry`` and the registry mutators anchor (@7wd9j4m4 — and that node is explicit
+that a plumbing assumption of the delegation-era ``{i, s, d}`` shape would be the plumbing's bug).
 """
 
 
