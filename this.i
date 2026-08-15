@@ -2375,6 +2375,34 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 double-mint exposure @0jqunqv7 priced for facets, one level up. Tradeoff: one more
                 retryable leaf for callers to handle.
 
+        verify_acdc lives on the Lockbox and gathers for itself = decision:
+          nid: 5j6lwe52
+          why: >
+            The shape @8wgrc4ld's naming decision left open, fixed in three parts. WHERE: an async
+            method on Lockbox — the party is the verifier (@9c4etmmp) and the lockbox is the
+            party's runtime, holding the contacts, watchers, and OOBI machinery gathering needs;
+            a module-level function could not hold the tiered cache (@wklziv's reasoning, reused).
+            WHAT GROUNDS RECENCY: verify_acdc GATHERS THE KELS ITSELF through the watcher-set
+            machinery, so the observation instants recency is measured against are heti's own.
+            Rejected, for this slice, a variant taking caller-supplied Evidence: a caller-asserted
+            observed_at is provenance, never a claim (@nh3txp), so recency computed on it would
+            let an assertion satisfy a security bound — the exact quiet degradation @j5r4mt made
+            recency first-class to prevent. The falsifier is a consumer with its own trustworthy
+            gathering that needs the pure path; it then arrives with explicitly weaker semantics,
+            stated at the signature.
+            WHAT THE VERDICT CLAIMS: everything verified and nothing more (@tynop7's standard).
+            It carries the ACDC's SAID and schema SAID, the registry head's position and state,
+            the binding direction actually established (mutual when rd is present,
+            registry-to-ACDC only when not — @89kk7cft), each consulted KEL's as-of
+            (@3t2th0fp, @8sgnrd8g), and the silence caveat. It NEVER asserts presenter-binding:
+            a bytes call has no presenter, so the field is absent rather than false, and the
+            IPEX path (@6me0wc5r) is where a presenter claim can exist at all. A targeted ACDC
+            therefore verifies from bytes without becoming a credential check — the caller who
+            treats it as one is making the exact mistake @8wgrc4ld names, now visible in the
+            verdict's shape instead of hidden in prose. Rules are SAID-verified and surfaced as
+            text, never interpreted (@3pszqp). Edge-bearing ACDCs refuse by name (tick 2esz).
+            Tradeoff: no offline/pure verify this slice, and every verify pays a gather.
+
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
       why: >
