@@ -2178,7 +2178,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             Tradeoff: one component serves two masters, and keripy's idiom constrains code heti
             depends on.
 
-        IPEX lands in heti: grant, admit and spurn now, negotiation deferred = decision:
+        IPEX lands in heti — grant, admit and spurn now, negotiation deferred = decision:
           nid: 6me0wc5r
           why: >
             Closes the question @vyv56d and @9c4etmmp both left open — whether choreographies
