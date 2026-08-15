@@ -1,16 +1,16 @@
-"""The end-to-end composition proof (plan group `Z`, tick `3qtb` partially, docs/acdc-tdd.md §6).
+"""The end-to-end composition proof (plan group `Z`, docs/acdc-tdd.md §6).
 
-The whole credential life over a GCD-shaped test schema: three real lockboxes — issuer, holder,
+The whole credential life over the real GCD schema: three real lockboxes — issuer, holder,
 verifier — the first two behind real witnesses, every artifact conveyed as bytes by the test
 itself, recency required at every verifying hop. These rows invent no machinery: they compose the
 T3 registry verbs, the T4 verify_acdc wrap, and the T5 IPEX ceremony exactly as shipped, and a Z
 row that cannot pass that way is a composition defect, not a missing feature.
 
-The schema is a stand-in with the silhouette the real GCD v2 will have after bakobo/schema 25ra:
-targeted (an issuee in ``a.i``), rules block required, edges absent, saidified ``$id``, JSON
-Schema 2020-12, ``rd`` where v1 had ``ri``, attribute fields shaped like a delegation credential
-(authorizations/constraints/duties strings). Tick ~3qtb stays open until the real schema replaces
-this one; the rows are written so that swap is a fixture change, not a test change.
+The schema is the real GCD 3.0.0 (bakobo/schema ``gcd/gcd.schema.json``,
+``$id EMxJ4BrRJ2zFpJ0yl4MP4MG9OXnoKT_Ehho_fHxRmzXM``), vendored beside this file with its
+baseline ruleset and SAID-verified on load — the real-schema proof tick 3qtb stayed open for.
+Targeted (an issuee in ``a.i``), rules block required, ``rd`` required where v1 had ``ri``,
+edges optional and absent here, JSON Schema 2020-12.
 
 One doctrinal note on Z2, so nobody reads it as more than it proves. The revocation reaches the
 verifier along the same rails the issuance travelled — issuer to holder to verifier, every byte
@@ -21,6 +21,7 @@ a fresh KEL gather, and the spec's answer to that is the relying party's own pol
 
 import contextlib
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -36,87 +37,27 @@ from .witnesses import Pool
 NONE = dict(witnesses=(), toad=0)
 
 ATTRS = {
-    "authorizations": "create commitment",
-    "constraints": "domains: payments; validUntil: 2027-01-01T00:00:00Z",
-    "duties": "observe reconcile.ledger",
+    "facet": {"role": "paymaster", "relationType": "delegation", "exerciseMode": "act"},
+    "constraints": {
+        "acts": ["create commitment"],
+        "domains": ["payments"],
+        "validUntil": "2020-01-01T00:00:00.000000+00:00",
+    },
 }
-"""Delegation-shaped attributes: what may be done, within what bounds, owing what back."""
+"""Real GCD attributes: what may be done (``acts``), where (``domains``), until when. The
+``validUntil`` has deliberately LAPSED: a hop that interpreted the constraints would refuse,
+and every hop admits — genuineness is heti's job, constraint-satisfaction a policy engine's."""
 
-RULES = {
-    "d": "",
-    "usage": "Not transferable. Delegated authority is bounded by the constraints; "
-             "this text is binding on every party that admits the credential.",
-}
-"""The required rules block. The text *forbids transfer* on purpose: the holder re-grants it
-anyway and every hop still admits, which is Z4's proof that the text is surfaced, never read."""
+_HERE = Path(__file__).parent
 
-
-def _gcd_shaped_raw() -> bytes:
-    """The GCD v2 silhouette (~3qtb: the real gcd.schema.json replaces this, and only this)."""
-    sed = {
-        "$id": "",
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "GCD-shaped stand-in",
-        "description": "Delegated authority: who may act, under what constraints, owing what "
-                       "duties. The same silhouette bakobo/schema's GCD v2 revision (25ra) "
-                       "will have: targeted, rules required, edges absent, rd not ri.",
-        "type": "object",
-        "credentialType": "gcd-credential",
-        "required": ["v", "d", "i", "rd", "s", "a", "r"],
-        "properties": {
-            "v": {"description": "Version string", "type": "string"},
-            "t": {"description": "Message type", "type": "string"},
-            "d": {"description": "SAID of the credential", "type": "string"},
-            "i": {"description": "AID of the issuer (the delegator)", "type": "string"},
-            "rd": {"description": "SAID of the issuer's registry inception", "type": "string"},
-            "s": {"description": "SAID of this schema", "type": "string"},
-            "a": {
-                "oneOf": [
-                    {"description": "SAID of attributes block", "type": "string"},
-                    {
-                        "description": "Attributes block",
-                        "type": "object",
-                        "required": ["i", "authorizations", "constraints", "duties"],
-                        "properties": {
-                            "d": {"description": "SAID of attributes block",
-                                  "type": "string"},
-                            "i": {"description": "AID of the delegate (the issuee)",
-                                  "type": "string"},
-                            "dt": {"description": "Issuance datetime", "type": "string",
-                                   "format": "date-time"},
-                            "authorizations": {"description": "What the delegate may do",
-                                               "type": "string"},
-                            "constraints": {"description": "The bounds on doing it",
-                                            "type": "string"},
-                            "duties": {"description": "What the delegate owes back",
-                                       "type": "string"},
-                        },
-                    },
-                ],
-            },
-            "r": {
-                "oneOf": [
-                    {"description": "SAID of rules block", "type": "string"},
-                    {
-                        "description": "Rules block",
-                        "type": "object",
-                        "required": ["d", "usage"],
-                        "properties": {
-                            "d": {"description": "SAID of rules block", "type": "string"},
-                            "usage": {"description": "The binding legal text",
-                                      "type": "string"},
-                        },
-                        "additionalProperties": False,
-                    },
-                ],
-            },
-        },
-        "additionalProperties": True,
-    }
-    return scheming.Schemer(sed=sed).raw
+RULES = json.loads((_HERE / "gcd-rules.json").read_text())
+"""The GCD baseline ruleset (vendored from bakobo/schema ``gcd/rules.json``), carried
+verbatim as the credential's ``r`` section; its ``d`` is the ruleset's own SAID. The five
+Ricardian clauses bind every party that admits the credential, which is Z4's material."""
 
 
-GCD_SHAPED_RAW = _gcd_shaped_raw()
+GCD_RAW = scheming.Schemer(raw=(_HERE / "gcd.schema.json").read_bytes()).raw
+"""The real GCD 3.0.0 schema (bakobo/schema 25ra), SAID-verified by Schemer on load."""
 
 
 def _said(issuance) -> str:
@@ -128,7 +69,7 @@ async def life(tmp_path, passcode):
     """The whole life, run once per row on the shipped verbs and nothing else.
 
     An issuing and a holding lockbox behind real witnesses, a verifying lockbox that gathers
-    both KELs for itself; the issuer mints a facet and a registry, learns the GCD-shaped
+    both KELs for itself; the issuer mints a facet and a registry, learns the GCD
     schema, and issues to the holder; grant→admit to the holder; the holder re-grants; the
     verifier admits under recency. Every artifact between parties is bytes this fixture
     conveys. The rows assert on the journey and continue it — revoking (Z2), reopening (Z3),
@@ -155,9 +96,9 @@ async def life(tmp_path, passcode):
             def witness_oobi(aid, witness):
                 return f"{pool.relays[witness].url}oobi/{aid}/witness/{witness}"
 
-            schema = issuing.learn_schema(raw=GCD_SHAPED_RAW)
-            holding.learn_schema(raw=GCD_SHAPED_RAW)
-            verifying.learn_schema(raw=GCD_SHAPED_RAW)
+            schema = issuing.learn_schema(raw=GCD_RAW)
+            holding.learn_schema(raw=GCD_RAW)
+            verifying.learn_schema(raw=GCD_RAW)
             await holding.add_other(oobi=witness_oobi(issuer.aid, issuer_witnesses[0]))
             await verifying.add_other(oobi=witness_oobi(issuer.aid, issuer_witnesses[0]))
             await verifying.add_other(oobi=witness_oobi(holder.aid, holder_witnesses[0]))
@@ -200,7 +141,7 @@ async def test_z1_the_whole_life_issues_grants_and_verifies_end_to_end(life):
     assert acdc.sad["a"]["i"] == life.holder.aid, "targeted: the issuee in a.i"
     for field, value in ATTRS.items():
         assert acdc.sad["a"][field] == value
-    assert acdc.sad["r"]["usage"] == RULES["usage"], "the required rules block, carried"
+    assert acdc.sad["r"] == RULES, "the required rules block, carried verbatim"
 
     assert life.received.verdict.state == "issued"
     assert life.received.verdict.said == _said(life.issuance)
@@ -280,9 +221,10 @@ async def test_z3_the_reopened_verifier_regathers_and_the_same_presentation_reve
 async def test_z4_the_rules_text_is_surfaced_at_every_hop_and_interpreted_at_none(life):
     """Z4. The rules text rides the verdict at the issuer's own check, the holder's admit,
     and the verifier's admit — byte-identical, exactly what the credential's SAID committed
-    to. Interpreted at none: the text forbids transfer, and the transfer was admitted."""
+    to. Interpreted at none: the text demands fail-closed constraint enforcement, and no hop
+    evaluated a constraint — the credential's lapsed validUntil was admitted at every one."""
     committed = json.dumps(serdering.SerderACDC(raw=_acdc_raw(life.issuance)).sad["r"])
-    assert RULES["usage"] in committed
+    assert RULES["noConstraintOutsideConstraints"] in committed
 
     own = await life.issuing.verify_acdc(acdc=life.issuance.acdc, tel=life.issuance.chain,
                                          recency=60)
@@ -290,6 +232,6 @@ async def test_z4_the_rules_text_is_surfaced_at_every_hop_and_interpreted_at_non
     assert life.received.verdict.rules == committed, "the holder's admit surfaces it"
     assert life.presented.verdict.rules == committed, "the verifier's admit surfaces it"
 
-    assert "Not transferable" in life.presented.verdict.rules
+    assert "MUST be treated as fail-closed" in life.presented.verdict.rules
     assert life.presented.verdict.state == "issued", \
-        "the transfer the text forbids was admitted anyway: surfaced, never interpreted"
+        "the enforcement the text demands ran at no hop: surfaced, never interpreted"
