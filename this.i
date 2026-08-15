@@ -2178,6 +2178,33 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             Tradeoff: one component serves two masters, and keripy's idiom constrains code heti
             depends on.
 
+        IPEX lands in heti: grant, admit and spurn now, negotiation deferred = decision:
+          nid: 6me0wc5r
+          why: >
+            Closes the question @vyv56d and @9c4etmmp both left open — whether choreographies
+            belong to heti or to imbu — in heti's favor, for IPEX; the glossary's heti entry is
+            amended in-band with this commit. Chose heti because the exchange is evidentiary
+            choreography over KERI-native artifacts with no policy content anywhere in it: the
+            participant is a party (@9c4etmmp — verifying a credential makes the verifier a
+            signer), heti is the party runtime, and every non-imbu consumer that exchanges
+            credentials would otherwise re-derive the ceremony, which is the duplication @q4m7tk
+            exists to prevent. imbu evaluates constraints on what was exchanged; placing the
+            exchange itself there would drag policy-free machinery into the proprietary layer and
+            leak the boundary the root goal forbids, in the other direction. @n3q7vx's PAP
+            responder stays undecided — this node settles IPEX only. The verb set is SUBSET:
+            grant then admit, with spurn as the refusal — issuance and direct presentation — and
+            the negotiation verbs (apply, offer, agree, the withheld-commitment metadata ACDC of
+            :172, contract consummation at agree per :1866) are deferred on tick 3fyx, refused by
+            name if requested. Chose the subset because the spec's IPEX section is explicitly
+            non-normative and blesses ecosystem subsetting (:1797), no present consumer negotiates
+            disclosure — the named flow is imbu's GCD moving between parties that already know the
+            schema — and the security-relevant station is grant, where presenter-binding is checked
+            (@8sgnrd8g). Terms the recipient must sign ride the grant/admit pair — admit is the
+            non-repudiable receipt — which honors @9c4etmmp's governance intent at the strength the
+            shipped verbs provide; the stronger consummation ceremony arrives with agree. Falsifier
+            for the deferral: a consumer that negotiates. Tradeoff: "heti speaks IPEX" must always
+            be scoped honestly to the shipped verbs, and the glossary carries that scoping.
+
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
       why: >
