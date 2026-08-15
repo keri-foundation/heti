@@ -156,8 +156,22 @@ byte — the delegation ceremony's shape with credentials in the envelope. Admit
 | I9 | A grant whose nested substream SAIDs do not match its `a` section | Refused as malformed before any gathering |
 | I10 | **[D]** The full loop as three real lockboxes (issuer, holder, verifier) over real witnesses | Issue → grant → admit → re-grant → admit, every artifact conveyed as bytes by the test itself |
 
-## 6. Still to be written
+## 6. The end-to-end (`Z`) — T6, tick `3qtb` partially
 
-The T6 end-to-end group lands as its `this.i` node is recorded. It is deliberately not sketched
-here: writing a catalogue before the decision it tests is how a test suite ends up ratifying an
-implementation instead of constraining it.
+The composition proof over a **GCD-shaped** test schema: targeted (an issuee in `a.i`), rules
+block required, edges absent, saidified 2020-12 — the same silhouette as
+`bakobo/schema/gcd/gcd.schema.json` will have after its v2 revision (`25ra`). Tick `3qtb` stays
+open until the real schema replaces the stand-in; these rows are written so that swap is a
+fixture change, not a test change.
+
+| # | Scenario | Expected |
+|---|---|---|
+| Z1 | **[D]** The whole life: issuer mints facet + registry, learns the schema, issues; grant→admit to the holder; holder re-grants; verifier admits under `recency` | Green end to end, three real lockboxes, real witnesses, every byte test-conveyed |
+| Z2 | **[D]** Revocation propagates: issuer revokes; the holder's re-presentation of the same grant artifacts | Verifier's admit refuses by name — the revocation reached a party the issuer never spoke to |
+| Z3 | **[D]** The verifier's lockbox closes and reopens; the same presentation re-verifies | Fresh gather under `recency`; the verdict's as-of is new — nothing rides stale session state |
+| Z4 | The rules text of the GCD-shaped credential | Surfaced in the verdict at every hop, never interpreted at any |
+
+## 7. Still to be written
+
+Nothing — the tranche's groups are all catalogued. Deferred work carries its own tick (`2esz`
+edges, `3fyx` negotiation, `7vhf` blindable production, `4qij` SMT anchors, `3qtb` the real GCD).
