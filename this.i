@@ -2099,6 +2099,33 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         must be a visible caller decision, not an implicit TTL. Tradeoff: a heavier verify signature
         wherever revocation matters.
 
+    The ACDC slice is v2-first, and the fork tracks upstream main = decision:
+      nid: 0nx0p6gd
+      why: >
+        heti's credential slice speaks ACDC v2 — acm ACDCs, rip/bup/upd registries, IPEX v2 — and
+        never mints a v1 wire artifact. Chose v2 over keripy's complete v1 stack on three measured
+        facts (2026-08-14). heti's facets already mint KERI v2 KELs: mint passes no version and the
+        fork's Habery default is Vrsn_2_0 (keri/app/habbing.py:899), so v1 credentialing would fight
+        heti's own habs — Registry.make defaults its version from the hab and raises on a v2 one
+        unless Vrsn_1_0 is forced at every call site (upstream-ledger 77mz). The v1 verifier carries
+        landmines heti would be wrapping around rather than fixing: Tever.verifyAnchor runs only at
+        TEL ingest and the ACDC-attached anchor triple is stored and replayed unverified (upstream-ledger
+        55ms), the issuer field is never checked against the registry's controlling AID (6rf2), and
+        a revoked credential is saved exactly like a live one (32r7). And wire artifacts persist:
+        every v1 credential issued would be migration debt with a governance story, which is the
+        same reasoning that keeps @4ixjgb genus-pinning what heti emits. Rejected v1-now-v2-later
+        for exactly that reason. The cost, priced with eyes open: no v2 registry verifier exists
+        anywhere — upstream's registring.py and siblings are docstring stubs and nothing consumes a
+        rip/bup/upd — so Bakobo writes the first (@6sky0f0s), against a spec whose text is still
+        settling (editorial defect batch upstream-ledger 3nch; substantive gaps 3b5o, 57ud, 5qcy, 7skf,
+        5u4y). Scope, stated so nobody re-litigates it later: until a second implementation can
+        verify a v2 registry, heti-issued credentials are intra-ecosystem evidence — imbu relies on
+        them because imbu embeds heti — and the boundary fails loud, since a v1 verifier rejects
+        the v2 version string. T0 recorded: bakobo/stack merged upstream main at 1108108a (62
+        commits, zero textual conflicts, both suites green, spec worked-example vectors
+        byte-identical), and the pin follows @v7k2np's discipline. Tradeoff: first-implementer risk
+        and an ecosystem of one for now, bought so heti never carries legacy wire debt.
+
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
       why: >
