@@ -2125,6 +2125,33 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         commits, zero textual conflicts, both suites green, spec worked-example vectors
         byte-identical), and the pin follows @v7k2np's discipline. Tradeoff: first-implementer risk
         and an ecosystem of one for now, bought so heti never carries legacy wire debt.
+      children:
+
+        Registries are unblinded first, and the blindable package is deferred whole = decision:
+          nid: 895yr58n
+          why: >
+            heti issues upd registries — public state — this tranche; Daniel's call, 2026-08-14.
+            The verifier still handles bup, because a registry heti meets in the wild may use
+            either or mix them mid-life (spec :1962), so the deferral is production-side only.
+            Chose unblinded first for three reasons the panel sharpened. The blinded form is still
+            settling: its blind derivation names no KDF, tier, or path encoding (upstream-ledger 3b5o), so
+            artifacts blinded today are interoperable only within keripy's lineage. No consumer yet
+            needs hidden status — the GCD v2's own shape is undecided (bakobo/schema 25ra) — and
+            the spec itself says the unblindable update's advantage is simplicity while foreclosing
+            nothing. And the format's privacy properties are not free riders on the event shape:
+            observer-decorrelation and knowledge-decay hold only when no-op blind-rotation churn
+            runs (:2131, :2135, :2137), which no tranche scheduled, so shipping bup production
+            without churn would have been claiming a property the deployment does not deliver
+            (review PRV-F1). Deferred WHOLE, on tick 7vhf, because the package's parts are
+            load-bearing for each other: the salt is key-grade material (holding it reads the
+            registry's entire state history, :2133) and belongs at the lockbox's core tier; the
+            custody invariant is scoped to issuer-side salts because the spec's designated-discloser
+            model is two-party custody, and an issuer-only reading would steer holder disclosure
+            into per-event blind provisioning — a holder-to-issuer usage-correlation channel
+            (review PRV-F3). Falsifier: a consumer that demonstrably needs hidden status; then 7vhf
+            lands as one piece, starting from the panel's findings instead of rediscovering them.
+            Tradeoff: registry state is public meanwhile, and heti makes no correlation-minimization
+            claim for it.
 
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
