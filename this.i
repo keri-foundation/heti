@@ -2264,6 +2264,50 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             under a looser reading may be refused here — accepted because every loosening is a
             named, recorded step rather than a silent default.
 
+        recency bounds the KEL observation; currency belongs to the evidence = decision:
+          nid: 3t2th0fp
+          why: >
+            The volatile tier's promised per-verify recency policy (@j5r4mt, tick 5hmx) lands, and
+            its honest meaning under v2 registries is narrower than the v1 intuition it was
+            specified against. What heti can promise, it already owns: every TEL event MUST be
+            anchored in the issuer's KEL (:1669), and heti fetches that KEL through the watcher set
+            with corroboration. So recency — a required keyword with no default on every
+            revocation-consulting call, TypeError when absent, exactly as @j5r4mt and the C3
+            catalogue row always said — means THE KEL EVIDENCE BEHIND THE ANCHOR CHECKS WAS
+            OBSERVED WITHIN THIS WINDOW, refusing retryably when staler. What it cannot mean is "no
+            newer revocation exists": a later update's seal in a fresh KEL is a bare {s, d}, not
+            attributable to this registry without its event, and the spec's own answer to withheld
+            updates is the relying party's refusal-to-transact policy (:2323) — which is policy,
+            and heti holds no policy seam (@3pszqp). Chose explicit as-of reporting over a
+            freshness guarantee the artifact class cannot deliver: the verdict carries the verified
+            head's position, each consulted KEL's observation age, and the silence caveat — the
+            same omission honesty as Agreement.silent (@oiuds2). This is @tax6he's predicted
+            falsifier arriving on schedule (the omission that threatens a sealed artifact is a
+            withheld revocation), and the answer is the one that node forecast: report the bound,
+            never invent the assurance. When evidence in hand contains a later verifying event than
+            the one the presenter relies on, the later state wins — evidence is evidence.
+            Tradeoff: a heavier verify signature wherever revocation matters (priced at @j5r4mt),
+            and a promise that sounds weaker than competitors' because it declines to lie.
+
+        Presenter-binding is checked at grant, against current key state = decision:
+          nid: 8sgnrd8g
+          why: >
+            For a targeted ACDC presented through IPEX, the grant's signature MUST verify against
+            the CURRENT key state of the AID named in a.i, or the exchange is refused by name. The
+            spec grants the issuee the capability of verifiable presentation (:312) and never
+            states the verifier's obligation (upstream-ledger 5u4y), so heti states its own — and states
+            CURRENT deliberately, because the pinned keripy Exchanger verifies exn signatures
+            against whatever establishment event the signer names (peer/exchanging.py:107-108),
+            which admits keys the issuee has rotated away — the superseded-key thief's window,
+            recorded upstream as upstream-ledger 5lnt. The issuee's KEL is gathered through the same
+            watcher-set corroboration machinery as the issuer's, governed by the same recency, and
+            the verdict reports each KEL observation's as-of separately (review SEC-F3) — the
+            honesty @3t2th0fp requires, applied evenly. Checked at grant time, not earlier, because
+            the spec permits an exchange to begin from an AID not yet correlated to the issuee
+            (:344). Untargeted ACDCs have nothing to bind to and take the affidavit path
+            (@8wgrc4ld). Tradeoff: a credential presentation costs a second KEL gather, priced as
+            the difference between verifying a credential and verifying its bytes.
+
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
       why: >
