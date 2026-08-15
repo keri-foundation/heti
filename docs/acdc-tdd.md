@@ -113,11 +113,32 @@ produce-side bookkeeping.
 | Y9 | **[D]** The artifact bytes, parsed standalone | A fresh consumer establishes issuer KEL, chain, and state from the bytes alone — the caller-carries-the-bytes shape (`@8vhr5458`) |
 | Y10 | `create_registry` on an unapproved delegated facet | Refused — the K3 rule (nothing a validator could accept may be emitted) reaches registries |
 
-## 4. Still to be written
+## 4. verify_acdc (`F`) — T4, closes `2lpy`, `3bz4`, `5hmx`
 
-Groups for T4 (`verify_acdc` — which absorbs
-`anchored-tdd.md`'s long-dormant C3 row: `recency` missing is a `TypeError`, and adds the
-accepted-serialization-kinds battery), T5 (IPEX grant/admit/spurn with presenter-binding against
-current key state), and T6 (the end-to-end) land as each group's `this.i` nodes are recorded. They
-are deliberately not sketched here: writing a catalogue before the decision it tests is how a test
-suite ends up ratifying an implementation instead of constraining it.
+Derived from `@5j6lwe52` over the rules `@89kk7cft`, `@3t2th0fp`, `@2ce9tr0y` pin. The party
+verifies from bytes it was handed plus KELs it gathered itself; every registry judgment routes
+through the fork's verifier, so the F rows test heti's wrap — gathering, recency, verdict honesty,
+error taxonomy — not a second implementation of the V rows.
+
+| # | Scenario | Expected |
+|---|---|---|
+| F1 | **[D]** A Y2 issuance's artifacts, issuer's witnesses live | Verifies to *issued*; verdict carries head position, mutual binding, and the issuer KEL's as-of |
+| F2 | **[D]** After Y3's revocation | Refused by name — revoked is a refusal, never a warning (the anti-keripy-L3 row) |
+| F3 | A revocation-consulting call with no `recency` | `TypeError` — the C3 row from `anchored-tdd.md`, finally exercised |
+| F4 | **[D]** KEL evidence older than `recency` | Retryable staleness refusal naming the bound; a fresh gather clears it |
+| F5 | **[D]** The V14 substitution, re-taken through `verify_acdc` | Refused: `td != acdc.d` — wire-level proof of the unit-level V row |
+| F6 | **[D]** An `rd`-less ACDC | Verifies; verdict names the one-directional binding |
+| F7 | An edge-bearing ACDC | Refused by name (`2esz`), before any gather |
+| F8 | **[D]** The same ACDC in a non-JSON kind (CBOR) | Verifies identically — the verify path is wider than the mint choice (`@2ce9tr0y`) |
+| F9 | **[D]** A direct (registry-less) ACDC, its SAID sealed in the issuer's KEL | Verifies as *anchored*, one state; no TEL required (`@89kk7cft` direct case) |
+| F10 | **[D]** Evidence of both a direct seal and a registry for one SAID | Refused as a conflict, by name |
+| F11 | **[D]** A targeted ACDC verified from bytes | Verifies; the verdict carries **no presenter-binding field at all** — absent, not false |
+| F12 | `verify_acdc` against a schema absent from the immutable tier | Refused by name before gathering |
+| F13 | Rules section present | Its SAID verifies; the text is surfaced in the verdict; nothing is interpreted |
+
+## 5. Still to be written
+
+Groups for T5 (IPEX grant/admit/spurn with presenter-binding against current key state) and T6
+(the end-to-end) land as each group's `this.i` nodes are recorded. They are deliberately not
+sketched here: writing a catalogue before the decision it tests is how a test suite ends up
+ratifying an implementation instead of constraining it.
