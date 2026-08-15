@@ -313,7 +313,7 @@ dev = [
 requires-dist = [
     { name = "bakobo-errors", git = "https://github.com/bakobo/errors?rev=2bbeb0085fb23979eb3253ad56b02314bec45b68" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "keri", git = "https://github.com/bakobo/keripy?rev=1108108ad5e18e0c9789025ed29a8723eac77d88" },
+    { name = "keri", git = "https://github.com/bakobo/keripy?rev=a3118956638f9bc7d7d6d9b97d5086bdd6ce9a38" },
 ]
 
 [package.metadata.requires-dev]
@@ -476,7 +476,7 @@ wheels = [
 [[package]]
 name = "keri"
 version = "2.0.0.dev6"
-source = { git = "https://github.com/bakobo/keripy?rev=1108108ad5e18e0c9789025ed29a8723eac77d88#1108108ad5e18e0c9789025ed29a8723eac77d88" }
+source = { git = "https://github.com/bakobo/keripy?rev=a3118956638f9bc7d7d6d9b97d5086bdd6ce9a38#a3118956638f9bc7d7d6d9b97d5086bdd6ce9a38" }
 dependencies = [
     { name = "apispec" },
     { name = "blake3" },
