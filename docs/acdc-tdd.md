@@ -138,7 +138,26 @@ error taxonomy — not a second implementation of the V rows.
 
 ## 5. Still to be written
 
-Groups for T5 (IPEX grant/admit/spurn with presenter-binding against current key state) and T6
-(the end-to-end) land as each group's `this.i` nodes are recorded. They are deliberately not
-sketched here: writing a catalogue before the decision it tests is how a test suite ends up
-ratifying an implementation instead of constraining it.
+## 5. IPEX grant, admit, spurn (`I`) — T5, tick `4a22`
+
+Derived from `@8ht325vx` and `@8sgnrd8g`. Two lockboxes, both real, the caller carrying every
+byte — the delegation ceremony's shape with credentials in the envelope. Admitting IS verifying.
+
+| # | Scenario | Expected |
+|---|---|---|
+| I1 | **[D]** Issuer grants a fresh issuance to the issuee; issuee admits | Grant and admit both genus-pinned bytes; the admit verifies end to end — registry judgment plus the grant signature — before it signs |
+| I2 | **[D]** The issuee (holder) re-grants to a third-party verifier; verifier admits | Presenter-binding: the grant's signature verifies against the **current** key state of `a.i`, gathered fresh |
+| I3 | **[D]** The holder rotates, then presents a grant signed with the old keys | Refused by name — the superseded-key window (upstream-ledger `5lnt`) closed; keripy's signer-named-event check would have passed this |
+| I4 | **[D]** A grant of a revoked credential | admit refuses by name; nothing is signed |
+| I5 | **[D]** A non-issuee presents a targeted ACDC (signature by a stranger AID) | Refused by name — the substitution presenter case |
+| I6 | **[D]** A grant of an untargeted ACDC | Admits; the verdict carries no presenter field — affidavit posture through the ceremony (`@8wgrc4ld`) |
+| I7 | spurn on any received grant | A signed refusal that asserts nothing about the grant's validity |
+| I8 | **[D]** apply/offer/agree requested | Refused by name (`3fyx`) — the deferral is a tested behavior, not an absence |
+| I9 | A grant whose nested substream SAIDs do not match its `a` section | Refused as malformed before any gathering |
+| I10 | **[D]** The full loop as three real lockboxes (issuer, holder, verifier) over real witnesses | Issue → grant → admit → re-grant → admit, every artifact conveyed as bytes by the test itself |
+
+## 6. Still to be written
+
+The T6 end-to-end group lands as its `this.i` node is recorded. It is deliberately not sketched
+here: writing a catalogue before the decision it tests is how a test suite ends up ratifying an
+implementation instead of constraining it.
