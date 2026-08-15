@@ -484,6 +484,8 @@ async def test_the_programmer_errors_are_type_errors(box, facet, schema):
     with pytest.raises(TypeError):
         await registry.issue(schema=schema, attributes=[("name", "Zork")])
     with pytest.raises(TypeError):
+        await registry.issue(schema=schema, attributes=ATTRS, rules=[("usage", "binding")])
+    with pytest.raises(TypeError):
         await registry.revoke(said=42)
 
 

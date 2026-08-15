@@ -111,13 +111,18 @@ class Registry:
         return _pinned(b"".join(events))
 
     async def issue(self, *, schema: str, attributes, issuee: str | None = None,
-                    timeout: float | None = None) -> Issuance:
+                    rules=None, timeout: float | None = None) -> Issuance:
         """Issue a credential: build the ACDC, validate it, anchor the upd, hand back the bytes.
 
         The ACDC is an acm/JSON field map with ``rd`` always present (@2ce9tr0y, @89kk7cft),
         validated against the named schema **before anything anchors** — an issuer that cannot
         validate its own credential must not commit to it. The schema is named by SAID and must
         already be in the lockbox's immutable tier (:meth:`Lockbox.learn_schema`).
+
+        ``rules`` is the credential's rules section, a mapping, when the schema demands one —
+        a GCD-shaped schema requires the block. It rides the ACDC under the credential's own
+        SAID discipline and is surfaced by every verdict as text, never interpreted anywhere
+        (@89kk7cft, @3pszqp).
 
         No privacy nonce is minted: registry state is public this tranche (@895yr58n), and a
         ``u`` field a caller cannot ask for would be decoration.
@@ -129,10 +134,13 @@ class Registry:
         facet._demand_approved()
         if not isinstance(attributes, Mapping):
             raise TypeError(f"attributes must be a mapping, not {type(attributes).__name__}")
+        if rules is not None and not isinstance(rules, Mapping):
+            raise TypeError(f"rules must be a mapping or None, not {type(rules).__name__}")
         schemer = lockbox._schema(schema)
 
         acdc = messaging.acdcmap(israid=self._aid, regid=self._regid, schema=schema,
-                                 attribute=dict(attributes), iseaid=issuee)
+                                 attribute=dict(attributes), iseaid=issuee,
+                                 rule=dict(rules) if rules is not None else None)
         try:
             schemer.verify(raw=acdc.raw)
         except Exception as failure:
