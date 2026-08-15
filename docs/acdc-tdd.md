@@ -93,9 +93,29 @@ V14 and V17 are the rows the review panel bought. V4, V10, V12 are heti's own ru
 is silent, each with its upstream question already filed (upstream-ledger `57ud`, `7skf`) so a future
 implementer can find the fork in the road.
 
-## 3. Still to be written
+## 3. The registry lifecycle (`Y`) — T3, tick `2ett`
 
-Groups for T3 (the produce-side registry lifecycle), T4 (`verify_acdc` — which absorbs
+Derived from `@7wd9j4m4`. The group's standing oracle: everything the produce half issues must
+verify through `keri.acdc.registring.vet()` — the T2 core, itself proven against the spec text's
+vectors — so a `Y` row's "verifies" always means "through the fork's verifier", never through
+produce-side bookkeeping.
+
+| # | Scenario | Expected |
+|---|---|---|
+| Y1 | **[D]** `create_registry()` on an OwnFacet | A `rip` built and anchored (the `{s, d}` couple through `anchor(seals=…)`), settled at toad; a `Registry` with `regid` = the rip's SAID |
+| Y2 | **[D]** `Registry.issue(...)` | An acm/JSON ACDC (`rd` present, most-compact SAID) plus an anchored `upd`(issued); the returned artifacts are genus-pinned bytes; the whole package `vet()`s to *issued* |
+| Y3 | **[D]** `Registry.revoke(...)` | An anchored `upd`(revoked); `vet()` reports *revoked* at the new head |
+| Y4 | **[D]** A mutator while the prior anchor sits short of toad | Resumes receipting for the prior act and creates nothing new — settle-then-stop (`@0jqunqv7`), the registry's version of M-group discipline |
+| Y5 | **[D]** Lockbox closed and reopened | The registry, its chain, and its settle state survive — `RegBaser` lives in the lockbox's environment, `tels`/`heads` are the settle state |
+| Y6 | **[D]** Two registries on one facet; a registry on a second facet | Both listed for their own facet only — facet isolation (`@3v6pr7st`) extends to registries |
+| Y7 | `issue` against a schema absent from the immutable tier | Refused by name before anything anchors — an issuer that cannot validate its own ACDC must not commit it |
+| Y8 | `revoke` on an already-revoked credential | Refused by name; the chain gains nothing |
+| Y9 | **[D]** The artifact bytes, parsed standalone | A fresh consumer establishes issuer KEL, chain, and state from the bytes alone — the caller-carries-the-bytes shape (`@8vhr5458`) |
+| Y10 | `create_registry` on an unapproved delegated facet | Refused — the K3 rule (nothing a validator could accept may be emitted) reaches registries |
+
+## 4. Still to be written
+
+Groups for T4 (`verify_acdc` — which absorbs
 `anchored-tdd.md`'s long-dormant C3 row: `recency` missing is a `TypeError`, and adds the
 accepted-serialization-kinds battery), T5 (IPEX grant/admit/spurn with presenter-binding against
 current key state), and T6 (the end-to-end) land as each group's `this.i` nodes are recorded. They
