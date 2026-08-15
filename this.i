@@ -2352,6 +2352,28 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             vectors — as close to an external check as an ecosystem of one can get (@0nx0p6gd's
             scope line). Tradeoff: T3 cannot start until the T2 branch is merged and the pin
             bumped, a sequencing cost the plan already priced.
+          children:
+
+            An artifact verb settles a foreign prior act, then refuses retryably = decision:
+              nid: 0cg5rn57
+              why: >
+                Surfaced during T3 implementation (2026-08-15) because @0jqunqv7's settle-then-stop
+                contract says a mutator that finds the prior act short of toad settles THAT and
+                "stops, returning the key state it settled" — and an artifact-returning verb
+                (issue, revoke, create_registry) has no key-state channel to return through. The
+                shape chosen: when the short act is this verb's OWN prior attempt, settling it IS
+                the verb — the resumed artifact returns, resume-never-double exactly as the parent
+                intends; when the short act belongs to a DIFFERENT verb, the mutator still settles
+                it (the receipting debt is the facet's, not the caller's) and then refuses with
+                e.state.pending.prior.r, a retryable leaf, creating nothing new — so the retry
+                lands on a settled facet and proceeds cleanly. Rejected returning the foreign
+                act's artifact (a type lie) and refusing without settling (which would strand the
+                debt on whichever caller shows up next, forever). Divergence from the facet verbs'
+                silent-stop shape exists only where the return type forces it. Known corner,
+                ticked rather than solved: a caller who recovers a short create_registry through
+                publish() and then calls create_registry again gets a second registry — the same
+                double-mint exposure @0jqunqv7 priced for facets, one level up. Tradeoff: one more
+                retryable leaf for callers to handle.
 
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
