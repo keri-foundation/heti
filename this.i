@@ -2224,6 +2224,46 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             the confusion the terminology standard exists to prevent. Tradeoff: two verification
             postures to document, and callers must pick the honest one for their artifact.
 
+        The TEL rules where the spec is silent, pinned = decision:
+          nid: 89kk7cft
+          why: >
+            The ACDC spec leaves a v2 registry verifier's hardest questions to the implementation.
+            heti pins each, and each pin has an upstream question filed (upstream-ledger) so a future
+            implementer can find the fork in the road instead of diverging silently — the review
+            panel's GOV-F3 objection, answered by record rather than by waiting.
+            LATEST STATE is the state at the highest-n event that chain-verifies from the rip and
+            whose anchor verifies in the issuer's KEL — @3j4skx's "highest-sn state
+            cryptographically valid on its own evidence", applied to TELs (upstream-ledger 5qcy). Two
+            verifying events at one n are registry duplicity: refuse, name it, in both evidence
+            orders (@d6gxvs). A missing anchor establishes nothing, retryably.
+            SEQUENCE NUMBERS: n = prior + 1 exactly. The spec says both "strictly monotonically
+            increasing" (:2023, permits gaps) and "MUST increment" (:2135); heti takes the strict
+            reading and refuses a gapped chain as malformed rather than escrowing it forever,
+            because a gap under the loose reading is indistinguishable from an event withheld
+            (upstream-ledger 57ud).
+            THE SEAL ACCEPTANCE SET: the {s, d} couple and the bare-digest seal are both accepted,
+            matched by digest — the spec MUSTs the couple at :1922 and blesses the bare digest at
+            :1918, so seal.s is a lookup hint and never load-bearing. Merkle-root anchoring
+            (:2916-2924) is refused BY NAME (tick 4qij), not as a generic unanchored — a
+            plausible-but-wrong verdict on an anchored registry is the exact failure @wrhnq3's
+            taxonomy exists to prevent. Multiple seals per KEL event are tolerated (upstream-ledger 7skf).
+            THE BINDING EQUALITIES are first-class obligations: the update's td MUST equal the
+            presented ACDC's d, and when the ACDC carries rd it MUST equal the rip's d, alongside
+            anchoring-controller == rip.i. v2 ACDCs are unsigned; the anchored td is the issuer's
+            only commitment to the credential, so without these checks a revoked ACDC presented
+            with a sibling registry's issued chain passes every other test (review SEC-F1 — the
+            finding that reshaped the catalogue's V group).
+            DIRECT VERSUS INDIRECT: registry evidence for the ACDC's SAID elects the indirect path;
+            the direct case (:1667, seal is the ACDC's own SAID, one state) applies only when no
+            registry evidence exists; evidence of both is a conflict refused by name — duplicity
+            one level up. An rd-less ACDC (:2019) verifies with the binding direction it actually
+            has, and the verdict names the weaker one-directional basis so the caller's policy can
+            care (review PRV-F4); heti-ISSUED ACDCs always carry rd, because the GCD wants
+            discovery and its issuer is already public.
+            Tradeoff: heti is stricter than the text — a registry another implementation accepts
+            under a looser reading may be refused here — accepted because every loosening is a
+            named, recorded step rather than a silent default.
+
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
       why: >
