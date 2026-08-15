@@ -2308,6 +2308,51 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             (@8wgrc4ld). Tradeoff: a credential presentation costs a second KEL gather, priced as
             the difference between verifying a credential and verifying its bytes.
 
+        heti issues acm/JSON; the verify path accepts what SerderACDC parses = decision:
+          nid: 2ce9tr0y
+          why: >
+            The serialization-kind decision @0nx0p6gd's plan deferred to a measured look, now
+            measured (2026-08-15). heti-issued ACDCs and registry events are acm field-maps in
+            JSON: every v2 builder in the fork defaults kind=Kinds.json (acdc/messaging.py:15,
+            :46, :77), the v2 IPEX builders inherit the hab's kind and heti's habs are JSON, and
+            the spec's worked examples — the only conformance vectors that exist — are JSON
+            throughout. Chose to follow that grain rather than lead with act/CESR-native
+            fixed-fields, which nothing yet consumes and whose compactness heti has no consumer
+            demanding; when one appears the builders already take kind=. The VERIFY path is
+            deliberately wider than the mint choice: verify_acdc accepts whatever SerderACDC
+            parses — JSON, CBOR, MGPK, CESR-native — because the presenter chooses the kind on
+            the wire and a verifier that only speaks its own mint would silently narrow the
+            contract (review CSR-F3); the catalogue exercises at least one non-JSON kind.
+            Tradeoff: heti's own artifacts are bulkier than CESR-native until a consumer buys
+            the switch.
+
+        The produce half's registry lifecycle rides anchor, RegBaser, and its own verifier = decision:
+          nid: 7wd9j4m4
+          why: >
+            T3's shape, in four choices. THE API is facet-affine, matching @3v6pr7st (credentials
+            have affinity for facets): OwnFacet.create_registry() builds and anchors a rip and
+            returns a Registry; Registry.issue(...) builds the ACDC (acdcmap, most-compact SAID,
+            rd always present per @89kk7cft) and the upd binding it issued, anchors, and returns
+            the conveyable artifacts as genus-pinned bytes — ACDC, the TEL chain, and the KEL
+            evidence, the same bytes-are-the-artifact shape as @8vhr5458; Registry.revoke(...)
+            anchors the revoking upd. Every mutator obeys settle-then-stop (@0jqunqv7): a prior
+            act short of toad is resumed, never doubled.
+            THE SEAL rides OwnFacet.anchor(seals=...) unchanged: a registry seal is the {s, d}
+            couple, anchor() preserves order and does not interpret seal contents, and if the
+            produce plumbing turns out to assume the delegation-era {i, s, d} shape anywhere,
+            that assumption is the bug, not this design.
+            THE STORE is keripy's RegBaser inside the lockbox's environment (one environment per
+            home, @3qsuwul8 owning its lifetime), written through the fork's own Rever ingest —
+            heti's produce side runs its own events through the verifier it ships, so an event
+            heti cannot verify is an event heti refuses to have issued. Chose that over a private
+            bytes-store because it dogfoods @6sky0f0s's verifier on every issuance and makes the
+            acceptance markers (tels/heads) the settle state rather than a parallel bookkeeping.
+            THE ORACLE for the whole lifecycle is vet() from keri.acdc.registring: produce output
+            must verify through the T2 core, which was itself proven against the spec text's
+            vectors — as close to an external check as an ecosystem of one can get (@0nx0p6gd's
+            scope line). Tradeoff: T3 cannot start until the T2 branch is merged and the pin
+            bumped, a sequencing cost the plan already priced.
+
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
       why: >
