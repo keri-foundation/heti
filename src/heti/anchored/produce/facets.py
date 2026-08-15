@@ -301,6 +301,57 @@ class OwnFacet(Facet):
 
         return registries.owned(lockbox=self._lockbox, aid=self._aid)
 
+    # --- the IPEX ceremony: signed acts, so they belong to the facet (@8ht325vx) ---
+
+    def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
+              message: str = "") -> bytes:
+        """Grant a credential: build and sign the IPEX grant exn, and hand back the bytes.
+
+        Pass ``issuance=`` (what :meth:`Registry.issue` returned) or both ``acdc=`` and
+        ``tel=`` (what a holder kept from an :class:`AdmitResult`) — the credential and its
+        whole registry chain ride the grant as nested substreams keyed by SAID, so the
+        recipient can verify from the bytes alone plus KELs it gathers itself.
+
+        Synchronous, because granting is building and signing: heti carries no transport, so
+        conveying the returned bytes — and bringing back the admit or spurn they earn — is the
+        caller's, exactly as the delegation ceremony left it (@8vhr5458).
+        """
+        from . import ipex
+
+        return ipex.grant(facet=self, recipient=recipient, issuance=issuance, acdc=acdc,
+                          tel=tel, message=message)
+
+    async def admit(self, *, grant, recency, timeout: float | None = None,
+                    message: str = ""):
+        """Verify a received grant end to end, and sign the receipt only if it all holds.
+
+        Admitting IS verifying: the same registry judgment and gathering as
+        :meth:`Lockbox.verify_acdc` — ``recency`` required with no default, exactly as there —
+        plus the check that path cannot make: the grant's signature against the **current**
+        key state of its sender, gathered fresh under the same bound (@8sgnrd8g). A grant that
+        does not verify yields a named refusal and no admit; to refuse a sound grant on
+        policy, :meth:`spurn` — heti holds no policy seam (@3pszqp).
+
+        Returns an :class:`~heti.anchored.produce.AdmitResult`: the signed receipt to convey
+        back, the verdict, the presenter claim the ceremony earned, and the credential bytes
+        the holder keeps.
+        """
+        from . import ipex
+
+        return await ipex.admit(facet=self, grant=grant, recency=recency, timeout=timeout,
+                                message=message)
+
+    def spurn(self, *, grant, message: str = "") -> bytes:
+        """Refuse a received grant: a signed refusal that asserts nothing about its validity.
+
+        The refusal is chained to the grant's SAID and signed, so it is a non-repudiable "no"
+        — and it is only a "no": nothing is judged, so spurning says nothing about whether
+        the grant would have verified (I7).
+        """
+        from . import ipex
+
+        return ipex.spurn(facet=self, grant=grant, message=message)
+
     def _demand_approved(self) -> None:
         """Refuse anything that would emit a claim no validator could accept.
 

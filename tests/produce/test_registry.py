@@ -47,6 +47,7 @@ _MINTED_HERE = {
     "NOT_AN_ACDC", "EDGE_BEARING", "MISFIT_ACDC", "MISBOUND", "MISANCHORED",
     "UNANCHORED", "STALE_OBSERVATION", "ACDC_REVOKED", "DIRECT_REGISTRY_CONFLICT",
     "REGISTRY_CONFLICT", "MALFORMED_REGISTRY",
+    "MALFORMED_GRANT", "NEGOTIATION_DEFERRED", "STRANGER_PRESENTER", "GRANT_SIG_MISMATCH",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -171,6 +172,10 @@ RAISED_BY = {
     "DIRECT_REGISTRY_CONFLICT": "test_verify_acdc.py",
     "REGISTRY_CONFLICT": "test_verify_acdc.py",
     "MALFORMED_REGISTRY": "test_verify_acdc.py",
+    "MALFORMED_GRANT": "test_ipex.py",
+    "NEGOTIATION_DEFERRED": "test_ipex.py",
+    "STRANGER_PRESENTER": "test_ipex.py",
+    "GRANT_SIG_MISMATCH": "test_ipex.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 

@@ -1,0 +1,515 @@
+"""IPEX grant, admit and spurn (plan group `I`, tick `4a22`, `this.i` @8ht325vx, @8sgnrd8g).
+
+Two disciplines shape every row. Admitting IS verifying: `admit` runs the same registry judgment
+and gathering as `verify_acdc` — through the T4 wrap, never beside it — and then the check that
+path cannot make: the grant's signature against the **current** key state of its sender, gathered
+under the same recency. The pinned keripy `Exchanger` verifies an exn against whatever
+establishment event the signer *names* (peer/exchanging.py:107-108), which admits keys the issuee
+has rotated away — the superseded-key window recorded upstream as upstream-ledger `5lnt`; heti closes it
+by ignoring the named event entirely (I3). And heti carries no transport: every artifact below is
+genus-pinned bytes the test itself conveys, the delegation ceremony's shape with credentials in
+the envelope.
+
+One wire-shape note the fork's builders force. `keri.acdc.ipexing.grant` has exactly three
+artifact slots (acdc/iss/anc), and a revoked registry chain is at least three events — so a grant
+built that way cannot carry the evidence I4's refusal-by-name requires. heti's grant therefore
+keys the a section as `acdc` plus `tel` (the chain's SAIDs in order, one nested substream each),
+assembled with the fork's own `exchange`/`_normalizeNestedStream`/`_sign` machinery, route and
+signing shape unchanged. A fork-shaped grant refuses by name for the `tel` it does not carry.
+"""
+
+import dataclasses
+
+import pytest
+from keri import Vrsn_2_0
+from keri.acdc import ipexing
+from keri.core import Parser, exchange, serdering
+
+from heti.anchored import produce
+from heti.anchored.produce import errors
+
+from .test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw, _events
+from .witnesses import Pool
+
+NONE = dict(witnesses=(), toad=0)
+
+
+@pytest.fixture
+def box(home, passcode):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+        yield opened
+
+
+@pytest.fixture
+async def issuer(box):
+    return await box.mint(**NONE)
+
+
+@pytest.fixture
+async def holder(box):
+    return await box.mint(**NONE)
+
+
+@pytest.fixture
+async def verifier(box):
+    return await box.mint(**NONE)
+
+
+@pytest.fixture
+def schema(box):
+    return box.learn_schema(raw=SCHEMA_RAW)
+
+
+@pytest.fixture
+async def issuance(box, issuer, holder, schema):
+    """A credential targeted at the holder: the presenter-binding rows all start here."""
+    registry = await issuer.create_registry()
+    return await registry.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+
+
+def _said(issuance) -> str:
+    return serdering.SerderACDC(raw=_acdc_raw(issuance)).said
+
+
+def _parsed(wire: bytes):
+    """One parsed message out of a conveyed stream, with its nests and signature groups."""
+    body = wire[len(GENUS):] if wire.startswith(GENUS) else wire
+    doms = Parser(version=Vrsn_2_0).parse(ims=bytearray(body), framed=True, processive=False)
+    assert doms is not None and len(doms) == 1
+    return doms[0]
+
+
+def _crafted(hab, *, recipient, attrs, artifacts=()):
+    """A grant-shaped exn assembled directly with the fork's machinery, for adversarial shapes."""
+    exn = exchange(sender=hab.pre, receiver=recipient, route="/ipex/grant", attributes=attrs,
+                   pvrsn=Vrsn_2_0, gvrsn=Vrsn_2_0, kind=hab.kever.serder.kind)
+    nests = [ipexing._normalizeNestedStream(raw) for raw in artifacts]
+    return GENUS + bytes(ipexing._sign(hab=hab, serder=exn, nests=nests or None))
+
+
+# --- I1: issuer grants, issuee admits, and the admit verifies end to end ---
+
+
+async def test_i1_issuer_grants_and_the_issuee_admits_end_to_end(box, issuer, holder, issuance):
+    """I1. Grant and admit are both genus-pinned bytes; the admit verifies end to end —
+    registry judgment plus the grant signature — before it signs (@8ht325vx)."""
+    wire = issuer.grant(issuance=issuance, recipient=holder.aid, message="here you go")
+    assert isinstance(wire, bytes) and wire.startswith(GENUS)
+
+    dom = _parsed(wire)
+    assert dom.serder.ked["r"] == "/ipex/grant"
+    assert dom.serder.ked["i"] == issuer.aid
+    assert dom.serder.ked["a"]["i"] == holder.aid
+    assert dom.serder.ked["a"]["m"] == "here you go"
+    assert dom.serder.ked["a"]["acdc"] == _said(issuance)
+    chain = [serdering.SerderACDC(raw=raw).said for raw in _events(issuance.chain)]
+    assert dom.serder.ked["a"]["tel"] == chain
+    assert [nest.serder.said for nest in dom.nests] == [_said(issuance)] + chain
+    assert dom.tsgs and dom.tsgs[0][0].qb64 == issuer.aid
+
+    result = await holder.admit(grant=wire, recency=60, message="thanks")
+
+    assert dataclasses.is_dataclass(result) and result.__dataclass_params__.frozen
+    assert result.verdict.state == "issued"
+    assert result.verdict.said == _said(issuance)
+    assert result.verdict.binding == "mutual"
+    assert result.presenter == issuer.aid, "the issuer conveyed it, proven against current keys"
+    assert result.acdc == issuance.acdc, "the holder walks away holding the credential"
+    assert result.tel == issuance.chain
+
+    admitted = _parsed(result.admit)
+    assert result.admit.startswith(GENUS)
+    assert admitted.serder.ked["r"] == "/ipex/admit"
+    assert admitted.serder.ked["p"] == dom.serder.said, "the receipt chains to this grant"
+    assert admitted.serder.ked["ri"] == issuer.aid
+    assert admitted.serder.ked["a"]["m"] == "thanks"
+    assert admitted.tsgs and admitted.tsgs[0][0].qb64 == holder.aid
+
+    observation, = result.verdict.observed
+    assert observation.aid == issuer.aid, "the sender is the issuer, so one KEL answers both"
+
+
+# --- I2, I3: presenter-binding against the current key state of a.i ---
+
+
+async def test_i2_the_holder_regrants_and_presenter_binding_holds_against_current_keys(
+        box, issuer, holder, verifier, issuance):
+    """I2. The issuee re-grants to a third party; the grant's signature verifies against the
+    current key state of `a.i`, and the verdict reports that KEL's own as-of (@8sgnrd8g)."""
+    wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=verifier.aid)
+
+    result = await verifier.admit(grant=wire, recency=60)
+
+    assert result.verdict.state == "issued"
+    assert result.presenter == holder.aid
+    assert [observation.aid for observation in result.verdict.observed] == \
+        [issuer.aid, holder.aid], "the issuee's KEL is consulted alongside the issuer's"
+    assert result.verdict.observed[1].age == 0.0
+
+
+async def test_i3_a_grant_signed_before_rotation_is_refused_against_current_keys(
+        box, issuer, holder, verifier, issuance, raises_code):
+    """I3. The holder rotates, then presents the grant signed with the old keys: refused by
+    name — the superseded-key window (upstream-ledger `5lnt`) closed. keripy's Exchanger verifies
+    against the establishment event the signer *names*, which would have passed this."""
+    wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=verifier.aid)
+    first = await verifier.admit(grant=wire, recency=60)
+    assert first.presenter == holder.aid, "the same grant was admittable before the rotation"
+
+    await holder.rotate()
+
+    named = _parsed(wire).tsgs[0][1].num
+    assert named == 0, "the wire still names the pre-rotation establishment event"
+    with raises_code(errors.GRANT_SIG_MISMATCH) as caught:
+        await verifier.admit(grant=wire, recency=60)
+    assert holder.aid in caught.value.detail
+    assert caught.value.retryable is False
+
+
+# --- I4: a revoked credential refuses, and nothing is signed ---
+
+
+async def test_i4_a_grant_of_a_revoked_credential_refuses_and_signs_nothing(
+        box, issuer, holder, schema, monkeypatch, raises_code):
+    """I4. The judgment is verify_acdc's own — revoked is a refusal, never a warning — and it
+    lands before any admit exists to sign. The revoked chain is three events, which is the
+    length the fork's three-slot grant builder cannot carry (the wire-shape note above)."""
+    from heti.anchored.produce import ipex
+
+    registry = await issuer.create_registry()
+    issuance = await registry.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    revocation = await registry.revoke(said=_said(issuance))
+    assert len(_events(revocation.chain)) == 3
+    wire = issuer.grant(acdc=issuance.acdc, tel=revocation.chain, recipient=holder.aid)
+
+    def unsigned(**kwargs):
+        raise AssertionError("nothing may be signed for a refused grant")
+
+    monkeypatch.setattr(ipex.ipexing, "admit", unsigned)
+    with raises_code(errors.ACDC_REVOKED):
+        await holder.admit(grant=wire, recency=60)
+
+
+# --- I5, I6: who may present what ---
+
+
+async def test_i5_a_stranger_presenting_a_targeted_acdc_is_refused(
+        box, issuer, holder, verifier, issuance, raises_code):
+    """I5. A targeted credential confers on its issuee; a grant signed by a party that is
+    neither the issuee nor the issuer is the substitution presenter case, refused by name."""
+    stranger = await box.mint(**NONE)
+    wire = stranger.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=verifier.aid)
+
+    with raises_code(errors.STRANGER_PRESENTER) as caught:
+        await verifier.admit(grant=wire, recency=60)
+    assert stranger.aid in caught.value.detail
+    assert holder.aid in caught.value.detail, "the refusal names who could have presented"
+
+
+async def test_i6_an_untargeted_grant_admits_with_no_presenter_claim(
+        box, issuer, holder, schema):
+    """I6. An untargeted ACDC is an affidavit: it binds to no presenter, and the result says
+    so by its shape — `presenter` is None and the verdict carries no presenter field at all
+    (@8wgrc4ld through the ceremony). The bare, unpinned wire is accepted too, because the
+    presenter chooses the wire form."""
+    registry = await issuer.create_registry()
+    issuance = await registry.issue(schema=schema, attributes=ATTRS)
+    assert "i" not in serdering.SerderACDC(raw=_acdc_raw(issuance)).sad["a"]
+    wire = issuer.grant(issuance=issuance, recipient=holder.aid)
+
+    result = await holder.admit(grant=wire[len(GENUS):], recency=60)
+
+    assert result.presenter is None
+    fields = {field.name for field in dataclasses.fields(result.verdict)}
+    assert not any("presenter" in name or "issuee" in name for name in fields)
+    assert [observation.aid for observation in result.verdict.observed] == [issuer.aid]
+    assert _parsed(result.admit).serder.ked["r"] == "/ipex/admit"
+
+
+# --- I7: spurn asserts nothing ---
+
+
+async def test_i7_spurn_signs_a_refusal_that_asserts_nothing(
+        box, issuer, holder, issuance):
+    """I7. A spurn is a signed refusal of a received grant and no judgment of it: a grant
+    whose substreams do not even match its a section spurns exactly as a sound one does."""
+    sound = issuer.grant(issuance=issuance, recipient=holder.aid)
+    said, chain = _said(issuance), [
+        serdering.SerderACDC(raw=raw).said for raw in _events(issuance.chain)]
+    tampered = _crafted(
+        box._hab(issuer.aid), recipient=holder.aid,
+        attrs=dict(m="", i=holder.aid, acdc=said, tel=chain),
+        artifacts=[_acdc_raw(issuance)] + [_events(issuance.chain)[0]] * len(chain))
+
+    for wire, message in ((sound, "no thanks"), (tampered, "not judging, just no")):
+        refusal = holder.spurn(grant=wire, message=message)
+        assert refusal.startswith(GENUS)
+        dom = _parsed(refusal)
+        assert dom.serder.ked["r"] == "/ipex/spurn"
+        assert dom.serder.ked["p"] == _parsed(wire).serder.said
+        assert dom.serder.ked["a"]["m"] == message
+        assert dom.tsgs and dom.tsgs[0][0].qb64 == holder.aid
+
+
+# --- I8: the negotiation verbs are refused by name ---
+
+
+async def test_i8_negotiation_verbs_are_refused_by_name(
+        box, issuer, holder, schema, issuance, raises_code):
+    """I8. apply/offer/agree are deferred on tick `3fyx`, and the deferral is a tested
+    behavior: a negotiation exn refuses by the leaf that names the verb, in both verbs
+    that read a received exchange."""
+    hab = box._hab(issuer.aid)
+    apply_exn, apply_atc = ipexing.apply(hab=hab, recp=holder.aid, message="please",
+                                         schema=schema, attrs=dict(role="member"))
+    offer_exn, offer_atc = ipexing.offer(hab=hab, message="offered",
+                                         acdc=_acdc_raw(issuance), recp=holder.aid)
+    agree_exn, agree_atc = ipexing.agree(hab=hab, message="agreed", offer=offer_exn)
+
+    wires = {"apply": bytes(apply_exn.raw) + bytes(apply_atc),
+             "offer": bytes(offer_exn.raw) + bytes(offer_atc),
+             "agree": bytes(agree_exn.raw) + bytes(agree_atc)}
+    for verb, wire in wires.items():
+        with raises_code(errors.NEGOTIATION_DEFERRED) as caught:
+            await holder.admit(grant=wire, recency=60)
+        assert verb in caught.value.detail
+
+    with raises_code(errors.NEGOTIATION_DEFERRED):
+        holder.spurn(grant=wires["offer"])
+
+
+# --- I9: substream integrity, before any gathering ---
+
+
+async def test_i9_substream_said_mismatch_refuses_before_any_gathering(
+        box, issuer, holder, schema, issuance, tmp_path, passcode, raises_code):
+    """I9. A grant whose nested substreams do not match its a section is refused as
+    malformed. The admitting lockbox below holds no schema and no contacts, so anything
+    past the integrity check would refuse differently — the proof it comes first."""
+    rip, upd = _events(issuance.chain)
+    other = await (await issuer.create_registry()).issue(schema=schema, attributes=ATTRS)
+    _, alien = _events(other.chain)
+    said = _said(issuance)
+    chain = [serdering.SerderACDC(raw=raw).said for raw in (rip, upd)]
+    wire = _crafted(box._hab(issuer.aid), recipient=holder.aid,
+                    attrs=dict(m="", i=holder.aid, acdc=said, tel=chain),
+                    artifacts=[_acdc_raw(issuance), rip, alien])
+
+    with produce.Lockbox.create(path=str(tmp_path / "blank"), passcode=passcode) as blank:
+        admitting = await blank.mint(**NONE)
+        with raises_code(errors.MALFORMED_GRANT):
+            await admitting.admit(grant=wire, recency=60)
+
+
+# --- I10: the full loop, three real lockboxes over real witnesses ---
+
+
+async def test_i10_the_full_loop_over_real_witnesses(tmp_path, passcode):
+    """I10. Issue → grant → admit → re-grant → admit, every artifact conveyed as bytes by
+    this test: an issuing lockbox and a holding lockbox behind real witnesses, a verifying
+    lockbox that gathers both KELs for itself."""
+    pool = await Pool(count=2).start()
+    try:
+        with produce.Lockbox.create(path=str(tmp_path / "issuing"), passcode=passcode,
+                                    timeout=8.0) as issuing, \
+             produce.Lockbox.create(path=str(tmp_path / "holding"), passcode=passcode,
+                                    timeout=8.0) as holding, \
+             produce.Lockbox.create(path=str(tmp_path / "verifying"), passcode=passcode,
+                                    timeout=8.0) as verifying:
+            issuer_witnesses = tuple([await issuing.learn_witness(oobi=pool.oobi(aid))
+                                      for aid in pool.aids])
+            issuer = await issuing.mint(witnesses=issuer_witnesses, toad=2)
+            holder_witnesses = tuple([await holding.learn_witness(oobi=pool.oobi(aid))
+                                      for aid in pool.aids])
+            holder = await holding.mint(witnesses=holder_witnesses, toad=2)
+            verifier = await verifying.mint(**NONE)
+
+            schema = issuing.learn_schema(raw=SCHEMA_RAW)
+            registry = await issuer.create_registry(timeout=8.0)
+            issuance = await registry.issue(schema=schema, attributes=ATTRS,
+                                            issuee=holder.aid, timeout=8.0)
+
+            def witness_oobi(aid, witness):
+                return f"{pool.relays[witness].url}oobi/{aid}/witness/{witness}"
+
+            holding.learn_schema(raw=SCHEMA_RAW)
+            await holding.add_other(oobi=witness_oobi(issuer.aid, issuer_witnesses[0]))
+            verifying.learn_schema(raw=SCHEMA_RAW)
+            await verifying.add_other(oobi=witness_oobi(issuer.aid, issuer_witnesses[0]))
+            await verifying.add_other(oobi=witness_oobi(holder.aid, holder_witnesses[0]))
+
+            granted = issuer.grant(issuance=issuance, recipient=holder.aid)
+            received = await holder.admit(grant=granted, recency=60, timeout=8.0)
+            assert received.verdict.state == "issued"
+            assert received.presenter == issuer.aid
+
+            regranted = holder.grant(acdc=received.acdc, tel=received.tel,
+                                     recipient=verifier.aid)
+            presented = await verifier.admit(grant=regranted, recency=60, timeout=8.0)
+            assert presented.verdict.state == "issued"
+            assert presented.verdict.said == _said(issuance)
+            assert presented.presenter == holder.aid
+            assert [observation.aid for observation in presented.verdict.observed] == \
+                [issuer.aid, holder.aid]
+            assert all(observation.age == 0.0
+                       for observation in presented.verdict.observed), "gathered fresh"
+
+            receipt = _parsed(presented.admit)
+            assert receipt.serder.ked["r"] == "/ipex/admit"
+            assert receipt.serder.ked["p"] == _parsed(regranted).serder.said
+            assert receipt.tsgs and receipt.tsgs[0][0].qb64 == verifier.aid
+    finally:
+        await pool.stop()
+
+
+# --- the standing oracle: admit's judgment is the T4 path, not a second one ---
+
+
+async def test_admit_routes_through_the_t4_verifying_path(
+        box, issuer, holder, issuance, monkeypatch, raises_code):
+    """What the T4 wrap raises is what admit surfaces: the registry judgment and gathering
+    are `verifying.verify` itself, checked structurally as T4 checked vet()."""
+    from heti.anchored.produce import verifying
+
+    async def routed(**kwargs):
+        raise errors.MISBOUND(cause="routed through the T4 wrap")
+
+    wire = issuer.grant(issuance=issuance, recipient=holder.aid)
+    monkeypatch.setattr(verifying, "verify", routed)
+    with raises_code(errors.MISBOUND) as caught:
+        await holder.admit(grant=wire, recency=60)
+    assert "routed through the T4 wrap" in caught.value.detail
+
+
+# --- what the bytes must read as, and the crafted refusals ---
+
+
+async def test_a_grant_must_parse_before_anything_else(box, issuer, holder, issuance,
+                                                       raises_code):
+    """Garbage, a truncated stream, an unsigned exn, a key event, and an admit are each
+    refused as not-a-grant: fail closed on the envelope before touching its cargo."""
+    wire = issuer.grant(issuance=issuance, recipient=holder.aid)
+    unsigned = exchange(sender=issuer.aid, receiver=holder.aid, route="/ipex/grant",
+                        attributes=dict(m="", i=holder.aid), pvrsn=Vrsn_2_0,
+                        gvrsn=Vrsn_2_0, kind=box._hab(issuer.aid).kever.serder.kind)
+    admit_exn, admit_atc = ipexing.admit(hab=box._hab(issuer.aid), message="",
+                                         grant=_parsed(wire).serder)
+
+    for wrong in (b"not a grant at all",
+                  wire[:len(wire) // 2],
+                  GENUS + bytes(unsigned.raw),
+                  issuer.kel(),
+                  GENUS + bytes(admit_exn.raw) + bytes(admit_atc)):
+        with raises_code(errors.MALFORMED_GRANT):
+            await holder.admit(grant=wrong, recency=60)
+        with raises_code(errors.MALFORMED_GRANT):
+            holder.spurn(grant=wrong)
+
+
+async def test_a_fork_shaped_grant_names_the_missing_tel(box, issuer, holder, issuance,
+                                                         raises_code):
+    """A grant built by the fork's own three-slot builder carries no `tel`, and the refusal
+    says so rather than shrugging — the wire-shape note at the top of this file."""
+    exn, atc = ipexing.grant(hab=box._hab(issuer.aid), recp=holder.aid, message="",
+                             acdc=_acdc_raw(issuance))
+    with raises_code(errors.MALFORMED_GRANT) as caught:
+        await holder.admit(grant=bytes(exn.raw) + bytes(atc), recency=60)
+    assert "tel" in caught.value.detail
+
+
+async def test_crafted_grants_with_broken_a_sections_are_refused(
+        box, issuer, holder, issuance, raises_code):
+    """The a section is untrusted input: not a mapping, no acdc, an empty tel, and a nest
+    count that disagrees with it are each refused as malformed."""
+    hab = box._hab(issuer.aid)
+    rip, upd = _events(issuance.chain)
+    said = _said(issuance)
+    chain = [serdering.SerderACDC(raw=raw).said for raw in (rip, upd)]
+
+    shapes = (
+        ("notamapping", [_acdc_raw(issuance)]),
+        (dict(m="", i=holder.aid, tel=chain), [_acdc_raw(issuance), rip, upd]),
+        (dict(m="", i=holder.aid, acdc=said, tel=[]), [_acdc_raw(issuance)]),
+        (dict(m="", i=holder.aid, acdc=said, tel=chain), [_acdc_raw(issuance), rip]),
+    )
+    for attrs, artifacts in shapes:
+        wire = _crafted(hab, recipient=holder.aid, attrs=attrs, artifacts=artifacts)
+        with raises_code(errors.MALFORMED_GRANT):
+            await holder.admit(grant=wire, recency=60)
+
+
+async def test_a_grant_whose_sender_never_signed_it_is_refused(
+        box, issuer, holder, verifier, issuance, raises_code):
+    """A grant claiming the issuer as sender but signed by somebody else carries no indexed
+    signature group for its own sender, and is refused as malformed rather than verified
+    against the wrong party's keys."""
+    said = _said(issuance)
+    chain = [serdering.SerderACDC(raw=raw).said for raw in _events(issuance.chain)]
+    stranger = await box.mint(**NONE)
+    exn = exchange(sender=issuer.aid, receiver=holder.aid, route="/ipex/grant",
+                   attributes=dict(m="", i=holder.aid, acdc=said, tel=chain),
+                   pvrsn=Vrsn_2_0, gvrsn=Vrsn_2_0,
+                   kind=box._hab(issuer.aid).kever.serder.kind)
+    nests = [ipexing._normalizeNestedStream(raw)
+             for raw in [_acdc_raw(issuance)] + _events(issuance.chain)]
+    wire = GENUS + bytes(ipexing._sign(hab=box._hab(stranger.aid), serder=exn, nests=nests))
+
+    with raises_code(errors.MALFORMED_GRANT) as caught:
+        await holder.admit(grant=wire, recency=60)
+    assert "sign" in caught.value.detail
+
+
+# --- the programmer errors are TypeErrors, and the lockbox must be open ---
+
+
+async def test_grant_parameters_are_exclusive_and_typed(box, issuer, holder, issuance):
+    """issuance= is the whole conveyance or acdc=/tel= are both given; halves and mixtures
+    are the calling programmer's mistake, caught before anything is built."""
+    for wrong in (dict(issuance=issuance, acdc=issuance.acdc),
+                  dict(issuance=issuance, tel=issuance.chain),
+                  dict(),
+                  dict(acdc=issuance.acdc),
+                  dict(tel=issuance.chain),
+                  dict(acdc="not bytes", tel=issuance.chain),
+                  dict(acdc=issuance.acdc, tel="not bytes")):
+        with pytest.raises(TypeError):
+            issuer.grant(recipient=holder.aid, **wrong)
+    with pytest.raises(TypeError):
+        issuer.grant(issuance=issuance, recipient=42)
+    with pytest.raises(TypeError):
+        issuer.grant(issuance=issuance, recipient=holder.aid, message=42)
+
+
+async def test_admit_and_spurn_programmer_errors_are_type_errors(box, issuer, holder,
+                                                                 issuance):
+    wire = issuer.grant(issuance=issuance, recipient=holder.aid)
+    with pytest.raises(TypeError):
+        await holder.admit(grant="not bytes", recency=60)
+    with pytest.raises(TypeError):
+        await holder.admit(grant=wire)  # recency is required with no default (@3t2th0fp)
+    with pytest.raises(TypeError):
+        await holder.admit(grant=wire, recency=0)
+    with pytest.raises(TypeError):
+        await holder.admit(grant=wire, recency=60, message=42)
+    with pytest.raises(TypeError):
+        holder.spurn(grant="not bytes")
+    with pytest.raises(TypeError):
+        holder.spurn(grant=wire, message=42)
+
+
+async def test_the_verbs_demand_an_open_lockbox(home, passcode, raises_code):
+    box = produce.Lockbox.create(path=home, passcode=passcode)
+    issuer = await box.mint(**NONE)
+    holder = await box.mint(**NONE)
+    schema = box.learn_schema(raw=SCHEMA_RAW)
+    registry = await issuer.create_registry()
+    issuance = await registry.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    wire = issuer.grant(issuance=issuance, recipient=holder.aid)
+    box.close()
+
+    with raises_code(errors.LOCKBOX_CLOSED):
+        issuer.grant(issuance=issuance, recipient=holder.aid)
+    with raises_code(errors.LOCKBOX_CLOSED):
+        await holder.admit(grant=wire, recency=60)
+    with raises_code(errors.LOCKBOX_CLOSED):
+        holder.spurn(grant=wire)

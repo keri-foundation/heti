@@ -1,0 +1,267 @@
+"""The IPEX ceremony: grant, admit and spurn as facet verbs over bytes (@8ht325vx).
+
+heti's IPEX is the subset @6me0wc5r ships — issuance and direct presentation, grant then admit,
+spurn as the refusal — and it carries no transport: every verb takes and returns genus-pinned
+bytes the caller conveys, exactly the delegation ceremony's shape. The negotiation verbs are
+deferred on tick 3fyx and refused by name, so the deferral is a behavior rather than an absence.
+
+Admitting IS verifying. ``admit`` runs the same registry judgment and gathering as
+``verify_acdc`` — literally :func:`heti.anchored.produce.verifying.verify`, never a second
+implementation — and then the check the bytes path cannot make: the grant's signature against
+the **current** key state of its sender, gathered under the same recency discipline. The pinned
+keripy ``Exchanger`` verifies an exn against whatever establishment event the signer *names*
+(peer/exchanging.py:107-108), which admits keys the issuee has rotated away — the superseded-key
+window recorded upstream as upstream-ledger 5lnt (@8sgnrd8g). heti reads the signer-named couple off
+the wire and then deliberately ignores it.
+
+One wire-shape consequence of carrying honest evidence: the fork's ``ipexing.grant`` has exactly
+three artifact slots (acdc/iss/anc), and a revoked chain is at least three events — too long for
+it, and a partial chain would refuse a genuinely revoked credential as *malformed*, the
+plausible-but-wrong verdict @wrhnq3's taxonomy exists to prevent. So heti's grant keys its
+``a`` section as ``acdc`` plus ``tel`` — the chain's SAIDs in order, one nested CESR substream
+per artifact — assembled with the fork's own ``exchange``/``_normalizeNestedStream``/``_sign``
+machinery, route and signing shape unchanged.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from keri.acdc import ipexing
+from keri.core import Counter, Parser, exchange
+from keri.kering import Ilks, Version, Vrsn_2_0
+
+from heti.anchored.consume.resolve import _check_signature, read_key_state
+
+from . import errors, verifying
+
+__all__ = ["AdmitResult"]
+
+_GENUS = bytes(Counter.makeGVC(version=Version))
+"""The genus pin heti's own artifacts open with — accepted on the way in, never demanded,
+because the presenter chooses the wire form (@2ce9tr0y, @4ixjgb)."""
+
+_DEFERRED = ("apply", "offer", "agree")
+"""The negotiation verbs, refused by name (tick 3fyx, @6me0wc5r)."""
+
+
+@dataclass(frozen=True)
+class AdmitResult:
+    """What admitting a grant produced: the receipt, the verdict, and the cargo.
+
+    ``verdict`` is the same :class:`~heti.anchored.produce.verifying.AcdcVerdict` the bytes
+    path returns — it still carries no presenter field of its own, so a verdict handed onward
+    never smuggles a presenter claim (@5j6lwe52). The presenter claim lives here, where the
+    ceremony that can make it lives.
+    """
+
+    admit: bytes
+    """The signed admit exn, genus-pinned: the non-repudiable receipt, chained by SAID to the
+    grant it answers, for the caller to convey back."""
+
+    verdict: verifying.AcdcVerdict
+    """The registry judgment, exactly as ``verify_acdc`` would have rendered it, with the
+    sender's KEL observation appended when one was separately consulted."""
+
+    presenter: str | None
+    """Who conveyed the credential, proven against that party's **current** key state — by
+    construction the issuee or the issuer for a targeted ACDC, a stranger having been refused.
+    ``None`` for an untargeted ACDC, which is an affidavit: it binds to no presenter, and this
+    shape is how admit says so (@8wgrc4ld)."""
+
+    acdc: bytes
+    tel: bytes
+    """The conveyed credential and its registry chain, genus-pinned, exactly as verified —
+    what a holder keeps, and what a re-grant takes (@8ht325vx's bytes-are-the-artifact shape)."""
+
+
+def grant(*, facet, recipient, issuance, acdc, tel, message) -> bytes:
+    """The body of :meth:`OwnFacet.grant`: build and sign the grant exn, return the bytes."""
+    lockbox = facet._lockbox
+    lockbox._open_or_raise()
+    if issuance is not None:
+        if acdc is not None or tel is not None:
+            raise TypeError(
+                "pass issuance= alone, or acdc= and tel= together — an issuance already "
+                "carries both, and mixing the two invites conveying mismatched halves."
+            )
+        acdc, tel = issuance.acdc, issuance.chain
+    elif acdc is None or tel is None:
+        raise TypeError(
+            "a grant conveys a credential and its registry evidence: pass issuance=, or "
+            "both acdc= and tel=."
+        )
+    if not isinstance(acdc, (bytes, bytearray)) or not isinstance(tel, (bytes, bytearray)):
+        raise TypeError("acdc and tel are conveyed as bytes, the way they arrived.")
+    if not isinstance(recipient, str):
+        raise TypeError(f"recipient is an AID, a str, not {type(recipient).__name__}")
+    if not isinstance(message, str):
+        raise TypeError(f"message must be a str, not {type(message).__name__}")
+    facet._demand_approved()
+
+    serder = verifying._acdc(bytes(acdc))
+    rip, updates = verifying._chain(bytes(tel))
+    events = [rip] + updates
+    hab = lockbox._hab(facet.aid)
+    exn = exchange(
+        sender=facet.aid, receiver=recipient, route="/ipex/grant",
+        attributes=dict(m=message, i=recipient, acdc=serder.said,
+                        tel=[event.said for event in events]),
+        pvrsn=Vrsn_2_0, gvrsn=Vrsn_2_0, kind=hab.kever.serder.kind,
+    )
+    nests = [ipexing._normalizeNestedStream(bytes(part.raw))
+             for part in [serder] + events]
+    return _GENUS + bytes(ipexing._sign(hab=hab, serder=exn, nests=nests))
+
+
+async def admit(*, facet, grant, recency, timeout, message) -> AdmitResult:
+    """The body of :meth:`OwnFacet.admit`: verify the grant end to end, then sign the receipt.
+
+    The order is the contract. Substream integrity first, before any gathering (I9); then the
+    whole ``verify_acdc`` judgment, where a revoked credential refuses (I4); then presenter-
+    binding against the current key state of the sender (I2/I3/I5). Only a grant that survives
+    all of it is signed for — a refusal leaves nothing signed, because an admit is a
+    non-repudiable receipt and heti does not receipt what it refused.
+    """
+    lockbox = facet._lockbox
+    lockbox._open_or_raise()
+    if not isinstance(grant, (bytes, bytearray)):
+        raise TypeError(f"grant must be bytes, not {type(grant).__name__}")
+    if not isinstance(message, str):
+        raise TypeError(f"message must be a str, not {type(message).__name__}")
+
+    dom = _exn(bytes(grant))
+    acdc, tel = _carried(dom)
+
+    verdict = await verifying.verify(lockbox=lockbox, acdc=acdc, tel=tel,
+                                     recency=recency, timeout=timeout)
+
+    sender = dom.serder.sad["i"]
+    credential = verifying._acdc(acdc)
+    issuer = credential.sad["i"]
+    attributes = credential.sad.get("a")
+    issuee = attributes.get("i") if isinstance(attributes, Mapping) else None
+    if issuee is not None and sender not in (issuee, issuer):
+        raise errors.STRANGER_PRESENTER(presenter=sender, issuee=issuee, issuer=issuer)
+
+    if all(observation.aid != sender for observation in verdict.observed):
+        observed = await verifying._observe(lockbox, sender, recency, timeout)
+        verdict = dataclasses.replace(verdict, observed=verdict.observed + (observed,))
+    _demand_currently_signed(lockbox, sender, dom)
+
+    facet._demand_approved()
+    exn, atc = ipexing.admit(hab=lockbox._hab(facet.aid), message=message, grant=dom.serder)
+    return AdmitResult(admit=_GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
+                       presenter=sender if issuee is not None else None,
+                       acdc=acdc, tel=tel)
+
+
+def spurn(*, facet, grant, message) -> bytes:
+    """The body of :meth:`OwnFacet.spurn`: a signed refusal that asserts nothing.
+
+    The grant is parsed only far enough to know what is being refused — its SAID and its
+    sender — and judged not at all: substreams are not checked, nothing is gathered, no
+    signature is verified. A spurn of a forged grant and a spurn of a sound one are the same
+    act, which is what lets a caller refuse on policy without heti holding any (@3pszqp).
+    """
+    lockbox = facet._lockbox
+    lockbox._open_or_raise()
+    if not isinstance(grant, (bytes, bytearray)):
+        raise TypeError(f"grant must be bytes, not {type(grant).__name__}")
+    if not isinstance(message, str):
+        raise TypeError(f"message must be a str, not {type(message).__name__}")
+
+    dom = _exn(bytes(grant))
+    facet._demand_approved()
+    exn, atc = ipexing.spurn(hab=lockbox._hab(facet.aid), message=message, spurned=dom.serder)
+    return _GENUS + bytes(exn.raw) + bytes(atc)
+
+
+def _exn(wire: bytes):
+    """One signed IPEX grant out of the conveyed bytes, or the refusal that names why not.
+
+    The parser runs framed over the whole stream, because an unframed parse of a truncated
+    stream waits forever for bytes that are never coming (measured 2026-08-15); a stream the
+    parser cannot finish returns nothing and is refused rather than retried.
+    """
+    body = wire[len(_GENUS):] if wire.startswith(_GENUS) else wire
+    doms = Parser(version=Vrsn_2_0).parse(ims=bytearray(body), framed=True, processive=False)
+    if not doms:
+        raise errors.MALFORMED_GRANT(
+            cause="the bytes do not parse as one signed exchange message",
+        )
+    dom = doms[0]
+    if dom.serder.sad.get("t") != Ilks.exn:
+        raise errors.MALFORMED_GRANT(
+            cause=f"the message is a {dom.serder.sad.get('t')}, not an exchange",
+        )
+    route = dom.serder.sad.get("r") or ""
+    parts = route.split("/")
+    verb = parts[2] if len(parts) == 3 and parts[:2] == ["", "ipex"] else None
+    if verb in _DEFERRED:
+        raise errors.NEGOTIATION_DEFERRED(verb=verb)
+    if verb != "grant":
+        raise errors.MALFORMED_GRANT(cause=f"the route {route!r} is not an IPEX grant")
+    return dom
+
+
+def _carried(dom):
+    """The credential and chain the grant carries, once every substream matches its name.
+
+    The outer signature covers only the exn body, so the nested artifacts are bound to the
+    exchange purely by the SAIDs its ``a`` section committed to — which is why a mismatch is
+    refused here, before any gathering, as malformed rather than judged (I9). The artifacts
+    themselves are re-verified downstream from these bytes, so nothing leans on the parse.
+    """
+    attributes = dom.serder.sad.get("a")
+    if not isinstance(attributes, Mapping):
+        raise errors.MALFORMED_GRANT(cause="the a section is not a field map")
+    said = attributes.get("acdc")
+    chain = attributes.get("tel")
+    if not isinstance(said, str) or not isinstance(chain, list) or not chain:
+        raise errors.MALFORMED_GRANT(
+            cause="the a section lacks `acdc` or `tel`, so the artifacts have no names to "
+                  "match against",
+        )
+    named = [said] + chain
+    if len(dom.nests) != len(named):
+        raise errors.MALFORMED_GRANT(
+            cause=f"{len(dom.nests)} nested substreams for {len(named)} named artifacts",
+        )
+    for expected, nest in zip(named, dom.nests):
+        nested = nest["serder"] if isinstance(nest, Mapping) else nest.serder
+        if nested.said != expected:
+            raise errors.MALFORMED_GRANT(
+                cause=f"a nested substream's SAID ({nested.said}) does not match the a "
+                      f"section's ({expected})",
+            )
+    events = [nest["serder"] if isinstance(nest, Mapping) else nest.serder
+              for nest in dom.nests]
+    return (_GENUS + bytes(events[0].raw),
+            _GENUS + b"".join(bytes(event.raw) for event in events[1:]))
+
+
+def _demand_currently_signed(lockbox, sender, dom) -> None:
+    """The grant's signature against the sender's CURRENT key state, and nothing older.
+
+    Each transferable signature group on the wire names an establishment event — the couple
+    keripy's Exchanger would verify against. heti reads only the group's prefixer and its
+    sigers: the keys come from the key state gathered moments ago under the caller's recency,
+    so a signature by rotated-away keys fails here no matter what event the signer named
+    (@8sgnrd8g closing upstream-ledger 5lnt). The check itself is the consume half's, so the two
+    halves cannot drift on what satisfying a threshold means.
+    """
+    sigers = [siger for prefixer, _, _, sigers in dom.tsgs
+              if prefixer.qb64 == sender for siger in sigers]
+    if not sigers:
+        raise errors.MALFORMED_GRANT(
+            cause="no indexed signature group by the grant's own sender — whoever signed "
+                  "this, it was not who it says sent it",
+        )
+    state = read_key_state(lockbox._hby.kevers[sender].state())
+    try:
+        _check_signature(state, bytes(dom.serder.raw), [siger.qb64 for siger in sigers])
+    except errors.BakoboError as failure:
+        raise errors.GRANT_SIG_MISMATCH(aid=sender) from failure

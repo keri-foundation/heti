@@ -481,3 +481,52 @@ MALFORMED_REGISTRY = ErrorCode(
     hint="The cause is the verifier core's own sentence. A merely missing anchor is a "
          "different, retryable condition (e.state.pending.anchor.r); this one is permanent.",
 )
+
+# --- the IPEX ceremony: grant, admit, spurn (@8ht325vx, @6me0wc5r) ---
+
+MALFORMED_GRANT = ErrorCode(
+    "e.input.format.grant.f",
+    "That is not an IPEX grant I can act on, so I stopped before judging anything.",
+    detail="I could not accept the grant: {cause}.",
+    args=("cause",),
+    hint="A grant is one signed /ipex/grant exchange whose a section names the credential and "
+         "its whole registry chain under `acdc` and `tel`, each named artifact riding as a "
+         "nested substream with a matching SAID. This refusal is about the envelope; nothing "
+         "inside it was judged.",
+)
+
+NEGOTIATION_DEFERRED = ErrorCode(
+    "e.feature.unsupported.ipex.f",
+    "That is an IPEX negotiation verb, which I don't speak yet.",
+    detail="The exchange is an IPEX {verb}, and the negotiation verbs — apply, offer, agree — "
+           "are deferred until a consumer actually negotiates disclosure (tick 3fyx).",
+    args=("verb",),
+    hint="heti speaks grant, admit and spurn: issuance and direct presentation. Refusing the "
+         "rest by name is deliberate, so the deferral reads as a decision rather than a bug.",
+)
+
+STRANGER_PRESENTER = ErrorCode(
+    "e.proof.presenter.f",
+    "That credential names an issuee, and the party presenting it is neither the issuee nor "
+    "the issuer.",
+    detail="The grant was signed by {presenter}, but the credential confers on {issuee} and "
+           "was issued by {issuer}. A targeted credential presented by anybody else is the "
+           "substitution this check exists to refuse.",
+    args=("presenter", "issuee", "issuer"),
+    hint="Verifying the bytes alone would still succeed — that is what makes a stolen "
+         "credential dangerous. Presenter-binding is exactly what the IPEX path adds "
+         "(@8sgnrd8g), so it refuses here rather than describing.",
+)
+
+GRANT_SIG_MISMATCH = ErrorCode(
+    "e.proof.sig.grant.f",
+    "The grant's signature does not verify against its sender's current key state, so I "
+    "won't admit it.",
+    detail="The grant names {aid} as its sender, and its signature does not verify against "
+           "{aid}'s current keys as I gathered them just now.",
+    args=("aid",),
+    hint="heti checks the current key state on purpose: verifying against the establishment "
+         "event the signer names would admit keys the controller has rotated away — the "
+         "superseded-key window (upstream-ledger 5lnt). A grant signed before a rotation is dead; "
+         "ask the presenter to grant again under its current keys.",
+)

@@ -12,9 +12,10 @@ preserves, and it is enforced structurally rather than by review.
 """
 
 from .facets import Facet, OtherFacet, OwnFacet
+from .ipex import AdmitResult
 from .lockbox import Lockbox
 from .registries import Issuance, Registry, Revocation
 from .verifying import AcdcVerdict, Observation
 
-__all__ = ["AcdcVerdict", "Facet", "Issuance", "Lockbox", "Observation", "OtherFacet",
-           "OwnFacet", "Registry", "Revocation"]
+__all__ = ["AcdcVerdict", "AdmitResult", "Facet", "Issuance", "Lockbox", "Observation",
+           "OtherFacet", "OwnFacet", "Registry", "Revocation"]
