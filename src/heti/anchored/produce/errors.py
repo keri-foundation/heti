@@ -299,11 +299,12 @@ MALFORMED_SCHEMA = ErrorCode(
 
 UNKNOWN_SCHEMA = ErrorCode(
     "e.state.missing.schema.f",
-    "I don't hold the schema you named, so I won't issue what I cannot validate.",
-    detail="No schema with the SAID {said} is in this lockbox, and an issuer that cannot validate "
-           "its own credential must not commit to it.",
+    "I don't hold the schema this credential names, so I cannot validate anything against it.",
+    detail="No schema with the SAID {said} is in this lockbox. A party that cannot validate a "
+           "credential's shape must neither commit to it nor conclude from it.",
     args=("said",),
-    hint="Load it first with Lockbox.learn_schema(). Nothing was anchored.",
+    hint="Load it first with Lockbox.learn_schema(). An issuer refuses here before anything "
+         "anchors; a verifier refuses here before anything is gathered.",
 )
 
 SCHEMA_MISMATCH = ErrorCode(
@@ -365,4 +366,118 @@ NO_ENDPOINT = ErrorCode(
     args=("aid",),
     hint="Resolve that witness's OOBI first. The designation goes into the event permanently, so "
          "this is much cheaper to fix now than afterwards (@6rhk39t8).",
+)
+
+# --- verify_acdc: the party-side wrap over the fork's registry verifier (@5j6lwe52) ---
+#
+# The V-row obligations live in the fork's own exception types; these leaves are heti's
+# translation, minted only where a caller's handling genuinely differs. The fork's sentence
+# travels as {cause} wherever the leaf gathers several upstream refusals, so nothing the
+# verifier established is flattened into "something went wrong".
+
+NOT_AN_ACDC = ErrorCode(
+    "e.input.format.acdc.bytes.f",
+    "Those bytes don't read as an ACDC I can verify.",
+    detail="I could not read an ACDC out of the bytes you handed me: {cause}.",
+    args=("cause",),
+    hint="verify_acdc takes one ACDC in any serialization SerderACDC parses, genus-pinned or "
+         "bare. Registry events and key events are different artifacts with different verbs.",
+)
+
+EDGE_BEARING = ErrorCode(
+    "e.feature.unsupported.acdc.edges.f",
+    "That credential chains to others through edges, which I don't verify yet.",
+    detail="The ACDC {said} carries an edge section. Verifying it without walking its chain "
+           "would bless a graph I never checked, so I refuse rather than half-verify.",
+    args=("said",),
+    hint="Edge verification is deferred whole (tick 2esz); it lands when a real consumer "
+         "presents a chained credential.",
+)
+
+MISFIT_ACDC = ErrorCode(
+    "e.proof.schema.f",
+    "The credential does not validate against the schema it names, so I refuse it.",
+    detail="The ACDC fails validation against its own schema {said}: {cause}.",
+    args=("said", "cause"),
+    hint="The schema is part of what the issuer committed to, so a misfit is evidence about "
+         "the artifact, not a formatting nit.",
+)
+
+MISBOUND = ErrorCode(
+    "e.proof.binding.f",
+    "The registry evidence does not bind the credential you presented, so I refuse the "
+    "substitution.",
+    detail="A binding equality failed: {cause}.",
+    args=("cause",),
+    hint="v2 ACDCs are unsigned; the anchored td and the ACDC's rd are the issuer's only "
+         "commitments to the credential, and evidence that fails them proves a different "
+         "credential's state, not this one's.",
+)
+
+MISANCHORED = ErrorCode(
+    "e.proof.anchor.f",
+    "The only seal for that artifact sits in somebody else's key history, and an endorsement "
+    "is not a commitment.",
+    detail="The anchor check failed: {cause}.",
+    args=("cause",),
+    hint="Only a seal in the issuer's own KEL commits the issuer. Anyone can seal somebody "
+         "else's SAID into their own history, and it proves nothing about the issuer.",
+)
+
+UNANCHORED = ErrorCode(
+    "e.state.pending.anchor.r",
+    "Nothing in the issuer's key history anchors that artifact yet, so I can establish "
+    "nothing about it.",
+    detail="No anchoring seal for {said} appears in the issuer's KEL as I hold it. The anchor "
+           "may still be in flight, so this establishes nothing rather than refusing.",
+    args=("said",),
+    hint="Retryable: gather again once the issuer's witnesses have the anchoring event, or "
+         "once the anchor has actually been written.",
+)
+
+STALE_OBSERVATION = ErrorCode(
+    "e.state.pending.observation.r",
+    "My view of a key history is older than the bound you set, so I won't conclude from it.",
+    detail="I last observed {aid}'s key history {age} seconds ago, your recency bound is "
+           "{recency} seconds, and its witnesses gave me nothing fresher just now.",
+    args=("aid", "age", "recency"),
+    hint="Retryable: a fresh gather clears this the moment a witness answers. The bound is "
+         "yours to widen if evidence this old is acceptable to your policy.",
+)
+
+ACDC_REVOKED = ErrorCode(
+    "e.state.conflict.acdc.revoked.f",
+    "That credential has been revoked, so I refuse it rather than describe it.",
+    detail="The registry {regid} records {said} as revoked at its verified head. A revoked "
+           "credential is a refusal, never a warning.",
+    args=("said", "regid"),
+    hint="More evidence cannot un-revoke a credential; only its issuer issuing again could.",
+)
+
+DIRECT_REGISTRY_CONFLICT = ErrorCode(
+    "e.state.conflict.attestation.f",
+    "That credential is attested two different ways at once, and I won't choose between them.",
+    detail="The ACDC {said} has both a direct seal in its issuer's KEL and registry evidence "
+           "({regid}) presented for it. Two attestation paths for one credential is duplicity "
+           "one level up.",
+    args=("said", "regid"),
+)
+
+REGISTRY_CONFLICT = ErrorCode(
+    "e.state.conflict.registry.f",
+    "The registry evidence conflicts with itself, so no state can be established from it.",
+    detail="The registry evidence is duplicitous: {cause}.",
+    args=("cause",),
+    hint="Two anchored events at one place, or two registries committing one credential with "
+         "disagreeing states, are findings about the issuer; more evidence cannot reconcile "
+         "them.",
+)
+
+MALFORMED_REGISTRY = ErrorCode(
+    "e.input.format.registry.f",
+    "The registry evidence does not verify, and reading it further would not help.",
+    detail="The presented registry evidence was refused: {cause}.",
+    args=("cause",),
+    hint="The cause is the verifier core's own sentence. A merely missing anchor is a "
+         "different, retryable condition (e.state.pending.anchor.r); this one is permanent.",
 )

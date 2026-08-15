@@ -77,16 +77,25 @@ class Lockbox:
     # --- construction ---
 
     def __init__(self, *, path: str, hby, locks: Locks, bridge: Bridge,
-                 timeout: float) -> None:
+                 timeout: float, now=time.monotonic) -> None:
         """Private. Use :meth:`create` or :meth:`open`, which is what owns the lifetime."""
         self._path = path
         self._hby = hby
         self._locks = locks
         self._bridge = bridge
         self._timeout = timeout
+        self._now = now
         self._contacts = organizing.Organizer(hby=hby)
         self._registries = None
         self._closed = False
+        self._observed: dict[str, float] = {}
+        """When this process last completed a corroborated gather of each contact's KEL, on
+        this lockbox's own clock — the instants recency is measured against (@3t2th0fp,
+        @5j6lwe52). In memory deliberately: heti's own observations, never a persisted
+        assertion a restarted process would inherit without having observed anything."""
+        self._silence: dict[str, tuple[str, ...]] = {}
+        """Per contact, the designated witnesses the last gather asked that contributed
+        nothing — the omission caveat a verdict carries (@oiuds2)."""
 
     @classmethod
     def create(cls, *, path, passcode: str, now=time.monotonic,
@@ -111,7 +120,7 @@ class Lockbox:
 
         with _claim(home):
             return cls(path=home, hby=_environment(home, passcode), locks=Locks(),
-                       bridge=Bridge(now=now), timeout=timeout)
+                       bridge=Bridge(now=now), timeout=timeout, now=now)
 
     @classmethod
     def open(cls, *, path, passcode: str, now=time.monotonic,
@@ -125,7 +134,7 @@ class Lockbox:
 
         with _claim(home):
             return cls(path=home, hby=_environment(home, passcode), locks=Locks(),
-                       bridge=Bridge(now=now), timeout=timeout)
+                       bridge=Bridge(now=now), timeout=timeout, now=now)
 
     # --- the lifetime ---
 
@@ -330,6 +339,12 @@ class Lockbox:
         while True:
             wanted = state.witness_threshold
             if sum(1 for witness in state.witnesses if witness in credited) >= wanted:
+                # The observation instant and the silence caveat are facts about *this* gather,
+                # recorded where the gather concludes so verify_acdc's recency has heti's own
+                # instants to measure against (@3t2th0fp) and the verdict can name who was
+                # asked and gave nothing (@oiuds2).
+                self._observed[aid] = self._now()
+                self._silence[aid] = tuple(sorted(asked - credited))
                 return state
 
             unasked = [witness for witness in state.witnesses if witness not in asked]
@@ -499,6 +514,27 @@ class Lockbox:
         if found is None:
             raise errors.UNKNOWN_SCHEMA(said=said)
         return found
+
+    # --- the verify half: bytes in, one verdict out (@5j6lwe52) ---
+
+    async def verify_acdc(self, *, acdc, tel=None, recency, timeout: float | None = None):
+        """Verify an ACDC from bytes, gathering the issuer's KEL for itself.
+
+        ``acdc`` is the credential, in any serialization ``SerderACDC`` parses, genus-pinned or
+        bare (@2ce9tr0y). ``tel`` is the registry evidence the presenter handed over — the
+        chain from ``Issuance``/``Revocation`` — or ``None`` for a direct registry-less ACDC
+        whose own SAID is sealed in the issuer's KEL (@89kk7cft). ``recency``, in seconds, is
+        **required with no default**: it bounds how old heti's own observation of the issuer's
+        key history may be, and only the caller's policy knows what stale means (@3t2th0fp).
+
+        Returns an :class:`~heti.anchored.produce.AcdcVerdict` — what was verified and nothing
+        more, and never a presenter claim: bytes have no presenter, so verifying a targeted
+        ACDC this way proves what the artifact is, not who conveys it (@8wgrc4ld).
+        """
+        from . import verifying
+
+        return await verifying.verify(lockbox=self, acdc=acdc, tel=tel, recency=recency,
+                                      timeout=timeout)
 
     # --- the registry store: RegBaser in this environment, fed through the fork's verifier ---
 

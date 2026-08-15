@@ -44,6 +44,9 @@ _MINTED_HERE = {
     "MALFORMED_REQUEST", "UNSAFE_WITNESS_CHANGE", "NOT_DELEGATED",
     "MALFORMED_SCHEMA", "UNKNOWN_SCHEMA", "SCHEMA_MISMATCH",
     "ALREADY_REVOKED", "NOT_ISSUED", "PRIOR_SETTLED",
+    "NOT_AN_ACDC", "EDGE_BEARING", "MISFIT_ACDC", "MISBOUND", "MISANCHORED",
+    "UNANCHORED", "STALE_OBSERVATION", "ACDC_REVOKED", "DIRECT_REGISTRY_CONFLICT",
+    "REGISTRY_CONFLICT", "MALFORMED_REGISTRY",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -157,6 +160,17 @@ RAISED_BY = {
     "ALREADY_REVOKED": "test_registries.py",
     "NOT_ISSUED": "test_registries.py",
     "PRIOR_SETTLED": "test_registries.py",
+    "NOT_AN_ACDC": "test_verify_acdc.py",
+    "EDGE_BEARING": "test_verify_acdc.py",
+    "MISFIT_ACDC": "test_verify_acdc.py",
+    "MISBOUND": "test_verify_acdc.py",
+    "MISANCHORED": "test_verify_acdc.py",
+    "UNANCHORED": "test_verify_acdc.py",
+    "STALE_OBSERVATION": "test_verify_acdc.py",
+    "ACDC_REVOKED": "test_verify_acdc.py",
+    "DIRECT_REGISTRY_CONFLICT": "test_verify_acdc.py",
+    "REGISTRY_CONFLICT": "test_verify_acdc.py",
+    "MALFORMED_REGISTRY": "test_verify_acdc.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 
@@ -220,7 +234,7 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_six_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_eight_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
@@ -230,6 +244,8 @@ def test_exactly_six_codes_are_retryable_and_each_names_a_remedy():
         "e.state.pending.corroboration.r",  # a witness that was unreachable may reply later
         "e.state.pending.approval.r",       # the delegator may still seal it
         "e.state.pending.prior.r",          # the prior act settled; asking again performs yours
+        "e.state.pending.anchor.r",         # the anchor may still be in flight (the maes posture)
+        "e.state.pending.observation.r",    # a fresh gather clears it once a witness answers
     }
 
 
