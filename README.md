@@ -12,7 +12,9 @@ top of keripy. It is the substrate below imbu's intent-boundary layer, designed 
 The seam is **evidentiary strength — ephemeral vs anchored** ([`docs/design.md`](docs/design.md) §3),
 which gives heti two feature bundles rather than layers: **ephemeral** signatures (bare keys, the KERI
 flavor of RFC 9421) and **anchored** identity (KEL/TEL), with the IPEX/PAP choreographies over both.
-The ephemeral bundle ships today; the anchored one is designed and not yet built.
+Both bundles ship today: the ephemeral one whole, and the anchored one through credentials —
+lockboxes and facets, delegation, registries with issuance and revocation, `verify_acdc`, and the
+IPEX grant→admit→spurn subset ([`docs/anchored-api.md`](docs/anchored-api.md) §2.4–2.5).
 
 ## From a fresh clone to passing tests
 

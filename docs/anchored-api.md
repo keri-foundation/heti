@@ -4,7 +4,10 @@
 adversarial panel in [`reviews/2026-08-06-anchored-contract/`](../reviews/2026-08-06-anchored-contract/):
 the anchored decisions now are `@nh3txp` as amended by `@4ixjgb` (evidence), `@3j4skx` (agreement),
 `@vky5rj` (temporal addressing), `@tynop7` (verdict contents), `@axzxac` (delegated AIDs) and
-`@wrhnq3` (wire errors), over `@lg5q7y`, `@oiuds2`, `@y3f6nk`, `@r5w4np` and `@j5r4mt`.*
+`@wrhnq3` (wire errors), over `@lg5q7y`, `@oiuds2`, `@y3f6nk`, `@r5w4np` and `@j5r4mt`. Extended
+2026-08-15 with the ACDC tranche's shipped surface (§2.5): `@7wd9j4m4` (registries), `@5j6lwe52`
+(verify_acdc), `@8ht325vx` and `@8sgnrd8g` (IPEX), over `@89kk7cft`, `@3t2th0fp`, `@2ce9tr0y`,
+`@8wgrc4ld`, `@6kennwp9`, `@6me0wc5r`, `@895yr58n` and `@6sky0f0s`.*
 
 ## 1. What ships today (`heti.ephemeral`)
 
@@ -229,8 +232,8 @@ as_of: int | str | None = None      # int = sequence number; str = event SAID; N
 bundle cannot do at all. It is *not* retrograde immunity: that is a property of **anchored artifacts**,
 where a seal binds data to the key state at the KEL location where the seal appears and the signer
 therefore cannot choose the position (`spec-body.md:1279`). `verify` derives no position — it answers
-the question the caller poses. Seal-anchored verification is a real operation heti will grow, and it
-arrives with the ACDC/TEL slice (tick `2lpy`).
+the question the caller poses. Seal-anchored verification is a real operation heti has since grown:
+it arrived with the ACDC surface (§2.5), closing tick `2lpy`.
 
 The verdict must not out-claim it either: `key_state` reporting sn 3 says the signature verifies under
 the keys authoritative at sn 3, never that the artifact *dates from* sn 3.
@@ -377,13 +380,116 @@ Five things worth reading twice, each of which cost a design argument:
   and a signed endpoint designation, and nothing whatever about who holds the keys.
 - **An alias is never unique**, so an ambiguous lookup raises rather than choosing.
 
+### 2.5 Credentials — the ACDC surface, shipped
+
+Registries are rip/upd chains a facet anchors into its own key history (`@7wd9j4m4`); what every
+verb hands a caller is genus-pinned bytes the deployment's own transport conveys (`@8vhr5458`).
+Registries are unblinded this tranche — public state, `upd` only, no salt anywhere in the produce
+surface (`@895yr58n`); the verify side still meets `bup` chains through the fork's verifier, which
+owns every registry judgment (`@6sky0f0s`).
+
+```python
+class Lockbox:
+    def learn_schema(self, *, raw: bytes) -> str: ...   # immutable tier: SAID-keyed, self-addressing, idempotent
+    async def verify_acdc(self, *, acdc, tel=None, recency, timeout=None) -> AcdcVerdict: ...
+
+class OwnFacet(Facet):
+    async def create_registry(self, *, alias=None, timeout=None) -> Registry: ...
+    def registries(self) -> tuple[Registry, ...]: ...   # this facet's only (`@3v6pr7st`)
+    def grant(self, *, recipient, issuance=None, acdc=None, tel=None, message="") -> bytes: ...
+    async def admit(self, *, grant, recency, timeout=None, message="") -> AdmitResult: ...
+    def spurn(self, *, grant, message="") -> bytes: ...  # a signed refusal that asserts nothing
+
+class Registry:
+    """A handle over the lockbox, never a copy of its state; `regid` is the rip's SAID."""
+    @property
+    def regid(self) -> str: ...
+    @property
+    def alias(self) -> str | None: ...                  # the owner's nickname, never a key, never wire
+    def chain(self) -> bytes: ...                       # the settled TEL, rip to head, genus-pinned
+    async def issue(self, *, schema, attributes, issuee=None, rules=None, timeout=None) -> Issuance: ...
+    async def revoke(self, *, said, timeout=None) -> Revocation: ...
+
+@dataclass(frozen=True)
+class Issuance:
+    acdc: bytes      # acm/JSON, `rd` always present, most-compact SAID (`@2ce9tr0y`, `@89kk7cft`)
+    chain: bytes     # the registry's settled TEL, rip to head
+    kel: bytes       # the issuer facet's key history with its receipts
+
+@dataclass(frozen=True)
+class Revocation:
+    chain: bytes     # no `acdc` field: revoking re-states nothing about the credential's content
+    kel: bytes
+
+@dataclass(frozen=True)
+class Observation:
+    """One consulted KEL's as-of: heti's own view, not anybody's assertion (`@3t2th0fp`)."""
+    aid: str
+    age: float                       # seconds since heti's own last corroborated gather; 0.0 = fresh
+    silent: tuple[str, ...]          # designated witnesses asked during it that gave nothing (`@oiuds2`)
+
+@dataclass(frozen=True)
+class AcdcVerdict:
+    said: str
+    schema: str
+    state: str                       # never "revoked" — revoked is a refusal; "anchored" for the direct case
+    registry: str | None             # the rip's SAID, or None when the ACDC verified directly
+    head_sn: int | None
+    head_said: str | None
+    anchored_at: tuple[int, str]     # the issuer-KEL (sn, said) couple carrying the decisive seal
+    binding: str | None              # 'mutual' | 'oneway' (rd-less, registry→ACDC only) | None (direct)
+    observed: tuple[Observation, ...]
+    rules: str | None                # the rules section as text: surfaced, never interpreted (`@3pszqp`)
+
+@dataclass(frozen=True)
+class AdmitResult:
+    admit: bytes                     # the signed receipt, chained by SAID to the grant it answers
+    verdict: AcdcVerdict             # exactly as verify_acdc would render it
+    presenter: str | None            # proven against CURRENT keys; None for an untargeted affidavit
+    acdc: bytes
+    tel: bytes                       # what a holder keeps, and what a re-grant takes
+```
+
+Six things worth reading twice, each of which cost a design argument:
+
+- **`AcdcVerdict` carries no presenter field at all — absent, not `None`, not `False`**
+  (`@5j6lwe52`). A bytes call has no presenter: verifying a targeted ACDC from bytes proves what
+  the artifact *is* and nothing about who conveys it, which is honest for affidavits and
+  issuer-side checks and dishonest as "credential verification" (`@8wgrc4ld`). The presenter claim
+  lives on `AdmitResult`, where the ceremony that can make it lives.
+- **Admitting IS verifying** (`@8ht325vx`). `admit` runs the T4 wrap itself — never a second
+  implementation — then the check the bytes path cannot make: the grant's signature against the
+  **current** key state of its sender, gathered under the same `recency` (`@8sgnrd8g`), not
+  against the establishment event the signer names (the superseded-key window, upstream-ledger `5lnt`).
+  A stranger presenting a targeted credential is refused by name; an untargeted one admits with
+  `presenter=None`. `spurn` refuses without judging. The negotiation verbs — apply, offer,
+  agree — are deferred and refused by name (`@6me0wc5r`, tick `3fyx`).
+- **`recency` is required wherever revocation is consulted** — `verify_acdc` and `admit`, keyword,
+  no default, `TypeError` when absent (`@3t2th0fp`, closing `@j5r4mt`'s volatile tier). It bounds
+  the age of heti's own KEL observations behind the anchor checks, and the verdict reports each
+  consulted KEL's true as-of and silence caveat. What it cannot mean is "no newer revocation
+  exists": a withheld update is invisible to a fresh KEL gather, and the spec's answer to
+  withholding is the relying party's own policy.
+- **A grant carries the whole TEL chain** (`@6kennwp9`) — `acdc` plus `tel` in its `a` section,
+  every named artifact riding as a nested substream — because the fork's three-slot grant cannot
+  carry the evidence a refusal-by-name of a *revoked* credential requires. This is also how a
+  revocation propagates: the grown chain rides the same grant→admit rails the issuance travelled.
+- **`rules` on `issue` is a mapping the schema may demand** — the GCD-shaped schema requires the
+  block — and it rides the ACDC under the credential's own SAID discipline, surfaced by every
+  verdict as text and interpreted nowhere (`@89kk7cft`, `@3pszqp`).
+- **Registry mutators obey settle-then-stop** (`@0jqunqv7`): a prior act short of toad is resumed,
+  never doubled — a retry of the same act gets the artifact the settled act committed to, and a
+  verb that finds *somebody else's* act pending settles it and refuses by name, retryably.
+
 ## 3. Freshness (`@j5r4mt`)
 
 - Immutable and slowly-changing tiers: `max_age` on `gather`, optional, defaulting to the watcher's
   own poll cadence.
 - Volatile tier (TEL revocation): `recency` is a **required** keyword on any call that consults
   revocation status — no default at all, because a default is exactly how a stale "not revoked"
-  gets accepted silently. That call arrives with credential verification, not in the first slice.
+  gets accepted silently. Shipped with credential verification: `verify_acdc` and `admit` both
+  demand it, and its honest meaning under v2 registries is the KEL-observation bound of
+  `@3t2th0fp` (§2.5), never a no-newer-revocation guarantee.
 
 ## 4. Error codes the anchored bundle adds
 
@@ -410,8 +516,37 @@ The produce half adds its own leaves in `heti.anchored.produce.errors`, graded t
 listed in `this.i` `@60sgyvuq`. Three families are worth knowing from outside: a passcode that does
 not open a lockbox is one code whatever is wrong with it (`e.id.invalid.passcode.f`), the lockbox
 lifecycle conflicts gather under `e.state.conflict.lockbox.`, and everything wrong with a witness a
-caller *named* gathers under `e.input.format.witness.`. Only three of them are retryable —
-`e.state.pending.witness.r`, `e.state.missing.kel.r` and `e.env.oobi.timeout.r`.
+caller *named* gathers under `e.input.format.witness.`. The retryable ones are exactly the `.r`
+codes — the `e.state.pending.*` family, `e.state.missing.kel.r` and `e.env.oobi.timeout.r`;
+everything else is permanent.
+
+The ACDC surface (§2.5) adds these leaves, translating the fork verifier's own refusals where a
+caller's handling genuinely differs (`@5j6lwe52`, `@wrhnq3`); the fork's sentence travels as the
+cause, so nothing established is flattened into "something went wrong":
+
+| Code | Obstacle |
+|---|---|
+| `e.input.format.schema.f` | A schema that does not address itself; `learn_schema` refuses to store it. |
+| `e.state.missing.schema.f` | The named schema is not in the lockbox — an issuer refuses before anything anchors, a verifier before anything is gathered. |
+| `e.input.format.acdc.f` | The ACDC built from the caller's attributes fails its own schema; nothing was issued. |
+| `e.state.missing.issuance.f` | Revoking what this registry's head does not commit to. |
+| `e.state.conflict.revoked.f` | Revoking what is already revoked; the chain gains nothing. |
+| `e.state.pending.prior.r` | A mutator found a *different* act short of toad, settled it, and stopped (`@0jqunqv7`). |
+| `e.input.format.acdc.bytes.f` | The presented bytes don't read as one ACDC. |
+| `e.feature.unsupported.acdc.edges.f` | An edge-bearing ACDC — chain verification is deferred whole (tick `2esz`). |
+| `e.proof.schema.f` | The ACDC fails validation against the schema it names. |
+| `e.proof.binding.f` | A binding equality failed (`td != acdc.d`, `rd != rip.d`) — the substitution refusal (`@89kk7cft`). |
+| `e.proof.anchor.f` | The only seal sits in somebody else's KEL: an endorsement, not a commitment. |
+| `e.state.pending.anchor.r` | No anchoring seal in the issuer's KEL as held — the anchor may be in flight, so nothing is established. |
+| `e.state.pending.observation.r` | heti's view of a consulted KEL is older than the caller's `recency` bound. |
+| `e.state.conflict.acdc.revoked.f` | The verified head records the credential revoked — a refusal, never a warning. |
+| `e.state.conflict.attestation.f` | Both a direct seal and registry evidence for one SAID: duplicity one level up. |
+| `e.state.conflict.registry.f` | The registry evidence is duplicitous — two anchored events at one `n`, or two registries disagreeing over one credential. |
+| `e.input.format.registry.f` | The registry evidence does not verify, permanently — the fork's own sentence rides as the cause. |
+| `e.input.format.grant.f` | Not an IPEX grant heti can act on; the envelope refused before anything inside is judged. |
+| `e.feature.unsupported.ipex.f` | A negotiation verb — apply, offer, agree — deferred and refused by name (tick `3fyx`). |
+| `e.proof.presenter.f` | A targeted credential presented by a party that is neither its issuee nor its issuer (`@8sgnrd8g`). |
+| `e.proof.sig.grant.f` | The grant's signature does not verify against its sender's **current** key state (upstream-ledger `5lnt`). |
 
 `e.proof.request.sig.f` is a structural finding, not just a table row: it already lives in
 `heti.ephemeral.errors`, and the anchored bundle must raise the identical code for the identical
