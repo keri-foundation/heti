@@ -2424,6 +2424,31 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             grant binds to no presenter and admit says so by the verdict's shape (@8wgrc4ld).
             Tradeoff: heti's IPEX is offline-complete but transport-less — every deployment
             brings its own conveyance, which is the price @8vhr5458 already set for ceremonies.
+          children:
+
+            The grant carries the whole TEL chain, and an issuer may present = decision:
+              nid: 6kennwp9
+              why: >
+                Two sharpenings surfaced during T5 implementation (2026-08-15), decided at the
+                worker's stop-and-report seam and recorded here before the code merged.
+                THE WIRE SHAPE: the fork's ipexing.grant offers three artifact slots (acdc, iss,
+                anc), and a revoked credential's chain is at least three events — a slot-shaped
+                grant would present a revoked credential as MALFORMED rather than revoked, which
+                dresses the honest refusal in the wrong code. heti's grant therefore keys a.acdc
+                plus a.tel (the chain's SAIDs in order, one nested substream each), built with the
+                fork's own exchange machinery, route and signing unchanged; a slot-shaped grant
+                refuses naming the missing tel. @8ht325vx's own language — "the ACDC and its TEL
+                chain" — already demanded the whole chain; this pins the mechanism.
+                THE PRESENTER SET: @8sgnrd8g's rule read literally (signature against a.i's
+                current keys) would refuse the issuance leg itself, where the ISSUER grants to
+                the issuee. The rule as built: the sender must be the issuee OR the issuer, and
+                the signature verifies against the SENDER's current key state — the issuer is
+                self-evidently entitled to present what it issued, and every sender still pays
+                the current-keys check that closes the superseded-key window. AdmitResult names
+                the presenter; the AcdcVerdict inside it still carries no presenter field
+                (@5j6lwe52's shape, preserved literally). Tradeoff: heti's grant wire shape is
+                one deliberate step wider than the fork's example shape, recorded for the
+                upstream conversation rather than hidden in it.
 
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
