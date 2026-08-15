@@ -2153,6 +2153,31 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             Tradeoff: registry state is public meanwhile, and heti makes no correlation-minimization
             claim for it.
 
+        The v2 registry verifier is written in the fork, core first, shaped for upstream = decision:
+          nid: 6sky0f0s
+          why: >
+            The verifier that ingests and judges rip/bup/upd chains lives in bakobo/keripy, filling
+            keripy's own registring.py stub in keripy's idiom, populating the RegBaser scaffolding
+            upstream already ships, on a branch shaped as a WebOfTrust/keripy PR that Daniel opens
+            himself — the standing rule for that org leaves every act of communication to him.
+            Chose the fork over heti-internal because the verification loop is @vky5rj's deferred
+            seal-anchored operation either way — the code is identical, only the address differs —
+            and contributing it upstream is deliberate strategy (Daniel, 2026-08-14): the scope
+            line in @0nx0p6gd lifts only when a second implementation exists, and the reference
+            implementation is where a second implementation most plausibly comes from. Sequenced
+            CORE FIRST: the party-side verification loop (chain, anchors, bindings, state over
+            supplied evidence) lands before the ingest shell (RegBaser commit markers, maes/ooes
+            escrow drains), so the tranche's critical path — T3 through T6 consume the core — never
+            waits on upstream-idiom polish, and the cost of the upstream shape stays visible and
+            severable (review SKP-F3). Fallback, recorded now so a stall needs no new decision: the
+            core moves into heti unchanged and the branch becomes a later extraction. The seam
+            holds @3qsuwul8's boundary from the other side: keripy-side code owns event processing
+            and storage and carries nothing bakobo-flavored — no bakobo-errors, no heti vocabulary
+            — while heti owns gathering, policy-free verdicts, the error taxonomy, and recency, so
+            the PR stands on keripy's own terms and heti's wrap never leaks a keripy handle.
+            Tradeoff: one component serves two masters, and keripy's idiom constrains code heti
+            depends on.
+
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
       why: >
