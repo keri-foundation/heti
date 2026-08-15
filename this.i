@@ -2403,6 +2403,28 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             text, never interpreted (@3pszqp). Edge-bearing ACDCs refuse by name (tick 2esz).
             Tradeoff: no offline/pure verify this slice, and every verify pays a gather.
 
+        IPEX verbs are facet verbs over bytes; heti still carries no transport = decision:
+          nid: 8ht325vx
+          why: >
+            How @6me0wc5r's verbs meet the API, fixed before T5 code. The verbs are FACET verbs —
+            grant and admit are signed acts, and which facet signs is the capacity the act is
+            performed in (@3v6pr7st), so OwnFacet.grant(...) builds and signs the v2 IPEX grant
+            exn carrying the ACDC and its TEL chain as nested CESR substreams (the fork's
+            ipexing builders), OwnFacet.admit(grant=...) verifies a received grant END TO END and
+            returns the signed admit, and OwnFacet.spurn(grant=...) returns the signed refusal.
+            Every artifact is genus-pinned bytes the CALLER conveys — heti carries no mailbox, no
+            Poster, no transport, exactly @8vhr5458's delegation shape; rejected wiring keripy's
+            Exchanger/Mailboxing in, which would drag hio actors across the boundary @y3f6nk
+            confines and buy a transport nobody asked for. admit is where verification lives:
+            it runs the same registry judgment and gathering as verify_acdc (@5j6lwe52) PLUS
+            presenter-binding — the grant's signature against the CURRENT key state of a.i
+            (@8sgnrd8g) — so admitting IS verifying, and a grant that does not verify yields a
+            named refusal and no admit; the caller who wants to refuse on policy spurns, which
+            signs nothing about validity (@3pszqp keeps policy out). An untargeted ACDC in a
+            grant binds to no presenter and admit says so by the verdict's shape (@8wgrc4ld).
+            Tradeoff: heti's IPEX is offline-complete but transport-less — every deployment
+            brings its own conveyance, which is the price @8vhr5458 already set for ceremonies.
+
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
       why: >
