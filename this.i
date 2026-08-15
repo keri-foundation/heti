@@ -2205,6 +2205,25 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             for the deferral: a consumer that negotiates. Tradeoff: "heti speaks IPEX" must always
             be scoped honestly to the shipped verbs, and the glossary carries that scoping.
 
+        The party-side verb is verify_acdc, and bytes are honest only for affidavits = decision:
+          nid: 8wgrc4ld
+          why: >
+            Sharpens @9c4etmmp's published-versus-exchanged split with the spec's own vocabulary,
+            and names the verb. An ACDC is not always a credential: targeted ACDCs (an issuee in
+            a.i) confer something on a named party, while untargeted ones are affidavits —
+            verifiable, entitlement-free, with "no verifiable mechanism for delegation of
+            authority" (:332). That line is load-bearing for security, not just naming (Daniel,
+            2026-08-14): a bytes-in verification proves what the artifact IS but nothing about who
+            conveys it, so it is honest for affidavit-style evidence and for issuer-side checks,
+            and dishonest as "credential verification" — nothing shows the presenter is the party
+            the credential was issued to. Credential-style verification therefore rides IPEX, where
+            presenter-binding is provable (@8sgnrd8g). The verb is verify_acdc: chose it over
+            verify_credential because the object is not always a credential, and over
+            verify_evidence because the consume half already owns Evidence as a type meaning a
+            bundle of KEL segments (@nh3txp), and one word carrying two meanings in one library is
+            the confusion the terminology standard exists to prevent. Tradeoff: two verification
+            postures to document, and callers must pick the honest one for their artifact.
+
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
       why: >
