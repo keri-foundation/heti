@@ -16,12 +16,12 @@ so rather than answering from a stale copy.
 
 from __future__ import annotations
 
-from keri.core import Counter
+from keri.core import Counter, serdering
 from keri.kering import Version
 
 from heti.anchored.consume.resolve import read_key_state
 
-from heti.anchored.consume.types import KeyState
+from heti.anchored.consume.types import KelEvent, KeyState
 
 from . import designation, errors, witnessing
 
@@ -95,6 +95,33 @@ class Facet:
         genus = bytes(Counter.makeGVC(version=Version))
         database = self._lockbox._hby.db
         return genus + b"".join(bytes(msg) for msg in database.clonePreIter(pre=self._aid))
+
+    def events(self) -> tuple[KelEvent, ...]:
+        """This key history as display lines: one :class:`KelEvent` per event, in order.
+
+        A read model over the same bytes :meth:`kel` returns, never an authority — each
+        field is read off the event's serder and nothing is verified, so a screen can
+        list a history without re-parsing CESR and without acquiring an opinion about
+        it. Works for own facets and other parties' alike: the store holds whatever
+        evidence exists, and this reports exactly that — an AID with no recorded history
+        lists nothing, which is a fact about the store rather than an error.
+        """
+        self._lockbox._open_or_raise()
+        database = self._lockbox._hby.db
+        listed = []
+        for message in database.clonePreIter(pre=self._aid):
+            serder = serdering.SerderKERI(raw=bytes(message))
+            body = serder.ked
+            stated = body.get("kt")
+            listed.append(KelEvent(
+                sn=serder.sn,
+                ilk=serder.ilk,
+                said=serder.said,
+                keys=len(body.get("k") or ()),
+                threshold=",".join(stated) if isinstance(stated, list) else stated,
+                seals=len(body.get("a") or ()),
+            ))
+        return tuple(listed)
 
     def _kever(self):
         self._lockbox._open_or_raise()

@@ -144,6 +144,42 @@ class KeyState:
 
 
 @dataclass(frozen=True)
+class KelEvent:
+    """One key event as a display line: a read model over the KEL bytes, never an authority.
+
+    Built by the produce half's ``events()`` listing from the same bytes its ``kel()``
+    replay returns, one entry per event. Every field is read off the event's serder and
+    none of them is judged — nothing here says the event verified, settled at its toad,
+    or was approved by anybody. A caller that needs a fact a verifier acts on reads
+    :class:`KeyState` or a verdict; this type exists so a screen can list a history
+    without re-parsing CESR.
+
+    The fields are the ones a listing can state without interpreting. A per-event witness
+    count is deliberately absent: a rotation states witness *deltas* (``br``/``ba``), not
+    the resulting set, so reporting a count per event would take a replay — and a replayed
+    fact belongs on :class:`KeyState`, which already carries it.
+    """
+
+    sn: int
+    ilk: str
+    """The event's type as it names itself: ``icp``, ``rot``, ``dip``, ``drt`` or ``ixn``."""
+
+    said: str
+    """The event's digest — which names the event, never the party."""
+
+    keys: int
+    """How many signing keys the event lists. 0 for an interaction, which lists none."""
+
+    threshold: str | None
+    """The signing threshold exactly as the event states it (possibly fractional, so a
+    string; a weighted list is joined with commas), or ``None`` when the event states
+    none — an interaction carries no ``kt`` field at all."""
+
+    seals: int
+    """How many seals ride in the event's anchor field. What they seal is not read."""
+
+
+@dataclass(frozen=True)
 class Agreement:
     """How the sources compared. ``silent`` is the omission tell (@oiuds2).
 
