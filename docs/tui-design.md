@@ -1,0 +1,181 @@
+# The heti TUI — design
+
+**Status:** draft, 2026-08-15. Decisions below marked *adjudicated* were made by Daniel in the
+2026-08-15 interview; the corresponding `this.i` nodes are drafted but not yet written — this
+document is ahead of the intent tree until that gate clears, and yields to it after.
+
+## 1. What this is
+
+An interactive surface over the heti library: a stateful, flow-mode REPL a person uses to
+create AIDs (including delegated ones), manage keys, keep contacts, and live the
+credential life — issue, admit, spurn, present, revoke — against a lockbox. The lockbox is
+storage and never an interface (glossary: *lockbox*); this TUI is the interface. It ships
+inside the heti repo and distribution so that everything it needs from the library lands as
+library surface first — agent frameworks drive the same APIs headlessly, with no TUI import.
+
+Command name: **`heti`** (*adjudicated*). Shape: **flow-mode REPL** — prompt_toolkit for the
+input line (history, completion, editing), rich for rendering — never an alternate-screen
+app (*adjudicated*). Grounds: terminal-native selection/copy is a requirement; scrollback is
+the audit trail; utina's print doctrine ports directly.
+
+## 2. Where it lives
+
+`src/heti/tui/` inside the existing package, behind an optional dependency extra:
+`pip install heti[tui]` pulls `prompt_toolkit` and `rich`; the base install stays
+library-only, so embedders never carry UI dependencies. The `heti` console
+script is registered unconditionally and imports `heti.tui` lazily; if the extras are
+missing it fails closed with one complete sentence naming the install command.
+
+The TUI imports produce/consume surfaces; nothing under `heti.anchored` or `heti.ephemeral`
+may import anything under `heti.tui` or `heti.coia` (display is downstream of evidence,
+never upstream — enforced by AST quarantine tests, the utina `@cldspl` pattern).
+
+## 3. Session model
+
+The REPL holds exactly two kinds of state, both UI-layer:
+
+- **The open lockbox** — one at a time, opened by passcode at startup or via `open <path>`.
+- **The active facet** — the capacity in which acts are performed. heti must never default
+  facet selection (`this.i` @3v6pr7st); the TUI *may*, because the user set it. Every
+  act-performing command echoes the acting facet's alias in its output, so the capacity in
+  play is always on screen. `use <alias>` switches; an act with no active facet prompts
+  rather than guessing. Commands that only read take an explicit facet argument when they
+  are facet-scoped and operate lockbox-wide otherwise.
+
+Exit statuses and error posture follow the Bakobo error standard: every failure renders a
+stable symbolic code, complete sentences, and an explicit retryability line. heti's own
+refusals (`AMBIGUOUS_ALIAS`, `OOBI_UNANSWERED`, `ACDC_REVOKED`, …) keep their codes, and the
+TUI adds codes only for obstacles that are new at its layer.
+
+**The code is the join; the prose is the TUI's** (*adjudicated* 2026-08-16). A library error
+speaks to developers and may use the theory register; a screen speaks to a person and must
+use the user register. So the TUI carries a rewording table keyed by symbolic code: a code
+it has prose for renders that prose, and any other code passes through with the library's
+own text. This is the general shape rather than a heti quirk — the stable code is what makes
+rewording possible at all, and it is the same seam localization would use, so the table is
+structured to be translatable (one entry per code: title, detail, hint) rather than as
+inline string edits. A code with no entry is never a failure: it degrades to the library
+sentence, which is always complete and correct if not always person-facing. Coverage of the
+person-reachable codes is a test, so a new refusal reaching a screen untranslated is caught.
+
+## 4. Display doctrine
+
+*Adjudicated:* the TUI assumes **corpus posture** — recognition channels on. Rationale
+recorded in `.ignored/tui-research-2026-08-15.md` §5: in a lockbox-backed TUI the eye
+locates and recognizes among entries the store binds byte-exactly; the machine judges
+equality. Three standing conditions keep that sound:
+
+1. No screen ever invites an equality judgment on recognition cues — no side-by-side
+   teaser comparison affordance exists anywhere.
+2. The ceremony that clears the `0-` (unverified) flag is a full-value comparison over an
+   out-of-band channel, never a glance at cues. (`OtherFacet.confirm()` is the only writer,
+   and only a human drives it.)
+3. Recognition cues are cell-aligned and domain-separated per the entviz spec, so shown
+   characters always match what a full rendering would show.
+
+The rendering stack, in order of authority:
+
+- **Alias first.** A party is named by its COIA alias (`heti.coia`), never by a truncated
+  identifier; a prefix shown beside an alias is rejected by name (utina @clcoia). An
+  un-aliased or unknown identifier renders as itself, in full — inventing a name is a worse
+  lie than showing the bytes.
+- **The pill second.** A one-line rendering supplied by entviz-py, designed at
+  `[private reference]` (authoritative; build in flight): a four-glyph
+  color-bar prefix, then the value's own cells in their own colors, with separators that
+  summarize the cells they hide. No type word, no hue chip, no band letters. Colour has two
+  rungs, `256` and `none` — truecolor is not supported — and the printable width is a
+  property of the value that the host reads rather than sets. Shipped in `entviz>=0.18.1`
+  (the module is absent from 0.18.0, so that floor is a correctness constraint). heti
+  reaches it through one module, `heti.tui.pill`, and reaches it *lazily* — a base install
+  carries no entviz, and `heti --help` must still answer, so the import happens inside a
+  function and its absence becomes a refusal rather than a traceback.
+- **The pill sits second, and that is now load-bearing.** Alias first, pill second, other
+  columns after — because a column is padded to the widest cell it holds, and a pill in the
+  last column would make `Pill.width` decorative. Listings measure with `Pill.width`, never
+  `len`, and never assume one width across value types.
+- **Full value on demand.** `whois <alias|prefix>` prints the untruncated identifier on its
+  own line, unwrapped, so terminal selection captures it — the single expand affordance.
+  The pill design supplies a second form for exactly this, the *whois line*, which opens
+  with the same four-glyph prefix as the pill so the two tie together by eye. `whois` prints
+  **both** the whois line and a bare value line (*adjudicated* 2026-08-16, two-way door): the
+  whois line's glyph prefix is caught by a whole-line drag, and a base64url value contains
+  `-` and `_`, which terminals disagree about as word boundaries — so double-click is not a
+  dependable copy path either. Without the bare line there would be no reliable way to copy
+  the value, which is the affordance this screen exists for. The cost is one row.
+- **Colour discloses nothing the text withholds.** A cell's 24-bit token and its colour are
+  the same number in two notations, and quantizing to 256 loses information rather than
+  adding it — so cells are shown whole or not at all. The prefix and separators are
+  fingerprint-derived and *do* summarize elided cells; that is deliberate, lossy, and
+  acceptable only because the pill is a recognition surface and never a verification one.
+- **Color never carries meaning alone** (every semantic is a word first); pad before paint;
+  `NO_COLOR` beats `FORCE_COLOR` beats `isatty`; no `--color` flag. Stripping ANSI from any
+  screen must yield the uncolored screen exactly (asserted in tests).
+- Aliases are attacker-influenced text when suggested by counterparties: normalize before
+  echo, never render control characters, length-capped.
+
+## 5. Command surface (v1)
+
+**Two vocabularies, never mixed** (*adjudicated* 2026-08-16). The UI speaks the user
+register: **identifier** (the user-friendly word for an AID; a user has one per facet, but
+the UI never says "facet" or "AID"), **contact** (an identifier for which OOBI resolution
+has occurred — another party's by construction, since resolving is how the entry comes to
+exist; one's own once it has resolvable OOBIs), and **alias**. The theory register — facet,
+AID — belongs to the API, the intent tree, and this document's architecture prose, and
+never appears in UI text.
+
+Nouns and verbs, resolved by prefix, aliases matched with query normalization
+(`coia.normalize_query`). The mapping to Daniel's feature list:
+
+| Feature | Commands |
+|---|---|
+| 1. list AIDs/aliases | `identifiers` — the user's own identifiers |
+| 2. OOBIs / contacts | `resolve <url> [--alias …]`, `contacts` — every identifier whose OOBI resolution has occurred, one's own included and marked; `refresh <alias>`, `confirm <alias>` (ceremony) |
+| 3. search | `find <text>` (normalized, over aliases + AID prefixes; ambiguity → picker, never a guess) |
+| 4. KEL | `kel <alias>` (event-by-event; needs the core read API), `status <alias>` |
+| 5. credentials by role | `creds [--issued|--held|--spurned|--revoked|--presented]` (needs the core store, tick `442f`) |
+| 6. schemas | `schemas [--known|--partial]`, `schema <said>`, `learn <file|oobi>` |
+| 7. issue | `issue <schema>` — wizard reads the JSON Schema, prompts fields, completes AIDs from contacts |
+| 8. admit | `admit <grant-file>` / `spurn <grant-file>` (transport stays caller-owned: files/paste) |
+| 9. revoke | `revoke <said>` |
+| 10. secrets | `secret set|get|ls|rm` (needs the core tier) |
+| 11. backup | `backup <dest>` / `restore <src>` (close-copy + guided endpoint re-resolution) |
+| — | `mint [--delegator …]`, `approve <request-file>`, `accept <approval-file>`, `rotate`, `abandon`, `rename`, `use`, `grant <said> --to <alias>`, `registry create`, `publish` |
+
+Deferred out of v1 (*adjudicated*), each carried as a tick: multisig/group AIDs, IPEX
+negotiation (apply/offer/agree — heti refuses them by name), edge-chained ACDCs,
+challenge/response contact authentication (the confirm ceremony keeps a slot for it), an
+ecosystem bootstrap profile beyond a minimal `init --profile <file>` (iurls/durls-style).
+
+## 6. Library growth this forces (the interleaved verticals)
+
+Each vertical lands core API + TUI screen together; the screen is the oracle that proves the
+API; an agent framework consumes the core half only.
+
+- **V1** AIDs/contacts: KEL event-listing read API (today only CESR bytes + `KeyState`).
+- **V2** schemas: enumeration, SAID-seen-but-unresolved ("partly known") state, schema-OOBI
+  resolution (today `learn_schema(raw)` only). Needs a design node.
+- **V3** credential store: retention of issued/received/spurned/presented — tick `442f`'s
+  design node ("retention is state, state has lifecycle") is a prerequisite, not an
+  afterthought.
+- **V4** secrets tier; **V5** backup/restore verbs. Both new design territory.
+
+## 7. Testing
+
+Strict TDD, 100% branch coverage of new code, per AGENTS.md. The utina seams port directly:
+an injected `Console` (out/err streams, color flag, input feed) makes every screen a pure
+function of (command, lockbox state); golden-screen assertions with ANSI stripped equal the
+plain rendering; AST quarantine tests for the import boundaries; the entry-point oracle
+includes an install-and-invoke smoke (`heti --help` from a fresh venv), not just pytest.
+Live-witness flows reuse the `tests/produce` harness (publishing it via `heti.testing` is
+tick `2rpm`, and this TUI is the "first real consumer" that tick `3izs` gates on).
+
+## 8. Later pressures, recorded not built
+
+- **Divided posture** (signify/keria-style: encrypted lockbox on a server, keys used only at
+  the edge): no `this.i` node exists; nearest doctrine is @2hsp3m/@lg5q7y (the edge always
+  verifies). The pressure it puts on v1 is only this: keep every TUI capability a thin call
+  over library surface, so a future remote-lockbox client substitutes at the library seam,
+  and treat the on-disk LMDB layout as an implementation detail no TUI feature may depend
+  on. An export format question rides with V5 backup.
+- **Terminal entviz pill** — *landed 2026-08-16*, `entviz>=0.18.1`, designed at
+  `[private reference]`. Not a later pressure any more; see §4.
