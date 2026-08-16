@@ -16,6 +16,9 @@ Both bundles ship today: the ephemeral one whole, and the anchored one through c
 lockboxes and facets, delegation, registries with issuance and revocation, `verify_acdc`, and the
 IPEX grant→admit→spurn subset ([`docs/anchored-api.md`](docs/anchored-api.md) §2.4–2.5).
 
+There is also an **interactive surface**: `heti`, a terminal session over a lockbox, for the
+times a person rather than a process needs to do this work. See [Using it](#using-it) below.
+
 ## From a fresh clone to passing tests
 
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.14+.
@@ -39,6 +42,21 @@ assert verdict.aid == key.aid
 **→ [`docs/guide.md`](docs/guide.md)** is the consumer's guide: signing and verifying, the error
 codes and how to branch on them, why transferable AIDs are refused, and the second dialect for parties
 who speak plain RFC 9421.
+
+### As a person, at a terminal
+
+The library is the product; `heti` is the way a person drives it directly — creating identifiers
+of their own, keeping contacts, and living the credential life. It ships with the library but its
+dependencies do not, so ask for them:
+
+```sh
+uv sync --extra tui   # or: pip install heti[tui]
+uv run heti           # start a session; `help` lists what it knows
+```
+
+Everything it does is a call into the library, and nothing it does is only reachable through it —
+an agent that never opens a terminal has the same powers. **→ [`docs/tui-design.md`](docs/tui-design.md)**
+explains the design, including why identifiers are shown the way they are.
 
 ## Design
 
