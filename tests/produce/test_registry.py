@@ -36,6 +36,7 @@ _GRAMMAR = re.compile(r"^[ew](\.[a-z0-9]+(-[a-z0-9]+)*)+\.[fr]$")
 
 _MINTED_HERE = {
     "BAD_PASSCODE", "SHORT_PASSCODE", "LOCKBOX_EXISTS", "LOCKBOX_OPEN", "LOCKBOX_CLOSED",
+    "LOCKBOX_BUSY",
     "NO_LOCKBOX", "NO_PARENT", "FILESYSTEM_REFUSED", "NO_SUCH_FACET", "AMBIGUOUS_ALIAS",
     "MALFORMED_WITNESS", "TRANSFERABLE_WITNESS", "DUPLICATE_WITNESS", "UNDESIGNATED_WITNESS",
     "WITNESS_CUT_AND_ADDED", "BAD_TOAD", "ALREADY_MINE", "MALFORMED_SEAL", "TRAIT_FORBIDS",
@@ -48,6 +49,8 @@ _MINTED_HERE = {
     "UNANCHORED", "STALE_OBSERVATION", "ACDC_REVOKED", "DIRECT_REGISTRY_CONFLICT",
     "REGISTRY_CONFLICT", "MALFORMED_REGISTRY",
     "MALFORMED_GRANT", "NEGOTIATION_DEFERRED", "STRANGER_PRESENTER", "GRANT_SIG_MISMATCH",
+    "SHORT_SECRET", "BAD_SECRET", "ARCHIVE_EXISTS", "MALFORMED_ARCHIVE", "FOREIGN_ARCHIVE",
+    "UNSUPPORTED_BACKUP",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -128,6 +131,7 @@ RAISED_BY = {
     "LOCKBOX_EXISTS": "test_lockbox.py",
     "LOCKBOX_OPEN": "test_lockbox.py",
     "LOCKBOX_CLOSED": "test_lockbox.py",
+    "LOCKBOX_BUSY": "test_archive.py",
     "NO_LOCKBOX": "test_lockbox.py",
     "NO_PARENT": "test_lockbox.py",
     "FILESYSTEM_REFUSED": "test_lockbox.py",
@@ -178,6 +182,12 @@ RAISED_BY = {
     "NEGOTIATION_DEFERRED": "test_ipex.py",
     "STRANGER_PRESENTER": "test_ipex.py",
     "GRANT_SIG_MISMATCH": "test_ipex.py",
+    "SHORT_SECRET": "test_archive.py",
+    "BAD_SECRET": "test_archive.py",
+    "ARCHIVE_EXISTS": "test_archive.py",
+    "MALFORMED_ARCHIVE": "test_archive.py",
+    "FOREIGN_ARCHIVE": "test_archive.py",
+    "UNSUPPORTED_BACKUP": "test_archive.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 
@@ -212,7 +222,9 @@ def test_each_entry_can_actually_be_raised(name, entry):
 
 def test_the_lockbox_lifecycle_conflicts_gather_under_one_prefix():
     """E3. A caller that only wants "the box was not in a state to do that" matches the parent."""
-    for entry in (errors.LOCKBOX_EXISTS, errors.LOCKBOX_OPEN, errors.LOCKBOX_CLOSED):
+    family = (errors.LOCKBOX_EXISTS, errors.LOCKBOX_OPEN, errors.LOCKBOX_CLOSED,
+              errors.LOCKBOX_BUSY)
+    for entry in family:
         raised = entry(**{arg: "x" for arg in entry.args})
         assert raised.is_a("e.state.conflict.lockbox")
         assert raised.is_a("e.state.conflict")

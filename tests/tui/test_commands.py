@@ -118,6 +118,8 @@ def test_help_lists_every_command(console_factory, assert_plain_parity):
         "  delegation request <alias> <file>         Write the request your delegator approves; --force writes over a file that is already there.\n"
         "  delegation approve <in-file> <out-file>   Approve somebody's request as the identifier you are acting as; --force writes over.\n"
         "  delegation accept <alias> <file>          Take up the approval your delegator handed back, so the identifier can act.\n"
+        "  backup <path>                             Write this lockbox to one encrypted file; --secret keys it with something other than your passcode, --force writes over.\n"
+        "  restore <archive> <path>                  Build a lockbox at <path> out of a backup, and say what it could not carry.\n"
         "  quit | exit                               Leave heti.\n"
     )
 

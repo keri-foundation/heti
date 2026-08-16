@@ -304,6 +304,49 @@ REGISTER: dict[str, Wording] = {
              "again when you can reach the network.",
     ),
 
+    # --- backups: one encrypted file, and the secret that opens it ---
+
+    "e.input.range.secret.f": Wording(
+        title="That secret is too short to protect a backup, so I won't make one with it.",
+        detail="A secret needs at least {floor} characters and yours has {length}.",
+        hint="Run `backup <path> --secret` again with a longer one, or leave `--secret` off and "
+             "the backup is protected by this lockbox's own passcode instead.",
+    ),
+    "e.id.invalid.secret.f": Wording(
+        title="That secret doesn't open this backup.",
+        hint="I won't tell you whether it was wrong, empty or too short, because that would tell "
+             "somebody guessing which half of the guess to keep. Unless whoever made the backup "
+             "chose otherwise, the secret is the passcode of the lockbox it came from. Run "
+             "`restore <archive> <path>` again to try another.",
+    ),
+    "e.state.conflict.archive.f": Wording(
+        title="Something is already at that path, so I wrote no backup.",
+        detail="{path} is already there, and what is in it may be the only copy of somebody's "
+               "keys.",
+        hint="Run `backup` again naming a path that is free, or add --force to write over that "
+             "one deliberately.",
+    ),
+    "e.input.format.archive.f": Wording(
+        title="That file is not a backup I can read, so I restored nothing.",
+        detail="I could not read it: {cause}.",
+        hint="A file that only half arrived, a file that was never a backup, and a backup that "
+             "has been altered since it was made all look like this. Check you have the whole "
+             "file and that it is the one you meant.",
+    ),
+    "e.input.format.archive.foreign.f": Wording(
+        title="That is a zip file, and it isn't a backup heti made.",
+        detail="It opened, and it is not one of mine: {cause}.",
+        hint="Every backup heti writes says so inside itself, and this one doesn't. Check the "
+             "path names the file `backup` wrote rather than some other zip.",
+    ),
+    "e.feature.unsupported.archive.f": Wording(
+        title="That backup is in a format this heti doesn't restore, and I won't guess at it.",
+        detail="It says it is a backup of version {version}, and this heti restores version "
+               "{supported}.",
+        hint="A backup written by a newer heti needs that heti to read it. Nothing here was "
+             "touched, so the file is exactly as you found it.",
+    ),
+
     # --- the delegation ceremony, which neither party can finish alone ---
 
     "e.state.conflict.not-delegated.f": Wording(

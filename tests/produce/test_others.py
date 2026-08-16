@@ -108,6 +108,28 @@ async def test_confirmation_is_a_human_act_and_survives_a_reopen(home, passcode,
         assert reopened.facet(aid=aid).confirmed is True
 
 
+async def test_a_contacts_addresses_survive_a_reopen_and_not_only_the_one_it_came_from(
+        home, passcode, box, stranger, pool):
+    """Widening from the KEL is what makes an address book outlive the introducer, so it has to
+    still work on the copy of the lockbox that is opened tomorrow.
+
+    Found 2026-08-16 while building the backup report, and it was a read that looked right:
+    keripy's ``kevers`` mapping reads through to the database on ``[]`` and on ``in`` and
+    **deliberately does not** on ``.get`` (``basing.statedict``). So every contact in a freshly
+    opened lockbox reported no kever, the widening produced nothing, and the entry silently fell
+    back to the single URL it was bootstrapped from — no error anywhere, just fewer addresses
+    than the lockbox actually holds.
+    """
+    theirs, oobi = await introduce(stranger, pool)
+    contact = await box.add_other(oobi=oobi)
+    live = contact.oobis
+    assert len(live) == len(theirs.key_state.witnesses), "one per designated witness"
+    box.close()
+
+    with produce.Lockbox.open(path=home, passcode=passcode) as reopened:
+        assert reopened.facet(aid=theirs.aid).oobis == live
+
+
 # --- O4, O12, O14: refreshing ---
 
 async def test_refreshing_picks_up_the_other_party_rotating(box, stranger, pool):

@@ -91,6 +91,14 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
     produce_errors.UNSAFE_WITNESS_CHANGE: "delegation approve: the rotation replaces the pool",
     produce_errors.TRAIT_FORBIDS: "delegation approve, acting as an establishment-only "
                                   "identifier (tier B: minted by another heti consumer)",
+    # `backup <path> [--secret] [--force]`
+    produce_errors.SHORT_SECRET: "backup --secret: the secret is under the floor",
+    produce_errors.ARCHIVE_EXISTS: "backup: a file is already at that path",
+    # `restore <archive> <path>`
+    produce_errors.BAD_SECRET: "restore: the secret does not open the archive",
+    produce_errors.MALFORMED_ARCHIVE: "restore: not an archive, or one that has been altered",
+    produce_errors.FOREIGN_ARCHIVE: "restore: an archive that is not one of heti's",
+    produce_errors.UNSUPPORTED_BACKUP: "restore: a version this build does not restore",
 }
 
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")

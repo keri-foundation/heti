@@ -73,6 +73,10 @@ _SURFACE: tuple[tuple[str, str], ...] = (
                                                "you are acting as; --force writes over."),
     ("delegation accept <alias> <file>", "Take up the approval your delegator handed back, so "
                                         "the identifier can act."),
+    ("backup <path>", "Write this lockbox to one encrypted file; --secret keys it with "
+                      "something other than your passcode, --force writes over."),
+    ("restore <archive> <path>", "Build a lockbox at <path> out of a backup, and say what it "
+                                 "could not carry."),
     ("quit | exit", "Leave heti."),
 )
 """Each command as a person would discover it: its shape, and one sentence of what it does."""
@@ -960,6 +964,144 @@ def _delegation_accept(arguments: list[str], session: Session) -> int:
     return 0
 
 
+# --- backup and restore (V5) --------------------------------------------------
+#
+# Neither is performed in a capacity: a backup is the whole lockbox and a restore has no
+# lockbox to be a capacity of, so neither echoes an acting identifier — the V1a convention
+# for acts of the LOCKBOX, unchanged.
+#
+# What is peculiar to this pair is the session. `backup` **closes** the open lockbox, because
+# a copy taken while somebody is writing to the store can hold a key history whose keys are
+# not in the keystore (@6gd83l6k), and then opens it again with the passcode it just proved.
+# `restore` touches the session not at all: what it produces is a lockbox on disk, opened by a
+# passcode that is not necessarily the secret that opened the archive.
+
+
+def backup_command(arguments: list[str], session: Session) -> int:
+    """Write the open lockbox to one encrypted file, and say what that turned out to be.
+
+    The passcode is asked for even though a lockbox is already open, and it is asked for
+    rather than assumed because it is what the archive is **keyed** by: an archive keyed by a
+    mistyped passcode would be discovered by whoever needed it, and the library proves it by
+    opening the store before it writes anything (@0sp4ygs0).
+
+    ``--secret`` chooses a different one and is a switch rather than a value, because a secret
+    typed on a line goes into the shell's history and the terminal's scrollback. ``--force``
+    writes over a file that is already there, matching what the delegation verbs do with the
+    files they write.
+    """
+    words, flags = _flagged(arguments, "backup", switches=("force", "secret"))
+    if len(words) != 1:
+        raise errors.COMMAND_MALFORMED(
+            cause="the shape is `backup <path>`, with --secret and --force as the only flags"
+        )
+    box = _open_lockbox(session)
+    home, console = box.path, session.console
+    passcode = console.ask_secret("Passcode: ")
+    chosen = console.ask_secret("A secret for the backup: ") if flags["secret"] else None
+
+    acting = None if session.active is None else session.active.aid
+    session.lockbox, session.active = None, None
+    box.close()
+    try:
+        report = produce.Lockbox.back_up(path=home, passcode=passcode, archive=words[0],
+                                         secret=chosen, force=flags["force"])
+    finally:
+        _reopen(session, home, passcode, acting)
+
+    console.out.write(
+        f"Backed up to {report.archive}.\n"
+        f"{report.size:,} bytes, {report.files} files, encrypted with AES-256.\n"
+        + ("Only the secret you typed opens it, and this lockbox's passcode will not.\n"
+           if chosen is not None else
+           "Only this lockbox's passcode opens it, so keep the two of them apart.\n")
+        + "I closed the lockbox while I copied it, so nothing could be caught half written; "
+          "it is open again.\n"
+    )
+    return 0
+
+
+def _reopen(session: Session, home: str, passcode: str, acting: str | None) -> None:
+    """Put the lockbox back, and the capacity with it, if that passcode still opens it.
+
+    The one way this fails is a passcode that does not open the lockbox, which is also why the
+    backup failed — so the refusal a person reads is that one, and its own remedy is `open
+    <path>`. Swallowing it here is what keeps the screen from reporting the same mistake twice.
+    """
+    try:
+        session.lockbox = produce.Lockbox.open(path=home, passcode=passcode)
+    except BakoboError:
+        return
+    session.active = None if acting is None else session.lockbox.facet(aid=acting)
+
+
+def restore_command(arguments: list[str], session: Session) -> int:
+    """Build a lockbox out of a backup, and say plainly what the backup could not carry.
+
+    A restore is not a pure inverse and this screen is where that is said out loud: what a
+    lockbox knows about where other parties live was true when the archive was made, and
+    nothing in the archive can say which of those addresses has moved since. So the report is
+    rendered as a table with the act that re-establishes each row named beside it, rather than
+    as a warning nobody reads (@0sp4ygs0, @6rhk39t8).
+
+    The lockbox is left closed and the session is untouched. The secret that opens an archive
+    and the passcode that opens a lockbox are only the same string when nobody chose otherwise,
+    so handing back an open store would mean asking for both secrets to do one thing.
+    """
+    if len(arguments) != 2:
+        raise errors.COMMAND_MALFORMED(
+            cause="the shape is `restore <archive> <path>`"
+        )
+    source, target = arguments
+    console = session.console
+    secret = console.ask_secret("Secret for the backup: ")
+    report = produce.Lockbox.restore(archive=source, path=target, secret=secret)
+
+    console.out.write(
+        f"Restored to {report.path}.\n"
+        f"{report.files} files, out of a backup made {report.created}.\n"
+        f"Open it with `open {report.path}` — the secret that opened the backup and the "
+        f"passcode that opens the lockbox are only the same thing if you made them so.\n"
+    )
+    if session.lockbox is not None:
+        console.out.write("This did not change the lockbox you have open.\n")
+    _reresolution_screen(console, report.reresolutions)
+    return 0
+
+
+_REMEDY = {
+    produce.WITNESS: "witness",
+    produce.CONTACT: "contact",
+}
+"""What each kind of row is called on screen. The library's own words, so the column a person
+reads and the value a script matches on can never drift apart."""
+
+
+def _reresolution_screen(console, rows) -> None:
+    """The part of a restore that is not an inverse: where to look again, and what to type.
+
+    A row per identifier, in the listing shape every other screen uses — the name first, the
+    pill second, the kind third — and then the two commands, once, underneath. Naming the
+    command per row would repeat one of two strings down the screen; naming them once under a
+    table whose kind column already separates them says the same thing and reads.
+    """
+    if not rows:
+        console.out.write("Nothing in it needs its whereabouts established again.\n")
+        return
+    console.out.write(
+        "What this lockbox knew about where other parties live was true when the backup was "
+        "made, and I can't tell which of it still is. Establish these again:\n"
+    )
+    _listing(console, [
+        (row.alias or row.aid, render_pill(row.aid), _REMEDY[row.role]) for row in rows
+    ])
+    console.out.write(
+        "Run `refresh <alias>` for each contact, and `witness <url>` for each witness — only a "
+        "witness can publish its own address, so that one needs the address rather than the "
+        "identifier.\n"
+    )
+
+
 _DELEGATION: dict[str, Callable[[list[str], Session], int]] = {
     "request": _delegation_request,
     "approve": _delegation_approve,
@@ -997,6 +1139,8 @@ COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "rotate": rotate_command,
     "abandon": abandon_command,
     "delegation": delegation_command,
+    "backup": backup_command,
+    "restore": restore_command,
 }
 
 

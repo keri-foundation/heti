@@ -256,3 +256,35 @@ async def test_refresh_with_nothing_new_says_unchanged(box, stranger, pool,
 
     assert status == 0
     assert out.startswith("Refreshed 9-them-as-seller: sequence number unchanged at 0.\n")
+
+
+async def test_restore_renders_what_it_could_not_carry_and_names_what_re_establishes_it(
+        home, passcode, box, stranger, pool, tmp_path, console_factory):
+    """V5's own reason for existing on a screen: a restore is not a pure inverse (@0sp4ygs0).
+
+    Live witnesses, because the rows are exactly the things a witnessless lockbox has none of —
+    a designated witness with an address, and a contact resolved over an OOBI. What the screen
+    owes is one row each, named the way every other listing names a party, and the act that
+    re-establishes each kind.
+    """
+    theirs, oobi = await introduce(stranger, pool)
+    witnesses = tuple([await box.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+    await box.mint(witnesses=witnesses, toad=2, alias="9-me-as-buyer")
+    await box.add_other(oobi=oobi, alias="9-them-as-seller")
+
+    archive = str(tmp_path / "lockbox.zip")
+    session = Session(console=console_factory(secrets=[passcode]))
+    session.lockbox = box
+    assert (await _typed(f"backup {archive}", session))[0] == 0
+    session.lockbox.close()
+
+    restoring = Session(console=console_factory(secrets=[passcode]))
+    status, out, err = await _typed(f"restore {archive} {tmp_path / 'back'}", restoring)
+
+    assert (status, err) == (0, "")
+    assert "Establish these again:" in out
+    assert "9-them-as-seller" in out and "contact" in out
+    for witness in witnesses:
+        assert witness in out, "a witness has no alias here, so it is named in full"
+    assert "`refresh <alias>`" in out and "`witness <url>`" in out
+    assert theirs.aid not in out.split("Establish these again:")[0]

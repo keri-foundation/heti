@@ -35,6 +35,7 @@ from keri.help import helping
 
 from heti.anchored.consume.resolve import establishes, genusify, read_key_state
 
+from . import archive as archiving
 from . import credentials, designation, errors, schemas, witnessing
 from .bridge import Bridge
 from .facets import OtherFacet, OwnFacet
@@ -138,6 +139,83 @@ class Lockbox:
             return cls(path=home, hby=_environment(home, passcode), locks=Locks(),
                        bridge=Bridge(now=now), timeout=timeout, now=now)
 
+    # --- moving one: an archive out, and a lockbox back (@0sp4ygs0) ---
+
+    @classmethod
+    def back_up(cls, *, path, passcode: str, archive, secret: str | None = None,
+                force: bool = False) -> archiving.Backup:
+        """Write the lockbox at ``path`` into one AES-256 zip, and say what that turned out to be.
+
+        A classmethod, beside :meth:`create` and :meth:`open`, because **a coherent snapshot is
+        only possible when nobody is inside**. A lockbox is three LMDB environments under one
+        home, and a copy taken while one of them is being written can hold a key history whose
+        keys are not in the keystore — which signs perfectly and can never rotate again, the one
+        loss KERI calls unrecoverable (@6gd83l6k). LMDB will hand out a consistent copy of *one*
+        environment on demand, and three such copies are three instants; so the store is shut for
+        the duration instead, and a torn archive becomes impossible rather than unlikely. The
+        path is claimed throughout, so nothing in this process can open it in the meantime, and
+        the store this ran against is unchanged when it finishes.
+
+        ``passcode`` is required and is **proved**, by opening the store with it before anything
+        is written. That is what makes the default key trustworthy: leave ``secret`` out and the
+        archive is keyed by the lockbox's own passcode, so there is one secret to lose rather than
+        two, and an archive keyed by a mistyped one would only be discovered by whoever needed it.
+        Pass ``secret`` to choose a different one deliberately; it carries the same length floor,
+        because the archive protects everything the lockbox protects.
+
+        Refuses to write over a file that is already there unless ``force`` says to.
+        """
+        _check_passcode(passcode)
+        chosen = _check_secret(secret, passcode)
+
+        home = _resolve(path)
+        if not _keystore(home).exists():
+            raise errors.NO_LOCKBOX(path=home, found=_describe(home))
+        _prepare(home)
+
+        with _claim(home, refusal=errors.LOCKBOX_BUSY, release=True):
+            reader = cls(path=home, hby=_environment(home, passcode), locks=Locks(),
+                         bridge=Bridge(), timeout=witnessing.DEFAULT_TIMEOUT)
+            try:
+                manifest = archiving.describe(lockbox=reader, created=helping.nowIso8601())
+            finally:
+                reader._shut()
+            return archiving.write(home=home, archive=archive, secret=chosen,
+                                   manifest=manifest, force=force)
+
+    @classmethod
+    def restore(cls, *, archive, path, secret: str) -> archiving.Restoration:
+        """Unpack an archive into a lockbox at ``path``, and say what it could not carry.
+
+        **Not a pure inverse, and the surface says so.** What comes back holds every byte the
+        store held, and what it knows about where other parties live is what was true when the
+        archive was made — heti cannot tell which of those addresses has moved since. So the
+        return value names the identifiers whose whereabouts should be established again: the
+        contacts in the address book, and the witnesses this party's own identifiers designate.
+        A restore that stayed silent about that would hand back a party that believes it can
+        reach its own witnesses (@0sp4ygs0, @6rhk39t8).
+
+        The lockbox is left **closed**. ``secret`` opens the archive and the passcode opens the
+        lockbox, and they are only the same string when nobody chose otherwise, so handing back
+        an open store would mean asking for both secrets to do one thing. :meth:`open` is the
+        next act, exactly as it is after :meth:`create`.
+
+        Refuses over an existing lockbox, and never over anything else either — the destination is
+        written by moving a fully unpacked tree onto it, so a refusal anywhere leaves the path as
+        it was found. No claim is taken on the destination: every claimant is a lockbox and a
+        lockbox needs a keystore, so a path this would agree to write to is a path nobody holds.
+        """
+        if not isinstance(secret, str):
+            raise TypeError(f"secret must be a str, not {type(secret).__name__}")
+
+        home = _resolve(path)
+        parent = pathlib.Path(home).parent
+        if not parent.is_dir():
+            raise errors.NO_PARENT(parent=str(parent))
+        if _keystore(home).exists():
+            raise errors.LOCKBOX_EXISTS(path=home)
+        return archiving.read(archive=archive, home=home, secret=secret)
+
     # --- the lifetime ---
 
     @property
@@ -153,15 +231,24 @@ class Lockbox:
         """Shut the environment and release the path. Calling it twice is not an error."""
         if self._closed:
             return
-        self._closed = True
         try:
-            self._bridge.close()
-            if self._registries is not None:
-                self._registries.close(clear=False)
-            self._hby.close()
+            self._shut()
         finally:
             with _CLAIMS:
                 _CLAIMED.pop(self._path, None)
+
+    def _shut(self) -> None:
+        """Shut the stores without giving the path back.
+
+        Split out for :meth:`back_up`, which needs the store closed and the claim still held: the
+        window between letting go of a path and reading the files on it is exactly where a second
+        handle would get in, and that is the window a coherent copy cannot have.
+        """
+        self._closed = True
+        self._bridge.close()
+        if self._registries is not None:
+            self._registries.close(clear=False)
+        self._hby.close()
 
     def __enter__(self) -> Lockbox:
         return self
@@ -806,7 +893,13 @@ class Lockbox:
         bootstrap = (self._contacts.get(aid) or {}).get(OOBI_FIELD)
         if bootstrap:
             found.append(bootstrap)
-        kever = self._hby.kevers.get(aid)
+        # keripy's kevers mapping reads through to the database on `[]` and on `in`, and
+        # deliberately does NOT on `.get` — measured 2026-08-16 in `basing.statedict`, whose
+        # `get` returns the default whenever the key is not already in memory. So `.get` here
+        # answered ``None`` for every contact in a freshly opened lockbox, and this method
+        # silently collapsed to the bootstrap URL alone. keripy's own callers all spell it
+        # this way, which is the tell.
+        kever = self._hby.kevers[aid] if aid in self._hby.kevers else None
         for witness_aid in (kever.wits if kever else ()):
             for url in _endpoints(self._hby.db, witness_aid):
                 found.append(f"{url.rstrip('/')}/oobi/{aid}/witness/{witness_aid}")
@@ -815,6 +908,16 @@ class Lockbox:
     def _alias_of(self, aid: str) -> str | None:
         return (self._contacts.get(aid) or {}).get(ALIAS_FIELD)
 
+    def _reachable_at(self, aid: str) -> tuple[str, ...]:
+        """The addresses this lockbox holds for one AID, whether or not it is a facet.
+
+        A witness is not a facet — non-transferable, no KEL to extend, nobody's counterparty
+        (@6rhk39t8) — so there is no facet to ask, and an archive's re-resolution report is
+        exactly about the witnesses a facet designates. Same read ``mint`` makes before it will
+        designate one.
+        """
+        return _endpoints(self._hby.db, aid)
+
 
 # --- module-level helpers, kept out of the class so the public surface stays the surface ---
 
@@ -822,6 +925,23 @@ class Lockbox:
 def _check_passcode(passcode) -> None:
     if not isinstance(passcode, str):
         raise TypeError(f"passcode must be a str, not {type(passcode).__name__}")
+
+
+def _check_secret(secret, passcode: str) -> str:
+    """Which secret an archive is keyed by, and whether it is strong enough to key one.
+
+    The passcode when nothing else was chosen (@0sp4ygs0: one secret to lose rather than two), and
+    the floor applies either way — the archive holds everything the lockbox holds, so a weak secret
+    here is the weakness :meth:`Lockbox.create` refuses, one artifact along. The passcode arriving
+    below the floor is possible for a lockbox built before the floor existed, and is refused by the
+    same leaf rather than by a special case.
+    """
+    if secret is not None and not isinstance(secret, str):
+        raise TypeError(f"secret must be a str or None, not {type(secret).__name__}")
+    chosen = passcode if secret is None else secret
+    if len(chosen) < PASSCODE_FLOOR:
+        raise errors.SHORT_SECRET(floor=PASSCODE_FLOOR, length=len(chosen))
+    return chosen
 
 
 def _resolve(path) -> str:
@@ -862,18 +982,28 @@ class _claim:
     can actually see, which is also the case that happens.
     """
 
-    def __init__(self, home: str) -> None:
+    def __init__(self, home: str, *, refusal=errors.LOCKBOX_OPEN, release: bool = False) -> None:
         self.home = home
+        self.release = release
+        """Whether the claim ends with the block. It does not for ``create`` and ``open``, which
+        hand it to the lockbox they return and get it back at ``close``; it does for ``back_up``,
+        which finishes with the path rather than keeping it."""
+
+        self.refusal = refusal
+        """Which refusal a held path earns. Two acts want the path to themselves for different
+        reasons — opening, because a second handle can destroy keys, and backing up, because a
+        store being written to cannot be copied coherently — and the remedies are opposites, so
+        the code says which one the caller ran into."""
 
     def __enter__(self):
         with _CLAIMS:
             if self.home in _CLAIMED:
-                raise errors.LOCKBOX_OPEN(path=self.home)
+                raise self.refusal(path=self.home)
             _CLAIMED[self.home] = None
         return self
 
     def __exit__(self, kind, value, traceback) -> bool:
-        if kind is not None:
+        if kind is not None or self.release:
             with _CLAIMS:
                 _CLAIMED.pop(self.home, None)
         return False

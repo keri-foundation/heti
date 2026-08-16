@@ -67,6 +67,20 @@ LOCKBOX_OPEN = ErrorCode(
     hint="Share the lockbox you already have; it is safe to use from any thread.",
 )
 
+LOCKBOX_BUSY = ErrorCode(
+    # A third leaf under `e.state.conflict.lockbox.`, and not LOCKBOX_OPEN with a different
+    # hint: that one is about a second *handle*, and the remedy is to share the first. This is
+    # about an act that needs the store standing still, and its remedy is the opposite — close
+    # the lockbox and then do it.
+    "e.state.conflict.lockbox.busy.f",
+    "This lockbox is open in this process, and I won't copy a store somebody is writing to.",
+    detail="The lockbox at {path} is open in this process. A copy taken while an event is being "
+           "written can hold a key history the keystore has no key for, which signs perfectly and "
+           "can never rotate again.",
+    args=("path",),
+    hint="Close the lockbox first. A coherent copy is only possible when nobody is inside it.",
+)
+
 LOCKBOX_CLOSED = ErrorCode(
     "e.state.conflict.lockbox.closed.f",
     "This lockbox is closed, and I won't quietly reopen one you shut.",
@@ -509,6 +523,72 @@ MALFORMED_REGISTRY = ErrorCode(
     args=("cause",),
     hint="The cause is the verifier core's own sentence. A merely missing anchor is a "
          "different, retryable condition (e.state.pending.anchor.r); this one is permanent.",
+)
+
+# --- backup and restore: one encrypted archive (@0sp4ygs0) ---
+#
+# The archive protects exactly what the lockbox protects, so the refusals are shaped like the
+# lockbox's own. A secret that does not open an archive is one leaf whatever is wrong with it,
+# for BAD_PASSCODE's reason unchanged; a secret below the floor is refused at the moment the
+# archive is written, which is the one moment the choice is still free.
+
+SHORT_SECRET = ErrorCode(
+    "e.input.range.secret.f",
+    "That secret is too short to protect an archive, so I won't build one around it.",
+    detail="A secret needs at least {floor} characters and yours has {length}, so I won't write "
+           "an archive under it.",
+    args=("floor", "length"),
+    hint="The archive holds everything the lockbox holds, so this is the floor a passcode has, "
+         "one artifact along. Leave the secret out to use the lockbox's own passcode.",
+)
+
+BAD_SECRET = ErrorCode(
+    "e.id.invalid.secret.f",
+    "That secret doesn't open this archive.",
+    hint="I won't say whether it was wrong, empty or too short — that would tell someone guessing "
+         "which half of the guess to keep. An archive is keyed by the lockbox's passcode unless "
+         "somebody chose otherwise when it was made.",
+)
+
+ARCHIVE_EXISTS = ErrorCode(
+    "e.state.conflict.archive.f",
+    "Something is already at that path, and I won't write over a backup nobody asked me to.",
+    detail="There is already a file at {path}. What is in it may be the only copy of a lockbox "
+           "somebody still needs.",
+    args=("path",),
+    hint="Name a path that is free, or say force to write over that one deliberately.",
+)
+
+MALFORMED_ARCHIVE = ErrorCode(
+    "e.input.format.archive.f",
+    "That file is not an archive I can read, so I restored nothing.",
+    detail="I could not read the archive: {cause}.",
+    args=("cause",),
+    hint="A truncated download and a file that was never an archive look the same from here. "
+         "Check the file is the whole one, and that it is the file you meant.",
+)
+
+FOREIGN_ARCHIVE = ErrorCode(
+    # Under the same family as MALFORMED_ARCHIVE and a leaf of its own, because the two are
+    # different mistakes with different remedies: one is a damaged file, and this one is a
+    # perfectly good file that belongs to some other program.
+    "e.input.format.archive.foreign.f",
+    "That is an archive, and it is not a heti lockbox backup.",
+    detail="The archive opened and is not one of heti's: {cause}.",
+    args=("cause",),
+    hint="Every heti backup carries a manifest saying so, and this one does not. Check that the "
+         "path names the archive `back_up` wrote rather than another zip file.",
+)
+
+UNSUPPORTED_BACKUP = ErrorCode(
+    "e.feature.unsupported.archive.f",
+    "That backup was written in a format this build of heti does not restore.",
+    detail="The archive says it is a heti backup of version {version}, and this build restores "
+           "version {supported}. Guessing at the difference is not a thing to do with the only "
+           "copy of somebody's keys.",
+    args=("version", "supported"),
+    hint="A newer archive needs a newer heti. The archive is untouched, so nothing is lost by "
+         "the refusal.",
 )
 
 # --- the IPEX ceremony: grant, admit, spurn (@8ht325vx, @6me0wc5r) ---
