@@ -2450,6 +2450,10 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 one deliberate step wider than the fork's example shape, recorded for the
                 upstream conversation rather than hidden in it.
 
+        A schema is known or merely pointed at, and the pointer is what makes the difference = decision:
+          nid: 7xfg5kqq
+          why: >-
+            The wallet features ask for schemas 'fully known' versus 'partly known', and the naive reading — a SAID seen in something heti refused — is very nearly vacuous here: verify_acdc refuses an ACDC whose schema is unknown, so nothing is retained from which a bare SAID could be harvested, and heti keeps no record of a refusal. The state that is real is the one vlei-qvi's durls describes: a SAID together with an OOBI that would fetch it, held before anybody has fetched it. So a schema is KNOWN when its bytes are in the store and their SAID reproduces (learn_schema's existing rule, unchanged), and POINTED AT when the lockbox holds an OOBI for a SAID it has not resolved. Resolution moves a schema from the second state to the first and is the only way to reach the first, which keeps immutability intact: a schema is still never updated, only learned. Rejected inventing a partly-known state out of encounters, which would require heti to remember what it refused — memory Daniel deferred and which would make the refusal path accumulate state. Rejected auto-resolving a pointer on first use, because fetching is a network act with a timing signal and belongs to a verb a person or caller chose to run.
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
       why: >
