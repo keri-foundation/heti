@@ -1,8 +1,9 @@
 # The heti TUI — design
 
-**Status:** draft, 2026-08-15. Decisions below marked *adjudicated* were made by Daniel in the
-2026-08-15 interview; the corresponding `this.i` nodes are drafted but not yet written — this
-document is ahead of the intent tree until that gate clears, and yields to it after.
+**Status:** derived, current as of 2026-08-16. Decisions marked *adjudicated* were made by
+Daniel in the 2026-08-15 and 2026-08-16 interviews, and every one of them is now recorded in
+`this.i` — each node committed before the code it justifies. This document is derived from
+that tree and yields to it wherever they disagree; `git log -- this.i` is the authority.
 
 ## 1. What this is
 
@@ -38,9 +39,13 @@ The REPL holds exactly two kinds of state, both UI-layer:
 - **The active facet** — the capacity in which acts are performed. heti must never default
   facet selection (`this.i` @3v6pr7st); the TUI *may*, because the user set it. Every
   act-performing command echoes the acting facet's alias in its output, so the capacity in
-  play is always on screen. `use <alias>` switches; an act with no active facet prompts
-  rather than guessing. Commands that only read take an explicit facet argument when they
-  are facet-scoped and operate lockbox-wide otherwise.
+  play is always on screen. `use <alias>` switches; an act with no active facet **refuses**
+  rather than guessing or prompting, because a prompt at that moment would be asking a person
+  to pick a capacity while they are thinking about something else. Reads that name an
+  identifier take it as an argument (`kel`, `status`); reads whose subject is retained
+  *within* a capacity use the active one (`credentials`, `credential`, `forget`), since a
+  lookup ranging over identifiers would itself be the cross-facet correlation retention is
+  forbidden to perform.
 
 Exit statuses and error posture follow the Bakobo error standard: every failure renders a
 stable symbolic code, complete sentences, and an explicit retryability line. heti's own
@@ -130,7 +135,7 @@ Nouns and verbs, resolved by prefix, aliases matched with query normalization
 |---|---|
 | 1. list AIDs/aliases | `identifiers` — the user's own identifiers |
 | 2. OOBIs / contacts | `resolve <url> [--alias …]`, `contacts` — every identifier whose OOBI resolution has occurred, one's own included and marked; `refresh <alias>`, `confirm <alias>` (ceremony) |
-| 3. search | `find <text>` (normalized, over aliases + AID prefixes; ambiguity → picker, never a guess) |
+| 3. search | `find <text>` — normalized, over aliases, identifier prefixes, and schemas by SAID prefix or title; a kind column keeps the mixed table legible, since a value on the clipboard does not say what it names. Ambiguity lists, never guesses |
 | 4. KEL | `kel <alias>` (event-by-event; needs the core read API), `status <alias>` |
 | 5. credentials by role | `credentials [--held|--issued]`, `credential <said>`, `forget <said>`. Held and issued are the roles retention keeps; spurned and merely-presented are deferred by intent (`368skmjs`), and revoked is not a role but a standing, re-checked when you ask |
 | 6. schemas | `schemas [--known|--partial]`, `schema <said>`, `learn <file|oobi>` |
