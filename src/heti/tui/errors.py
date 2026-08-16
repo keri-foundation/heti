@@ -1,0 +1,199 @@
+"""The TUI layer's error registry, and the one renderer every failure leaves through.
+
+The library's refusals pass through with their own codes — codes classify by meaning and
+never by origin, so where the REPL meets an obstacle the library already named, it raises
+the identical code by importing it (``NO_SUCH_FACET``, ``AMBIGUOUS_ALIAS``, and every code
+a ``Lockbox`` verb raises). What is minted here is only what is genuinely new at this
+layer: the shape of a typed command, the session's own two pieces of state, and the two
+obstacles the interface itself can hit (a missing optional dependency, a value entviz
+cannot draw a pill for).
+
+Every failure renders through :func:`render_error`: a stable symbolic code, complete
+sentences, an explicit retryability line, and a hint — the Bakobo error standard
+(``dev/standards/error-handling.md``), in utina's rendering shape.
+
+What the library's refusals say on the way through is not what they say to a developer.
+The prose comes from :mod:`heti.tui.register`, which looks the code up and re-renders the
+sentences in the user register; the codes minted *here* need no such entry, because they
+are written for a person where they are minted.
+"""
+
+from __future__ import annotations
+
+from heti.errors import BakoboError, ErrorCode
+from heti.tui.register import reword
+from heti.tui.style import RED, Style
+
+__all__ = [
+    "ABANDON_DECLINED",
+    "COMMAND_MALFORMED",
+    "CONFIRM_DECLINED",
+    "FACET_NOT_MINE",
+    "FACET_NOT_THEIRS",
+    "FILE_EXISTS",
+    "NO_ACTIVE_FACET",
+    "NO_LOCKBOX_OPEN",
+    "TUI_MISSING",
+    "UNCHARACTERIZED",
+    "UNKNOWN_COMMAND",
+    "WITNESS_IS_A_URL",
+    "render_error",
+]
+
+# --- starting at all ---
+
+TUI_MISSING = ErrorCode(
+    "e.env.missing.tui.f",
+    "The interactive pieces of heti are not installed, so I cannot start the terminal "
+    "interface.",
+    hint="Install them with `pip install heti[tui]`, and then run heti again.",
+)
+
+# --- reading what a person typed ---
+
+COMMAND_MALFORMED = ErrorCode(
+    "e.input.format.command.f",
+    "I could not read that command, so I did nothing.",
+    detail="I could not read that command: {cause}.",
+    args=("cause",),
+    hint="Type `help` inside the session, or run `heti --help`, to see every command and "
+         "the shape it takes.",
+)
+
+UNKNOWN_COMMAND = ErrorCode(
+    # A child of the malformed-command leaf's family on purpose: a verb heti does not
+    # speak IS-A command it could not read, decidable from the line alone.
+    #
+    # V0 listed every known command in the detail. V1a's surface grew the list past
+    # ARG_CAP — the bound no echoed arg may exceed — so an ellipsized list is what it
+    # would render now, and `help` already owns the full answer.
+    "e.input.format.command.verb.f",
+    "That is not a command I know, so I did nothing.",
+    detail="I don't know the command {verb}.",
+    args=("verb",),
+    hint="Type `help` to see every command and what it does.",
+)
+
+# --- the session's own state ---
+
+NO_LOCKBOX_OPEN = ErrorCode(
+    "e.state.missing.session.lockbox.f",
+    "No lockbox is open, so there is nothing for that command to work with.",
+    hint="Open one with `open <path>`, or make a new one with `create <path>`.",
+)
+
+NO_ACTIVE_FACET = ErrorCode(
+    # The code keeps the theory word (codes are API surface, matched by prefix and
+    # never shown alone); the prose speaks the UI register: identifier, contact, alias.
+    "e.state.missing.session.facet.f",
+    "No identifier is active, so I don't know in which capacity you mean to act.",
+    hint="Choose one with `use <alias>`; `identifiers` lists the ones you hold.",
+)
+
+FACET_NOT_MINE = ErrorCode(
+    "e.state.conflict.facet.theirs.f",
+    "That alias names somebody else's identifier, and you can only act as your own.",
+    detail="The identifier answering to {alias} belongs to another party, and this "
+           "lockbox holds no keys for it.",
+    args=("alias",),
+    hint="`identifiers` lists the ones you can act as.",
+)
+
+FACET_NOT_THEIRS = ErrorCode(
+    # The mirror of FACET_NOT_MINE, for the acts that only apply to somebody else's
+    # facet: confirming who is behind it, and fetching its history again. Distinct from
+    # the library's ALREADY_MINE (`e.state.conflict.facet.mine.f`), which is about an
+    # identifier arriving through the contacts door — this one is about a verb aimed
+    # at the wrong kind of entry, decidable from session-side state.
+    "e.state.conflict.facet.own.f",
+    "That alias names your own identifier, and this act only applies to somebody "
+    "else's.",
+    detail="The identifier answering to {alias} is your own: {why}.",
+    args=("alias", "why"),
+    hint="`contacts` lists the parties this lockbox has resolved.",
+)
+
+# --- naming a witness, which is not the same as knowing where one lives ---
+
+WITNESS_IS_A_URL = ErrorCode(
+    # Under the library's own witness-designation family, because codes classify by
+    # meaning and never by origin: this is one more way a witness can be named wrongly,
+    # decidable from the typed line alone, exactly like `e.input.format.witness.aid.f`.
+    "e.input.format.witness.url.f",
+    "A witness is named here by its identifier, and an address is not one.",
+    detail="{given} is an address. Designating a witness records who it is, permanently, "
+           "and where it lives is a separate thing this lockbox learns and can relearn.",
+    args=("given",),
+    hint="Run `witness <url>` first: it learns where that witness lives and prints the "
+         "identifier to name here.",
+)
+
+# --- the two ceremonies' own obstacles ---
+
+CONFIRM_DECLINED = ErrorCode(
+    "e.input.missing.confirmation.f",
+    "That was not the word confirmed, so nothing was recorded.",
+    hint="Run `confirm <alias>` again once you have compared the full value over a "
+         "channel you trust, and type confirmed at the prompt.",
+)
+
+ABANDON_DECLINED = ErrorCode(
+    # A sibling of the confirm ceremony's refusal rather than the same code: the same
+    # obstacle in shape, and a different remedy to name, which is what a hint is for.
+    "e.input.missing.confirmation.abandoned.f",
+    "That was not the word abandoned, so that identifier's future is untouched.",
+    hint="Run `abandon <alias>` again and type abandoned at the prompt, if giving up that "
+         "identifier's future for good really is what you want.",
+)
+
+# --- carrying a ceremony's bytes through a file, which is the caller's own transport ---
+
+FILE_EXISTS = ErrorCode(
+    "e.state.conflict.file.f",
+    "Something is already at that path, so I wrote nothing.",
+    detail="{path} is already there, and what is in it may be the only copy of somebody's "
+           "ceremony.",
+    args=("path",),
+    hint="Name a path that is free, or add --force to write over that one deliberately.",
+)
+
+# --- the pill's fail-closed edge ([private reference] §1) ---
+
+UNCHARACTERIZED = ErrorCode(
+    "e.input.format.identifier.f",
+    "That value is not an identifier I can recognize, so I drew nothing for it.",
+    detail="I could not recognize {value} as any kind of identifier.",
+    args=("value",),
+    hint="A pill drawn from a value nothing could parse would be a picture of a value that "
+         "is not there, so none is drawn at all; `whois <alias>` prints what this lockbox "
+         "holds, whole.",
+)
+
+
+def render_error(error: BakoboError, style: Style) -> str:
+    """An error as complete sentences, with its code and its retryability.
+
+    The prose is whatever :func:`heti.tui.register.reword` says a person should read: the
+    library's own sentences for a code this surface has no entry for, and the user register
+    for one it does. The two lines that are never prose — the symbolic code and the
+    retryability — come from the code itself, so a rewording can never disagree with them.
+
+    The detail is shown only when it says more than the title — an absent detail template is
+    filled with the title, on both sides of that lookup, and one sentence said twice reads as
+    a stutter rather than emphasis.
+    """
+    title, detail, hint = reword(error)
+    lines = [
+        f"{style.banner('ERROR', RED)}  {error.code}",
+        f"  {title}",
+    ]
+    if detail != title:
+        lines.append(f"  {detail}")
+    lines.append(
+        "  Retrying may help: this condition is transient."
+        if error.retryable
+        else "  Retrying will not help: this condition is permanent."
+    )
+    if hint:
+        lines.append(f"  {hint}")
+    return "\n".join(lines) + "\n"

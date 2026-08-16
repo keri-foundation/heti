@@ -14,6 +14,17 @@ dependencies = [
     "bakobo-errors @ git+https://github.com/bakobo/errors@2bbeb0085fb23979eb3253ad56b02314bec45b68",
 ]
 
+[project.optional-dependencies]
+# The interactive surface only: the base install stays library-only (docs/tui-design.md §2).
+# entviz.terminal (the pill) first exists in 0.18.1 — the module is absent from 0.18.0, so
+# the floor is a correctness constraint rather than a preference.
+tui = ["prompt_toolkit>=3", "rich>=13", "entviz>=0.18.1"]
+
+[project.scripts]
+# Registered unconditionally; heti.tui.app imports the REPL lazily and fails closed with the
+# install command when the extra above is absent.
+heti = "heti.tui.app:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8",

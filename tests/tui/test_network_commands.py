@@ -1,0 +1,258 @@
+"""The network verbs — resolve and refresh (V1a), witness, mint and publish (V1b) —
+against real witnesses.
+
+The ONE Pool-based module in tests/tui, deliberately: the harness stands up genuine
+keripy witnesses behind relays, which is the right cost exactly where the network path
+itself is under test; every rendering and refusal path lives in ``test_contacts.py`` and
+``test_lifecycle.py`` without it. V1b needs it for three claims and no others — that
+`witness` really learns an address, that `mint` really designates what it learned, and
+that `publish` really finishes a mint that fell short of its toad. Everything else in the
+identifier lifecycle, delegation ceremony included, is witnessless and lives next door.
+
+The Pool comes from the produce suite (``tests/produce/witnesses.py``) — tick ``2rpm`` is
+about publishing it properly, and this module is part of the pressure tick ``3izs`` gates
+on.
+
+The commands bridge to the async library with ``asyncio.run`` on the calling thread, so
+each command here runs under ``asyncio.to_thread``: the test's own loop must stay free to
+serve the Pool while the command waits on it. That is the production shape too — the REPL
+thread and a witness are different schedulers.
+"""
+
+import asyncio
+
+import pytest
+from entviz.terminal import pill as entviz_pill
+from produce.witnesses import DROP, PASS, Pool
+
+from heti.anchored import produce
+from heti.tui.commands import run_line
+from heti.tui.session import Session
+
+
+@pytest.fixture
+async def pool():
+    running = await Pool(count=2).start()
+    try:
+        yield running
+    finally:
+        await running.stop()
+
+
+@pytest.fixture
+def box(home, passcode):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+        yield opened
+
+
+@pytest.fixture
+def impatient(tmp_path, passcode):
+    """A lockbox that gives up on a silent witness sooner, for the one test that waits on
+    one — the produce suite's own 4 seconds, and the TUI has no timeout knob to pass."""
+    with produce.Lockbox.create(path=str(tmp_path / "impatient"), passcode=passcode,
+                                timeout=4.0) as opened:
+        yield opened
+
+
+@pytest.fixture
+def stranger(tmp_path, passcode):
+    """A second party, with its own lockbox — somebody else, not a mock of one."""
+    with produce.Lockbox.create(path=str(tmp_path / "stranger"), passcode=passcode,
+                                timeout=8.0) as opened:
+        yield opened
+
+
+async def introduce(stranger, pool, *, toad=2):
+    """The other party's witnessed facet, and the OOBI a stranger would hand over."""
+    witnesses = tuple([await stranger.learn_witness(oobi=pool.oobi(aid))
+                       for aid in pool.aids])
+    facet = await stranger.mint(witnesses=witnesses, toad=toad, alias="me")
+    return facet, f"{pool.relays[witnesses[0]].url}oobi/{facet.aid}/witness/{witnesses[0]}"
+
+
+async def _typed(line, session):
+    """One command, off the loop this test is serving the witnesses from."""
+    status = await asyncio.to_thread(run_line, line, session)
+    return status, session.console.out.getvalue(), session.console.err.getvalue()
+
+
+async def test_resolve_adds_the_contact_and_shows_it_unconfirmed(box, stranger, pool,
+                                                                 console_factory):
+    theirs, oobi = await introduce(stranger, pool)
+    session = Session(console=console_factory())
+    session.lockbox = box
+
+    status, out, err = await _typed(f'resolve "{oobi}" --alias "the other party"', session)
+
+    assert (status, err) == (0, "")
+    assert out.startswith("the other party — somebody else's identifier, not yet confirmed.\n")
+    assert f"\n{theirs.aid}\n" in out, "the full AID, on a line of its own"
+    assert f"\n{oobi}\n" in out, "each OOBI on a line of its own"
+    assert "starts unconfirmed; `confirm` records that a human checked." in out
+    contact = box.facet(alias="the other party")
+    assert contact.aid == theirs.aid
+    assert contact.confirmed is False
+
+
+async def test_resolve_without_an_alias_names_the_entry_by_its_identifier(box, stranger,
+                                                                          pool,
+                                                                          console_factory):
+    theirs, oobi = await introduce(stranger, pool)
+    session = Session(console=console_factory())
+    session.lockbox = box
+
+    status, out, _ = await _typed(f'resolve "{oobi}"', session)
+
+    assert status == 0
+    assert out.startswith(
+        f"{theirs.aid} — somebody else's identifier, not yet confirmed.\n"
+    ), "no alias was given, so nothing invents one"
+
+
+async def test_resolve_passes_an_unanswered_oobi_through_untranslated(box, stranger, pool,
+                                                                      console_factory):
+    _, oobi = await introduce(stranger, pool)
+    pool.set(pool.aids[0], DROP)
+    session = Session(console=console_factory())
+    session.lockbox = box
+
+    status, out, err = await _typed(f'resolve "{oobi}"', session)
+
+    assert (status, out) == (2, "")
+    assert "e.env.oobi.timeout.r" in err
+    assert "Retrying may help" in err
+    assert box.facets() == (), "nothing was written, which is what makes the retry honest"
+
+
+async def test_refresh_reports_the_movement_and_keeps_the_confirmation(box, stranger, pool,
+                                                                       console_factory):
+    theirs, oobi = await introduce(stranger, pool)
+    contact = await box.add_other(oobi=oobi, alias="9-them-as-seller")
+    contact.confirm()
+    await theirs.rotate()
+    session = Session(console=console_factory())
+    session.lockbox = box
+
+    status, out, err = await _typed("refresh 9-them-as-seller", session)
+
+    assert (status, err) == (0, "")
+    assert out == (
+        "Refreshed 9-them-as-seller: sequence number 0 → 1.\n"
+        "A refresh never changes whether the entry is confirmed: that records who is "
+        "behind the identifier, not where it lives.\n"
+    )
+    assert contact.confirmed is True, "@6rhk39t8: a human confirmed who, not where"
+
+
+async def test_contacts_includes_a_reachable_own_identifier_marked_as_own(box, pool,
+                                                                          console_factory):
+    """An own identifier joins the contacts once it has resolvable OOBIs — which takes a
+    witness whose address is known, so this arm lives here rather than in the pure
+    rendering module."""
+    witnesses = tuple([await box.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+    mine = await box.mint(witnesses=witnesses, toad=2, alias="9-me-as-buyer")
+    assert mine.oobis != (), "the precondition: the identifier is reachable"
+    session = Session(console=console_factory())
+    session.lockbox = box
+
+    status, out, err = await _typed("contacts", session)
+
+    assert (status, err) == (0, "")
+    assert out == f"9-me-as-buyer  {entviz_pill(mine.aid).plain}  own\n"
+
+
+# --- V1b: learning where a witness lives, designating it, and finishing the receipts ---
+
+async def test_witness_learns_where_one_lives_and_says_which_one_it_was(box, pool,
+                                                                        console_factory):
+    session = Session(console=console_factory())
+    session.lockbox = box
+    known = pool.aids[0]
+
+    status, out, err = await _typed(f'witness "{pool.oobi(known)}"', session)
+
+    assert (status, err) == (0, "")
+    assert out == (
+        "I know where that witness lives now.\n"
+        "Its full identifier, on a line of its own:\n"
+        f"{known}\n"
+        "Designating it is a separate act, and a permanent one: name that identifier to "
+        "`mint --witness` or `rotate --add`.\n"
+    )
+
+
+async def test_mint_designates_the_witnesses_the_session_learned(box, pool,
+                                                                 console_factory):
+    """The two commands meeting: an address learned by `witness` is what `mint` designates,
+    and the identifier that results is reachable — which is what puts it in `contacts`."""
+    learning = Session(console=console_factory())
+    learning.lockbox = box
+    for aid in pool.aids:
+        assert (await _typed(f'witness "{pool.oobi(aid)}"', learning))[0] == 0
+
+    minting = Session(console=console_factory())
+    minting.lockbox = box
+    named = " ".join(f"--witness {aid}" for aid in pool.aids)
+    status, out, err = await _typed(f"mint --alias 9-me-as-buyer {named} --toad 2", minting)
+
+    assert (status, err) == (0, "")
+    mine = box.facet(alias="9-me-as-buyer")
+    assert mine.key_state.witnesses == tuple(pool.aids)
+    assert mine.key_state.witness_threshold == 2
+    assert out.startswith("9-me-as-buyer — your own identifier.\n")
+    assert f"\n{mine.aid}\n" in out, "the full identifier, on a line of its own"
+    assert "Reachable at:" in out, "witnessed, so it has OOBIs to show"
+
+
+async def test_publish_finishes_a_mint_that_fell_short_of_its_toad(impatient, pool,
+                                                                   console_factory):
+    """The one situation `publish` exists for. The mint refuses — and the identifier is in
+    the key history either way, which is exactly why there is something left to finish."""
+    witnesses = tuple([await impatient.learn_witness(oobi=pool.oobi(aid))
+                       for aid in pool.aids])
+    pool.set(witnesses[1], DROP)
+    named = " ".join(f"--witness {aid}" for aid in witnesses)
+    minting = Session(console=console_factory())
+    minting.lockbox = impatient
+
+    status, _, err = await _typed(f"mint --alias 9-me-as-buyer {named} --toad 2", minting)
+
+    assert status == 2
+    assert "e.state.pending.witness.r" in err
+    assert impatient.facet(alias="9-me-as-buyer") is not None, "minted, and short of toad"
+
+    waiting = Session(console=console_factory())
+    waiting.lockbox = impatient
+    status, out, err = await _typed("publish 9-me-as-buyer", waiting)
+
+    assert (status, err) == (0, ""), "reporting where this got to is not itself a failure"
+    assert out == (
+        "9-me-as-buyer's latest key event needs 2 witness receipts.\n"
+        "Publishing reached 1 of them, so the event is still short.\n"
+        "Run `publish 9-me-as-buyer` again once the witnesses that did not answer are "
+        "reachable; the event is in this lockbox's key history either way.\n"
+    )
+
+    pool.set(witnesses[1], PASS)
+    finishing = Session(console=console_factory())
+    finishing.lockbox = impatient
+    status, out, err = await _typed("publish 9-me-as-buyer", finishing)
+
+    assert (status, err) == (0, "")
+    assert out == (
+        "9-me-as-buyer's latest key event needs 2 witness receipts.\n"
+        "Publishing reached 2 of them, so the event is fully witnessed.\n"
+    )
+
+
+async def test_refresh_with_nothing_new_says_unchanged(box, stranger, pool,
+                                                       console_factory):
+    _, oobi = await introduce(stranger, pool)
+    await box.add_other(oobi=oobi, alias="9-them-as-seller")
+    session = Session(console=console_factory())
+    session.lockbox = box
+
+    status, out, _ = await _typed("refresh 9-them-as-seller", session)
+
+    assert status == 0
+    assert out.startswith("Refreshed 9-them-as-seller: sequence number unchanged at 0.\n")

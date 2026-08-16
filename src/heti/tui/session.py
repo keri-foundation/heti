@@ -1,0 +1,44 @@
+"""The REPL's state: exactly two UI-layer pieces, and the echo that keeps one on screen.
+
+The design is emphatic that this is all the state there is (docs/tui-design.md §3): the
+open lockbox, one at a time, and the active facet — the capacity in which acts are
+performed. heti the library must never default facet selection; the TUI may hold one
+because the user set it, and every act-performing command echoes the acting facet's alias
+so the capacity in play is always on screen. V0 has no act-performing commands beyond
+``use`` itself, but the state and the echo helper live here so every later vertical
+inherits them rather than reinventing them.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from heti.tui import errors
+from heti.tui.console import Console
+
+if TYPE_CHECKING:  # pragma: no cover - imports for annotations only
+    from heti.anchored.produce import Lockbox, OwnFacet
+
+__all__ = ["Session"]
+
+
+@dataclass
+class Session:
+    """One person's sitting: the console, the open lockbox, the capacity, and whether to stop."""
+
+    console: Console
+    lockbox: Lockbox | None = None
+    active: OwnFacet | None = None
+    done: bool = False
+
+    def acting(self) -> str:
+        """What to call the acting capacity on screen: its alias, or its full AID.
+
+        An un-aliased facet is named by its identifier in full — inventing a name would be
+        a worse lie than showing the bytes, and a truncated identifier is never printed
+        (docs/tui-design.md §4).
+        """
+        if self.active is None:
+            raise errors.NO_ACTIVE_FACET()
+        return self.active.alias or self.active.aid

@@ -1,0 +1,341 @@
+"""The user register: what a person reads where the library speaks to a developer.
+
+A library and a screen have different readers, and both are right to use their own words. The
+library's own reader is a programmer, so its prose stays developer-facing and unchanged — it
+says a lockbox holds no *facet* like that, and rewording the source to spare a distant surface
+would only make the message worse for the audience actually reading it. What a person sees
+instead is re-rendered here, in the words the interface already uses: *identifier*, *contact*,
+*alias* (docs/tui-design.md §5).
+
+**The symbolic code is the join.** A refusal is looked up by its code and re-rendered from the
+*named values* the code declares, never by editing or patching the sentence the library already
+rendered — that would break on the first rewording, on pluralization, and on every language
+that is not English (``dev/standards/error-handling.md`` §"Two audiences").
+
+**This table is the shape a localization catalog has**, and that is a literal claim rather than
+an aspiration: it is data keyed by code string, one :class:`Wording` of three templates per
+entry, and there is no logic inside an entry. A catalog for another language is this same dict
+with another language's strings in it, and nothing else about this module changes.
+
+**An untranslated code degrades; it does not fail.** A code with no entry falls through to the
+library's own sentence, which is complete and correct if not person-facing. Which codes must
+have an entry is a test — ``tests/tui/test_register.py`` enumerates the ones a typed command
+can actually reach — so a newly minted refusal arriving on a screen untranslated is caught here
+rather than by the person who hits it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+__all__ = ["REGISTER", "Wording", "reword"]
+
+
+@dataclass(frozen=True)
+class Wording:
+    """One code's prose for a person: a title, a detail template, and one line of remedy.
+
+    The same three parts :class:`~heti.errors.ErrorCode` carries, so the two are interchangeable
+    at the renderer. ``detail`` may be omitted where the title already says the whole of it, and
+    the title then stands in — the rule ``BakoboError`` follows, which keeps the renderer from
+    printing one sentence twice. ``hint`` is not optional here: a screen that refuses without
+    saying what to type next is the cost-shifting the error standard exists to refuse.
+
+    Both templates are filled from the *named values* of the error being reworded, so a hint can
+    name the person's own path, alias or threshold back to them.
+    """
+
+    title: str
+    detail: str | None = None
+    hint: str = ""
+
+
+REGISTER: dict[str, Wording] = {
+    # --- getting into a lockbox ---
+
+    "e.id.invalid.passcode.f": Wording(
+        title="That passcode doesn't open this lockbox.",
+        hint="I won't tell you whether it was wrong, empty or too short, because that would "
+             "tell somebody guessing which half of the guess to keep. Run `open <path>` again "
+             "to try another one.",
+    ),
+    "e.input.range.passcode.f": Wording(
+        title="That passcode is too short to protect a lockbox, so I won't build one around it.",
+        detail="A passcode needs at least {floor} characters and yours has {length}.",
+        hint="Run `create <path>` again with a longer one. I check this only when a lockbox is "
+             "made, because that is the one moment the choice is still free.",
+    ),
+
+    # --- the lockbox's own condition ---
+
+    "e.state.conflict.lockbox.exists.f": Wording(
+        title="There is already a lockbox there, and I won't write over anybody's keys.",
+        detail="A lockbox is already at {path}. Keys that get written over are gone for good, "
+               "and so is every identifier they controlled.",
+        hint="Open that one with `open {path}`, or run `create` again naming a path that holds "
+             "nothing.",
+    ),
+    "e.state.conflict.lockbox.open.f": Wording(
+        title="That lockbox is already open here, and opening it twice could destroy its keys.",
+        detail="The lockbox at {path} is open in this session already. A second way into one "
+               "set of keys can leave the identifiers in it unable to rotate, silently.",
+        hint="You are already working in that lockbox, so carry on — or `open <path>` a "
+             "different one.",
+    ),
+    "e.state.missing.lockbox.f": Wording(
+        title="There is no lockbox where you pointed me.",
+        detail="I found no lockbox at {path}: {found}.",
+        hint="This is not about your passcode — nothing there ever asked for one. Check the "
+             "path, or make a lockbox there with `create <path>`.",
+    ),
+    "e.state.missing.parent.f": Wording(
+        title="The directory that would hold this lockbox isn't there, and I won't quietly "
+              "build one.",
+        detail="I would have to create {parent} first, and silently building a path is how "
+               "keys end up somewhere nobody meant to put them.",
+        hint="Create {parent} yourself and run `create` again, so where your keys live stays "
+             "your decision.",
+    ),
+
+    # --- the world outside, which decides some of this and tells me in its own words ---
+
+    "e.env.filesystem.f": Wording(
+        title="Your computer refused to read or write there, and that isn't mine to overrule.",
+        detail="The operating system refused at {path}: {cause}.",
+        hint="Those are the operating system's own words. Check that the path is spelled the "
+             "way you meant, that you are allowed to write there, and that the disk has room.",
+    ),
+
+    # --- finding the identifier you named ---
+
+    "e.state.missing.facet.f": Wording(
+        title="I don't know any identifier by that name.",
+        detail="This lockbox holds no identifier {addressed}.",
+        hint="`identifiers` lists your own, `contacts` lists everybody else's, and "
+             "`find <text>` searches both.",
+    ),
+    "e.state.conflict.alias.f": Wording(
+        title="More than one identifier answers to that alias, so I won't guess which you meant.",
+        detail="{count} identifiers in this lockbox answer to the alias {alias}.",
+        hint="Run `find {alias}` to see them, then name the one you want by its full "
+             "identifier — or give one of them a name of its own with `rename`.",
+    ),
+
+    # --- the witnesses you named, judged before anything permanent is written ---
+
+    "e.input.format.witness.aid.f": Wording(
+        title="One of the witnesses you named isn't a well-formed identifier.",
+        detail="{given} is not an identifier I can read, so I stopped before creating anything.",
+        hint="Name a witness by an alias this lockbox knows, or by its full identifier. If a "
+             "URL is all you have, run `witness <url>` first: it prints the identifier to use "
+             "here.",
+    ),
+    "e.input.format.witness.trans.f": Wording(
+        title="That witness can change its keys, and a witness has to be one that never can.",
+        detail="{aid} can rotate its keys. A witness's confirmation is only worth something "
+               "because anyone can tell from the identifier alone which key signed it, and "
+               "rotating destroys that.",
+        hint="The identifier itself says which kind it is, which is how I can refuse this "
+             "without asking anybody. Check that you named the witness and not the party it "
+             "witnesses for.",
+    ),
+    "e.input.format.witness.dup.f": Wording(
+        title="You named the same witness more than once, and I won't count it twice.",
+        detail="{aid} appears more than once in what you typed. Counted twice, one machine "
+               "would appear to meet a bar that is meant to take several.",
+        hint="Name each witness once, and say separately with `--toad <n>` how many of them "
+             "have to answer.",
+    ),
+    "e.input.format.witness.absent.f": Wording(
+        title="You asked me to drop a witness this identifier doesn't have.",
+        detail="{aid} is not one of the witnesses this identifier uses now, so there is "
+               "nothing there to drop.",
+        hint="Only a witness an identifier already uses can be dropped. Leave it out of "
+             "`--cut`, or say `--add` instead if adding it is what you meant.",
+    ),
+    "e.input.format.witness.overlap.f": Wording(
+        title="You asked me to drop and add the same witness at once.",
+        detail="{aid} is in both `--cut` and `--add`, and what that would leave behind depends "
+               "on an order neither of us should be relying on.",
+        hint="If you meant to keep it, leave it out of both.",
+    ),
+    "e.input.range.toad.f": Wording(
+        title="That number of witness receipts doesn't fit the witnesses you named.",
+        detail="You asked for {toad} receipts on each event and named {count} witnesses. It "
+               "has to be at least one and no more than the number you named — or nought "
+               "exactly when you name no witnesses at all.",
+        hint="Say the number with `--toad <n>`. If you were cutting witnesses, the number you "
+             "had before is carried forward, so lower it in the same command.",
+    ),
+    "e.state.missing.endpoint.f": Wording(
+        title="I don't know where to reach one of the witnesses you named, so I won't record it.",
+        detail="I have no address for the witness {aid}. Knowing which witness it is says "
+               "nothing about where it lives, and a witness I can't reach can never sign off "
+               "on anything you do.",
+        hint="Run `witness <url>` for that witness first. Naming a witness is permanent, so "
+             "this is far cheaper to settle now than afterwards.",
+    ),
+
+    # --- what an identifier's own history allows ---
+
+    "e.state.conflict.abandoned.f": Wording(
+        title="That identifier was abandoned, so nothing more can go into its key history.",
+        detail="{aid} gave up its future keys at sequence number {sn}. From that point on no "
+               "further key event is allowed in its history — not by you, not by anybody.",
+        hint="It can still sign, and everything it did stays on record. What is gone for good "
+             "is the ability to add to it. `identifiers` lists the others you hold.",
+    ),
+    "e.proof.rotation.digest.f": Wording(
+        title="The keys in this lockbox aren't the ones that identifier promised to move to, "
+              "so I won't rotate it.",
+        detail="When {aid} last rotated it committed, in public and permanently, to the next "
+               "keys it would use. What is stored here doesn't match that promise, so any "
+               "rotation I wrote would be refused by everyone who checked it.",
+        hint="Keys saved here have drifted from that identifier's public history — usually a "
+             "restore from an older copy, or one lockbox used from two places at once. "
+             "Retyping cannot fix it; find the copy that holds the promised keys.",
+    ),
+    "e.state.pending.witness.r": Wording(
+        title="Too few witnesses have signed off on that identifier's latest key event so far.",
+        detail="{aid}'s latest key event is still short of the witness receipts its own owner "
+               "asked for.",
+        hint="The event is on record here either way. Run `publish <alias>` to ask its "
+             "witnesses again once they are reachable; if the identifier is not yours, that "
+             "is the other party's to do.",
+    ),
+
+    # --- learning about somebody else ---
+
+    "e.env.oobi.timeout.r": Wording(
+        title="The address you gave me didn't answer, so I learned nothing from it.",
+        detail="{oobi} did not answer ({cause}), so I know no more about who lives there than "
+               "before.",
+        hint="Nothing was written down either way, so trying again costs you nothing. Check "
+             "that the address is right and that you can reach the network — one that is "
+             "unreachable now may answer later.",
+    ),
+    "e.state.conflict.facet.mine.f": Wording(
+        title="That is one of your own identifiers, so I won't also file it as somebody else's.",
+        detail="{aid} is an identifier you control. An entry is yours or another party's and "
+               "never both, and filing your own as a stranger would put you in your own "
+               "contacts.",
+        hint="`identifiers` lists the ones you hold, and `whois <alias>` shows any of them "
+             "whole.",
+    ),
+    "e.state.pending.corroboration.r": Wording(
+        title="Too few of that identifier's own witnesses answered, so I won't write down what "
+              "I found.",
+        detail="{answered} of the {threshold} witnesses that {aid} relies on answered about "
+               "it, which is fewer than its own owner asked for. I had no way to reach: "
+               "{unreachable}.",
+        hint="Nothing was recorded either way, so asking again is safe. Where a witness is "
+             "listed as out of reach, run `witness <url>` for that witness first — only a "
+             "witness can publish its own address, so a newly added one may be unknown to "
+             "everybody else.",
+    ),
+    "e.state.missing.kel.r": Wording(
+        title="I don't hold enough of that identifier's key history to answer, so fetching "
+              "more may settle it.",
+        detail="What I have for {aid} doesn't reach far enough.",
+        hint="Nothing is wrong with what you typed. Run `resolve <url>` for a party this "
+             "lockbox doesn't know yet, or `refresh <alias>` for one it does.",
+    ),
+    "e.state.conflict.duplicity.f": Wording(
+        title="That identifier's key history contradicts itself, so I can't take anything "
+              "from it.",
+        detail="Two different, properly signed events both claim sequence number {sn} in the "
+               "key history of {aid}, and no rule decides between them.",
+        hint="This is a finding about whoever controls that identifier rather than a problem "
+             "with what you typed, and no amount of fetching will unfork a history. The "
+             "identifier named may not be the one you asked about: a fork in a delegator's "
+             "history spoils the identifiers it delegates just as surely.",
+    ),
+
+    # --- the delegation ceremony, which neither party can finish alone ---
+
+    "e.state.conflict.not-delegated.f": Wording(
+        title="That identifier has no delegator, so there is nothing for anybody to approve.",
+        detail="{aid} was created without a delegator. Which identifier delegates another is "
+               "settled at the moment it is created, and can never be added later.",
+        hint="It can already act on its own. If you meant it to be delegated, create another "
+             "with `mint --delegator <alias>`.",
+    ),
+    "e.state.pending.approval.r": Wording(
+        title="That identifier's delegator hasn't approved its latest key event yet, so it "
+              "cannot act.",
+        detail="{aid} is delegated by {delegator}, and that party has not put its approval on "
+               "record. Until it does, nothing {aid} signs can be verified by anybody.",
+        hint="The next move is your delegator's rather than another try at this one. Run "
+             "`delegation request <alias> <file>`, send that file to them, and finish with "
+             "`delegation accept <alias> <file>` when they send one back.",
+    ),
+    "e.state.conflict.delegator.f": Wording(
+        title="That request asks a different identifier to approve it, so the one you are "
+              "acting as will not.",
+        detail="The request names {named} as its delegator, and you are acting as {aid}. "
+               "Approving it anyway would write a claim into your own key history that you "
+               "could never take back.",
+        hint="If {named} is yours, `use {named}` and try again. Otherwise the other party has "
+             "to create their identifier again naming the right delegator, because which one "
+             "delegates them is settled when it is created.",
+    ),
+    "e.input.format.request.f": Wording(
+        title="That file isn't a request I can approve, so I've written nothing.",
+        detail="I found nothing in it waiting for a delegator's approval ({cause}).",
+        hint="The file you want is the one the other party's `delegation request` wrote. Ask "
+             "them to send that file again, exactly as it was written.",
+    ),
+    "e.state.conflict.witness-change.f": Wording(
+        title="That request replaces too many of the other party's witnesses at once for me "
+              "to approve it.",
+        detail="It changes {changed} of {aid}'s witnesses, and {aid} previously required "
+               "{toad} of them to agree — so approving it would let whoever signed it swap "
+               "out the very witnesses that were protecting it.",
+        hint="This is the attack that approving a delegation exists to catch, and I cannot "
+             "tell it apart from an honest move. Ask them to change fewer than {toad} "
+             "witnesses at a time, and to send a fresh request for each step.",
+    ),
+    "e.state.conflict.trait.f": Wording(
+        title="The identifier you are acting as can only ever record key changes, so it can't "
+              "record this.",
+        detail="{aid} was created with the {trait} setting, which lets nothing but key changes "
+               "into its key history — and approving somebody's request has to write an entry "
+               "of another kind.",
+        hint="That was settled when it was created and can never be undone. Act as one of your "
+             "other identifiers with `use <alias>`, if one of them can approve instead.",
+    ),
+}
+"""Every library code a typed command can reach, in the words the interface uses.
+
+Keyed by the code string rather than by the :class:`~heti.errors.ErrorCode` object, because a
+catalog is data: this dict can be written out, translated and read back, and an import of the
+library's registry is not needed to do it.
+
+Each entry preserves what the library refused and why. A register change is not a softening —
+where the library says a lockbox holds no facet like that, this says it knows no identifier by
+that name, and both are the same refusal to the reader each is written for. What does change is
+the remedy: a hint that names a Python call is useless to somebody at a prompt, so every hint
+here names a command.
+"""
+
+
+def reword(error) -> tuple[str, str | None, str | None]:
+    """This error's title, detail and hint as a person should read them.
+
+    The library's own three, unchanged, for a code this table does not carry. Neither the code
+    nor its retryability is ever this layer's to restate: both come from the code itself, which
+    is why they are not returned here.
+    """
+    entry = REGISTER.get(error.code)
+    if entry is None:
+        return error.title, error.detail, error.hint
+    # The named values, recovered by hand: ``ErrorCode.args`` names them in declaration order
+    # and ``BakoboError.code_args`` carries them positionally in that same order, already capped
+    # for echoing. bakobo/errors tick 23lm records this zip as the awkward part and asks its
+    # first consumer to do it here rather than grow a helper upstream on one example.
+    values = dict(zip(error.entry.args, error.code_args))
+    return (
+        entry.title,
+        (entry.detail or entry.title).format(**values),
+        entry.hint.format(**values),
+    )

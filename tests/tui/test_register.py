@@ -1,0 +1,205 @@
+"""U9: the rewording table — the register change between the library and a screen.
+
+The library's prose is developer-facing and stays that way (``dev/standards/error-handling.md``
+§"Two audiences"); what a person reads is re-rendered from the same symbolic code and the same
+named values. So these tests hold the table to three things: it **covers** every library code a
+typed command can actually reach, it **speaks the user register** (never "facet", never "AID" —
+docs/tui-design.md §5), and it re-renders from named values rather than editing a rendered
+sentence, which is what makes the table the shape a localization catalog would have.
+
+The person-reachable set below is the enumeration the coverage test asserts against. It is
+written here rather than in the module so the table cannot mark its own homework — and it is
+drawn by walking the TUI's own commands, not by listing the library's registry.
+"""
+
+import re
+
+from heti.anchored.produce import errors as produce_errors
+from heti.errors import BakoboError, ErrorCode
+from heti.tui import errors as tui_errors
+from heti.tui import register
+
+# --- the enumeration: every library code a typed command can reach, and what reaches it ---
+#
+# Drawn by walking `heti.tui.commands.COMMANDS` into the library verbs each one calls, and
+# keeping the codes those verbs raise. Three things are deliberately NOT here:
+#
+#   * codes only a *programmer* error raises — the library answers those with `TypeError`, not
+#     `BakoboError`, so they never leave through the REPL's error door at all;
+#   * codes belonging to verticals the v1 command surface does not reach — schemas, registries,
+#     credential verification and the IPEX ceremony (docs/tui-design.md §6, V2–V5). No typed
+#     line calls `learn_schema`, `create_registry`, `issue`, `revoke`, `verify_acdc`, `grant`,
+#     `admit` or `spurn`, so none of their refusals can appear on a screen yet;
+#   * `LOCKBOX_CLOSED`, which the session model makes unreachable: `_adopt` closes the previous
+#     lockbox only after the new one is open, and clears the active identifier with it, so no
+#     command ever holds a closed one.
+#
+# A code reachable only over a lockbox some *other* heti consumer built is still reachable, and
+# is marked (tier B) below — a person opening that lockbox in this TUI reads the same sentence.
+
+PERSON_REACHABLE: dict[ErrorCode, str] = {
+    # `open <path>`
+    produce_errors.BAD_PASSCODE: "open: the passcode does not decrypt the store",
+    produce_errors.NO_LOCKBOX: "open: nothing at that path is a lockbox",
+    produce_errors.LOCKBOX_OPEN: "open/create: that path is already open in this session",
+    produce_errors.FILESYSTEM_REFUSED: "open/create, and every file a ceremony is carried in",
+    # `create <path>`
+    produce_errors.SHORT_PASSCODE: "create: the passcode is under the floor",
+    produce_errors.NO_PARENT: "create: the parent directory does not exist",
+    produce_errors.LOCKBOX_EXISTS: "create: a lockbox is already there",
+    # every command that names an entry: use, whois, status, kel, rename, confirm, refresh,
+    # publish, rotate, abandon, delegation *, and mint's --witness/--delegator
+    produce_errors.NO_SUCH_FACET: "any command that names an alias or an identifier prefix",
+    produce_errors.AMBIGUOUS_ALIAS: "any command that names an alias two entries answer to",
+    # `resolve <url>`, `refresh <alias>`
+    produce_errors.OOBI_UNANSWERED: "resolve/refresh/witness: the address did not answer",
+    produce_errors.ALREADY_MINE: "resolve: the OOBI names one of your own identifiers",
+    produce_errors.PENDING_CORROBORATION: "resolve/refresh: too few witnesses answered",
+    produce_errors.MISSING_KEL: "resolve/refresh/delegation accept: no key history reached",
+    produce_errors.DUPLICITY: "resolve/refresh: the key history forks",
+    # `witness <url>`, and every act that designates or reaches a witness
+    produce_errors.NO_ENDPOINT: "witness/mint/rotate/publish: no address for a witness",
+    # `mint [flags]`, `rotate <alias> [flags]`
+    produce_errors.MALFORMED_WITNESS: "mint/rotate: --witness/--add named an unreadable value",
+    produce_errors.TRANSFERABLE_WITNESS: "mint/rotate: a named witness can rotate its keys",
+    produce_errors.DUPLICATE_WITNESS: "mint/rotate: the same witness named twice",
+    produce_errors.UNDESIGNATED_WITNESS: "rotate: --cut named a witness that is not designated",
+    produce_errors.WITNESS_CUT_AND_ADDED: "rotate: --cut and --add name the same witness",
+    produce_errors.BAD_TOAD: "mint/rotate: --toad cannot be met by the witnesses named",
+    produce_errors.PENDING_WITNESS: "mint/rotate/abandon/delegation approve: short of receipts",
+    # `rotate`, `abandon`
+    produce_errors.ABANDONED: "rotate/abandon: that identifier's history has already ended",
+    produce_errors.ROTATION_DIGEST_MISMATCH: "rotate: the stored keys are not the committed ones",
+    # `delegation request|approve|accept`
+    produce_errors.NOT_DELEGATED: "delegation request/accept: the identifier has no delegator",
+    produce_errors.PENDING_APPROVAL: "rotate/abandon/delegation accept: no approval on record",
+    produce_errors.WRONG_DELEGATOR: "delegation approve: the request names another delegator",
+    produce_errors.MALFORMED_REQUEST: "delegation approve: the file holds nothing to approve",
+    produce_errors.UNSAFE_WITNESS_CHANGE: "delegation approve: the rotation replaces the pool",
+    produce_errors.TRAIT_FORBIDS: "delegation approve, acting as an establishment-only "
+                                  "identifier (tier B: minted by another heti consumer)",
+}
+
+_PLACEHOLDER = re.compile(r"\{(\w+)\}")
+
+_THEORY = (
+    ("facet", re.IGNORECASE),  # the UI word is identifier, contact or alias
+    ("AID", 0),  # uppercase only: "said", "paid" and "afraid" are ordinary words
+)
+
+
+def _strings(wording: register.Wording) -> tuple[str, ...]:
+    return tuple(text for text in (wording.title, wording.detail, wording.hint) if text)
+
+
+# --- U9.1: coverage — a refusal that can reach a screen has prose for that screen ---
+
+def test_every_person_reachable_code_has_an_entry():
+    missing = sorted(
+        entry.code for entry in PERSON_REACHABLE if entry.code not in register.REGISTER
+    )
+    assert missing == [], (
+        "these codes can reach a screen with no rewording, so a person would read the "
+        "library's developer prose"
+    )
+
+
+def test_the_table_rewords_nothing_a_command_cannot_reach():
+    reachable = {entry.code for entry in PERSON_REACHABLE}
+    assert sorted(set(register.REGISTER) - reachable) == [], (
+        "an entry for a code no command reaches is prose nobody will ever read, and a typo "
+        "in a key looks exactly the same"
+    )
+
+
+def test_the_tui_mints_its_own_prose_in_the_user_register_already():
+    # The TUI's own codes are written for a person at the point they are minted, so an entry
+    # for one would be a second place to change the same sentence.
+    minted = {
+        tui_errors.TUI_MISSING, tui_errors.COMMAND_MALFORMED, tui_errors.UNKNOWN_COMMAND,
+        tui_errors.NO_LOCKBOX_OPEN, tui_errors.NO_ACTIVE_FACET, tui_errors.FACET_NOT_MINE,
+        tui_errors.FACET_NOT_THEIRS, tui_errors.WITNESS_IS_A_URL,
+        tui_errors.CONFIRM_DECLINED, tui_errors.ABANDON_DECLINED, tui_errors.FILE_EXISTS,
+        tui_errors.UNCHARACTERIZED,
+    }
+    assert [entry.code for entry in minted if entry.code in register.REGISTER] == []
+
+
+# --- U9.2: the register rule, mechanically enforced ---
+
+def test_no_reworded_string_speaks_the_theory_register():
+    for code, wording in register.REGISTER.items():
+        for text in _strings(wording):
+            for word, flags in _THEORY:
+                assert not re.search(word, text, flags), (
+                    f"{code} says {word!r}, which belongs to the API and never to a screen "
+                    f"(docs/tui-design.md §5)"
+                )
+
+
+def test_no_reworded_hint_names_an_api_instead_of_a_command():
+    # A hint's whole job is the next move, and at this surface a move is something typed. A
+    # Python call reaching a screen is the failure this layer exists to prevent.
+    for code, wording in register.REGISTER.items():
+        assert not re.search(r"\w+\(\)", wording.hint), f"{code} hints at a call, not a command"
+
+
+# --- U9.3: rendered from named values, so the table is a catalog and not a patch ---
+
+def test_every_placeholder_is_a_value_that_codes_own_args_supply():
+    named = {entry.code: set(entry.args) for entry in PERSON_REACHABLE}
+    for code, wording in register.REGISTER.items():
+        for text in _strings(wording):
+            used = set(_PLACEHOLDER.findall(text))
+            assert used <= named[code], (
+                f"{code} interpolates {sorted(used - named[code])}, which nothing supplies"
+            )
+
+
+def test_every_entry_reads_as_complete_sentences_and_leaves_the_reader_able_to_act():
+    for code, wording in register.REGISTER.items():
+        assert wording.hint, f"{code} must say what to do next"
+        for text in _strings(wording):
+            # A sentence may open with a command in backticks — the TUI's own registry does
+            # it — or with one of the values, which is a name rather than a word. Anything
+            # else starting lowercase is a clause that lost its front half.
+            assert re.match(r"[A-Z`{]", text), f"{code} has a fragment starting {text[:20]!r}"
+            assert re.search(r"[.!?]$", text), f"{code} does not end {text[-20:]!r} as a sentence"
+
+
+# --- U9.4: reword() — the join is the code, and the values come from the error ---
+
+def test_a_reworded_code_renders_its_own_prose_from_the_errors_named_values():
+    error = produce_errors.AMBIGUOUS_ALIAS(count=3, alias="marta")
+    title, detail, hint = register.reword(error)
+    assert title == register.REGISTER[error.code].title
+    assert "3 identifiers" in detail and "marta" in detail
+    assert "`find marta`" in hint  # the hint interpolates too, so it names the person's own line
+
+
+def test_an_entry_with_no_detail_template_says_its_title_once():
+    error = produce_errors.BAD_PASSCODE()
+    title, detail, _ = register.reword(error)
+    assert detail == title
+
+
+def test_an_untranslated_code_degrades_to_the_librarys_own_sentence():
+    error = produce_errors.ACDC_REVOKED(said="ESAID", regid="EREG")
+    assert error.code not in register.REGISTER
+    assert register.reword(error) == (error.title, error.detail, error.hint)
+
+
+def test_a_code_the_tui_minted_passes_through_untouched():
+    error = tui_errors.NO_ACTIVE_FACET()
+    assert register.reword(error) == (error.title, error.detail, error.hint)
+
+
+def test_every_entry_renders_without_a_missing_value():
+    # Every reachable code, raised with a stand-in for each of its own args: proof that no
+    # template can raise at render time, which is the one way this layer could make a failure
+    # worse than the failure it is rewording.
+    for entry in PERSON_REACHABLE:
+        error = BakoboError(entry, {name: f"<{name}>" for name in entry.args})
+        title, detail, hint = register.reword(error)
+        assert title and detail and hint
+        assert "{" not in detail and "{" not in hint
