@@ -84,4 +84,6 @@ def test_the_default_console_is_over_the_real_streams(monkeypatch):
     (argv, console), = handed
     assert argv == ["--help"]
     assert isinstance(console, Console)
-    assert console.out is sys.stdout and console.err is sys.stderr
+    # Over the real streams, and never straight onto them: a console guards what it writes, so
+    # what stands where the stream was is the guard around it (`heti.tui.safe`).
+    assert (console.out.stream, console.err.stream) == (sys.stdout, sys.stderr)

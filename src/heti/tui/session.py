@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from heti.tui import errors
 from heti.tui.console import Console
+from heti.tui.safe import safe
 
 if TYPE_CHECKING:  # pragma: no cover - imports for annotations only
     from heti.anchored.produce import Lockbox, OwnFacet
@@ -38,7 +39,11 @@ class Session:
         An un-aliased facet is named by its identifier in full — inventing a name would be
         a worse lie than showing the bytes, and a truncated identifier is never printed
         (docs/tui-design.md §4).
+
+        An alias is one's own here, and it still passes ``safe``: a person's own lockbox is
+        where a counterparty's suggested alias is adopted, so an alias is attacker-influenced
+        text whoever last typed it (docs/tui-design.md §4).
         """
         if self.active is None:
             raise errors.NO_ACTIVE_FACET()
-        return self.active.alias or self.active.aid
+        return safe(self.active.alias or self.active.aid)

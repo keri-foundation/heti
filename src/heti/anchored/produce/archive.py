@@ -404,10 +404,16 @@ def _match_mode(entry, written: str) -> None:
     Python's own extraction does not, so a keystore that was readable by its owner alone comes
     back readable by everyone on the machine — a loosening nobody asked for, introduced by the
     act of restoring. An archive from a platform that recorded no mode leaves it alone.
+
+    Who may read and write, and nothing beyond that: the mode word is masked to ``0o777``, so
+    the setuid, setgid and sticky bits an archive records are dropped rather than honoured. What
+    this exists to undo is a loosening of readability, and those three bits say something about
+    the restoring machine that whoever wrote the archive had no standing to decide — a backup is
+    something a person is handed, and untrusted input never carries authority.
     """
     mode = entry.external_attr >> 16
     if mode:
-        os.chmod(written, mode & 0o7777)
+        os.chmod(written, mode & 0o0777)
 
 
 def _demand_report(rows) -> tuple[Reresolution, ...]:

@@ -28,6 +28,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from heti.tui.safe import safe
+
 __all__ = ["REGISTER", "Wording", "reword"]
 
 
@@ -422,14 +424,21 @@ def reword(error) -> tuple[str, str | None, str | None]:
     nor its retryability is ever this layer's to restate: both come from the code itself, which
     is why they are not returned here.
     """
-    entry = REGISTER.get(error.code)
-    if entry is None:
-        return error.title, error.detail, error.hint
     # The named values, recovered by hand: ``ErrorCode.args`` names them in declaration order
     # and ``BakoboError.code_args`` carries them positionally in that same order, already capped
     # for echoing. bakobo/errors tick 23lm records this zip as the awkward part and asks its
     # first consumer to do it here rather than grow a helper upstream on one example.
-    values = dict(zip(error.entry.args, error.code_args))
+    #
+    # They are made safe here because this is where they are filled in. An arg is the one part
+    # of a refusal that somebody outside wrote — a path, an alias, an address, a library's own
+    # report of what a stranger served — and a refusal is a screen like any other, so what
+    # reaches it is text and never an instruction to the terminal (:mod:`heti.tui.safe`).
+    values = {name: safe(value) for name, value in zip(error.entry.args, error.code_args)}
+    entry = REGISTER.get(error.code)
+    if entry is None:
+        # The library's own sentence, re-rendered from the same template it used, over the
+        # values made safe. Its already-rendered ``detail`` carries the raw ones.
+        return error.title, (error.entry.detail or error.entry.title).format(**values), error.hint
     return (
         entry.title,
         (entry.detail or entry.title).format(**values),

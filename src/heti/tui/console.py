@@ -8,6 +8,12 @@ color decided by ``NO_COLOR`` over ``FORCE_COLOR`` over the stream itself — th
 
 Two prompt seams rather than one, because a passcode must never echo: ``ask`` reads a line
 in the open, ``ask_secret`` reads one the terminal keeps to itself.
+
+Both output streams are guarded (:mod:`heti.tui.safe`), whoever supplied them: a terminal is
+an interpreter, most of what heti prints was written by somebody else, and this is the one
+place every screen's output passes through. What the guard lets by is the escape sequence heti
+itself composes and nothing else, so the raw stream is not something a screen can reach by
+accident — it would have to go around the console for one of its own.
 """
 
 from __future__ import annotations
@@ -18,6 +24,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import TextIO
 
+from heti.tui.safe import guarded
 from heti.tui.style import Style
 
 __all__ = ["Console"]
@@ -42,6 +49,18 @@ class Console:
     color: bool = False
     ask: Callable[[str], str] = dataclass_field(default=_ask_terminal)
     ask_secret: Callable[[str], str] = dataclass_field(default=_ask_terminal_secret)
+
+    def __post_init__(self) -> None:
+        """Guard both streams, however this console was built.
+
+        Here rather than in :meth:`over`, because a console built straight from streams — which
+        is what a test does, and what the app does when it substitutes its own — is the same
+        surface with the same terminal behind it, and a rule that only held for one of the two
+        ways of building one would be a rule with a hole in it. ``object.__setattr__`` is how a
+        frozen dataclass finishes its own construction.
+        """
+        object.__setattr__(self, "out", guarded(self.out))
+        object.__setattr__(self, "err", guarded(self.err))
 
     @classmethod
     def over(cls, out: TextIO, err: TextIO, *, environ: Mapping[str, str]) -> Console:

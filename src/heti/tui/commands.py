@@ -10,6 +10,11 @@ whether the command answered (0) or could not (2).
 Aliases are matched with COIA query normalization (``heti.coia.normalize_query``), so
 ``use 9 Marta as Founder at Acme`` finds ``9-marta-as-founder-at-acme``; a party is named
 by its alias or by its full identifier, never by a truncated one (docs/tui-design.md §4).
+
+Every field a screen shows that somebody outside this lockbox wrote — a schema's title and
+description, an ACDC's attributes, an address, an alias — is read through ``safe``
+(:mod:`heti.tui.safe`), which is what keeps it text rather than an instruction to the
+terminal. ``tests/tui/test_untrusted.py`` fails if a screen stops doing it.
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ from heti.errors import BakoboError
 from heti.tui import errors
 from heti.tui.pill import paint, render_pill, render_whois
 from heti.tui.register import reword
+from heti.tui.safe import safe, safe_all
 from heti.tui.session import Session
 from heti.tui.style import Style
 
@@ -140,7 +146,7 @@ def open_command(arguments: list[str], session: Session) -> int:
     passcode = session.console.ask_secret("Passcode: ")
     box = produce.Lockbox.open(path=path, passcode=passcode)
     _adopt(session, box)
-    session.console.out.write(f"Opened the lockbox at {box.path}.\n")
+    session.console.out.write(f"Opened the lockbox at {safe(box.path)}.\n")
     return 0
 
 
@@ -149,7 +155,7 @@ def create_command(arguments: list[str], session: Session) -> int:
     passcode = session.console.ask_secret("Passcode: ")
     box = produce.Lockbox.create(path=path, passcode=passcode)
     _adopt(session, box)
-    session.console.out.write(f"Created a new lockbox at {box.path}.\n")
+    session.console.out.write(f"Created a new lockbox at {safe(box.path)}.\n")
     return 0
 
 
@@ -274,7 +280,7 @@ def find_command(arguments: list[str], session: Session) -> int:
         if entry.said.startswith(query) or _answers(entry.title, query, needle)
     ]
     if not rows:
-        session.console.out.write(f"Nothing in this lockbox answers to {query}.\n")
+        session.console.out.write(f"Nothing in this lockbox answers to {safe(query)}.\n")
         return 0
 
     _listing(session.console, rows)
@@ -360,7 +366,7 @@ def rename_command(arguments: list[str], session: Session) -> int:
     facet = _locate(box, sought)
     before = _name(facet)
     facet.rename(alias=wanted)
-    session.console.out.write(f"Renamed {before} to {wanted}.\n")
+    session.console.out.write(f"Renamed {before} to {safe(wanted)}.\n")
     if not matches_alias(wanted):
         # A hint and never an error: heti aliases are free strings, and COIA is the
         # convention they may follow. Nothing is suggested when nothing survives
@@ -368,7 +374,7 @@ def rename_command(arguments: list[str], session: Session) -> int:
         suggestion = normalize(wanted)
         if suggestion:
             session.console.out.write(
-                f"Spelled the way COIA would, that alias is {suggestion} — a "
+                f"Spelled the way COIA would, that alias is {safe(suggestion)} — a "
                 f"convention, not a requirement.\n"
             )
     return 0
@@ -1010,7 +1016,7 @@ def backup_command(arguments: list[str], session: Session) -> int:
         _reopen(session, home, passcode, acting)
 
     console.out.write(
-        f"Backed up to {report.archive}.\n"
+        f"Backed up to {safe(report.archive)}.\n"
         f"{report.size:,} bytes, {report.files} files, encrypted with AES-256.\n"
         + ("Only the secret you typed opens it, and this lockbox's passcode will not.\n"
            if chosen is not None else
@@ -1058,10 +1064,10 @@ def restore_command(arguments: list[str], session: Session) -> int:
     report = produce.Lockbox.restore(archive=source, path=target, secret=secret)
 
     console.out.write(
-        f"Restored to {report.path}.\n"
-        f"{report.files} files, out of a backup made {report.created}.\n"
-        f"Open it with `open {report.path}` — the secret that opened the backup and the "
-        f"passcode that opens the lockbox are only the same thing if you made them so.\n"
+        f"Restored to {safe(report.path)}.\n"
+        f"{report.files} files, out of a backup made {safe(report.created)}.\n"
+        f"Open it with `open {safe(report.path)}` — the secret that opened the backup and "
+        f"the passcode that opens the lockbox are only the same thing if you made them so.\n"
     )
     if session.lockbox is not None:
         console.out.write("This did not change the lockbox you have open.\n")
@@ -1093,7 +1099,7 @@ def _reresolution_screen(console, rows) -> None:
         "made, and I can't tell which of it still is. Establish these again:\n"
     )
     _listing(console, [
-        (row.alias or row.aid, render_pill(row.aid), _REMEDY[row.role]) for row in rows
+        (safe(row.alias or row.aid), render_pill(row.aid), _REMEDY[row.role]) for row in rows
     ])
     console.out.write(
         "Run `refresh <alias>` for each contact, and `witness <url>` for each witness — only a "
@@ -1376,7 +1382,7 @@ def _finish(coroutine):
 def _name(facet) -> str:
     """Alias first; an un-aliased facet is named by its identifier in full, because
     inventing a name would be a worse lie than showing the bytes (docs/tui-design.md §4)."""
-    return facet.alias or facet.aid
+    return safe(facet.alias or facet.aid)
 
 
 def _schema_name(entry) -> str:
@@ -1387,7 +1393,7 @@ def _schema_name(entry) -> str:
     (docs/tui-design.md §4). A title is not unique and is never a key — it is the schema's
     own word about itself, and the SAID is what names it.
     """
-    return entry.title or entry.said
+    return safe(entry.title or entry.said)
 
 
 def _schema_state(entry) -> str:
@@ -1435,19 +1441,21 @@ def _schema_screen(entry, style: Style) -> str:
         style.label("Its full SAID, on a line of its own:"),
         entry.said,
     ]
-    if entry.description:
-        lines.append(entry.description)
-    if entry.oobis:
+    described, where = safe(entry.description or ""), safe_all(entry.oobis)
+    asked = safe_all(entry.attributes)
+    if described:
+        lines.append(described)
+    if where:
         lines.append(style.label("Where to fetch it:"))
-        lines.extend(entry.oobis)
+        lines.extend(where)
     if not entry.known:
         lines.append(
             "Nobody has fetched it, so I can't say what issuing under it would ask for; "
             f"`learn {entry.said}` fetches it."
         )
-    elif entry.attributes:
+    elif asked:
         lines.append(style.label("Issuing under it asks for:"))
-        lines.extend(f"  {name}" for name in entry.attributes)
+        lines.extend(f"  {name}" for name in asked)
     else:
         lines.append(
             "It declares no attribute fields of its own, so issuing under it would ask "
@@ -1536,11 +1544,15 @@ def _credential_screen(box, facet, entry, name: str, style: Style) -> str:
         lines.append("Issued to nobody: it names no holder, so it binds to none.")
     else:
         lines.append(f"Issued to {_party(box, entry.issuee, style)}")
-    if entry.issued_at:
-        lines.append(f"Issued at {entry.issued_at}, by its own account.")
-    if entry.attributes:
+    dated = safe(entry.issued_at or "")
+    # One field is one line, and here a field is the pair: what an attribute is called and what
+    # it says are shown together, so they are bounded together.
+    declared = safe_all(f"{field}: {value}" for field, value in entry.attributes)
+    if dated:
+        lines.append(f"Issued at {dated}, by its own account.")
+    if declared:
         lines.append(style.label("What it says:"))
-        lines.extend(f"  {field}: {value}" for field, value in entry.attributes)
+        lines.extend(f"  {stated}" for stated in declared)
     else:
         lines.append("It states no attributes of its own.")
     lines.append(_standing(facet, entry.said))
@@ -1577,10 +1589,10 @@ def _whois_screen(facet, style: Style) -> str:
         style.label("Its full identifier, on a line of its own:"),
         facet.aid,
     ]
-    oobis = facet.oobis
-    if oobis:
+    where = safe_all(facet.oobis)
+    if where:
         lines.append(style.label("Reachable at:"))
-        lines.extend(oobis)
+        lines.extend(where)
     else:
         lines.append("No OOBIs are on record for it.")
     lines.append(

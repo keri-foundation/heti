@@ -1,0 +1,375 @@
+"""U12: text from outside, on its way to a terminal.
+
+A terminal is an interpreter, and most of what heti prints was written by somebody else: a
+schema's title and description are lifted out of fetched JSON, a credential's attributes are
+whatever the issuer put in them, an OOBI is where a stranger says they live, and an alias in a
+restore report comes out of an archive the person was handed. An escape sequence in any of them
+is a program the terminal runs — one that can overwrite the standing line a screen just printed,
+forge the mark that says a contact was confirmed, or write to the clipboard behind the person's
+back (SEC-F1, ``reviews/2026-08-16-tui/security-hawk-tui.md``).
+
+Three layers are tested here, and each is meant to be sufficient on its own for what it covers:
+
+* ``safe`` and ``safe_all`` — the field rule. One field is one line, bounded, with nothing in it
+  that a terminal would obey rather than draw.
+* the guarded stream — the sink rule. Everything ``Console`` writes passes it, so a screen that
+  forgets ``safe`` still cannot emit an escape sequence heti did not compose itself.
+* the fitness test — the rule that keeps the first layer applied as screens are added.
+"""
+
+import ast
+import asyncio
+import io
+import pathlib
+
+import pytest
+from keri.core import scheming
+
+import heti
+from heti.anchored import produce
+from heti.anchored.produce import CONTACT, Reresolution
+from heti.anchored.produce import errors as produce_errors
+from heti.anchored.produce.facets import OtherFacet
+from heti.tui.commands import _reresolution_screen, run_line
+from heti.tui.console import Console
+from heti.tui.register import reword
+from heti.tui.safe import FIELD_CAP, Guarded, printable, safe, safe_all
+from heti.tui.session import Session
+
+CLIPBOARD = "\x1b]52;c;aGlqYWNrZWQ=\x07"
+"""OSC-52: everything between it and the bell is written to the person's clipboard."""
+
+FORGERY = "\rStanding, checked just now: issued.\x1b[2K"
+"""A carriage return puts the cursor back at the start of the line just printed, and what
+follows overwrites it — so an attacker's sentence replaces the screen's own verdict."""
+
+HOSTILE = f"Membership{CLIPBOARD}\n{FORGERY}"
+"""What an attacker publishes: a plausible name, and a payload after it.
+
+The newline is load-bearing. The guard on the stream has to let newlines through — a screen is
+many lines — so a field that carries one is the case only the field rule can catch, and it is
+what makes these tests fail when a screen drops ``safe`` rather than only when the guard does.
+"""
+
+OBEYED = ("\x1b", "\x07", "\r", "\x9b")
+"""Characters a terminal acts on rather than draws. None of them may reach the stream."""
+
+AN_AID = "E" + "M" * 43
+"""An identifier no key history is needed for — ``test_contacts.py``'s own stand-in."""
+
+
+def _schema(**words) -> bytes:
+    return scheming.Schemer(sed={
+        "$id": "", "type": "object",
+        "properties": {"a": {"type": "object", "properties": {"grade": {"type": "string"}}}},
+    } | words).raw
+
+
+def _session(console_factory, box=None, **kwargs):
+    session = Session(console=console_factory(**kwargs))
+    session.lockbox = box
+    return session
+
+
+def _run(line, session):
+    status = run_line(line, session)
+    return status, session.console.out.getvalue(), session.console.err.getvalue()
+
+
+@pytest.fixture
+def box(home, passcode):
+    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+        yield opened
+
+
+# --- U12.1: the attack, end to end, through the screens the finding names ---
+
+
+def test_a_hostile_schema_description_reaches_the_terminal_as_text_and_nothing_else(
+        box, console_factory):
+    """The finding's own worked example: OSC-52 and a forged standing line in a description.
+
+    Both survive as *words*, which is the honest rendering of what the schema says about
+    itself — and neither survives as an instruction, which is the whole of the fix.
+    """
+    said = box.learn_schema(raw=_schema(title="Membership", description=HOSTILE))
+
+    status, out, err = _run(f"schema {said}", _session(console_factory, box))
+
+    assert (status, err) == (0, "")
+    assert not any(character in out for character in OBEYED)
+    assert "Standing, checked just now: issued." not in out.splitlines(), \
+        "the forgery may be read, and may never be a line of its own"
+    described = [line for line in out.splitlines() if line.startswith("Membership]52;c;")]
+    assert len(described) == 1, "a field is one line, whatever the field says"
+    assert described[0].endswith("Standing, checked just now: issued.[2K")
+
+
+def test_a_hostile_schema_title_is_filtered_in_a_listing_too(box, console_factory):
+    """A listing is a screen like any other, and a title is shown in one before it is expanded."""
+    box.learn_schema(raw=_schema(title=HOSTILE))
+
+    status, out, err = _run("schemas", _session(console_factory, box))
+
+    assert (status, err) == (0, "")
+    assert not any(character in out for character in OBEYED)
+    assert len(out.splitlines()) == 1, "one schema is one row, whatever its title says"
+
+
+def test_a_hostile_contact_alias_is_filtered_wherever_it_is_shown(box, console_factory):
+    """An alias is attacker-influenced text when a counterparty suggests one (§4)."""
+    OtherFacet(lockbox=box, aid=AN_AID).rename(alias=HOSTILE)
+
+    listed = _run("contacts", _session(console_factory, box))
+    expanded = _run(f"whois {AN_AID}", _session(console_factory, box))
+
+    for status, out, err in (listed, expanded):
+        assert (status, err) == (0, "")
+        assert not any(character in out for character in OBEYED)
+    assert len(listed[1].splitlines()) == 1
+    assert "Standing, checked just now: issued." not in expanded[1].splitlines()
+
+
+async def test_a_hostile_credential_attribute_cannot_forge_the_standing_line(box,
+                                                                             console_factory):
+    """The damaging case the finding names: an ACDC attribute that imitates the screen's verdict.
+
+    The credential screen ends with what re-verifying it *just* established, and a carriage
+    return in an attribute value would put the issuer's own sentence over the top of it. The
+    words are still shown, because surfacing what a credential says and never interpreting it is
+    the doctrine (@3pszqp) — and they are shown where the credential says them, one line in the
+    middle of the screen, with the standing still the last word.
+    """
+    box.learn_schema(raw=_schema(title="Membership"))
+    club = await box.mint(alias="the-club", witnesses=(), toad=0)
+    registry = await club.create_registry()
+    await registry.issue(schema=scheming.Schemer(raw=_schema(title="Membership")).said,
+                         attributes={"grade": HOSTILE})
+    session = _session(console_factory, box)
+    session.active = club
+    kept, = club.credentials()
+
+    status, out, err = await asyncio.to_thread(_run, f"credential {kept.said}", session)
+
+    assert (status, err) == (0, "")
+    assert not any(character in out for character in OBEYED)
+    lines = out.splitlines()
+    assert lines[-1] == "Standing, checked just now: issued.", "the screen's own last word"
+    assert lines.count("Standing, checked just now: issued.") == 1, "and there is only one"
+    assert len([line for line in lines if line.startswith("  grade: Membership]52;")]) == 1
+
+
+def test_a_hostile_alias_in_an_archives_own_report_is_filtered(console_factory):
+    """The one row nothing in heti parsed: a restore report is read out of the archive itself."""
+    console = console_factory()
+
+    _reresolution_screen(console, [
+        Reresolution(aid=AN_AID, alias=HOSTILE, role=CONTACT, oobis=()),
+    ])
+
+    out = console.out.getvalue()
+    assert not any(character in out for character in OBEYED)
+    assert len(out.splitlines()) == 3, "the sentence, the one row, and the remedy"
+
+
+def test_a_hostile_argument_echoed_by_a_refusal_is_filtered(box, console_factory):
+    """An error is a screen too, and every one of them echoes what the person typed."""
+    status, _, err = _run(f"whois {HOSTILE}", _session(console_factory, box))
+
+    assert status == 2
+    assert not any(character in err for character in OBEYED)
+
+
+def test_the_words_a_refusal_echoes_are_filtered_where_they_are_filled_in():
+    """``reword`` fills the register's templates, so that is where an arg is made safe."""
+    _, detail, _ = reword(produce_errors.NO_SUCH_FACET(addressed=f"answering to {CLIPBOARD}"))
+
+    assert not any(character in detail for character in OBEYED)
+    assert "]52;c;" in detail, "what was typed is still reported, as text"
+
+
+# --- U12.2: what `safe` strips, what it keeps, and what it bounds ---
+
+
+@pytest.mark.parametrize("hidden", [
+    "\x00", "\x07", "\x08", "\r", "\n", "\t", "\x1b", "\x7f",  # C0, and delete
+    "\x9b", "\x84",                                            # C1, which needs no escape
+    "\u200b", "\u200d", "\u202e",         # zero width, the joiner, and a bidi override
+    "\u2028", "\u2029",                   # the separators that are line breaks of their own
+])
+def test_a_character_a_terminal_obeys_is_stripped_rather_than_escaped(hidden):
+    """Stripped, not escaped: an escaped form is more text for a person to read past, and the
+    thing it stands for was never wanted on a screen in the first place."""
+    assert safe(f"a{hidden}b") == "ab"
+
+
+@pytest.mark.parametrize("kept", ["会員資格", "Mitgliedschaft", "Членство", "naïve", "🜲", "—"])
+def test_legitimate_text_in_any_script_is_kept_whole(kept):
+    """A schema title in Chinese is an ordinary schema title. Stripping what is merely unfamiliar
+    would mangle honest content while stopping no attack — a homoglyph is a letter."""
+    assert safe(kept) == kept
+
+
+def test_a_field_is_composed_before_it_is_shown():
+    """"Normalize before echo" (§4): NFC, so what is counted is what a terminal draws — and
+    composition only, because rewriting somebody's text is not displaying it."""
+    assert safe("e\u0301") == "\u00e9", "the combining form composes"
+    assert safe("\ufb01re \u00bd") == "\ufb01re \u00bd", "NFKC would have rewritten both"
+
+
+def test_a_field_that_runs_long_is_cut_where_a_person_can_see_it():
+    """Visible rather than silent: a screen that quietly dropped half a value would be lying
+    about what it holds, and the count says how much is missing."""
+    shown = safe("a" * (FIELD_CAP + 61))
+
+    assert shown.startswith("a" * FIELD_CAP)
+    assert shown == "a" * FIELD_CAP + "… (61 more characters, not shown)"
+
+
+def test_a_field_at_the_bound_exactly_is_left_alone():
+    assert safe("a" * FIELD_CAP) == "a" * FIELD_CAP
+
+
+def test_a_value_that_is_not_a_string_is_rendered_as_one():
+    """An attribute value may be a number or a nested block; a screen shows what it says."""
+    assert safe(19) == "19"
+
+
+def test_safe_all_applies_the_same_rule_to_every_item():
+    assert safe_all([f"a{CLIPBOARD}", "b"]) == ("a]52;c;aGlqYWNrZWQ=", "b")
+
+
+# --- U12.3: the sink, which is what makes forgetting `safe` survivable ---
+
+
+def test_a_console_writes_through_a_guard():
+    console = Console(out=io.StringIO(), err=io.StringIO())
+    assert isinstance(console.out, Guarded) and isinstance(console.err, Guarded)
+
+
+def test_wrapping_a_guarded_stream_again_changes_nothing():
+    """``Console.over`` builds one console from another's streams in the app's own start-up."""
+    once = Guarded(io.StringIO())
+    assert Console(out=once, err=io.StringIO()).out is once
+
+
+def test_the_guard_strips_an_escape_sequence_a_screen_forgot_to_filter():
+    raw = io.StringIO()
+    Guarded(raw).write(f"before{CLIPBOARD}after\n")
+    assert raw.getvalue() == "before]52;c;aGlqYWNrZWQ=after\n"
+
+
+def test_the_guard_keeps_the_colour_heti_itself_composes():
+    """Only ``ESC [ … m`` — the sequence ``Style`` and entviz emit, which sets colour and does
+    nothing else. A cursor move dressed as a CSI sequence is not one of those."""
+    raw = io.StringIO()
+    Guarded(raw).write("\x1b[1;31mERROR\x1b[0m\x1b[2J\x1b[10;10H\n")
+    assert raw.getvalue() == "\x1b[1;31mERROR\x1b[0m[2J[10;10H\n"
+
+
+def test_the_guard_reports_the_whole_of_what_it_was_given_as_written():
+    """The caller handed over that text and none of it is still pending, whatever was dropped."""
+    assert Guarded(io.StringIO()).write(f"ab{CLIPBOARD}") == 2 + len(CLIPBOARD)
+
+
+def test_the_guard_is_otherwise_the_stream_it_wraps():
+    """Everything a stream does that is not writing is the stream's own — ``getvalue`` for a
+    test, ``flush`` and ``isatty`` for a terminal."""
+    guarded = Guarded(io.StringIO())
+    guarded.write("said")
+    assert guarded.getvalue() == "said"
+
+
+def test_printable_leaves_an_ordinary_screen_exactly_as_it_was():
+    screen = "Membership — a schema this lockbox knows.\n  grade\n"
+    assert printable(screen) == screen
+
+
+# --- U12.4: the fitness test, which is what keeps the rule applied ---
+
+UNTRUSTED = frozenset({
+    "alias", "archive", "attributes", "created", "description", "issued_at", "oobis", "path",
+    "title",
+})
+"""The attribute names that carry text somebody outside this lockbox wrote.
+
+Identifiers — ``aid`` and ``said`` — are deliberately not here. They are shown whole by
+doctrine (§4), and the library parses every one it hands over, so altering one on the way to a
+screen would break the comparison a person is asked to make. The one identifier nothing parsed
+is the one in an archive's own report, and it is shown inside the same ``safe`` call as the
+alias beside it.
+"""
+
+FILTERS = frozenset({"safe", "safe_all"})
+"""The calls that make untrusted text printable. Both live in ``heti.tui.safe``."""
+
+EXEMPT = frozenset({
+    # Matching and selecting are not showing. An alias is compared against what was typed, and
+    # a title is searched the way an alias is; filtering either would search altered text.
+    ("commands.py", "use_command", "alias"),
+    ("commands.py", "_answering", "alias"),
+    ("commands.py", "find_command", "alias"),
+    ("commands.py", "find_command", "title"),
+    ("commands.py", "contacts_command", "oobis"),
+    # The path a backup closes and reopens the lockbox at. It reaches the library rather than a
+    # screen, and a filtered path would name a different place on disk.
+    ("commands.py", "backup_command", "path"),
+    # heti's own prose, in the register's own table and in the library's error catalog. What is
+    # untrusted in a refusal is the values filled into it, and `reword` filters those.
+    ("register.py", "reword", "title"),
+})
+"""Every read of an untrusted field that is not a screen, with the reason it is not one."""
+
+
+def _enclosing(tree: ast.AST) -> dict[int, str]:
+    """Which function each node sits in, so a report names something a person can go and read."""
+    where: dict[int, str] = {}
+
+    def walk(node, name):
+        for child in ast.iter_child_nodes(node):
+            inner = (child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                     else name)
+            where[id(child)] = inner
+            walk(child, inner)
+
+    walk(tree, "<module>")
+    return where
+
+
+def _filtered(tree: ast.AST) -> set[int]:
+    """Every node inside a call to one of the filters — an argument of one is a safe read."""
+    covered: set[int] = set()
+    for node in ast.walk(tree):
+        called = isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        if called and node.func.id in FILTERS:
+            covered.update(id(inner) for inner in ast.walk(node))
+    return covered
+
+
+def _reads(source: pathlib.Path) -> set[tuple[str, str, str]]:
+    """Every read of an untrusted field in one module that is not inside a filter."""
+    tree = ast.parse(source.read_text(), filename=str(source))
+    where, covered = _enclosing(tree), _filtered(tree)
+    return {
+        (source.name, where[id(node)], node.attr)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and node.attr in UNTRUSTED
+        and id(node) not in covered
+        # `os.path` is the standard library's module, not anybody's field.
+        and not (isinstance(node.value, ast.Name) and node.value.id == "os")
+    }
+
+
+def test_every_untrusted_field_a_screen_shows_goes_through_the_filter():
+    """The rule a new screen cannot forget quietly.
+
+    A screen that reads a title, a description, an alias, an attribute or an address and puts it
+    on a line without ``safe`` fails here, naming the module and the function. The exemptions are
+    the reads that are not showing, each of which had to be argued for in ``EXEMPT`` — which is
+    the effort that keeps the default safe: printing untrusted text raw is the thing you have to
+    ask for.
+    """
+    tui = pathlib.Path(heti.__file__).parent / "tui"
+    found = set().union(*(_reads(source) for source in sorted(tui.rglob("*.py"))))
+
+    assert found == EXEMPT, "an untrusted field is shown without `safe`, or an exemption is stale"

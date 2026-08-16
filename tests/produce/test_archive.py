@@ -24,6 +24,7 @@ import zipfile
 
 import pyzipper
 import pytest
+from pyzipper.zipfile_aes import AESZipInfo
 
 from heti.anchored import produce
 from heti.anchored.produce import archive as archiving
@@ -632,6 +633,38 @@ def test_an_entry_that_records_no_permissions_is_left_as_the_system_makes_it(tmp
 
     produce.Lockbox.restore(archive=where, path=elsewhere, secret=passcode)
     assert pathlib.Path(elsewhere, "keri", "ks", "lockbox", "data.mdb").read_bytes() == b"x"
+
+
+def test_a_crafted_archive_cannot_restore_a_file_that_runs_as_somebody_else(tmp_path, elsewhere,
+                                                                            passcode):
+    """The mode an entry records is honoured for reading and writing, and never beyond that.
+
+    Whoever wrote an archive chose every byte in it, mode words included, and a restore is
+    performed by somebody who was handed one and told it was their backup. Putting back the
+    owner-versus-world readability the extraction loosened is the whole of what @0sp4ygs0 asks
+    for; setuid, setgid and the sticky bit are not readability, and a file that carries them is
+    one the archive's author decided something about the restoring machine.
+    """
+    entries = tuple((_at_mode(name, 0o4755), body) for name, body in _SHAPED)
+    where = _forged(tmp_path / "setuid.zip", secret=passcode, manifest=_manifest(),
+                    entries=entries)
+
+    produce.Lockbox.restore(archive=where, path=elsewhere, secret=passcode)
+
+    restored = pathlib.Path(elsewhere, "keri", "ks", "lockbox", "data.mdb")
+    assert restored.stat().st_mode & 0o7000 == 0, "no setuid, setgid or sticky bit survives"
+    assert restored.stat().st_mode & 0o777 == 0o755, "and the ordinary permissions are kept"
+
+
+def _at_mode(name: str, mode: int):
+    """One archive entry that records the mode a test wants, the way a zip records one.
+
+    ``AESZipInfo`` rather than ``ZipInfo``: an encrypted member carries the extra field that
+    says how it was encrypted, and pyzipper's writer wants the class that knows about it.
+    """
+    info = AESZipInfo(name)
+    info.external_attr = mode << 16
+    return info
 
 
 def test_a_restore_that_fails_part_way_leaves_the_destination_alone(tmp_path, elsewhere, passcode,
