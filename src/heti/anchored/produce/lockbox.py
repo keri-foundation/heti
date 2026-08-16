@@ -31,10 +31,11 @@ from keri.app import configing, habbing, keeping, organizing
 from keri.core import coring, eventing, parsing, routing, scheming, serdering
 from keri.core.counting import Counter
 from keri.db import basing, dbing
+from keri.help import helping
 
 from heti.anchored.consume.resolve import establishes, genusify, read_key_state
 
-from . import designation, errors, witnessing
+from . import designation, errors, schemas, witnessing
 from .bridge import Bridge
 from .facets import OtherFacet, OwnFacet
 from .locking import Locks
@@ -499,12 +500,124 @@ class Lockbox:
         self._open_or_raise()
         if not isinstance(raw, (bytes, bytearray)):
             raise TypeError(f"a schema must be bytes, not {type(raw).__name__}")
-        try:
-            schemer = scheming.Schemer(raw=bytes(raw))
-        except Exception as failure:
-            raise errors.MALFORMED_SCHEMA(cause=str(failure)) from failure
+        return self._store(_demand_schema(bytes(raw)))
+
+    def schemas(self) -> tuple[schemas.SchemaEntry, ...]:
+        """Every schema this lockbox knows about, known and merely pointed at alike.
+
+        Ordered by SAID, which is the only name a schema has and the only order that is the same
+        on two machines holding the same schemas. A title would be a nicer sort and is the
+        schema's own word about itself rather than a key — two schemas may share one.
+        """
+        self._open_or_raise()
+        pointers = self._pointers()
+        known = {keys[-1]: schemer for keys, schemer in self._hby.db.schema.getTopItemIter()}
+        return tuple(
+            schemas.read(said=said, schemer=known.get(said), oobis=pointers.get(said, ()))
+            for said in sorted(set(known) | set(pointers))
+        )
+
+    def schema(self, *, said: str) -> schemas.SchemaEntry:
+        """What this lockbox knows about one schema, or the refusal that it knows nothing.
+
+        Knowing *of* a schema is enough to answer: a SAID that is only pointed at comes back as
+        an entry saying so, because "I have an OOBI for that and have not fetched it" is a real
+        answer and a different one from "I have never heard of it" (@7xfg5kqq).
+        """
+        self._open_or_raise()
+        if not isinstance(said, str):
+            raise TypeError(f"a schema is named by its SAID, a str, not {type(said).__name__}")
+        for entry in self.schemas():
+            if entry.said == said:
+                return entry
+        raise errors.UNKNOWN_SCHEMA(said=said)
+
+    def note_schema(self, *, said: str, oobi: str) -> None:
+        """Record that a SAID can be fetched from an OOBI, without fetching it.
+
+        This is the whole of the pointed-at state. Fetching is a network act with a timing signal
+        and belongs to a verb somebody chose to run, so noting where a schema lives never reaches
+        for it (@7xfg5kqq) — which is what makes a bootstrap profile listing a hundred schemas
+        cost nothing until one is wanted.
+
+        Nothing here is established. The SAID is not checked against the OOBI's answer, because
+        nobody has asked for one; :meth:`resolve_schema` is where the answer has to reproduce the
+        SAID or be refused.
+        """
+        self._open_or_raise()
+        if not isinstance(said, str):
+            raise TypeError(f"a schema is named by its SAID, a str, not {type(said).__name__}")
+        _demand_data_oobi(oobi)
+        self._hby.db.oobis.pin(
+            keys=(oobi,), val=basing.OobiRecord(said=said, date=helping.nowIso8601()),
+        )
+
+    async def resolve_schema(self, *, said: str | None = None, oobi: str | None = None,
+                             timeout: float = 10.0) -> str:
+        """Fetch a schema and learn it, by its SAID or from an OOBI — never both, never neither.
+
+        The two forms are the two situations. An OOBI is what somebody hands over, and whatever it
+        answers with is learned if it addresses itself; a SAID is a pointer this lockbox already
+        holds, and then the answer must be *that* schema — a host serving a different one is
+        refused rather than learned, since a pointer that resolves to something else is exactly
+        the substitution content-addressing exists to catch.
+
+        Resolving one already known fetches nothing and answers with the SAID: a schema is learned
+        once and never updated, so there is nothing a second copy could correct.
+        """
+        self._open_or_raise()
+        if (said is None) == (oobi is None):
+            raise TypeError("resolve a schema by exactly one of said= or oobi=")
+
+        if oobi is not None:
+            _demand_data_oobi(oobi)
+            return self._learn_fetched(await _fetch(oobi, timeout), oobi=oobi, wanted=None)
+
+        entry = self.schema(said=said)  # UNKNOWN_SCHEMA when nothing here points at it either
+        if entry.known:
+            return entry.said
+
+        # Every place this lockbox was told to look, until one answers. A pointer set with a dead
+        # mirror in it still resolves; a host that answers with the wrong schema stops the walk,
+        # because that is a finding rather than a miss.
+        refusal = None
+        for where in entry.oobis:
+            try:
+                fetched = await _fetch(where, timeout)
+            except errors.BakoboError as failure:
+                refusal = failure
+                continue
+            return self._learn_fetched(fetched, oobi=where, wanted=said)
+        raise refusal
+
+    def _learn_fetched(self, body: bytes, *, oobi: str, wanted: str | None) -> str:
+        """Accept fetched bytes as a schema, or refuse them before anything is stored."""
+        schemer = _demand_schema(body)
+        if wanted is not None and schemer.said != wanted:
+            raise errors.MISNAMED_SCHEMA(asked=wanted, served=schemer.said, oobi=oobi)
+        said = self._store(schemer)
+        self.note_schema(said=said, oobi=oobi)
+        return said
+
+    def _store(self, schemer) -> str:
+        """Pin one verified schema under its own SAID. The same bytes always land on the same key,
+        so learning twice is learning once and no learning is ever an update."""
         self._hby.db.schema.pin(keys=schemer.said, val=schemer)
         return schemer.said
+
+    def _pointers(self) -> dict[str, tuple[str, ...]]:
+        """Every OOBI on record that names a SAID, grouped by the SAID it names.
+
+        keripy's own OOBI record store, used the way it is shaped: keyed by URL, with the ``said``
+        field that a data OOBI — one naming a SAID rather than an AID and a role — is exactly
+        what it is for. heti runs no ``Oobiery``, so nothing else writes here, and a record with no
+        SAID in it is not a schema pointer and is passed over rather than guessed about.
+        """
+        found: dict[str, list[str]] = {}
+        for keys, record in self._hby.db.oobis.getTopItemIter():
+            if record.said:
+                found.setdefault(record.said, []).append(".".join(keys))
+        return {said: tuple(urls) for said, urls in found.items()}
 
     def _schema(self, said):
         """The stored schema behind a SAID, or the refusal Y7 names — before anything anchors."""
@@ -920,6 +1033,35 @@ def _eid_in(oobi: str) -> str | None:
 def _demand_url(oobi) -> str:
     """An OOBI is a URL, and anything else is the calling programmer's mistake."""
     raise TypeError(f"an oobi must be a str URL, not {type(oobi).__name__}")
+
+
+def _demand_data_oobi(oobi) -> str:
+    """A schema's OOBI, which is a different shape from an AID's and is checked as one.
+
+    ``/oobi/<cid>/<role>`` says whose key state to fetch; a *data* OOBI names a SAID and has no
+    role, because what comes back addresses itself — its SAID reproduces from the bytes or the
+    bytes are refused, and nobody has to have signed anything for that to hold. So the path is
+    not parsed at all here, and the only thing demanded is that this is somewhere heti can send
+    a GET.
+    """
+    if not isinstance(oobi, str):
+        raise TypeError(f"an oobi must be a str URL, not {type(oobi).__name__}")
+    parsed = urllib.parse.urlparse(oobi)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise TypeError(f"{oobi!r} is not an http or https URL, which is what heti can fetch.")
+    return oobi
+
+
+def _demand_schema(raw: bytes):
+    """Bytes as a schema that names itself, or the refusal that they do not.
+
+    keripy's ``Schemer`` recomputes the SAID over the schema with its ``$id`` emptied and checks
+    it against the ``$id`` that is there, so this one call is both the parse and the proof.
+    """
+    try:
+        return scheming.Schemer(raw=bytes(raw))
+    except Exception as failure:
+        raise errors.MALFORMED_SCHEMA(cause=str(failure)) from failure
 
 
 async def _fetch(oobi: str, timeout: float) -> bytes:

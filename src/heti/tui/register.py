@@ -251,6 +251,32 @@ REGISTER: dict[str, Wording] = {
              "history spoils the identifiers it delegates just as surely.",
     ),
 
+    # --- schemas: the two states one can be in, and the ways of reaching neither ---
+
+    "e.state.missing.schema.f": Wording(
+        title="I don't know any schema by that name.",
+        detail="This lockbox holds nothing for the schema {said}: no bytes, and nowhere to "
+               "fetch them from.",
+        hint="`schemas` lists every one this lockbox knows about. `learn <file>` takes a schema "
+             "from a file on this machine, and `learn <url>` fetches one from an address.",
+    ),
+    "e.input.format.schema.f": Wording(
+        title="That is not a schema I can store, because it doesn't name itself.",
+        detail="I could not accept it ({cause}). A schema carries its own SAID inside it, "
+               "computed over itself, which is what makes the name tamper-evident.",
+        hint="Whoever published the schema is the one who can fix this — a schema whose name "
+             "isn't computed from its own bytes is one nobody could safely issue under. Check "
+             "that the file is the whole schema and nothing has been edited since it was made.",
+    ),
+    "e.proof.schema.said.f": Wording(
+        title="That address served a different schema from the one you asked for, so I stored "
+              "nothing.",
+        detail="I asked {oobi} for the schema {asked} and it answered with {served}.",
+        hint="The bytes that came back name themselves honestly; they are simply not the schema "
+             "you wanted. If {served} is the one you meant, run `learn` again naming that SAID. "
+             "Otherwise whoever gave you the address has pointed it at the wrong thing.",
+    ),
+
     # --- the delegation ceremony, which neither party can finish alone ---
 
     "e.state.conflict.not-delegated.f": Wording(

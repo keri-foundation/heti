@@ -307,6 +307,21 @@ UNKNOWN_SCHEMA = ErrorCode(
          "anchors; a verifier refuses here before anything is gathered.",
 )
 
+MISNAMED_SCHEMA = ErrorCode(
+    # Under `e.proof.schema.` with MISFIT_ACDC, and the dot passes @jqffos's IS-A test in the
+    # direction that matters: this IS-A schema proof failure — bytes that do not prove to be the
+    # schema they were fetched as. It is not a kind of MISFIT_ACDC, which is about a credential;
+    # a caller matching the family gets "something about a schema did not prove out", which is
+    # exactly what both are.
+    "e.proof.schema.said.f",
+    "The address I fetched a schema from served a different schema, so I stored nothing.",
+    detail="I asked {oobi} for the schema {asked} and it answered with {served}. A pointer that "
+           "resolves to something else is the substitution content-addressing exists to catch.",
+    args=("asked", "served", "oobi"),
+    hint="The bytes that came back address themselves honestly — they are simply not the schema "
+         "that was asked for. Fetch that other schema by its own SAID if it is the one wanted.",
+)
+
 SCHEMA_MISMATCH = ErrorCode(
     "e.input.format.acdc.f",
     "The credential you asked for does not fit the schema you named, so nothing was issued.",

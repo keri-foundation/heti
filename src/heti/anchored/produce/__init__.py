@@ -15,7 +15,8 @@ from .facets import Facet, OtherFacet, OwnFacet
 from .ipex import AdmitResult
 from .lockbox import Lockbox
 from .registries import Issuance, Registry, Revocation
+from .schemas import SchemaEntry
 from .verifying import AcdcVerdict, Observation
 
 __all__ = ["AcdcVerdict", "AdmitResult", "Facet", "Issuance", "Lockbox", "Observation",
-           "OtherFacet", "OwnFacet", "Registry", "Revocation"]
+           "OtherFacet", "OwnFacet", "Registry", "Revocation", "SchemaEntry"]

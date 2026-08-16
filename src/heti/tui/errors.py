@@ -26,6 +26,7 @@ from heti.tui.style import RED, Style
 
 __all__ = [
     "ABANDON_DECLINED",
+    "AMBIGUOUS_SCHEMA",
     "COMMAND_MALFORMED",
     "CONFIRM_DECLINED",
     "FACET_NOT_MINE",
@@ -126,6 +127,20 @@ WITNESS_IS_A_URL = ErrorCode(
     args=("given",),
     hint="Run `witness <url>` first: it learns where that witness lives and prints the "
          "identifier to name here.",
+)
+
+# --- naming a schema, which a person does by the front of its SAID ---
+
+AMBIGUOUS_SCHEMA = ErrorCode(
+    # The schema-side sibling of the library's AMBIGUOUS_ALIAS, and minted here rather than
+    # there because a prefix is an affordance of this surface: the library is addressed with
+    # whole SAIDs, and only somebody typing needs the front of one to be enough.
+    "e.state.conflict.schema.prefix.f",
+    "More than one schema starts with that, so I won't guess which you meant.",
+    detail="{count} schemas in this lockbox have a SAID starting {given}.",
+    args=("count", "given"),
+    hint="Type more of it — the ones that matched differ somewhere past what you typed. "
+         "`schemas` lists every schema this lockbox knows about.",
 )
 
 # --- the two ceremonies' own obstacles ---

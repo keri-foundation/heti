@@ -26,10 +26,11 @@ from heti.tui import register
 #
 #   * codes only a *programmer* error raises — the library answers those with `TypeError`, not
 #     `BakoboError`, so they never leave through the REPL's error door at all;
-#   * codes belonging to verticals the v1 command surface does not reach — schemas, registries,
-#     credential verification and the IPEX ceremony (docs/tui-design.md §6, V2–V5). No typed
-#     line calls `learn_schema`, `create_registry`, `issue`, `revoke`, `verify_acdc`, `grant`,
-#     `admit` or `spurn`, so none of their refusals can appear on a screen yet;
+#   * codes belonging to verticals the command surface does not reach yet — registries,
+#     credential verification and the IPEX ceremony (docs/tui-design.md §6, V3–V5). No typed
+#     line calls `create_registry`, `issue`, `revoke`, `verify_acdc`, `grant`, `admit` or
+#     `spurn`, so none of their refusals can appear on a screen. The schema tier is no longer
+#     among them: V2's `schemas`, `schema` and `learn` reach it;
 #   * `LOCKBOX_CLOSED`, which the session model makes unreachable: `_adopt` closes the previous
 #     lockbox only after the new one is open, and clears the active identifier with it, so no
 #     command ever holds a closed one.
@@ -57,6 +58,11 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
     produce_errors.PENDING_CORROBORATION: "resolve/refresh: too few witnesses answered",
     produce_errors.MISSING_KEL: "resolve/refresh/delegation accept: no key history reached",
     produce_errors.DUPLICITY: "resolve/refresh: the key history forks",
+    # `schemas`, `schema <said-or-prefix>`, `learn <file-or-url-or-said>`
+    produce_errors.UNKNOWN_SCHEMA: "schema/learn: nothing here answers to that SAID",
+    produce_errors.MALFORMED_SCHEMA: "learn: the file or the address holds no self-naming schema",
+    produce_errors.MISNAMED_SCHEMA: "learn: the address served a schema other than the one asked "
+                                    "for",
     # `witness <url>`, and every act that designates or reaches a witness
     produce_errors.NO_ENDPOINT: "witness/mint/rotate/publish: no address for a witness",
     # `mint [flags]`, `rotate <alias> [flags]`
@@ -83,8 +89,12 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 _THEORY = (
-    ("facet", re.IGNORECASE),  # the UI word is identifier, contact or alias
-    ("AID", 0),  # uppercase only: "said", "paid" and "afraid" are ordinary words
+    (r"facet", re.IGNORECASE),  # the UI word is identifier, contact or alias
+    # Uppercase and whole-word only. "said", "paid" and "afraid" are ordinary words, and SAID
+    # is a term the interface is allowed: it names an artifact — a schema, a credential — and
+    # not a party, so it carries none of the theory register's weight about who somebody is
+    # (docs/tui-design.md §5). A screen still never says AID.
+    (r"\bAIDs?\b", 0),
 )
 
 

@@ -15,6 +15,7 @@ by its alias or by its full identifier, never by a truncated one (docs/tui-desig
 from __future__ import annotations
 
 import asyncio
+import os
 import shlex
 from collections.abc import Callable
 
@@ -44,6 +45,12 @@ _SURFACE: tuple[tuple[str, str], ...] = (
     ("resolve <url> [--alias <text>]", "Resolve somebody's OOBI into your contacts."),
     ("confirm <alias>", "Record that you checked who is behind a contact, over a trusted channel."),
     ("refresh <alias>", "Fetch a contact's key history again and take up what it establishes."),
+    ("schemas [--known|--pointed]", "List the schemas this lockbox holds, and the ones it "
+                                    "has only been pointed at."),
+    ("schema <said-or-prefix>", "Show one schema whole: what it says it is, and what issuing "
+                               "under it would ask for."),
+    ("learn <file-or-url-or-said>", "Learn a schema — from a file, from an address, or from a "
+                                    "pointer this lockbox already holds."),
     ("witness <url>", "Learn where a witness lives, so you can designate it by name."),
     ("mint [flags]", "Create an identifier of your own: --alias <text>, --witness "
                      "<alias-or-identifier> (once per witness), --toad <n>, --delegator "
@@ -224,11 +231,17 @@ def whois_command(arguments: list[str], session: Session) -> int:
 
 
 def find_command(arguments: list[str], session: Session) -> int:
-    """Search: aliases compared the way COIA says, identifiers by prefix.
+    """Search: aliases compared the way COIA says, identifiers and SAIDs by prefix.
 
     A search lists and never selects — several matches are a table, and zero matches are
     a plain sentence rather than a guess at what was meant. `whois` is where one entry
-    expands.
+    expands, and `schema` is where the other kind does.
+
+    Schemas are searched alongside the parties, because a value on the clipboard does not
+    say which kind of thing it names, and a person should not have to know before they can
+    look it up. The kind column is what keeps the two apart on screen, so the widening
+    costs nothing in legibility — and a schema's own title is matched the way an alias is,
+    since it is the only word it goes by.
     """
     if not arguments:
         raise errors.COMMAND_MALFORMED(
@@ -237,24 +250,36 @@ def find_command(arguments: list[str], session: Session) -> int:
     query = " ".join(arguments)
     box = _open_lockbox(session)
     needle = normalize_query(query)
-    matches = [
-        facet for facet in box.facets()
-        if facet.aid.startswith(query)
-        or (facet.alias is not None
-            and (query in facet.alias
-                 or bool(needle) and needle in normalize_query(facet.alias)))
-    ]
-    if not matches:
-        session.console.out.write(f"Nothing in this lockbox answers to {query}.\n")
-        return 0
-
-    _listing(session.console, [
+    rows = [
         (_name(facet),
          render_pill(facet.aid),
          "own" if isinstance(facet, produce.OwnFacet) else "other")
-        for facet in matches
-    ])
+        for facet in box.facets()
+        if facet.aid.startswith(query) or _answers(facet.alias, query, needle)
+    ]
+    rows += [
+        (_schema_name(entry), render_pill(entry.said), "schema")
+        for entry in box.schemas()
+        if entry.said.startswith(query) or _answers(entry.title, query, needle)
+    ]
+    if not rows:
+        session.console.out.write(f"Nothing in this lockbox answers to {query}.\n")
+        return 0
+
+    _listing(session.console, rows)
     return 0
+
+
+def _answers(text: str | None, query: str, needle: str) -> bool:
+    """Whether one piece of remembered text answers to what was typed.
+
+    Literally first, so a search for what is on screen finds it, and then under COIA's
+    query normalization, so ``9 Marta as Founder`` finds ``9-marta-as-founder``. Nothing
+    answers to an empty normalization, which is what a query of punctuation alone leaves.
+    """
+    return text is not None and (
+        query in text or bool(needle) and needle in normalize_query(text)
+    )
 
 
 def status_command(arguments: list[str], session: Session) -> int:
@@ -421,6 +446,99 @@ def refresh_command(arguments: list[str], session: Session) -> int:
         "A refresh never changes whether the entry is confirmed: that records who is "
         "behind the identifier, not where it lives.\n"
     )
+    return 0
+
+
+# --- schemas (V2) -------------------------------------------------------------
+#
+# A schema is KNOWN when its bytes are here and POINTED AT when this lockbox holds an
+# address for a SAID nobody has fetched, and there is no third state (`this.i` @7xfg5kqq).
+# None of these three verbs is performed in a capacity — a schema belongs to no identifier
+# and issuing under one is a separate act — so none echoes an acting identifier.
+#
+# The register here is the user's: a schema's identifier is a SAID, which is a legitimate
+# word on a screen because it names an artifact rather than a party. It is printed whole,
+# for the same reason an identifier is: a truncated name of a thing the store distinguishes
+# byte-exactly would invite a judgment the eye cannot make (docs/tui-design.md §4).
+
+
+_FOUND_NONE = {
+    (False, False): "no schemas",
+    (True, False): "no schemas it has fetched",
+    (False, True): "no schemas it has only been pointed at",
+}
+"""What an empty listing says, per filter — so a filter that finds nothing says which
+question it asked, rather than implying the lockbox holds nothing at all."""
+
+
+def schemas_command(arguments: list[str], session: Session) -> int:
+    """List every schema this lockbox knows about, in either state, with the state as a word.
+
+    The two flags are the two halves and are never both given: asking for both is asking
+    for everything, which leaving them off already says, so a line naming both is refused
+    rather than quietly read as one of them.
+    """
+    words, flags = _flagged(arguments, "schemas", switches=("known", "pointed"))
+    if words:
+        raise errors.COMMAND_MALFORMED(
+            cause=f"schemas takes flags only, and {words[0]} is not one"
+        )
+    known, pointed = flags["known"], flags["pointed"]
+    if known and pointed:
+        raise errors.COMMAND_MALFORMED(
+            cause="`--known` and `--pointed` ask for opposite halves, and leaving both off "
+                  "already asks for all of them"
+        )
+    box = _open_lockbox(session)
+    chosen = [entry for entry in box.schemas()
+              if (entry.known and not pointed) or (not entry.known and not known)]
+    if not chosen:
+        session.console.out.write(f"This lockbox holds {_FOUND_NONE[known, pointed]}.\n")
+        return 0
+    _listing(session.console, [
+        (_schema_name(entry), render_pill(entry.said), _schema_state(entry))
+        for entry in chosen
+    ])
+    return 0
+
+
+def schema_command(arguments: list[str], session: Session) -> int:
+    """One schema whole — the expand affordance `whois` is for an identifier."""
+    query = _query(arguments, "schema <said-or-prefix>")
+    box = _open_lockbox(session)
+    entry = _schema_answering(box, query)
+    session.console.out.write(_schema_screen(entry, session.console.style))
+    return 0
+
+
+def learn_command(arguments: list[str], session: Session) -> int:
+    """Learn a schema, from wherever the person has one.
+
+    One verb rather than three, because how a schema reached somebody is an accident of how
+    it was handed over and never a different act: the schema is the same artifact, its SAID
+    is computed the same way, and it lands in the same immutable tier. The three forms are
+    told apart without a guess — an address carries its scheme, a path names a place on this
+    machine, and what is left is a SAID this lockbox was already pointed at.
+
+    A file is read here and judged by the library; an address is fetched and its answer must
+    address itself; a SAID must be one there is already an address for, since heti has
+    nowhere else to look.
+    """
+    given = _one_argument(arguments, "learn <file-or-url-or-said>")
+    box = _open_lockbox(session)
+    if "://" in given:
+        try:
+            said = _finish(box.resolve_schema(oobi=given))
+        except TypeError as failure:
+            # The library's contract is with a programmer and refuses a URL it cannot fetch
+            # with a TypeError; this dispatcher's caller is a person typing, so it leaves
+            # through the person-facing door — `resolve` and `witness` do the same.
+            raise errors.COMMAND_MALFORMED(cause=str(failure)) from failure
+    elif "/" in given or given.endswith(".json") or os.path.exists(given):
+        said = box.learn_schema(raw=_read_bytes(given))
+    else:
+        said = _finish(box.resolve_schema(said=_schema_answering(box, given).said))
+    session.console.out.write(_schema_screen(box.schema(said=said), session.console.style))
     return 0
 
 
@@ -727,6 +845,9 @@ COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "status": status_command,
     "kel": kel_command,
     "rename": rename_command,
+    "schemas": schemas_command,
+    "schema": schema_command,
+    "learn": learn_command,
     "resolve": resolve_command,
     "confirm": confirm_command,
     "refresh": refresh_command,
@@ -972,6 +1093,83 @@ def _name(facet) -> str:
     """Alias first; an un-aliased facet is named by its identifier in full, because
     inventing a name would be a worse lie than showing the bytes (docs/tui-design.md §4)."""
     return facet.alias or facet.aid
+
+
+def _schema_name(entry) -> str:
+    """A schema's title, or its SAID when it declares none.
+
+    The same rule an identifier follows: a name the artifact gives itself is shown, and
+    where there is none the value stands for itself in full rather than being invented
+    (docs/tui-design.md §4). A title is not unique and is never a key — it is the schema's
+    own word about itself, and the SAID is what names it.
+    """
+    return entry.title or entry.said
+
+
+def _schema_state(entry) -> str:
+    """Which of the two states this schema is in, as a word (@7xfg5kqq)."""
+    return "known" if entry.known else "pointed at"
+
+
+def _schema_kind(entry) -> str:
+    """The same distinction as a sentence, for the screen that shows one schema whole."""
+    if entry.known:
+        return "a schema this lockbox knows"
+    return "a schema this lockbox has only been pointed at"
+
+
+def _schema_answering(box, query: str):
+    """One schema, by its whole SAID or by the front of one — `_answering`'s convention.
+
+    A schema has no alias to match, so the prefix is the whole of the lookup. Several
+    schemas under one prefix are never guessed between, and none at all is the library's
+    own refusal that this lockbox knows nothing by that name.
+    """
+    matches = [entry for entry in box.schemas() if entry.said.startswith(query)]
+    if not matches:
+        raise produce_errors.UNKNOWN_SCHEMA(said=query)
+    if len(matches) > 1:
+        raise errors.AMBIGUOUS_SCHEMA(count=len(matches), given=query)
+    return matches[0]
+
+
+def _schema_screen(entry, style: Style) -> str:
+    """One schema, whole: what it is, where it can be fetched, and what it would ask for.
+
+    The SAID gets the two lines an identifier gets on the `whois` screen and for the same
+    reason (Q-2K8P): entviz's whois line, so the eye ties this screen to the row it came
+    from, and then the bare value on a line of its own, which is the one form a terminal
+    selection copies cleanly.
+
+    What a schema declares is only readable once its bytes are here, so a pointed-at one
+    says that rather than showing an empty list — an absent answer and an answer of nothing
+    are different, and only one of them is fixed by fetching.
+    """
+    lines = [
+        f"{_schema_name(entry)} — {_schema_kind(entry)}.",
+        paint(render_whois(entry.said), style),
+        style.label("Its full SAID, on a line of its own:"),
+        entry.said,
+    ]
+    if entry.description:
+        lines.append(entry.description)
+    if entry.oobis:
+        lines.append(style.label("Where to fetch it:"))
+        lines.extend(entry.oobis)
+    if not entry.known:
+        lines.append(
+            "Nobody has fetched it, so I can't say what issuing under it would ask for; "
+            f"`learn {entry.said}` fetches it."
+        )
+    elif entry.attributes:
+        lines.append(style.label("Issuing under it asks for:"))
+        lines.extend(f"  {name}" for name in entry.attributes)
+    else:
+        lines.append(
+            "It declares no attribute fields of its own, so issuing under it would ask "
+            "for nothing."
+        )
+    return "\n".join(lines) + "\n"
 
 
 def _kind(facet) -> str:
