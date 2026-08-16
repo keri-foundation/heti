@@ -138,7 +138,7 @@ Nouns and verbs, resolved by prefix, aliases matched with query normalization
 | 8. admit | `admit <grant-file>` / `spurn <grant-file>` (transport stays caller-owned: files/paste) |
 | 9. revoke | `revoke <said>` |
 | 10. secrets | `secret set|get|ls|rm` (needs the core tier) |
-| 11. backup | `backup <dest>` / `restore <src>` (close-copy + guided endpoint re-resolution) |
+| 11. backup | `backup <archive> [--secret] [--force]` / `restore <archive> <path>` — one AES-256 zip; restore reports which addresses may have gone stale and names the command that refreshes each |
 | — | `mint [--delegator …]`, `approve <request-file>`, `accept <approval-file>`, `rotate`, `abandon`, `rename`, `use`, `grant <said> --to <alias>`, `registry create`, `publish` |
 
 Deferred out of v1 (*adjudicated*), each carried as a tick: multisig/group AIDs, IPEX
