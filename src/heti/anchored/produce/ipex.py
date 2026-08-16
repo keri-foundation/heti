@@ -35,7 +35,7 @@ from keri.kering import Ilks, Version, Vrsn_2_0
 
 from heti.anchored.consume.resolve import _check_signature, read_key_state
 
-from . import errors, verifying
+from . import credentials, errors, verifying
 
 __all__ = ["AdmitResult"]
 
@@ -153,6 +153,15 @@ async def admit(*, facet, grant, recency, timeout, message) -> AdmitResult:
 
     facet._demand_approved()
     exn, atc = ipexing.admit(hab=lockbox._hab(facet.aid), message=message, grant=dom.serder)
+    if issuee == facet.aid:
+        # Retention is for what a facet HOLDS or issued (@368skmjs), and holding is being the
+        # issuee. A credential merely presented to this facet — the verifier's case, and the
+        # untargeted affidavit's — is admitted, verified, and not remembered: a log of
+        # presentations received is a correlation store aimed at other people, and Daniel
+        # deferred it on 2026-08-16 rather than refusing it. Nothing is kept on a refusal
+        # either, because every refusal above leaves through a raise.
+        credentials.keep(lockbox=lockbox, aid=facet.aid, role=credentials.HELD,
+                         acdc=acdc, tel=tel)
     return AdmitResult(admit=_GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
                        presenter=sender if issuee is not None else None,
                        acdc=acdc, tel=tel)

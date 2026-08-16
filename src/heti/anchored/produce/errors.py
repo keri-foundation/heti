@@ -348,6 +348,20 @@ NOT_ISSUED = ErrorCode(
     args=("regid", "said"),
 )
 
+NOT_RETAINED = ErrorCode(
+    # `state.missing` rather than a credential-input leaf: the SAID is well-formed and the
+    # question is answerable, and what is absent is a row in this facet's own store. Facet-
+    # affine by construction, so the AID is part of the answer — another facet in the same
+    # lockbox may hold exactly this credential, and that is still not this one's to reach.
+    "e.state.missing.credential.f",
+    "This identifier keeps no copy of that credential, so there is nothing here to act on.",
+    detail="Nothing is retained under {said} for {aid}. Retention is per identifier, so a "
+           "credential another one of yours holds is not this one's to answer for.",
+    args=("aid", "said"),
+    hint="Retention happens where a credential is admitted or issued. If it was forgotten, the "
+         "evidence has to be conveyed again by whoever still holds it.",
+)
+
 PRIOR_SETTLED = ErrorCode(
     "e.state.pending.prior.r",
     "This facet's previous act was still short of its witnesses, so I finished that instead.",

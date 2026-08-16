@@ -100,7 +100,7 @@ def test_a_rewording_with_no_detail_of_its_own_says_its_sentence_once():
 def test_an_untranslated_library_code_still_renders_the_librarys_own_sentence():
     # Degrading, not failing: a code the table has no entry for keeps the library's prose,
     # which is complete and correct even where it is not person-facing.
-    error = produce_errors.ACDC_REVOKED(said="ESAID", regid="EREG")
+    error = produce_errors.GRANT_SIG_MISMATCH(aid="ESENDER")
     rendered = errors.render_error(error, Style(enabled=False))
     assert error.code not in register.REGISTER
     assert error.title in rendered and error.detail in rendered and error.hint in rendered

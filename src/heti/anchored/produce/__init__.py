@@ -11,6 +11,7 @@ The consume half must never import this package. That is the keystore-free postu
 preserves, and it is enforced structurally rather than by review.
 """
 
+from .credentials import HELD, ISSUED, CredentialEntry
 from .facets import Facet, OtherFacet, OwnFacet
 from .ipex import AdmitResult
 from .lockbox import Lockbox
@@ -18,5 +19,6 @@ from .registries import Issuance, Registry, Revocation
 from .schemas import SchemaEntry
 from .verifying import AcdcVerdict, Observation
 
-__all__ = ["AcdcVerdict", "AdmitResult", "Facet", "Issuance", "Lockbox", "Observation",
-           "OtherFacet", "OwnFacet", "Registry", "Revocation", "SchemaEntry"]
+__all__ = ["AcdcVerdict", "AdmitResult", "CredentialEntry", "Facet", "HELD", "ISSUED",
+           "Issuance", "Lockbox", "Observation", "OtherFacet", "OwnFacet", "Registry",
+           "Revocation", "SchemaEntry"]

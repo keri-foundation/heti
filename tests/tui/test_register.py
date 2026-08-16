@@ -26,11 +26,13 @@ from heti.tui import register
 #
 #   * codes only a *programmer* error raises — the library answers those with `TypeError`, not
 #     `BakoboError`, so they never leave through the REPL's error door at all;
-#   * codes belonging to verticals the command surface does not reach yet — registries,
-#     credential verification and the IPEX ceremony (docs/tui-design.md §6, V3–V5). No typed
-#     line calls `create_registry`, `issue`, `revoke`, `verify_acdc`, `grant`, `admit` or
-#     `spurn`, so none of their refusals can appear on a screen. The schema tier is no longer
-#     among them: V2's `schemas`, `schema` and `learn` reach it;
+#   * codes belonging to verticals the command surface does not reach yet — issuing, revoking
+#     and the IPEX ceremony (docs/tui-design.md §6, V4–V5). No typed line calls
+#     `create_registry`, `issue`, `revoke`, `grant`, `admit` or `spurn`, so none of their
+#     refusals can appear on a screen. Two tiers are no longer among them: V2's `schemas`,
+#     `schema` and `learn` reach the schema tier, and V3's `credential` re-verifies a retained
+#     credential — which runs the whole `verify_acdc` judgment, so what it can refuse with is
+#     a revocation and whatever gathering an issuer's key history needs;
 #   * `LOCKBOX_CLOSED`, which the session model makes unreachable: `_adopt` closes the previous
 #     lockbox only after the new one is open, and clears the active identifier with it, so no
 #     command ever holds a closed one.
@@ -63,6 +65,11 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
     produce_errors.MALFORMED_SCHEMA: "learn: the file or the address holds no self-naming schema",
     produce_errors.MISNAMED_SCHEMA: "learn: the address served a schema other than the one asked "
                                     "for",
+    # `credentials`, `credential <said-or-prefix>`, `forget <said>`
+    produce_errors.NOT_RETAINED: "credential/forget: this identifier keeps no copy of that one",
+    produce_errors.ACDC_REVOKED: "credential: the standing check finds the issuer has revoked it",
+    produce_errors.STALE_OBSERVATION: "credential: no gather could refresh what heti knows of "
+                                      "the issuer's keys",
     # `witness <url>`, and every act that designates or reaches a witness
     produce_errors.NO_ENDPOINT: "witness/mint/rotate/publish: no address for a witness",
     # `mint [flags]`, `rotate <alias> [flags]`
@@ -129,7 +136,9 @@ def test_the_tui_mints_its_own_prose_in_the_user_register_already():
         tui_errors.TUI_MISSING, tui_errors.COMMAND_MALFORMED, tui_errors.UNKNOWN_COMMAND,
         tui_errors.NO_LOCKBOX_OPEN, tui_errors.NO_ACTIVE_FACET, tui_errors.FACET_NOT_MINE,
         tui_errors.FACET_NOT_THEIRS, tui_errors.WITNESS_IS_A_URL,
-        tui_errors.CONFIRM_DECLINED, tui_errors.ABANDON_DECLINED, tui_errors.FILE_EXISTS,
+        tui_errors.AMBIGUOUS_SCHEMA, tui_errors.AMBIGUOUS_CREDENTIAL,
+        tui_errors.CONFIRM_DECLINED, tui_errors.ABANDON_DECLINED,
+        tui_errors.FORGET_DECLINED, tui_errors.FILE_EXISTS,
         tui_errors.UNCHARACTERIZED,
     }
     assert [entry.code for entry in minted if entry.code in register.REGISTER] == []
@@ -194,7 +203,8 @@ def test_an_entry_with_no_detail_template_says_its_title_once():
 
 
 def test_an_untranslated_code_degrades_to_the_librarys_own_sentence():
-    error = produce_errors.ACDC_REVOKED(said="ESAID", regid="EREG")
+    # A refusal from the IPEX ceremony, which no typed line reaches yet.
+    error = produce_errors.GRANT_SIG_MISMATCH(aid="ESENDER")
     assert error.code not in register.REGISTER
     assert register.reword(error) == (error.title, error.detail, error.hint)
 

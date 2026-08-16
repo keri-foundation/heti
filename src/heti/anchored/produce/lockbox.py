@@ -35,7 +35,7 @@ from keri.help import helping
 
 from heti.anchored.consume.resolve import establishes, genusify, read_key_state
 
-from . import designation, errors, schemas, witnessing
+from . import credentials, designation, errors, schemas, witnessing
 from .bridge import Bridge
 from .facets import OtherFacet, OwnFacet
 from .locking import Locks
@@ -88,6 +88,7 @@ class Lockbox:
         self._now = now
         self._contacts = organizing.Organizer(hby=hby)
         self._registries = None
+        self._retained = None
         self._closed = False
         self._observed: dict[str, float] = {}
         """When this process last completed a corroborated gather of each contact's KEL, on
@@ -663,6 +664,19 @@ class Lockbox:
             self._registries = RegBaser(name=ENVIRONMENT, base="", temp=False,
                                         headDirPath=self._path, reopen=True)
         return self._registries
+
+    @property
+    def _kept(self):
+        """Where retained credentials live: two sub-dbs on the registry store's environment.
+
+        Lazy like the store beneath it, and for the same reason — a lockbox that has neither
+        issued nor admitted anything pays nothing. What it holds is evidence bytes and nothing
+        derived from them, which is what keeps a verdict from having anywhere to sit
+        (@368skmjs).
+        """
+        if self._retained is None:
+            self._retained = credentials.store(reger=self._reger)
+        return self._retained
 
     def _ingest(self, serder) -> None:
         """Run one of this lockbox's own registry events through the fork's verifier (@7wd9j4m4).

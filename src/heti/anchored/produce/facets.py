@@ -328,6 +328,59 @@ class OwnFacet(Facet):
 
         return registries.owned(lockbox=self._lockbox, aid=self._aid)
 
+    # --- retention: what this facet holds and what it issued (@368skmjs) ---
+
+    def credentials(self, *, role: str | None = None) -> tuple:
+        """The credentials this facet retains: what it admitted, what it issued, or both.
+
+        ``role`` is ``"held"`` for the ones this facet is the issuee of and ``"issued"`` for
+        the ones it issued; omitting it lists both. Per facet and only per facet, because a
+        listing that crossed facets would correlate faces the owner meant to keep apart
+        (@3v6pr7st) — and there is deliberately no lockbox-wide listing to reach for instead.
+
+        What comes back says what is *held*, never how it stands: an entry carries the
+        evidence and what the evidence says about itself, and whether a credential is still
+        good is :meth:`recheck`'s question (@368skmjs). Ordered by role and then SAID, so two
+        machines holding the same credentials list them the same way.
+        """
+        from . import credentials
+
+        return credentials.kept(lockbox=self._lockbox, aid=self._aid, role=role)
+
+    def forget(self, *, said: str) -> None:
+        """Drop this facet's retained copy of a credential. **This is not revocation.**
+
+        Forgetting is local: it is this lockbox ceasing to remember, and nothing about it is
+        visible to anybody else. A credential this facet issued goes on being valid to every
+        party that holds it, and the registry goes on attesting it, until it is revoked —
+        which is an act in a TEL the world can see and is :meth:`Registry.revoke`'s to
+        perform (@368skmjs).
+
+        Nothing is conveyed and nothing is signed. What is gone afterwards is this facet's
+        ability to answer with the bytes: a credential it holds and forgets must be conveyed
+        again by whoever still has it.
+        """
+        from . import credentials
+
+        credentials.forget(lockbox=self._lockbox, aid=self._aid, said=said)
+
+    async def recheck(self, *, said: str, recency, timeout: float | None = None):
+        """Ask whether a retained credential is still good, and answer as of right now.
+
+        The retained evidence goes through :meth:`Lockbox.verify_acdc` unchanged — same
+        judgment, same gathering, ``recency`` required with no default for the same reason —
+        so a revocation that has landed since refuses by name here exactly as it would for a
+        stranger presenting the credential.
+
+        This is the only way to learn how a retained credential stands, and deliberately so.
+        Nothing is written back, because a verdict is a judgment at an instant and a stored
+        one would be stale truth rendered with the confidence of fresh (@368skmjs).
+        """
+        from . import credentials
+
+        return await credentials.recheck(lockbox=self._lockbox, aid=self._aid, said=said,
+                                         recency=recency, timeout=timeout)
+
     # --- the IPEX ceremony: signed acts, so they belong to the facet (@8ht325vx) ---
 
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None,

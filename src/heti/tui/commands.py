@@ -25,6 +25,7 @@ from heti.coia import matches_alias, normalize, normalize_query
 from heti.errors import BakoboError
 from heti.tui import errors
 from heti.tui.pill import paint, render_pill, render_whois
+from heti.tui.register import reword
 from heti.tui.session import Session
 from heti.tui.style import Style
 
@@ -51,6 +52,12 @@ _SURFACE: tuple[tuple[str, str], ...] = (
                                "under it would ask for."),
     ("learn <file-or-url-or-said>", "Learn a schema — from a file, from an address, or from a "
                                     "pointer this lockbox already holds."),
+    ("credentials [--held|--issued]", "List the credentials the identifier you are acting as "
+                                      "keeps."),
+    ("credential <said-or-prefix>", "Show one credential whole, and check where it stands "
+                                    "right now."),
+    ("forget <said>", "Stop keeping a credential here; I ask you to type a word. Forgetting "
+                      "is not revoking."),
     ("witness <url>", "Learn where a witness lives, so you can designate it by name."),
     ("mint [flags]", "Create an identifier of your own: --alias <text>, --witness "
                      "<alias-or-identifier> (once per witness), --toad <n>, --delegator "
@@ -542,6 +549,136 @@ def learn_command(arguments: list[str], session: Session) -> int:
     return 0
 
 
+# --- credentials (V3) ----------------------------------------------------------
+#
+# A credential is HELD or ISSUED by an identifier and by no lockbox in general (`this.i`
+# @368skmjs), so all three verbs act as the identifier `use` chose and say so on screen.
+# There is deliberately no way to type a lockbox-wide listing: one would correlate the
+# faces its owner meant to keep apart (@3v6pr7st), and the library offers none either.
+#
+# What a screen shows is what is KEPT. Where a credential stands is never read back from
+# anything: `credential` re-verifies at the moment it is asked, says when it checked, and
+# reports a revocation as the answer rather than as a failure of the command.
+
+RECHECK_RECENCY = 60.0
+"""How old this surface will let its own view of an issuer's key history be, in seconds,
+when it re-checks a credential.
+
+The library requires a bound and offers no default, because only a caller's policy knows
+what stale means (@3t2th0fp) — and an application is where a policy may live. A person at a
+prompt cannot be asked for one mid-sentence, so this screen answers for them, and answers
+tightly: a minute is long enough to survive a re-check moments after the last one and short
+enough that nothing here is ever concluded from yesterday's gather."""
+
+_KEPT_NONE = {
+    (False, False): "{name} keeps no credentials.",
+    (True, False): "{name} holds no credentials.",
+    (False, True): "{name} has issued no credentials.",
+}
+"""What an empty listing says, per filter — so a filter that finds nothing says which
+question it asked rather than implying the identifier keeps nothing at all."""
+
+_KEPT_HEADING = {
+    (False, False): "The credentials {name} keeps:",
+    (True, False): "The credentials {name} holds:",
+    (False, True): "The credentials {name} issued:",
+}
+"""And what a listing is headed with, which is where the acting identifier goes: these
+screens are one identifier's own, and the capacity in play is always on screen (§3)."""
+
+
+def credentials_command(arguments: list[str], session: Session) -> int:
+    """List what the acting identifier keeps: what it holds, what it issued, or both.
+
+    The two flags are the two roles and are never both given, exactly as `schemas` treats
+    its two halves: asking for both is asking for everything, which leaving them off
+    already says.
+
+    Every row is a credential this identifier is the issuee of or issued itself. Nothing
+    here says whether one is still good — that is `credential`'s question, and it is
+    answered by checking rather than by remembering (@368skmjs).
+    """
+    words, flags = _flagged(arguments, "credentials", switches=("held", "issued"))
+    if words:
+        raise errors.COMMAND_MALFORMED(
+            cause=f"credentials takes flags only, and {words[0]} is not one"
+        )
+    held, issued = flags["held"], flags["issued"]
+    if held and issued:
+        raise errors.COMMAND_MALFORMED(
+            cause="`--held` and `--issued` ask for opposite halves, and leaving both off "
+                  "already asks for all of them"
+        )
+    box = _open_lockbox(session)
+    name = session.acting()
+    kept = session.active.credentials(role=_ROLES[held, issued])
+    console = session.console
+    if not kept:
+        console.out.write(_KEPT_NONE[held, issued].format(name=name) + "\n")
+        return 0
+    console.out.write(_KEPT_HEADING[held, issued].format(name=name) + "\n")
+    _listing(console, [
+        (_schema_name(box.schema(said=entry.schema)), render_pill(entry.said), entry.role)
+        for entry in kept
+    ])
+    return 0
+
+
+def credential_command(arguments: list[str], session: Session) -> int:
+    """One credential whole, and where it stands as of a moment ago.
+
+    The expand affordance, for credentials: the full SAID on a line of its own, the parties
+    by alias and pill, and what the credential says about its subject. The standing is
+    re-verified here and now — a revoked credential is reported as revoked rather than as a
+    failure of the command, because the question the screen asked was answered.
+    """
+    query = _one_argument(arguments, "credential <said-or-prefix>")
+    box = _open_lockbox(session)
+    name = session.acting()
+    facet = session.active
+    entry = _credential_answering(facet, query)
+    session.console.out.write(
+        _credential_screen(box, facet, entry, name, session.console.style)
+    )
+    return 0
+
+
+def forget_command(arguments: list[str], session: Session) -> int:
+    """Drop this identifier's copy of a credential, after saying what that is and is not.
+
+    The ceremony is `abandon`'s and `confirm`'s — the consequences in plain sentences and a
+    whole word to type — with one job the others do not have: keeping two acts apart that a
+    person could confuse. Forgetting is local and revokes nothing (@368skmjs), and the
+    screen says so before it asks.
+
+    A credential this identifier never kept is refused before the question, because asking
+    somebody to type a word whose answer cannot matter is the part worth avoiding.
+    """
+    query = _one_argument(arguments, "forget <said>")
+    _open_lockbox(session)
+    name = session.acting()
+    facet = session.active
+    entry = _credential_answering(facet, query)
+    console = session.console
+    console.out.write(
+        f"Acting as {name}.\n"
+        f"Forgetting {entry.said} means this lockbox stops keeping it: the credential's own "
+        "bytes and the registry evidence that came with them.\n"
+        "Forgetting is not revoking. A credential you issued stays valid to everyone else "
+        "until you revoke it, and revoking is an act in a registry the world can see; "
+        "forgetting happens here and nowhere else.\n"
+    )
+    try:
+        word = console.ask("Type the word forgotten to go through with it: ")
+    except EOFError as failure:
+        raise errors.FORGET_DECLINED() from failure
+    if word != "forgotten":
+        raise errors.FORGET_DECLINED()
+    facet.forget(said=entry.said)
+    console.out.write(f"Forgotten: {name} no longer keeps {entry.said}.\n")
+    return 0
+
+
 # --- the identifier lifecycle (V1b) ---
 #
 # `witness` and `mint` are acts of the LOCKBOX — learning an address, creating a facet —
@@ -845,6 +982,9 @@ COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "status": status_command,
     "kel": kel_command,
     "rename": rename_command,
+    "credentials": credentials_command,
+    "credential": credential_command,
+    "forget": forget_command,
     "schemas": schemas_command,
     "schema": schema_command,
     "learn": learn_command,
@@ -1169,6 +1309,97 @@ def _schema_screen(entry, style: Style) -> str:
             "It declares no attribute fields of its own, so issuing under it would ask "
             "for nothing."
         )
+    return "\n".join(lines) + "\n"
+
+
+_ROLES = {
+    (False, False): None,
+    (True, False): produce.HELD,
+    (False, True): produce.ISSUED,
+}
+"""Which role each flag combination asks the library for. The words are the library's own,
+so the column a person reads and the argument a script passes can never drift apart."""
+
+
+def _credential_answering(facet, query: str):
+    """One retained credential, by its whole SAID or by the front of one.
+
+    ``_schema_answering``'s convention, one tier along: a credential has no alias either, so
+    the prefix is the whole of the lookup, and several under one prefix are never guessed
+    between. Nothing found is the library's own refusal — and it is asked of *this*
+    identifier, because retention is per identifier and a credential another one keeps is
+    not this one's to answer for (@368skmjs).
+    """
+    matches = [entry for entry in facet.credentials() if entry.said.startswith(query)]
+    if not matches:
+        raise produce_errors.NOT_RETAINED(aid=facet.aid, said=query)
+    if len(matches) > 1:
+        raise errors.AMBIGUOUS_CREDENTIAL(count=len(matches), given=query)
+    return matches[0]
+
+
+def _party(box, aid: str, style: Style) -> str:
+    """A party named as the display doctrine names one: alias first, pill second (§4).
+
+    An identifier this lockbox knows nothing about renders as itself, in full — inventing a
+    name would be a worse lie than showing the bytes, and truncating one is never done.
+    """
+    known = next((facet for facet in box.facets() if facet.aid == aid), None)
+    return f"{_name(known) if known is not None else aid}  {paint(render_pill(aid), style)}"
+
+
+def _standing(facet, said: str) -> str:
+    """Where a credential stands, computed now and never read back (@368skmjs).
+
+    Three answers, and each says when it was arrived at. A verdict names the transaction
+    state the retained evidence verifies to. A revocation is the issuer's public word and is
+    reported as the answer rather than as a failure, because the screen asked a question and
+    got one. And a check that could not run says that it could not — the one thing this line
+    must never do is fall back on something remembered, which is the whole reason no verdict
+    is stored anywhere.
+    """
+    try:
+        verdict = _finish(facet.recheck(said=said, recency=RECHECK_RECENCY))
+    except BakoboError as refusal:
+        if refusal.code == produce_errors.ACDC_REVOKED.code:
+            return ("Standing, checked just now: revoked. Only a fresh issuance could change "
+                    "that.")
+        return (f"I could not check where it stands just now ({refusal.code}): "
+                f"{reword(refusal)[0]}")
+    return f"Standing, checked just now: {verdict.state}."
+
+
+def _credential_screen(box, facet, entry, name: str, style: Style) -> str:
+    """One credential, whole: what is kept, who it is between, and where it stands.
+
+    The SAID gets the same two lines a schema's does and for the same reason — entviz's
+    whois line so the eye ties this screen to the row it came from, then the bare value,
+    which is the one form a terminal selection copies cleanly.
+
+    What the credential says is surfaced and never interpreted (@3pszqp): the fields it
+    declares, in its own order, as text. An issuance time is shown only where the credential
+    states one, attributed to it rather than asserted by heti.
+    """
+    lines = [
+        f"{_schema_name(box.schema(said=entry.schema))} — a credential {name} "
+        f"{'holds' if entry.role == produce.HELD else 'issued'}.",
+        paint(render_whois(entry.said), style),
+        style.label("Its full SAID, on a line of its own:"),
+        entry.said,
+        f"Issued by {_party(box, entry.issuer, style)}",
+    ]
+    if entry.issuee is None:
+        lines.append("Issued to nobody: it names no holder, so it binds to none.")
+    else:
+        lines.append(f"Issued to {_party(box, entry.issuee, style)}")
+    if entry.issued_at:
+        lines.append(f"Issued at {entry.issued_at}, by its own account.")
+    if entry.attributes:
+        lines.append(style.label("What it says:"))
+        lines.extend(f"  {field}: {value}" for field, value in entry.attributes)
+    else:
+        lines.append("It states no attributes of its own.")
+    lines.append(_standing(facet, entry.said))
     return "\n".join(lines) + "\n"
 
 

@@ -277,6 +277,33 @@ REGISTER: dict[str, Wording] = {
              "Otherwise whoever gave you the address has pointed it at the wrong thing.",
     ),
 
+    # --- credentials: what an identifier keeps, and where one of them stands ---
+
+    "e.state.missing.credential.f": Wording(
+        title="That identifier keeps no copy of that credential, so there is nothing to show.",
+        detail="Nothing is kept under {said} for {aid}. What credentials are kept is a matter "
+               "for each identifier separately, so one you hold as somebody else is not this "
+               "one's to answer for.",
+        hint="`credentials` lists every one the identifier you are acting as keeps; `use "
+             "<alias>` switches to another. A credential that was forgotten has to be sent to "
+             "you again by whoever still holds it.",
+    ),
+    "e.state.conflict.acdc.revoked.f": Wording(
+        title="That credential has been revoked, so I won't tell you it is good.",
+        detail="The registry {regid} records {said} as revoked, which is the issuer saying in "
+               "public that it no longer stands behind it.",
+        hint="Nothing you or I can do un-revokes a credential; only its issuer issuing a new "
+             "one would. What is kept here is untouched, and `credential {said}` still shows it.",
+    ),
+    "e.state.pending.observation.r": Wording(
+        title="What I know of that issuer's key history is older than I am willing to conclude "
+              "from.",
+        detail="I last heard about {aid}'s keys {age} seconds ago, the bound in force is "
+               "{recency} seconds, and its witnesses gave me nothing fresher just now.",
+        hint="Nothing is wrong with what you typed, and a witness answering clears it. Try "
+             "again when you can reach the network.",
+    ),
+
     # --- the delegation ceremony, which neither party can finish alone ---
 
     "e.state.conflict.not-delegated.f": Wording(

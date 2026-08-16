@@ -235,3 +235,46 @@ async def test_z4_the_rules_text_is_surfaced_at_every_hop_and_interpreted_at_non
     assert "MUST be treated as fail-closed" in life.presented.verdict.rules
     assert life.presented.verdict.state == "issued", \
         "the enforcement the text demands ran at no hop: surfaced, never interpreted"
+
+
+# --- Z5: retention lands where the credential landed, and nowhere else ---
+
+
+async def test_z5_each_party_keeps_what_is_its_own_affair_and_the_verifier_keeps_nothing(
+        life, raises_code):
+    """Z5. The same journey, read for what each party is left holding (@368skmjs). The issuer
+    keeps the bytes it issued, because the TEL carries only the SAID; the holder keeps what it
+    admitted, because it is the issuee; and the verifier — a party the credential was merely
+    presented to — keeps nothing at all, which is the deferral rather than an oversight.
+
+    Then the revocation, read the same way. The issuer's own act grows the evidence it holds,
+    so its re-check refuses by name; the holder was handed no grown chain and its re-check says
+    what its evidence establishes, which is the withheld-revocation window @3t2th0fp names and
+    heti does not paper over."""
+    said = _said(life.issuance)
+
+    issued = life.issuer.credentials()
+    held = life.holder.credentials()
+    assert [(entry.role, entry.said) for entry in issued] == [("issued", said)]
+    assert [(entry.role, entry.said) for entry in held] == [("held", said)]
+    assert issued[0].acdc == held[0].acdc == life.issuance.acdc
+    assert held[0].tel == life.issuance.chain
+    assert held[0].issuee == life.holder.aid
+    assert life.verifier.credentials() == (), "presented is not held"
+
+    assert (await life.holder.recheck(said=said, recency=60, timeout=8.0)).state == "issued"
+
+    await life.registry.revoke(said=said, timeout=8.0)
+
+    with raises_code(errors.ACDC_REVOKED):
+        await life.issuer.recheck(said=said, recency=60, timeout=8.0)
+    assert [entry.said for entry in life.issuer.credentials()] == [said], \
+        "revoking is not forgetting: the issuer still holds what it issued"
+    assert (await life.holder.recheck(said=said, recency=60, timeout=8.0)).state == "issued", \
+        "a revocation nobody conveyed is invisible, and heti reports what it can establish"
+
+    life.holder.forget(said=said)
+
+    assert life.holder.credentials() == ()
+    assert [entry.said for entry in life.issuer.credentials()] == [said], \
+        "forgetting is one party's own act, and reaches nothing outside its own lockbox"

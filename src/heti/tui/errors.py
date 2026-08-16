@@ -26,12 +26,14 @@ from heti.tui.style import RED, Style
 
 __all__ = [
     "ABANDON_DECLINED",
+    "AMBIGUOUS_CREDENTIAL",
     "AMBIGUOUS_SCHEMA",
     "COMMAND_MALFORMED",
     "CONFIRM_DECLINED",
     "FACET_NOT_MINE",
     "FACET_NOT_THEIRS",
     "FILE_EXISTS",
+    "FORGET_DECLINED",
     "NO_ACTIVE_FACET",
     "NO_LOCKBOX_OPEN",
     "TUI_MISSING",
@@ -143,7 +145,20 @@ AMBIGUOUS_SCHEMA = ErrorCode(
          "`schemas` lists every schema this lockbox knows about.",
 )
 
-# --- the two ceremonies' own obstacles ---
+# --- naming a credential, which a person also does by the front of its SAID ---
+
+AMBIGUOUS_CREDENTIAL = ErrorCode(
+    # The credential-side sibling of AMBIGUOUS_SCHEMA, minted here for the same reason: the
+    # library is addressed with whole SAIDs, and only somebody typing needs a prefix at all.
+    "e.state.conflict.credential.prefix.f",
+    "More than one credential starts with that, so I won't guess which you meant.",
+    detail="{count} credentials this identifier keeps have a SAID starting {given}.",
+    args=("count", "given"),
+    hint="Type more of it — the ones that matched differ somewhere past what you typed. "
+         "`credentials` lists every one this identifier keeps.",
+)
+
+# --- the ceremonies' own obstacles ---
 
 CONFIRM_DECLINED = ErrorCode(
     "e.input.missing.confirmation.f",
@@ -159,6 +174,16 @@ ABANDON_DECLINED = ErrorCode(
     "That was not the word abandoned, so that identifier's future is untouched.",
     hint="Run `abandon <alias>` again and type abandoned at the prompt, if giving up that "
          "identifier's future for good really is what you want.",
+)
+
+FORGET_DECLINED = ErrorCode(
+    # A third sibling under the confirmation family. The obstacle has the same shape every
+    # time — a word that was not typed — and the remedy is different every time, which is
+    # exactly the split between a family and its leaves.
+    "e.input.missing.confirmation.forgotten.f",
+    "That was not the word forgotten, so this lockbox still keeps that credential.",
+    hint="Run `forget <said>` again and type forgotten at the prompt. Forgetting drops your "
+         "own copy and revokes nothing, so whoever else holds it is unaffected either way.",
 )
 
 # --- carrying a ceremony's bytes through a file, which is the caller's own transport ---

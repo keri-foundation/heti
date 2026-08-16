@@ -151,7 +151,7 @@ class Registry:
             found = _settled_act(lockbox, self._aid)
             if found is not None and found.ilk == Ilks.upd and found.sad["rd"] == self._regid \
                     and found.sad["ts"] == ISSUED and found.sad["td"] == acdc.said:
-                return Issuance(acdc=_pinned(acdc.raw), chain=self.chain(), kel=facet.kel())
+                return self._retained(_pinned(acdc.raw), facet)
             raise errors.PRIOR_SETTLED(aid=self._aid)
 
         lockbox._drain()
@@ -161,7 +161,7 @@ class Registry:
         lockbox._ingest(upd)
         await facet.anchor(seals=({"s": upd.sad["n"], "d": upd.said},), timeout=timeout)
         lockbox._drain()
-        return Issuance(acdc=_pinned(acdc.raw), chain=self.chain(), kel=facet.kel())
+        return self._retained(_pinned(acdc.raw), facet)
 
     async def revoke(self, *, said: str, timeout: float | None = None) -> Revocation:
         """Revoke the credential this registry currently attests, by its SAID.
@@ -183,7 +183,7 @@ class Registry:
             found = _settled_act(lockbox, self._aid)
             if found is not None and found.ilk == Ilks.upd and found.sad["rd"] == self._regid \
                     and found.sad["ts"] == REVOKED and found.sad["td"] == said:
-                return Revocation(chain=self.chain(), kel=facet.kel())
+                return self._grown(said, facet)
             raise errors.PRIOR_SETTLED(aid=self._aid)
 
         lockbox._drain()
@@ -197,7 +197,36 @@ class Registry:
         lockbox._ingest(upd)
         await facet.anchor(seals=({"s": upd.sad["n"], "d": upd.said},), timeout=timeout)
         lockbox._drain()
-        return Revocation(chain=self.chain(), kel=facet.kel())
+        return self._grown(said, facet)
+
+    def _retained(self, acdc: bytes, facet) -> Issuance:
+        """The issuance, and the issuer's own copy of what it just committed to (@368skmjs).
+
+        A TEL carries the SAID and not the attributes, so an issuer that kept nothing could
+        not say what it issued, present it again, or answer a holder who lost it. What is kept
+        is the two artifacts as they are handed over, and never a word about how they stand.
+        """
+        from . import credentials
+
+        issuance = Issuance(acdc=acdc, chain=self.chain(), kel=facet.kel())
+        credentials.keep(lockbox=self._lockbox, aid=self._aid, role=credentials.ISSUED,
+                         acdc=issuance.acdc, tel=issuance.chain)
+        return issuance
+
+    def _grown(self, said: str, facet) -> Revocation:
+        """The revocation, and the grown chain written over the one this facet was keeping.
+
+        More evidence about a credential it already holds, rather than a judgment about it —
+        so the chain it grew from is replaced. A credential this facet has forgotten stays
+        forgotten: revoking is an act in a TEL, and nothing about it asks a lockbox to
+        remember again.
+        """
+        from . import credentials
+
+        revocation = Revocation(chain=self.chain(), kel=facet.kel())
+        credentials.renew(lockbox=self._lockbox, aid=self._aid, role=credentials.ISSUED,
+                          said=said, tel=revocation.chain)
+        return revocation
 
     def _head(self) -> object:
         """The settled head event, which every mutation builds on and every refusal reads."""
