@@ -132,7 +132,7 @@ Nouns and verbs, resolved by prefix, aliases matched with query normalization
 | 2. OOBIs / contacts | `resolve <url> [--alias …]`, `contacts` — every identifier whose OOBI resolution has occurred, one's own included and marked; `refresh <alias>`, `confirm <alias>` (ceremony) |
 | 3. search | `find <text>` (normalized, over aliases + AID prefixes; ambiguity → picker, never a guess) |
 | 4. KEL | `kel <alias>` (event-by-event; needs the core read API), `status <alias>` |
-| 5. credentials by role | `creds [--issued|--held|--spurned|--revoked|--presented]` (needs the core store, tick `442f`) |
+| 5. credentials by role | `credentials [--held|--issued]`, `credential <said>`, `forget <said>`. Held and issued are the roles retention keeps; spurned and merely-presented are deferred by intent (`368skmjs`), and revoked is not a role but a standing, re-checked when you ask |
 | 6. schemas | `schemas [--known|--partial]`, `schema <said>`, `learn <file|oobi>` |
 | 7. issue | `issue <schema>` — wizard reads the JSON Schema, prompts fields, completes AIDs from contacts |
 | 8. admit | `admit <grant-file>` / `spurn <grant-file>` (transport stays caller-owned: files/paste) |
@@ -152,12 +152,15 @@ Each vertical lands core API + TUI screen together; the screen is the oracle tha
 API; an agent framework consumes the core half only.
 
 - **V1** AIDs/contacts: KEL event-listing read API (today only CESR bytes + `KeyState`).
-- **V2** schemas: enumeration, SAID-seen-but-unresolved ("partly known") state, schema-OOBI
-  resolution (today `learn_schema(raw)` only). Needs a design node.
-- **V3** credential store: retention of issued/received/spurned/presented — tick `442f`'s
-  design node ("retention is state, state has lifecycle") is a prerequisite, not an
-  afterthought.
-- **V4** secrets tier; **V5** backup/restore verbs. Both new design territory.
+- **V2** schemas — *built*. A schema is known (bytes held) or pointed at (an address on
+  record, unfetched); resolution is the only road between them (`7xfg5kqq`, `641b12c`).
+- **V3** credential retention — *built*, closing tick `442f`. Evidence is kept and a verdict
+  never is; held and issued only (`368skmjs`).
+- **V4** arbitrary secrets — **deferred by Daniel, 2026-08-16.** Not an oversight: no named
+  consumer needs them, and a password manager may be a different product. The nearest real
+  need is issuer-side blinding-salt custody, which tick `7vhf` already holds.
+- **V5** backup and restore — one encrypted archive, and a restore that says what it could
+  not carry (`0sp4ygs0`).
 
 ## 7. Testing
 
