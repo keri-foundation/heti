@@ -726,6 +726,48 @@ PENDING_SIGNATURES = ErrorCode(
          "questions.",
 )
 
+# --- the same ceremony over a rotation (@7eqlgph8) ---
+#
+# A rotation needs refusals an inception does not, and the reason is one fact: a rotation does not
+# change the identifier. An inception that derives differently derives a DIFFERENT AID and says so
+# loudly; a rotation that derives differently keeps the AID and merely scatters signatures across
+# two events nobody named.
+
+MEMBERS_NOT_ROTATED = ErrorCode(
+    "e.state.pending.member-keys.r",
+    "This group's members haven't rotated their own identifiers yet, so it cannot rotate.",
+    detail="A group's new keys are its members' CURRENT keys, and {gid} committed to its members' "
+           "NEXT keys, so it cannot rotate until enough of them have rotated their own "
+           "identifiers. Members still offering the key they contributed before: {count}, the "
+           "first being {lagging}.",
+    args=("gid", "count", "lagging"),
+    hint="Retryable, and the remedy is each named member calling rotate() on its own facet, and "
+         "the others refreshing that contact so they can see it. keripy accepts a rotation like "
+         "this without a word and leaves it in escrow forever, so the refusal is mine.",
+)
+
+WRONG_PRIOR = ErrorCode(
+    "e.state.conflict.prior.f",
+    "That rotation follows a different event than this group's latest, so I won't sign it.",
+    detail="The rotation follows {named} at sequence number {sn}, and {gid}'s key history is at "
+           "{current}. Signing it would put this member's endorsement on an event no validator "
+           "could ever accept.",
+    args=("gid", "named", "sn", "current"),
+    hint="Usually a proposal that has been overtaken: somebody assembled a different rotation "
+         "while this one was in circulation. Nothing repairs it — propose the rotation again.",
+)
+
+DIVERGED_ROTATION = ErrorCode(
+    "e.state.conflict.derivation.f",
+    "I derive a different event from that configuration, so signing it would fork the group.",
+    detail="The rotation I was handed is {named}, and the same configuration derives {mine} here. "
+           "Two events under {gid} would collect signatures with nothing to reveal the split, "
+           "because a rotation leaves the identifier unchanged.",
+    args=("gid", "named", "mine"),
+    hint="An inception that diverges derives a different identifier and announces itself. A "
+         "rotation cannot, which is why this is checked rather than discovered.",
+)
+
 GRANT_SIG_MISMATCH = ErrorCode(
     "e.proof.sig.grant.f",
     "The grant's signature does not verify against its sender's current key state, so I "

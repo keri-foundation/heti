@@ -53,6 +53,7 @@ _MINTED_HERE = {
     "UNSUPPORTED_BACKUP",
     "NESTED_THRESHOLD", "DUPLICATE_MEMBER", "NOT_IN_ROSTER", "MULTI_KEY_MEMBER", "BAD_SITH",
     "MALFORMED_PROPOSAL", "WRONG_GROUP", "MEMBER_MOVED", "PENDING_SIGNATURES",
+    "MEMBERS_NOT_ROTATED", "WRONG_PRIOR", "DIVERGED_ROTATION",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -199,6 +200,9 @@ RAISED_BY = {
     "WRONG_GROUP": "test_grouping.py",
     "MEMBER_MOVED": "test_grouping.py",
     "PENDING_SIGNATURES": "test_grouping.py",
+    "MEMBERS_NOT_ROTATED": "test_grouping.py",
+    "WRONG_PRIOR": "test_grouping.py",
+    "DIVERGED_ROTATION": "test_grouping.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 
@@ -264,11 +268,12 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_nine_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_ten_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
         "e.state.pending.signatures.r",     # the other members may still sign
+        "e.state.pending.member-keys.r",    # the members may still rotate their own AIDs
         "e.state.pending.witness.r",        # more receipts arrive, and the event is in the KEL
         "e.state.missing.kel.r",            # better material answers it
         "e.env.oobi.timeout.r",             # nothing was written, so asking again is honest
