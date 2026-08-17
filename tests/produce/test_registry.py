@@ -51,6 +51,8 @@ _MINTED_HERE = {
     "MALFORMED_GRANT", "NEGOTIATION_DEFERRED", "STRANGER_PRESENTER", "GRANT_SIG_MISMATCH",
     "SHORT_SECRET", "BAD_SECRET", "ARCHIVE_EXISTS", "MALFORMED_ARCHIVE", "FOREIGN_ARCHIVE",
     "UNSUPPORTED_BACKUP",
+    "NESTED_THRESHOLD", "DUPLICATE_MEMBER", "NOT_IN_ROSTER", "MULTI_KEY_MEMBER", "BAD_SITH",
+    "MALFORMED_PROPOSAL", "WRONG_GROUP", "MEMBER_MOVED", "PENDING_SIGNATURES",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -188,6 +190,15 @@ RAISED_BY = {
     "MALFORMED_ARCHIVE": "test_archive.py",
     "FOREIGN_ARCHIVE": "test_archive.py",
     "UNSUPPORTED_BACKUP": "test_archive.py",
+    "NESTED_THRESHOLD": "test_grouping.py",
+    "DUPLICATE_MEMBER": "test_grouping.py",
+    "NOT_IN_ROSTER": "test_grouping.py",
+    "MULTI_KEY_MEMBER": "test_grouping.py",
+    "BAD_SITH": "test_grouping.py",
+    "MALFORMED_PROPOSAL": "test_grouping.py",
+    "WRONG_GROUP": "test_grouping.py",
+    "MEMBER_MOVED": "test_grouping.py",
+    "PENDING_SIGNATURES": "test_grouping.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 
@@ -253,10 +264,11 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_eight_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_nine_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
+        "e.state.pending.signatures.r",     # the other members may still sign
         "e.state.pending.witness.r",        # more receipts arrive, and the event is in the KEL
         "e.state.missing.kel.r",            # better material answers it
         "e.env.oobi.timeout.r",             # nothing was written, so asking again is honest

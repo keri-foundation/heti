@@ -432,6 +432,82 @@ class OwnFacet(Facet):
 
         return ipex.spurn(facet=self, grant=grant, message=message)
 
+    # --- the group ceremony: a shared identifier of mine (@7eqlgph8) ---
+    #
+    # All four act AS A PARTICULAR MEMBER, which is why they live here rather than on the lockbox —
+    # and it is how keripy models it too, since makeGroupHab takes an mhab and multisigInceptExn
+    # takes a hab. There is no lead-and-join asymmetry to choose between: a group identifier is the
+    # SAID of its inception event and that event is a pure function of the configuration, so every
+    # member derives the same identifier and only the signatures differ.
+
+    def propose_group(self, *, members, isith, nsith=None, witnesses, toad: int | None = None,
+                      delegator: str | None = None) -> bytes:
+        """Propose a group this facet is a member of, and return the proposal as bytes.
+
+        ``members`` is every member **including this facet**, because explicit beats implicit and
+        because silently adding the proposer would make the identifier depend on who typed the
+        command. The roster is sorted lexicographically on the way out, which makes the identifier
+        a pure function of the member *set* plus the policy — so two members independently
+        proposing the same group converge instead of forking (@0zv3wt9w). A weighted threshold
+        binds by index, so weights are reordered as pairs with their members.
+
+        What comes back is raw CESR: keripy's own ``/multisig/icp`` exchange message, genus-pinned,
+        byte-identical to what a courier would put on a mailbox and to what ``kli multisig join``
+        emits. heti carries no transport, so conveying it is the caller's (@8vhr5458).
+        """
+        from . import grouping
+
+        return grouping.propose(facet=self, members=members, isith=isith, nsith=nsith,
+                                witnesses=witnesses, toad=toad, delegator=delegator)
+
+    def review_group(self, *, proposal: bytes):
+        """Describe what joining a proposal would commit this facet to, without committing to it.
+
+        A read, and only a read: nothing is derived, nothing is written, and no group is created —
+        which is the point of separating this from :meth:`join_group`, since a proposal is
+        untrusted bytes from outside. It reports whether this facet is in the roster at all, and
+        whether any member's keys have moved off what the configuration pinned, rather than
+        refusing on either: a refusal here would protect nobody and leave a screen with nothing to
+        render.
+
+        The roster comes back in the order the artifact carries. A group incepted through ``kli``
+        has whatever order its proposer chose, and re-sorting on receipt would derive a different
+        identifier than the group being joined (@8se38kck).
+        """
+        from . import grouping
+
+        return grouping.review(facet=self, proposal=proposal)
+
+    def join_group(self, *, proposal: bytes) -> bytes:
+        """Sign a proposed group as this member, and return the same shape of artifact back.
+
+        Refuses if this facet is not in the roster, and refuses if this facet's own keys have moved
+        since the proposal was made — that second one is @8se38kck's whole point, because a member
+        who rotated makes everybody else derive a *different* identifier and the only symptom would
+        otherwise be a signature that verifies against an event nobody can name.
+        """
+        from . import grouping
+
+        return grouping.join(facet=self, proposal=proposal)
+
+    async def assemble_group(self, *, proposal: bytes, signatures, alias: str | None = None,
+                             timeout: float | None = None):
+        """Fold the members' signatures into the group's inception, and finish what heti can.
+
+        **Idempotent and re-runnable**, which is what makes a resume verb unnecessary: resuming is
+        assembling again with whatever signatures are now in hand (@7eqlgph8).
+
+        Short of the signing threshold this **returns** a :class:`~heti.anchored.produce.grouping.
+        GroupFacet` reporting ``complete=False`` rather than raising, because collecting signatures
+        is somebody else's act — the same reading of @8vhr5458 that made minting a delegated facet
+        return. Witnessing *is* heti's, so a complete group short of its toad raises
+        ``e.state.pending.witness.r`` with the group existing either way.
+        """
+        from . import grouping
+
+        return await grouping.assemble(facet=self, proposal=proposal, signatures=signatures,
+                                       alias=alias, timeout=timeout)
+
     def _demand_approved(self) -> None:
         """Refuse anything that would emit a claim no validator could accept.
 

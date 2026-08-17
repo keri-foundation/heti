@@ -36,7 +36,7 @@ from keri.help import helping
 from heti.anchored.consume.resolve import establishes, genusify, read_key_state
 
 from . import archive as archiving
-from . import credentials, designation, errors, pending, schemas, witnessing
+from . import credentials, designation, errors, grouping, pending, schemas, witnessing
 from .bridge import Bridge
 from .facets import OtherFacet, OwnFacet
 from .locking import Locks
@@ -272,7 +272,9 @@ class Lockbox:
         """
         self._open_or_raise()
         registries = self._rips()
-        mine = [OwnFacet(lockbox=self, aid=aid) for aid in self._hby.habs]
+        # A jointly controlled identifier is one of MY identifiers that I happen to share, so it
+        # is listed here beside the rest and comes back as a `GroupFacet` (@7eqlgph8).
+        mine = [grouping.own_facet(lockbox=self, aid=aid) for aid in self._hby.habs]
         theirs = [
             OtherFacet(lockbox=self, aid=entry["id"])
             for entry in self._contacts.list()
@@ -292,7 +294,7 @@ class Lockbox:
 
         if aid is not None:
             if aid in self._hby.habs:
-                return OwnFacet(lockbox=self, aid=aid)
+                return grouping.own_facet(lockbox=self, aid=aid)
             # A registry's nickname lives in the same store a contact's does, and a registry is
             # not a facet — neither mine nor theirs — so its SAID must never come back as one.
             if self._contacts.get(aid) is not None and aid not in self._rips():

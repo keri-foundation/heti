@@ -14,6 +14,7 @@ preserves, and it is enforced structurally rather than by review.
 from .archive import CONTACT, WITNESS, Backup, Reresolution, Restoration
 from .credentials import HELD, ISSUED, CredentialEntry
 from .facets import Facet, OtherFacet, OwnFacet
+from .grouping import GroupFacet, GroupMember, GroupProposal
 from .ipex import AdmitResult
 from .lockbox import Lockbox
 from .pending import Pending
@@ -22,6 +23,6 @@ from .schemas import SchemaEntry
 from .verifying import AcdcVerdict, Observation
 
 __all__ = ["AcdcVerdict", "AdmitResult", "Backup", "CONTACT", "CredentialEntry", "Facet",
-           "HELD", "ISSUED", "Issuance", "Lockbox", "Observation", "OtherFacet", "OwnFacet",
-           "Pending", "Registry", "Reresolution", "Restoration", "Revocation", "SchemaEntry",
-           "WITNESS"]
+           "GroupFacet", "GroupMember", "GroupProposal", "HELD", "ISSUED", "Issuance", "Lockbox",
+           "Observation", "OtherFacet", "OwnFacet", "Pending", "Registry", "Reresolution",
+           "Restoration", "Revocation", "SchemaEntry", "WITNESS"]

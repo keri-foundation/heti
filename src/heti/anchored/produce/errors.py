@@ -627,6 +627,105 @@ STRANGER_PRESENTER = ErrorCode(
          "(@8sgnrd8g), so it refuses here rather than describing.",
 )
 
+# --- the group ceremony: propose, review, join, assemble (@7eqlgph8, @8se38kck, @0zv3wt9w) ---
+#
+# Two of these refuse things keripy accepts. That is not heti second-guessing the fork: a nested
+# threshold and a duplicate member both derive a perfectly good identifier, and both are ways of
+# writing a configuration nobody meant into an event that cannot be rotated out of.
+
+NESTED_THRESHOLD = ErrorCode(
+    "e.feature.unsupported.threshold.nested.f",
+    "That signing threshold has clauses inside clauses, and I don't build groups from those.",
+    detail="The threshold {threshold} is a nested list of clauses. A heti group's threshold is "
+           "m-of-n or a flat list of weights, and nothing else.",
+    args=("threshold",),
+    hint="keripy would accept this and derive an identifier from it, so the refusal is mine. Flat "
+         "weights are supported and are what a real vLEI group config uses: [\"1/2\", \"1/2\"] is "
+         "a two-of-two written as weights.",
+)
+
+DUPLICATE_MEMBER = ErrorCode(
+    "e.input.format.member.dup.f",
+    "You named the same member more than once, and I won't count one key-holder twice.",
+    detail="The member {aid} appears more than once. Counted twice it would meet a threshold one "
+           "key-holder cannot meet alone.",
+    args=("aid",),
+    hint="keripy derives an identifier for a roster like this without complaining, so the refusal "
+         "is mine.",
+)
+
+NOT_IN_ROSTER = ErrorCode(
+    "e.input.format.member.absent.f",
+    "That roster doesn't name this identifier, so there is nothing here for it to sign.",
+    detail="{aid} is not among the members {roster}. A member absent from the roster contributed "
+           "no key to the group, so there is no index for its signature to occupy.",
+    args=("aid", "roster"),
+    hint="`members` is every member INCLUDING this one. Adding you silently would make the "
+         "identifier depend on which member typed the command, which is the fork sorting the "
+         "roster exists to close.",
+)
+
+MULTI_KEY_MEMBER = ErrorCode(
+    "e.input.format.member.keys.f",
+    "One of the members you named has more than one signing key, so it cannot contribute one.",
+    detail="The member {aid} has {count} current signing keys. A group takes exactly one key from "
+           "each member, so an identifier holding several has no single key to give.",
+    args=("aid", "count"),
+    hint="This is what refuses a group inside a group. Name one of that group's own members "
+         "instead, or a single-signature identifier.",
+)
+
+BAD_SITH = ErrorCode(
+    "e.input.range.sith.f",
+    "That signing threshold cannot be met by the members you named.",
+    detail="A threshold of {sith} cannot be met by {count} members.",
+    args=("sith", "count"),
+    hint="A group that can never sign can never rotate out of it either, and the threshold goes "
+         "into the inception event permanently. With weights, name exactly one per member.",
+)
+
+MALFORMED_PROPOSAL = ErrorCode(
+    "e.input.format.proposal.f",
+    "That isn't a group proposal I can read, so I stopped before deriving anything.",
+    detail="I could not read a group proposal out of the bytes you handed me ({cause}).",
+    args=("cause",),
+    hint="A proposal is what propose_group() and join_group() both produce: keripy's own "
+         "/multisig/icp exchange message, endorsed by the member who signed that copy and "
+         "carrying the inception event with its attachments, genus-pinned.",
+)
+
+WRONG_GROUP = ErrorCode(
+    "e.state.conflict.gid.f",
+    "That signature is for a different group, so I won't fold it into this one.",
+    detail="The signature names the group {named} and this ceremony is about {gid}. Folding it in "
+           "would put a member's endorsement of one configuration onto another one.",
+    args=("gid", "named"),
+)
+
+MEMBER_MOVED = ErrorCode(
+    "e.state.conflict.member.moved.f",
+    "A member's keys have moved since this configuration was made, so it derives nothing now.",
+    detail="{aid} committed the key {pinned} to this configuration and its current key is "
+           "{current}. The identifier is derived from the members' keys, so everyone holding this "
+           "configuration would now derive a different one.",
+    args=("aid", "pinned", "current"),
+    hint="Nothing repairs a configuration already in circulation — propose the group again. The "
+         "symptom otherwise is a signature that verifies against an event nobody can name, which "
+         "is why this is refused where it can still be acted on.",
+)
+
+PENDING_SIGNATURES = ErrorCode(
+    "e.state.pending.signatures.r",
+    "This group hasn't collected enough signatures yet, so it has no key state to answer from.",
+    detail="{aid}'s inception is still in escrow rather than in a key history: the members' "
+           "signatures have not met the threshold their configuration set.",
+    args=("aid",),
+    hint="Retryable, and the remedy is somebody else's act: collect the other members' join "
+         "artifacts and assemble again. A proposed group having an identifier and no key state is "
+         "a real state rather than an error — existing and having key state are different "
+         "questions.",
+)
+
 GRANT_SIG_MISMATCH = ErrorCode(
     "e.proof.sig.grant.f",
     "The grant's signature does not verify against its sender's current key state, so I "

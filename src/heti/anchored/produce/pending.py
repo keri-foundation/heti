@@ -97,6 +97,15 @@ def waiting(*, lockbox) -> tuple[Pending, ...]:
     """
     rows = []
     for aid in lockbox._hby.habs:
+        # "Exists" and "has key state" are different questions, and a proposed group is the first
+        # place in heti they came apart. A group whose members' signatures have not met its
+        # threshold is in ``habs`` with an identifier and is in ``kevers`` with nothing, because
+        # its inception is still in escrow (@7eqlgph8) — and every row below reads through to key
+        # state, so without this the queue raised ``KeyError`` and took down a published verb that
+        # has nothing to do with groups. Group rows read ``db.gpse`` and arrive in a later tranche;
+        # answering rather than crashing is this one's business.
+        if aid not in lockbox._hby.kevers:
+            continue
         facet = OwnFacet(lockbox=lockbox, aid=aid)
         rows.extend(_approval(lockbox, facet))
         rows.extend(_receipts(lockbox, facet))
