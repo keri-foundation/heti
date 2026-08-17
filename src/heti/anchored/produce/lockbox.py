@@ -36,7 +36,7 @@ from keri.help import helping
 from heti.anchored.consume.resolve import establishes, genusify, read_key_state
 
 from . import archive as archiving
-from . import credentials, designation, errors, schemas, witnessing
+from . import credentials, designation, errors, pending, schemas, witnessing
 from .bridge import Bridge
 from .facets import OtherFacet, OwnFacet
 from .locking import Locks
@@ -305,6 +305,25 @@ class Lockbox:
         if len(matches) > 1:
             raise errors.AMBIGUOUS_ALIAS(count=len(matches), alias=alias)
         return matches[0]
+
+    def pending(self) -> tuple[pending.Pending, ...]:
+        """Everything this party has in flight: what waits, and whose move it is (@3k0l2kdk).
+
+        A read model over the escrows keripy already keeps, so it needs no transport and no
+        background loop and never touches a courier — which is what makes a queue possible at all,
+        instead of a script somebody has to leave running.
+
+        Per row it names the identifier, what kind of act is waiting, how much is in hand against
+        how much is required, from whom the rest is owed, and **whether the next move is this
+        party's**. That last one is the point: somebody opening a wallet wants to know who they
+        are blocking. Ordered by ``(aid, sn, act)``, so a screen refreshing sees the same list in
+        the same order rather than a reshuffle.
+
+        Own facets only. heti can neither publish for somebody else nor approve on their behalf,
+        so a contact's key state is never in anybody's queue here.
+        """
+        self._open_or_raise()
+        return pending.waiting(lockbox=self)
 
     # --- learning where a witness lives ---
 
@@ -1110,6 +1129,11 @@ def _demand_delegable(db, subject: str):
 
     An event that got no further than the partially-signed or partially-witnessed escrows is not
     there, and each says which shortfall it was.
+
+    ~6luf — when both parties live in one lockbox, keripy's ``locallyOwned`` short-circuit accepts
+    the delegatee's own event outright, so it never reaches this escrow and a request that is
+    genuinely ready is refused as though nothing were waiting. ``pending()`` will truthfully say
+    the move is this party's while offering no verb to make it.
     """
     # keripy's own iteration order, from processEscrowDelegables: the key is (pre, sn) and the
     # value is the event's SAID.

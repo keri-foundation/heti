@@ -328,6 +328,7 @@ class Lockbox:
 
     def facets(self) -> tuple[Facet, ...]: ...    # mine and theirs; only the owner ever gets this
     def facet(self, *, aid=None, alias=None) -> Facet: ...   # exactly one addressing mode
+    def pending(self) -> tuple[Pending, ...]: ... # what waits, and whose move it is
 
     async def mint(self, *, witnesses, toad=None, alias=None,
                    establishment_only=False, timeout=None) -> OwnFacet: ...
@@ -361,9 +362,23 @@ class OtherFacet(Facet):
     def confirmed(self) -> bool: ...              # a human act, never automatic
     def confirm(self) -> None: ...
     async def refresh(self, *, timeout=10.0) -> KeyState: ...
+
+@dataclass(frozen=True)
+class Pending:
+    """One thing in flight (`@3k0l2kdk`). A read model over keripy's escrows, never an authority."""
+    aid: str
+    alias: str | None
+    act: str                                      # "delegation-approval" | "witness-receipts"
+    sn: int
+    said: str                                     # the event waiting; for a delegation, the last
+                                                  # ESTABLISHMENT event, which is what is sealed
+    waiting_on_me: bool                           # custody, not work — see below
+    held: int
+    needed: int
+    missing: tuple[str, ...]                      # from whom the rest is owed
 ```
 
-Five things worth reading twice, each of which cost a design argument:
+Six things worth reading twice, each of which cost a design argument:
 
 - **`witnesses` has no default and `toad` has none once witnesses are named.** Incepting without
   witnesses is supported and is a bad posture, so a library default is precisely how the weak
@@ -379,6 +394,15 @@ Five things worth reading twice, each of which cost a design argument:
 - **`confirmed` arrives false and no code path sets it.** Resolving an OOBI establishes key state
   and a signed endpoint designation, and nothing whatever about who holds the keys.
 - **An alias is never unique**, so an ambiguous lookup raises rather than choosing.
+- **`pending()` needs no transport and no background loop**, which is what lets a wallet show a
+  queue instead of asking somebody to leave a script running (`@3k0l2kdk`). It reads the escrows
+  keripy already keeps, so nothing about it reaches for a courier. `waiting_on_me` is about
+  **custody, not work**: a delegation is this party's move only when the delegator's keys are in
+  this same lockbox, which is a supported deployment rather than a curiosity (`@8vhr5458`) — so
+  the same delegation honestly answers differently from each side. One facet can hold two rows at
+  one sequence number, because a delegated event short of its own toad is owed both receipts and a
+  seal, and the receipts are what unblock the seal. Own facets only: heti can neither publish for
+  somebody else nor approve on their behalf.
 
 ### 2.5 Credentials — the ACDC surface, shipped
 

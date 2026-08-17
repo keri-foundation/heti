@@ -1,0 +1,336 @@
+"""The pending view: what waits, read off the escrows keripy already keeps (plan group `Q`).
+
+`@3k0l2kdk` is the requirement. It is a **read model** — no transport, no background loop, no
+courier — that names, per event in flight, which identifier it belongs to, what kind of act it is,
+how many signatures or receipts are missing and from whom, and **whether the next move is mine or
+somebody else's**. That last distinction is the point: a person opening a wallet wants to know who
+they are blocking. So the rows here run in pairs, one asserting each answer, because a flag with
+only one tested value is a flag that could be a constant.
+
+Built heti-wide rather than multisig-only, because an unapproved delegated identifier is the same
+shape of fact as an unsigned group event. Two kinds this tranche: `delegation-approval`, where
+somebody else must act, and `witness-receipts`, where heti's own `publish()` finishes it. Group
+rows arrive later and are deliberately absent.
+
+`Q8` is tick `4fur` — "no public read of witness receipts held, so a screen cannot say '1 of 2
+receipts in'" — discharged.
+
+Real witnesses, two real lockboxes, and nothing faked: a queue built over a mocked store would be
+a queue over heti's imagination (`@4zqk7d`). See `witnesses.py`.
+"""
+
+import dataclasses
+
+import pytest
+
+from heti.anchored import produce
+from heti.anchored.produce import errors
+
+from .witnesses import DROP, Pool, settle
+
+DELEGATION = "delegation-approval"
+WITNESS = "witness-receipts"
+
+
+@pytest.fixture
+async def pool():
+    running = await Pool(count=2).start()
+    try:
+        yield running
+    finally:
+        await running.stop()
+
+
+@pytest.fixture
+def boss(home, passcode):
+    """The delegator's lockbox, and the one most single-party rows run in."""
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+        yield opened
+
+
+@pytest.fixture
+def staff(tmp_path, passcode):
+    """The delegatee's lockbox — a second party, not a mock of one."""
+    with produce.Lockbox.create(path=str(tmp_path / "staff"), passcode=passcode,
+                                timeout=8.0) as opened:
+        yield opened
+
+
+@pytest.fixture
+def outsider(tmp_path, passcode):
+    """A third party who controls neither identifier and only watches.
+
+    A delegator cannot hold its own delegatee as a *contact*: keripy sends a nonlocally sourced
+    event whose delegator is a local hab to the misfit escrow, which is the spec's "protected
+    channel" rule for approval (`:1777`) enforced one layer down. So the party that ends up with
+    somebody else's delegated identifier in its address book is somebody outside the ceremony.
+    """
+    with produce.Lockbox.create(path=str(tmp_path / "outsider"), passcode=passcode,
+                                timeout=8.0) as opened:
+        yield opened
+
+
+async def known(party, pool):
+    """Learn where both witnesses live, by the OOBI route a real caller would use."""
+    return tuple([await party.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+
+
+async def delegation(boss, staff, pool):
+    """A delegator facet and an unapproved delegatee facet, both fully witnessed."""
+    top = await boss.mint(witnesses=await known(boss, pool), toad=2, alias="boss")
+    sub = await staff.mint(witnesses=await known(staff, pool), toad=2, alias="staff",
+                           delegator=top.aid)
+    return top, sub
+
+
+async def complete(top, sub):
+    """Drive the whole ceremony: request, approve, accept."""
+    approval = await top.approve(request=sub.approval_request())
+    return await sub.accept(approval=approval)
+
+
+# --- Q1 to Q7: what waits on a delegator ---
+
+async def test_a_delegated_facet_awaiting_its_seal_is_one_row(boss, staff, pool):
+    """Q1. The fact the queue exists to show: an identifier that exists and cannot yet be used.
+
+    keripy accepts a delegatee's own `dip` locally, so the facet has a key state and looks ready
+    (`@8vhr5458`). What is missing is one seal from one party, which is what the counts say.
+    """
+    top, sub = await delegation(boss, staff, pool)
+
+    (row,) = staff.pending()
+
+    assert row.aid == sub.aid
+    assert row.alias == "staff"
+    assert row.act == DELEGATION
+    assert row.sn == 0
+    assert row.said == sub.key_state.said
+    assert (row.held, row.needed, row.missing) == (0, 1, (top.aid,))
+
+
+async def test_the_move_is_not_mine_when_the_delegator_is_a_stranger(boss, staff, pool):
+    """Q2. **[D]** Half of `@3k0l2kdk`'s "who am I blocking". The delegatee cannot finish this
+    alone and neither party can (`:1609`), so the queue must not tell its owner to act."""
+    _, sub = await delegation(boss, staff, pool)
+
+    (row,) = staff.pending()
+
+    assert row.waiting_on_me is False
+
+
+async def test_the_move_is_mine_when_the_delegator_is_also_one_of_mine(boss, pool):
+    """Q3. **[D]** The other half, and not a curiosity: two AIDs in one process is an explicitly
+    supported deployment (`@8vhr5458`), which is exactly why heti carries bytes instead of a
+    transport. The same fact about the same delegation flips answer on who holds the keys."""
+    witnesses = await known(boss, pool)
+    top = await boss.mint(witnesses=witnesses, toad=2, alias="boss")
+    sub = await boss.mint(witnesses=witnesses, toad=2, alias="staff", delegator=top.aid)
+
+    (row,) = boss.pending()
+
+    assert row.aid == sub.aid
+    assert row.missing == (top.aid,)
+    assert row.waiting_on_me is True
+
+
+async def test_a_root_facet_waits_for_nobody(boss, pool):
+    """Q4. Nothing above it, so nothing to wait for — one shape, not two (`@8vhr5458`)."""
+    await boss.mint(witnesses=await known(boss, pool), toad=2, alias="boss")
+
+    assert boss.pending() == ()
+
+
+async def test_a_completed_ceremony_leaves_nothing_waiting(boss, staff, pool):
+    """Q5. The queue empties when the thing it was reporting is done."""
+    top, sub = await delegation(boss, staff, pool)
+
+    await complete(top, sub)
+
+    assert staff.pending() == ()
+    assert sub.approved is True
+
+
+async def test_an_interaction_does_not_put_a_settled_delegation_back_in_the_queue(boss, staff,
+                                                                                  pool):
+    """Q6. A delegator seals establishment events, and an `ixn` is not one (`:1615`).
+
+    The queue asks whether the latest *establishment* event carries a seal, so an anchor — which
+    changes no keys and needs nobody's approval — leaves the delegation settled. Reading the
+    latest event of any kind instead would invent a row nobody is waiting on.
+    """
+    top, sub = await delegation(boss, staff, pool)
+    await complete(top, sub)
+
+    await sub.anchor(seals=[{"d": "E" + "A" * 43}])
+
+    assert sub.key_state.sn == 1, "the interaction event is in the key history"
+    assert staff.pending() == ()
+
+
+async def test_a_delegated_rotation_waits_all_over_again_at_its_own_sn(boss, staff, pool):
+    """Q7. Every delegated establishment event is sealed, not just the first (`:1615`, K7).
+
+    The row tracks the event actually in flight, so its `sn` and `said` move with the rotation
+    rather than staying on the inception the ceremony already settled.
+    """
+    top, sub = await delegation(boss, staff, pool)
+    await complete(top, sub)
+
+    await sub.rotate()
+
+    (row,) = staff.pending()
+    assert row.act == DELEGATION
+    assert row.sn == 1
+    assert row.said == sub.key_state.said
+    assert row.waiting_on_me is False
+
+
+# --- Q8 to Q12: what waits on witnesses ---
+
+async def test_a_facet_short_of_toad_says_how_many_receipts_are_in(boss, pool):
+    """Q8. Tick `4fur`: "a screen cannot say '1 of 2 receipts in'". Now it can, and it can name
+    which witness still owes one — the designation is public, so the shortfall is nameable."""
+    witnesses = await known(boss, pool)
+    pool.set(witnesses[1], DROP)
+    with pytest.raises(errors.BakoboError) as caught:
+        await boss.mint(witnesses=witnesses, toad=2, alias="mine", timeout=4.0)
+    aid = caught.value.code_args[0]
+
+    (row,) = boss.pending()
+
+    assert row.aid == aid
+    assert row.alias == "mine"
+    assert row.act == WITNESS
+    assert row.sn == 0
+    assert row.said == boss.facet(aid=aid).key_state.said
+    assert (row.held, row.needed) == (1, 2)
+    assert row.missing == (witnesses[1],), "the witness that answered is not owed anything"
+
+
+async def test_the_move_is_mine_when_receipts_are_owed(boss, pool):
+    """Q9. **[D]** heti's own `publish()` finishes this, so the next move is the owner's — the
+    answer `@3k0l2kdk` wants a wallet to be able to show without asking anybody."""
+    witnesses = await known(boss, pool)
+    for aid in witnesses:
+        pool.set(aid, DROP)
+    with pytest.raises(errors.BakoboError) as caught:
+        await boss.mint(witnesses=witnesses, toad=2, timeout=4.0)
+
+    (row,) = boss.pending()
+
+    assert row.aid == caught.value.code_args[0]
+    assert row.waiting_on_me is True
+    assert (row.held, row.needed) == (0, 2)
+    assert row.missing == witnesses, "both were designated and neither has receipted"
+
+
+async def test_a_facet_at_exactly_its_toad_is_not_pending(boss, pool):
+    """Q10. The boundary, stated rather than guessed: short of toad is `held < needed`, strictly.
+
+    At toad the event has occurred and the controller is accountable for it (`@0wrjurj0`), so a
+    queue that listed it would be asking somebody to finish something that is finished. A receipt
+    arriving above toad is kept and does not make it pending either.
+    """
+    witnesses = await known(boss, pool)
+    await boss.mint(witnesses=witnesses, toad=2, alias="exactly")
+    await boss.mint(witnesses=witnesses, toad=1, alias="over")
+
+    assert boss.pending() == ()
+
+
+async def test_a_facet_with_no_witnesses_is_not_pending(boss):
+    """Q11. Toad 0 is satisfied trivially, and nothing is owed by nobody."""
+    await boss.mint(witnesses=(), toad=0, alias="alone")
+
+    assert boss.pending() == ()
+
+
+async def test_somebody_elses_identifier_is_never_in_my_queue(boss, staff, outsider, pool):
+    """Q12. **[D]** The queue is what *this party* is waiting on, or is being waited on for.
+
+    A third party watches the whole ceremony from outside and ends up holding both identifiers in
+    its address book — including a delegated one whose approving seal is nowhere in *its* store,
+    because `aess` is written only where an approval was taken up. So a queue built over every key
+    state a lockbox holds, rather than over its own facets, would report a stranger's delegation
+    as pending and tell this party about a wait that was never theirs. It can neither publish for
+    somebody else nor approve on their behalf, so there is nothing here for it to do.
+    """
+    top, sub = await delegation(boss, staff, pool)
+    await complete(top, sub)
+    await settle()  # the witnesses' own scheduler has to catch up before one will serve the KEL
+
+    for aid in (top.aid, sub.aid):
+        witness = pool.aids[0]
+        await outsider.add_other(oobi=f"{pool.relays[witness].url}oobi/{aid}/witness/{witness}",
+                                 alias="theirs")
+
+    assert outsider.facet(aid=sub.aid).key_state.delegator == top.aid, "the contact really is here"
+    assert outsider.pending() == ()
+
+
+# --- Q13 to Q16: the shape of the answer ---
+
+def test_an_empty_lockbox_has_an_empty_queue(home, passcode):
+    """Q13. A lockbox with no facets is waiting on nothing, which is an answer and not an error."""
+    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+        assert box.pending() == ()
+
+
+def test_a_row_is_frozen_and_the_type_is_part_of_the_package():
+    """Q13b. A read model a screen cannot edit under itself, named where every other read model
+    in this package is named — `CredentialEntry`, `SchemaEntry`, `AcdcVerdict`."""
+    from heti.anchored.produce import Pending
+
+    row = Pending(aid="EAID", alias=None, act=WITNESS, sn=0, said="ESAID",
+                  waiting_on_me=True, held=1, needed=2, missing=("BWIT",))
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        row.held = 2
+
+
+async def test_the_queue_is_ordered_and_the_same_on_every_reading(boss, staff, pool):
+    """Q14. Ordered by `(aid, sn, act)` ascending, so two machines holding the same facts list
+    them the same way and a screen does not reshuffle between refreshes. The AIDs are digests, so
+    their order is unrelated to the order the facets were minted in."""
+    top = await boss.mint(witnesses=await known(boss, pool), toad=2, alias="boss")
+    witnesses = await known(staff, pool)
+    minted = [await staff.mint(witnesses=witnesses, toad=2, delegator=top.aid) for _ in range(3)]
+
+    rows = staff.pending()
+
+    assert [row.aid for row in rows] == sorted(facet.aid for facet in minted)
+    assert rows == staff.pending(), "two readings of an unchanged store disagreed"
+
+
+async def test_two_kinds_of_wait_on_one_facet_are_two_rows(boss, staff, pool):
+    """Q15. **[D]** Fail closed: never let one fact hide another (ledger #16).
+
+    A delegated facet short of its own toad is waiting on both, and the two waits are genuinely
+    different — the receipts are the owner's to finish, and until they are in, the delegator is
+    forbidden to seal anything (`:1777`, K11). So one row would have to drop a true fact, and the
+    same identifier at the same sequence number honestly answers "is this mine" both ways.
+    """
+    top = await boss.mint(witnesses=await known(boss, pool), toad=2, alias="boss")
+    designated = await known(staff, pool)
+    pool.set(designated[1], DROP)
+    sub = await staff.mint(witnesses=designated, toad=2, alias="staff", delegator=top.aid,
+                           timeout=4.0)
+
+    rows = staff.pending()
+
+    assert [row.aid for row in rows] == [sub.aid, sub.aid]
+    assert [row.sn for row in rows] == [0, 0]
+    assert [row.act for row in rows] == [DELEGATION, WITNESS]
+    assert [row.waiting_on_me for row in rows] == [False, True]
+    assert [row.missing for row in rows] == [(top.aid,), (designated[1],)]
+
+
+def test_reading_the_queue_of_a_closed_lockbox_raises(home, passcode, raises_code):
+    """Q16. The whole surface shuts, read models included — a closed lockbox never quietly
+    reopens itself to answer a question."""
+    box = produce.Lockbox.create(path=home, passcode=passcode)
+    box.close()
+
+    with raises_code(errors.LOCKBOX_CLOSED):
+        box.pending()

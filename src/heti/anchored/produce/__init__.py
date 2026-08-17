@@ -16,10 +16,12 @@ from .credentials import HELD, ISSUED, CredentialEntry
 from .facets import Facet, OtherFacet, OwnFacet
 from .ipex import AdmitResult
 from .lockbox import Lockbox
+from .pending import Pending
 from .registries import Issuance, Registry, Revocation
 from .schemas import SchemaEntry
 from .verifying import AcdcVerdict, Observation
 
 __all__ = ["AcdcVerdict", "AdmitResult", "Backup", "CONTACT", "CredentialEntry", "Facet",
            "HELD", "ISSUED", "Issuance", "Lockbox", "Observation", "OtherFacet", "OwnFacet",
-           "Registry", "Reresolution", "Restoration", "Revocation", "SchemaEntry", "WITNESS"]
+           "Pending", "Registry", "Reresolution", "Restoration", "Revocation", "SchemaEntry",
+           "WITNESS"]
