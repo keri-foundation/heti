@@ -46,7 +46,11 @@ def test_missing_extras_fail_closed_naming_the_install_command(console_factory, 
         "The interactive pieces of heti are not installed, so I cannot start the "
         "terminal interface." in err
     )
-    assert "pip install heti[tui]" in err
+    # uv, not pip: uv is heti's single tool surface (this.i @d5r7mk), and the hint names
+    # both ways in because a checkout and an installed package are fixed differently.
+    assert "uv sync --extra tui" in err
+    assert "uv pip install 'heti[tui]'" in err
+    assert "pip install heti[tui]" not in err
 
 
 def test_a_bare_invocation_hands_the_console_to_the_loop(console_factory, monkeypatch):

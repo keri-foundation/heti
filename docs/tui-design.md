@@ -22,7 +22,7 @@ the audit trail; utina's print doctrine ports directly.
 ## 2. Where it lives
 
 `src/heti/tui/` inside the existing package, behind an optional dependency extra:
-`pip install heti[tui]` pulls `prompt_toolkit` and `rich`; the base install stays
+the `tui` extra pulls `prompt_toolkit` and `rich`; the base install stays
 library-only, so embedders never carry UI dependencies. The `heti` console
 script is registered unconditionally and imports `heti.tui` lazily; if the extras are
 missing it fails closed with one complete sentence naming the install command.

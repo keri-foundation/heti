@@ -49,7 +49,10 @@ TUI_MISSING = ErrorCode(
     "e.env.missing.tui.f",
     "The interactive pieces of heti are not installed, so I cannot start the terminal "
     "interface.",
-    hint="Install them with `pip install heti[tui]`, and then run heti again.",
+    # uv is heti's single tool surface (this.i @d5r7mk), and the two forms are for the two
+    # ways a person arrives here: working in a checkout, or having installed the package.
+    hint="Run `uv sync --extra tui` in a checkout, or `uv pip install 'heti[tui]'` if you "
+    "installed heti as a package, and then start heti again.",
 )
 
 # --- reading what a person typed ---

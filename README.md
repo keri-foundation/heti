@@ -50,7 +50,7 @@ of their own, keeping contacts, and living the credential life. It ships with th
 dependencies do not, so ask for them:
 
 ```sh
-uv sync --extra tui   # or: pip install heti[tui]
+uv sync --extra tui   # in a checkout; or `uv pip install 'heti[tui]'` as a package
 uv run heti           # start a session; `help` lists what it knows
 ```
 
