@@ -54,6 +54,7 @@ _MINTED_HERE = {
     "NESTED_THRESHOLD", "DUPLICATE_MEMBER", "NOT_IN_ROSTER", "MULTI_KEY_MEMBER", "BAD_SITH",
     "MALFORMED_PROPOSAL", "WRONG_GROUP", "MEMBER_MOVED", "PENDING_SIGNATURES",
     "MEMBERS_NOT_ROTATED", "WRONG_PRIOR", "DIVERGED_ROTATION",
+    "CANNOT_EJECT", "NOT_A_MEMBER", "NOBODY_REMAINS", "CONTRADICTORY_DEPARTURE",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -203,6 +204,10 @@ RAISED_BY = {
     "MEMBERS_NOT_ROTATED": "test_grouping.py",
     "WRONG_PRIOR": "test_grouping.py",
     "DIVERGED_ROTATION": "test_grouping.py",
+    "CANNOT_EJECT": "test_grouping.py",
+    "NOT_A_MEMBER": "test_grouping.py",
+    "NOBODY_REMAINS": "test_grouping.py",
+    "CONTRADICTORY_DEPARTURE": "test_grouping.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 

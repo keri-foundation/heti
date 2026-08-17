@@ -14,6 +14,8 @@ nothing with any other (@vpttan).
 
 from __future__ import annotations
 
+import json
+
 import datetime
 from dataclasses import replace
 
@@ -463,15 +465,24 @@ def read_key_state(record) -> KeyState:
     controls, and two copies of a field-by-field translation would drift the first time keripy's
     record grows a field. The one-way boundary permits produce to reach in here; the reverse stays
     forbidden (@r5w4np).
+
+    **A weighted threshold is rendered as JSON, not with ``str``.** keripy hands a weight list
+    across as a ``list``, and ``Tholder`` parses a threshold string with ``json.loads`` — so
+    ``str(["1/2", "1/2"])`` produces single quotes that the very library which produced the field
+    then refuses, as an uncoded ``JSONDecodeError`` escaping through ``verify``. Every weighted
+    identifier failed that way, which is every real vLEI group: `@8se38kck` keeps flat weights
+    precisely because a QVI group writes a two-of-two as ``["1/2", "1/2"]``, so heti could join one
+    and then not verify it. Nothing exercised it until a departure, whose weight-0 member has no
+    m-of-n spelling at all.
     """
     return KeyState(
         aid=record.i,
         sn=int(record.s, 16),
         said=record.d,
         keys=tuple(record.k),
-        threshold=record.kt if isinstance(record.kt, str) else str(record.kt),
+        threshold=record.kt if isinstance(record.kt, str) else json.dumps(record.kt),
         next_keys=tuple(record.n),
-        next_threshold=record.nt if isinstance(record.nt, str) else str(record.nt),
+        next_threshold=record.nt if isinstance(record.nt, str) else json.dumps(record.nt),
         witnesses=tuple(record.b),
         witness_threshold=int(record.bt, 16),
         traits=tuple(record.c),

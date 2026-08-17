@@ -22,6 +22,35 @@ a rotation's configuration is *about* a group that already exists and there is n
 an inception's. Whichever handle a caller passes, the acting member is resolved from the group's
 own ``mhab``, so nobody has to choose one.
 
+**Two ways a member stops being one.** *Ejection* leaves them out of the new roster, and is bounded
+by the survivors' strength — their prior-next commitment goes unexposed, so what remains must
+satisfy the rotation threshold alone. *Departure* is the cooperative case and is not bounded that
+way: the leaver's key enters the new current key list **at weight 0**, exposing its own prior-next
+commitment so that it counts toward the rotation, while carrying no signing authority, and it is
+absent from the new next key list so it holds nothing onward. Exposed once, spent, gone.
+
+That is the spec's partial-rotation pattern, and the analogue to read is **Reserve rotation event
+(5)** (`kswg-keri-specification` spec/spec-body.md:1542) rather than Custodial rotation, where the
+weight-0 party is the *owner* who keeps the new next keys and therefore retains everything. The
+governing rule is at :1479, and the sentence departure turns on is at :1493 — "Actual satisfaction
+means that the set of attached SIGNATURES MUST satisfy both prior-next and current thresholds as
+applied to their respective key lists."
+
+.. warning::
+
+   **A GATHERED KEL CANNOT SHOW CONSENT, so nothing downstream may render "departed".** Read this
+   before writing any screen, report or renderer over a group's key history. A departure is built
+   entirely from public material — every member's current key is readable from its KEL — so a
+   proposer can construct a well-formed departure naming somebody as leaving without their
+   knowledge, and where the survivors alone satisfy the prior-next threshold they can assemble it
+   too. **The accepted event is byte-identical whether the leaver signed or not**, and the
+   signature set that told them apart is not preserved for a third party who gathers the KEL
+   later. So a renderer reading a rotation out of a KEL knows only that a member **was removed**.
+   It must never say that member *departed*, *left*, *resigned*, *agreed* or *consented*, however
+   much the weight-0 shape looks like it. The only place consent is visible at all is
+   :attr:`GroupRotation.consented`, which reads the signatures attached to a *ceremony artifact in
+   hand* — and that fact does not survive into the key history (`tick 7qgq`).
+
 **A group cannot rotate until its members have rotated their own AIDs.** Measured 2026-08-17:
 ``extractMerfersMigers`` reads each member's *current* signing key, while the group's prior next
 commitment is over each member's *next* key. See :func:`_demand_prior_next`, which is the most
@@ -225,6 +254,29 @@ class GroupRotation:
     rotators: tuple[str, ...]
     """Who holds ROTATION authority after this rotation: the ``rmids`` list, carried verbatim."""
 
+    departing: tuple[str, ...]
+    """Who is POSITIONED to leave: in the signing list at weight 0 and absent from the rotation
+    list. Empty for an ordinary rotation and for an ejection, which removes somebody rather than
+    letting them leave.
+
+    Positioned, not proved. A departure is built from public material, so this is the proposer's
+    claim about who is leaving and nothing more — :attr:`consented` is the only thing that speaks
+    to agreement.
+    """
+
+    consented: tuple[str, ...]
+    """Which of the :attr:`departing` have signed **this copy** of the event.
+
+    **A fact about the bytes in hand, never about the world.** A leaver who has signed may simply
+    not have reached you yet, so an empty tuple means "this copy does not carry it" and never
+    "they refused" — heti has no way to learn a refusal and must not imply one. Folding the
+    leaver's own artifact is what makes their AID appear here.
+
+    It does not survive assembly. Once the rotation is in the key history the accepted event is
+    byte-identical whether the leaver signed or not, so a party who gathers the KEL later cannot
+    recover this and must not claim it — see the warning in this module's docstring (`tick 7qgq`).
+    """
+
     threshold: str | tuple[str, ...]
     next_threshold: str | tuple[str, ...]
     witness_cuts: tuple[str, ...]
@@ -263,6 +315,18 @@ class GroupFacet(OwnFacet):
         return tuple(self._lockbox._hab(self._aid).smids)
 
     @property
+    def rotators(self) -> tuple[str, ...]:
+        """The members holding ROTATION authority — who can take this identifier forward.
+
+        Equal to :attr:`members` until somebody departs. After a departure the leaver's key is
+        still in the signing list, at weight 0, because the current key list is what exposed its
+        commitment on the way out; this is the list that says who actually continues, and it is
+        what a further rotation carries forward.
+        """
+        self._lockbox._open_or_raise()
+        return tuple(self._lockbox._hab(self._aid).rmids)
+
+    @property
     def complete(self) -> bool:
         """Whether the members' signatures have met the threshold, so the group has key state.
 
@@ -286,7 +350,7 @@ class GroupFacet(OwnFacet):
             raise errors.PENDING_SIGNATURES(aid=self._aid)
         return self._lockbox._hby.kevers[self._aid]
 
-    def propose_rotation(self, *, members=None, isith=None, nsith=None,
+    def propose_rotation(self, *, members=None, isith=None, nsith=None, departing=None,
                          cuts=None, adds=None, toad: int | None = None) -> bytes:
         """Propose a rotation of this group, and return it as the bytes a courier would carry.
 
@@ -305,9 +369,21 @@ class GroupFacet(OwnFacet):
         current keys and its prior next commitment is over their next keys, so until a member
         rotates, it offers a key the group never committed to. Refused by name and retryably —
         see :func:`_demand_prior_next`, and note that keripy will not refuse it at all.
+
+        ``departing`` names members **leaving cooperatively**, and they do not belong in
+        ``members``, which is who remains. Their keys are added to the signing list here, at
+        weight 0, so that their own prior-next commitment counts toward the rotation while they
+        carry no signing authority, and they are left out of the rotation list so they hold
+        nothing onward (spec-body.md:1542). That is what lets a group shed a member its rotation
+        threshold could not otherwise spare — but it takes the leaver's signature, so a departure
+        is a ceremony they join like any other member rather than something done to them.
+
+        A departure needs **weighted** thresholds, because "two of these three, and that one
+        counts for nothing" has no m-of-n form. heti splices the zeros and will not invent the
+        survivors' weights, which are a security decision it has no posture on (@0wrjurj0).
         """
         return propose_rotation(facet=self, members=members, isith=isith, nsith=nsith,
-                                cuts=cuts, adds=adds, toad=toad)
+                                departing=departing, cuts=cuts, adds=adds, toad=toad)
 
 
 def own_facet(*, lockbox, aid: str):
@@ -330,7 +406,7 @@ def propose(*, facet, members, isith, nsith, witnesses, toad, delegator) -> byte
     lockbox._open_or_raise()
     roster, signing, rotating = _canonical(members, isith, nsith)
     _demand_member(facet.aid, roster)
-    _demand_derivable(lockbox, roster, signing, rotating)
+    _demand_derivable(lockbox, roster, roster, signing, rotating)
     designated, threshold = designation.designate(witnesses=witnesses, toad=toad)
     for witness_aid in designated:
         # The set goes into the inception event permanently, so a witness heti has no address for
@@ -350,7 +426,7 @@ def propose(*, facet, members, isith, nsith, witnesses, toad, delegator) -> byte
 # --- propose, the rotation instantiation ---
 
 
-def propose_rotation(*, facet, members, isith, nsith, cuts, adds, toad) -> bytes:
+def propose_rotation(*, facet, members, isith, nsith, departing, cuts, adds, toad) -> bytes:
     """Build this member's copy of a group rotation, sign it, and return the proposal bytes.
 
     The mirror of :func:`propose` over a different event, and it differs only where the
@@ -362,12 +438,17 @@ def propose_rotation(*, facet, members, isith, nsith, cuts, adds, toad) -> bytes
     kever = facet._kever()  # PENDING_SIGNATURES when the group has no key state to rotate from
     facet._demand_approved()
 
-    given = facet.members if members is None else members
-    roster, signing, rotating = _canonical(
+    leaving = _demand_departable(facet, members, isith, departing)
+    # ROTATORS carry forward, not members: after a departure the leaver is still in the signing
+    # list at weight 0, and it is not a member of anything any more.
+    given = tuple(aid for aid in facet.rotators if aid not in leaving) if members is None \
+        else members
+    rotators, signing, rotating = _canonical(
         given, kever.tholder.sith if isith is None else isith, nsith,
     )
+    roster, signing = _with_leavers(rotators, signing, leaving)
     _demand_member(lockbox._hab(facet.aid).mhab.pre, roster)
-    _demand_derivable(lockbox, roster, signing, rotating)
+    _demand_derivable(lockbox, roster, rotators, signing, rotating)
     _, threshold = designation.redesignate(
         current=tuple(kever.wits), current_toad=kever.toader.num,
         cuts=cuts, adds=adds, toad=toad,
@@ -379,13 +460,59 @@ def propose_rotation(*, facet, members, isith, nsith, cuts, adds, toad) -> bytes
         if not lockbox._reachable_at(witness_aid):
             raise errors.NO_ENDPOINT(aid=witness_aid)
 
-    # One roster is proposed for both lists today, and they are still passed as two: a
-    # cooperative departure keeps the leaver in the signing list at weight zero and drops it from
-    # the rotation list, so these are two questions that happen to have one answer here.
-    serder = _rotation(lockbox, facet.aid, roster=roster, rotators=roster, isith=signing,
+    # The signing and rotation lists are equal for an ordinary rotation and differ by exactly the
+    # leavers for a departure, which is the whole of the difference between the two.
+    serder = _rotation(lockbox, facet.aid, roster=roster, rotators=rotators, isith=signing,
                        nsith=rotating, cuts=cuts, adds=adds, toad=threshold)
-    hab = _rotated(lockbox, facet.aid, serder, roster, roster)
-    return _artifact(RITES[ROTATION], hab, roster=roster, rotators=roster, sn=serder.sn)
+    hab = _rotated(lockbox, facet.aid, serder, roster, rotators)
+    return _artifact(RITES[ROTATION], hab, roster=roster, rotators=rotators, sn=serder.sn)
+
+
+def _demand_departable(facet, members, isith, departing) -> tuple[str, ...]:
+    """Check who is being asked to leave before anything is derived, and return them.
+
+    Every refusal here is decidable from the request alone, which is why they are ``input`` codes
+    and why they are answered before the group's key state is consulted at all.
+    """
+    if departing is None:
+        return ()
+    leaving = tuple(departing)
+    if leaving and not isinstance(isith, (list, tuple)):
+        # The same shape of refusal `designate` makes for a missing toad, and for the same reason:
+        # the weights heti would have to invent are a security decision (@0wrjurj0). A departure
+        # cannot be written as m-of-n, because weight 0 has no m-of-n form.
+        raise TypeError(
+            "a departure needs weighted thresholds, because a leaver carries weight 0 and "
+            "m-of-n cannot express that; name one weight per remaining member and heti will "
+            "splice the zeros in",
+        )
+    staying = () if members is None else tuple(members)
+    for aid in leaving:
+        if aid in staying:
+            raise errors.CONTRADICTORY_DEPARTURE(aid=aid)
+        if aid not in facet.rotators:
+            raise errors.NOT_A_MEMBER(gid=facet.aid, aid=aid)
+    if not [aid for aid in facet.rotators if aid not in leaving] and not staying:
+        raise errors.NOBODY_REMAINS(gid=facet.aid)
+    return leaving
+
+
+def _with_leavers(rotators, signing, leaving):
+    """Splice the leavers into the signing list at weight 0, in sorted position.
+
+    Weight 0 IS the mechanism rather than a flag beside the threshold: the leaver's key goes into
+    the current key list so that its prior-next commitment is exposed and counts toward the
+    rotation, and its weight is nought so it carries no signing authority (spec-body.md:1542).
+    Sorted position, like everything else heti proposes, so that two survivors naming the roster
+    in opposite orders still derive one event (@0zv3wt9w).
+    """
+    if not leaving:
+        return rotators, signing
+    roster = tuple(sorted(rotators + leaving))
+    _demand_roster(list(roster))
+    return roster, tuple(
+        "0" if aid in leaving else signing[rotators.index(aid)] for aid in roster
+    )
 
 
 def _resulting(current, cuts, adds) -> tuple[str, ...]:
@@ -446,14 +573,20 @@ def _demand_prior_next(gid, kever, merfers, roster, committed) -> None:
     nobody can act on it. Rotating the one named and retrying names the next, which is a remedy a
     person can actually follow.
 
-    Members being deliberately dropped are not named. They are not lagging, they are leaving, and
-    a member absent from the new **current** key list exposes no commitment whatever it signs —
-    "any Rotation event's current public key list MUST include both a satisfiable subset of the
-    prior-next key list concerning the prior next threshold and a satisfiable set of public keys
-    concerning its current threshold" (`kswg-keri-specification` spec/spec-body.md:1487). That is a
-    spec obligation rather than a keripy choice, and it is why this arithmetic bounds who may be
-    ejected in a single rotation. It is *not* a bound on a cooperative departure, where the leaver
-    stays in the current list at weight zero precisely so that its own exposure still counts.
+    **Two causes, and they need different remedies**, which is why the same arithmetic raises two
+    codes. A member IN the new signing list whose commitment is unexposed has not rotated its own
+    AID yet, and rotating is the remedy. A member left OUT of it has nothing unexposed by accident
+    — it was ejected, and the threshold cannot spare it. Telling that second caller to go and
+    rotate would send them to do a thing that cannot help, and they would do it, and it still
+    would not work; what they need is to propose a DEPARTURE, where the leaver's key is exposed at
+    weight zero and its own commitment counts on the way out.
+
+    The bound is the spec's, not keripy's: "any Rotation event's current public key list MUST
+    include both a satisfiable subset of the prior-next key list concerning the prior next
+    threshold and a satisfiable set of public keys concerning its current threshold"
+    (`kswg-keri-specification` spec/spec-body.md:1479). A member absent from the new current key
+    list exposes no commitment whatever it signs, which is exactly why ejection is bounded by the
+    survivors' strength and departure is not.
     """
     revealed = []
     for index, diger in enumerate(kever.ndigers):
@@ -462,10 +595,15 @@ def _demand_prior_next(gid, kever, merfers, roster, committed) -> None:
             revealed.append(index)
     if kever.ntholder.satisfy(revealed):
         return
-    lagging = [
-        aid for index, aid in enumerate(committed) if index not in revealed and aid in roster
-    ]
-    raise errors.MEMBERS_NOT_ROTATED(gid=gid, count=len(lagging), lagging=", ".join(lagging[:1]))
+    unexposed = [aid for index, aid in enumerate(committed) if index not in revealed]
+    lagging = [aid for aid in unexposed if aid in roster]
+    if lagging:
+        raise errors.MEMBERS_NOT_ROTATED(
+            gid=gid, count=len(lagging), lagging=", ".join(lagging[:1]),
+        )
+    raise errors.CANNOT_EJECT(
+        gid=gid, count=len(unexposed), absent=", ".join(unexposed[:1]),
+    )
 
 
 def _rotated(lockbox, gid: str, serder, roster, rotators):
@@ -584,12 +722,17 @@ def _demand_member(aid: str, roster) -> None:
         raise errors.NOT_IN_ROSTER(aid=aid, roster=", ".join(roster))
 
 
-def _demand_derivable(lockbox, roster, signing, rotating) -> None:
+def _demand_derivable(lockbox, roster, rotators, signing, rotating) -> None:
     """Everything the identifier derives from, checked before anything is written.
 
     The group's keys are read out of each member's latest establishment event, so a member this
     party has never resolved contributes nothing and there is no event to derive at all. Exactly
     one key each, which is what refuses a group inside a group.
+
+    Each threshold is judged against the list it actually binds to. They are the same list for an
+    inception and for an ordinary rotation, and they differ by exactly the leavers for a departure
+    — where a next threshold measured against the signing list would count a member who is on
+    their way out as able to satisfy it.
     """
     for aid in roster:
         if aid not in lockbox._hby.kevers:
@@ -597,8 +740,8 @@ def _demand_derivable(lockbox, roster, signing, rotating) -> None:
         keys = lockbox._hby.kevers[aid].verfers
         if len(keys) != 1:
             raise errors.MULTI_KEY_MEMBER(aid=aid, count=len(keys))
-    for sith in (signing, rotating):
-        _demand_satisfiable(sith, len(roster))
+    _demand_satisfiable(signing, len(roster))
+    _demand_satisfiable(rotating, len(rotators))
 
 
 def _demand_satisfiable(sith, size: int) -> None:
@@ -683,6 +826,11 @@ def _described_rotation(facet, envelope, payload, body) -> GroupRotation:
             for aid, key in zip(roster, body.ked["k"], strict=True)
         ),
         rotators=tuple(payload["rmids"]),
+        departing=_departing(roster, tuple(payload["rmids"]), body.ked["kt"]),
+        consented=_consented(
+            roster, _departing(roster, tuple(payload["rmids"]), body.ked["kt"]),
+            envelope.nests[0].sigers,
+        ),
         threshold=_stated(body.ked["kt"]),
         next_threshold=_stated(body.ked["nt"]),
         witness_cuts=tuple(body.ked["br"]),
@@ -736,6 +884,38 @@ def _moved(lockbox, aid: str, pinned: str) -> bool | None:
 def _stated(sith):
     """A threshold as it travels: a string for m-of-n, a tuple for flat weights."""
     return tuple(sith) if isinstance(sith, list) else sith
+
+
+def _departing(roster, rotators, sith) -> tuple[str, ...]:
+    """Who this event POSITIONS to leave: in the signing list at weight 0, out of the rotation one.
+
+    Both halves are needed. Weight 0 alone is a member exposing a commitment without signing
+    authority, which the spec's Reserve pattern uses for a member who stays; absence from the
+    rotation list alone is a custodial agent, holding signing authority and no rotation authority.
+    A leaver is the conjunction, and an unweighted threshold has no zeros, so an ejection and an
+    ordinary rotation both answer nothing here.
+
+    Positioned, not proved. Every key in this event is public, so this is the proposer's claim
+    about who is leaving; :func:`_consented` is the only thing that speaks to agreement.
+    """
+    if not isinstance(sith, list):
+        return ()
+    return tuple(
+        aid for index, aid in enumerate(roster)
+        if aid not in rotators and sith[index] == "0"
+    )
+
+
+def _consented(roster, departing, sigers) -> tuple[str, ...]:
+    """Which of the leavers have signed **this copy** of the event.
+
+    Read off the signatures attached to the artifact in hand, so it grows as copies circulate and
+    are folded. Absence is never a refusal: a leaver who has signed may simply not have reached
+    this party yet, and heti has no way to learn a refusal at all. It does not survive assembly —
+    see the warning in this module's docstring (`tick 7qgq`).
+    """
+    signed = {siger.index for siger in sigers}
+    return tuple(aid for aid in departing if roster.index(aid) in signed)
 
 
 # --- join ---
@@ -797,7 +977,8 @@ def _demand_rotatable(facet, described: GroupRotation, body) -> None:
 
     roster = tuple(member.aid for member in described.members)
     _demand_roster(list(roster))
-    _demand_derivable(lockbox, roster, described.threshold, described.next_threshold)
+    _demand_derivable(lockbox, roster, described.rotators, described.threshold,
+                      described.next_threshold)
     _demand_joinable(facet, described, lockbox._hby.habs[described.gid].mhab.pre)
 
     mine = _rotation(lockbox, described.gid, roster=roster, rotators=described.rotators,

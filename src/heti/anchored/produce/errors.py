@@ -746,6 +746,54 @@ MEMBERS_NOT_ROTATED = ErrorCode(
          "this without a word and leaves it in escrow forever, so the refusal is mine.",
 )
 
+CANNOT_EJECT = ErrorCode(
+    "e.state.conflict.ejection.f",
+    "That rotation leaves out a member this group's rotation threshold cannot spare.",
+    detail="Leaving {count} member(s) out of {gid}'s new roster leaves their prior-next "
+           "commitments unexposed, and what remains cannot satisfy the rotation threshold the "
+           "group committed to. The first of them is {absent}.",
+    args=("gid", "count", "absent"),
+    hint="Propose a DEPARTURE instead: name them in `departing`, and their key is exposed at "
+         "weight zero so their own commitment counts toward the rotation while they hold no "
+         "signing authority. That takes one rotation and their signature. Ejecting them without "
+         "it takes two — a unanimous rotation that lowers the next threshold first.",
+)
+
+NOT_A_MEMBER = ErrorCode(
+    "e.input.format.member.leaver.f",
+    "You named somebody as departing who holds no rotation authority here to give up.",
+    detail="{aid} is not among {gid}'s rotation members, so it has no prior-next commitment to "
+           "expose and nothing to depart from.",
+    args=("gid", "aid"),
+    hint="Departure is a member leaving. Somebody who was never here, or who has already left, "
+         "cannot leave again — and a member who only ever held signing authority is removed by "
+         "leaving them out rather than by departing.",
+)
+
+NOBODY_REMAINS = ErrorCode(
+    "e.input.range.roster.f",
+    "That would leave the group with nobody holding rotation authority, which abandons it.",
+    detail="Every one of {gid}'s members is named as departing, so the new next key list would be "
+           "empty. An empty next commitment means the identifier is abandoned and no further key "
+           "events are ever allowed in its log.",
+    args=("gid",),
+    hint="Abandonment is a one-way door with no undo anywhere in the protocol, so it is its own "
+         "verb rather than something you can reach by getting a roster wrong. Leave at least one "
+         "member holding rotation authority.",
+)
+
+CONTRADICTORY_DEPARTURE = ErrorCode(
+    "e.input.format.member.leaving.f",
+    "You named the same member as both departing and staying, so I can't tell which you meant.",
+    detail="{aid} appears in the roster this rotation sets and is also named as departing. A "
+           "member either keeps rotation authority or gives it up; it cannot do both in one "
+           "event.",
+    args=("aid",),
+    hint="`members` is who remains afterwards. A departing member does not belong there — heti "
+         "adds their key to the signing list itself, at weight zero, which is what lets their "
+         "own commitment count toward the rotation on their way out.",
+)
+
 WRONG_PRIOR = ErrorCode(
     "e.state.conflict.prior.f",
     "That rotation follows a different event than this group's latest, so I won't sign it.",

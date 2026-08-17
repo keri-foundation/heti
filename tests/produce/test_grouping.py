@@ -1004,9 +1004,10 @@ async def test_a_member_is_removed_and_the_threshold_lowered(first, second, pool
     **This row is EJECTION**: the departing member does not participate. In one rotation that is
     possible only when the members who remain satisfy the prior next threshold by themselves, which
     is why this group incepts at `nsith="1"` — one survivor's exposure is enough. It is not a
-    permanent property of the group: a group whose next threshold requires everyone can still eject
-    somebody in two rotations, a unanimous one that lowers the next threshold followed by the
-    removal against the now-lower prior next.
+    permanent property of the group: a group whose next threshold requires everyone can still shed
+    somebody in ONE rotation by DEPARTURE, where the leaver signs its own way out and its exposure
+    counts (bundle `D` below), or in two rotations by ejection, a unanimous one that lowers the next
+    threshold followed by the removal against the now-lower prior next.
 
     A member absent from the new **current** key list contributes no exposure whatever it signs,
     because the spec requires the exposure to come from that list: "any Rotation event's current
@@ -1310,3 +1311,358 @@ async def test_bytes_that_are_not_a_rotation_of_this_group_are_refused(first, se
     with pytest.raises(errors.BakoboError) as raised:
         await mine.assemble_group(proposal=proposal, signatures=[incepted])
     assert raised.value.code == errors.WRONG_GROUP.code
+
+
+# =====================================================================================
+# DEPARTURE (plan group `D`) — a member signs its own way out.
+#
+# `R` builds EJECTION: a member is removed by being left out, which works only when those
+# remaining alone satisfy the prior next threshold. DEPARTURE is the cooperative case and is not
+# bounded that way, because the leaver's own exposure counts toward the rotation-out.
+#
+# The mechanism is the spec's partial-rotation pattern, and the true analogue is **Reserve rotation
+# event (5)** (`kswg-keri-specification` spec/spec-body.md:1542), NOT Custodial rotation: there the
+# weight-0 party is the owner, who holds the new next keys and retains everything. In event (5) the
+# weight-0 keys are "pulled out of reserve and exposed", hold no signing authority, and are absent
+# from the new next list — exposed once, spent, and gone. That is a leaver.
+#
+# The rule is at :1479 — a rotation's current key list MUST include a satisfiable subset of the
+# prior-next key list concerning the prior-next threshold, and a satisfiable set concerning its
+# current threshold — and the sentence this whole bundle turns on is at :1493: "Actual satisfaction
+# means that the set of attached SIGNATURES MUST satisfy both prior-next and current thresholds as
+# applied to their respective key lists."
+# =====================================================================================
+
+
+async def introduced(pool, first, second, third):
+    """Three parties who all know each other, which a three-member group needs.
+
+    `members` introduces only what a TWO-member ceremony needs — the proposer resolves everyone and
+    the joiner resolves the proposer — and deliberately leaves the third party knowing nobody, so
+    the `G` rows can show an outsider honestly answering "I cannot tell". A three-member group
+    needs the full mesh, because every member derives the group's keys from every other member's
+    latest establishment event.
+    """
+    alice, bob, carol, witnesses = await members(pool, first, second, third)
+    await second.add_other(oobi=carol.oobis[0], alias="carol")
+    await third.add_other(oobi=alice.oobis[0], alias="alice")
+    await third.add_other(oobi=bob.oobis[0], alias="bob")
+    return alice, bob, carol, witnesses
+
+
+async def assembled_trio(alice, bob, carol, witnesses, **overrides):
+    """A real three-member group with key state in all three lockboxes."""
+    settings = dict(members=[alice.aid, bob.aid, carol.aid], isith="3", nsith="3",
+                    witnesses=witnesses, toad=2)
+    settings.update(overrides)
+    proposal = alice.propose_group(**settings)
+    theirs = bob.join_group(proposal=proposal)
+    hers = carol.join_group(proposal=proposal)
+    return (
+        await alice.assemble_group(proposal=proposal, signatures=[theirs, hers]),
+        await bob.assemble_group(proposal=proposal, signatures=[proposal, hers]),
+        await carol.assemble_group(proposal=proposal, signatures=[proposal, theirs]),
+    )
+
+
+# --- D1 to D3: departure, ejection, and the pair that makes the difference legible ---
+
+async def test_a_member_departs_by_signing_its_own_way_out(first, second, third, pool):
+    """D1. **[D]** The headline. A 3-of-3 group sheds a member in ONE rotation.
+
+    Ejection cannot do this at all: the survivors alone can never satisfy a prior next threshold of
+    three. Departure can, because the leaver exposes its own prior-next commitment — its key enters
+    the new current list at weight 0, satisfying the rotation-*out* while carrying no signing
+    authority, and it is absent from the new next list, so it holds no rotation authority onward.
+    Exposed once, spent, and gone (spec-body.md:1542).
+
+    And the group that continues is real rather than locally believed: a keystore-free third party
+    gathers its key history from the witnesses and the survivors' signatures satisfy the threshold
+    the group now declares.
+    """
+    from heti.anchored.consume import WitnessWatcher, gather, verify
+
+    alice, bob, carol, witnesses = await introduced(pool, first, second, third)
+    ours, theirs, hers = await assembled_trio(alice, bob, carol, witnesses)
+    await rekey((first, alice), (second, bob), (third, carol))
+    roster = tuple(sorted([alice.aid, bob.aid, carol.aid]))
+
+    proposal = ours.propose_rotation(members=[alice.aid, bob.aid], isith=["1/2", "1/2"],
+                                     departing=[carol.aid], nsith="2")
+    described = second.facet(aid=theirs.aid).review_group(proposal=proposal)
+    signatures = [theirs.join_group(proposal=proposal), hers.join_group(proposal=proposal)]
+    rotated = await ours.assemble_group(proposal=proposal, signatures=signatures)
+    # Both survivors assemble, because a member signs from the key state ITS OWN store holds: a
+    # party that joined but never folded the ceremony is still at the previous event and would
+    # sign under keys the group has rotated away from.
+    yours = await theirs.assemble_group(proposal=proposal, signatures=[proposal, signatures[1]])
+    await settle()
+
+    assert described.departing == (carol.aid,)
+    assert described.threshold[roster.index(carol.aid)] == "0", "no signing authority"
+    assert rotated.key_state.sn == 1
+    assert rotated.members == roster, "the leaver's key is exposed one last time"
+    assert rotated.rotators == tuple(sorted([alice.aid, bob.aid])), "and holds nothing onward"
+    assert len(rotated.key_state.keys) == 3
+    assert len(rotated.key_state.next_keys) == 2, "the leaver commits no next key"
+
+    watchers = [WitnessWatcher(aid=aid, url=pool.relays[aid].url) for aid in pool.aids]
+    evidence = await gather(aid=rotated.aid, watchers=watchers)
+    survivors = [rotated.sign(data=b"payload"), yours.sign(data=b"payload")]
+
+    verdict = verify(aid=rotated.aid, data=b"payload", signature=survivors, evidence=evidence)
+    assert verdict.key_state.sn == 1
+    with pytest.raises(errors.BakoboError):
+        verify(aid=rotated.aid, data=b"payload",
+               signature=[third.facet(aid=hers.aid).sign(data=b"payload")], evidence=evidence)
+
+
+async def test_ejecting_a_member_the_threshold_cannot_spare_is_refused_by_name(first, second,
+                                                                               third, pool):
+    """D2. **[D]** The refusal that sends somebody to the remedy that exists.
+
+    Leaving a member out of a 3-of-3 group's new roster leaves its prior-next commitment unexposed,
+    so the rotation can never satisfy the prior next threshold. The old code called that
+    `MEMBERS_NOT_ROTATED` and told the caller to go and rotate — but nobody has failed to rotate,
+    so they would do it and it still would not work. The cause is that the threshold cannot spare
+    the member being ejected, and the remedy is to propose a DEPARTURE instead.
+    """
+    alice, bob, carol, witnesses = await introduced(pool, first, second, third)
+    ours, _, _ = await assembled_trio(alice, bob, carol, witnesses)
+    await rekey((first, alice), (second, bob), (third, carol))
+
+    with pytest.raises(errors.BakoboError) as raised:
+        ours.propose_rotation(members=[alice.aid, bob.aid], isith="2")
+
+    assert raised.value.code == errors.CANNOT_EJECT.code
+    assert carol.aid in raised.value.detail, "who the threshold cannot spare"
+    assert ours.key_state.sn == 0, "nothing was written on the way to the refusal"
+
+
+async def test_a_departure_shape_the_leaver_never_signed_is_an_ejection_and_says_so(first, second,
+                                                                                    third, pool):
+    """D3. **[D]** The uncomfortable one, and the reason `consented` exists (tick `7qgq`).
+
+    A departure is built entirely from PUBLIC material — every member's current key is readable
+    from its KEL — so a proposer can construct a perfectly well-formed departure naming somebody as
+    leaving without their knowledge. Where the survivors alone satisfy the prior next threshold,
+    they can assemble it too, and the accepted event is byte-identical to a consented departure.
+
+    heti cannot prevent that and does not pretend to. What it must not do is call it a departure:
+    the description reports who is POSITIONED to leave and which of them have signed THIS COPY, so
+    a caller cannot assemble this and remain under the impression they performed a departure.
+    """
+    alice, bob, carol, witnesses = await introduced(pool, first, second, third)
+    ours, theirs, _ = await assembled_trio(alice, bob, carol, witnesses, isith="2", nsith="1")
+    await rekey((first, alice), (second, bob), (third, carol))
+
+    proposal = ours.propose_rotation(members=[alice.aid, bob.aid], isith=["1/2", "1/2"],
+                                     departing=[carol.aid], nsith="2")
+    described = second.facet(aid=theirs.aid).review_group(proposal=proposal)
+    signature = theirs.join_group(proposal=proposal)
+    rotated = await ours.assemble_group(proposal=proposal, signatures=[signature])
+
+    assert described.departing == (carol.aid,)
+    assert described.consented == (), "nobody has signed their own way out here"
+    assert rotated.key_state.sn == 1, "and it lands anyway, because the survivors can cover it"
+    assert rotated.rotators == tuple(sorted([alice.aid, bob.aid]))
+
+
+# --- D4 to D6: what a reviewer is told, and what the leaver keeps ---
+
+async def test_review_distinguishes_a_departure_from_an_ejection(first, second, third, pool):
+    """D4. **[D]** Two different facts with different consequences, so a reviewer sees both.
+
+    An ejection removes somebody; a departure is somebody leaving. The description names who is
+    positioned to leave — an entry in the signing roster at weight 0 and absent from the rotation
+    roster — and reports an ordinary rotation as having nobody leaving at all.
+    """
+    alice, bob, carol, witnesses = await introduced(pool, first, second, third)
+    ours, theirs, _ = await assembled_trio(alice, bob, carol, witnesses, isith="2", nsith="1")
+    await rekey((first, alice), (second, bob), (third, carol))
+
+    ejection = ours.propose_rotation(members=[alice.aid, bob.aid], isith="2")
+    described = second.facet(aid=theirs.aid).review_group(proposal=ejection)
+
+    assert described.departing == (), "an ejection has nobody leaving; it has somebody removed"
+    assert described.consented == ()
+    assert described.rotators == tuple(sorted([alice.aid, bob.aid]))
+    assert [member.aid for member in described.members] == sorted([alice.aid, bob.aid])
+
+
+async def test_consent_is_a_fact_about_the_copy_in_hand(first, second, third, pool):
+    """D5. **[D]** `consented` is not a property of the departure. It is a property of these bytes.
+
+    A leaver who has signed may simply not have reached you yet, so an empty `consented` never
+    means refusal — it means this copy does not carry the signature. Folding the leaver's own copy
+    is what makes it appear, which is exactly what a member circulating artifacts experiences.
+    """
+    alice, bob, carol, witnesses = await introduced(pool, first, second, third)
+    ours, theirs, hers = await assembled_trio(alice, bob, carol, witnesses)
+    await rekey((first, alice), (second, bob), (third, carol))
+
+    proposal = ours.propose_rotation(members=[alice.aid, bob.aid], isith=["1/2", "1/2"],
+                                     departing=[carol.aid], nsith="2")
+    assert ours.review_group(proposal=proposal).consented == (), "the proposer's copy alone"
+
+    leaving = hers.join_group(proposal=proposal)
+
+    assert ours.review_group(proposal=leaving).consented == (carol.aid,)
+    assert ours.review_group(proposal=proposal).consented == (), (
+        "the copy in hand, not the world — the proposer's own copy has not changed"
+    )
+
+
+async def test_the_departed_member_can_still_sign_and_it_satisfies_nothing(first, second, third,
+                                                                           pool):
+    """D6. **[D]** Weight 0 means no authority, not a key that has gone away.
+
+    Measured 2026-08-17: the departed member's group facet goes on producing signatures perfectly
+    happily. They satisfy nothing, because its weight in the current threshold is zero — which is
+    the trap a reader who equates "has a key" with "can act" will fall into.
+    """
+    from heti.anchored.consume import WitnessWatcher, gather, verify
+
+    alice, bob, carol, witnesses = await introduced(pool, first, second, third)
+    ours, theirs, hers = await assembled_trio(alice, bob, carol, witnesses)
+    await rekey((first, alice), (second, bob), (third, carol))
+
+    proposal = ours.propose_rotation(members=[alice.aid, bob.aid], isith=["1/2", "1/2"],
+                                     departing=[carol.aid], nsith="2")
+    signatures = [theirs.join_group(proposal=proposal), hers.join_group(proposal=proposal)]
+    rotated = await ours.assemble_group(proposal=proposal, signatures=signatures)
+    # The leaver assembles too, so that its own store carries the rotation it consented to. That
+    # matters for what this row claims: signing from a store still at the PREVIOUS event would
+    # fail to verify because the keys had moved, which is a different fact and would let this row
+    # pass without ever exercising weight 0.
+    await hers.assemble_group(proposal=proposal, signatures=[proposal, signatures[0]])
+    await settle()
+
+    departed = third.facet(aid=hers.aid)
+    assert departed.key_state.sn == 1, "the leaver holds the rotation it signed"
+    assert departed.sign(data=b"payload"), "the key is still there and still signs"
+
+    watchers = [WitnessWatcher(aid=aid, url=pool.relays[aid].url) for aid in pool.aids]
+    evidence = await gather(aid=rotated.aid, watchers=watchers)
+    with pytest.raises(errors.BakoboError):
+        verify(aid=rotated.aid, data=b"payload", signature=[departed.sign(data=b"payload")],
+               evidence=evidence)
+
+
+# --- D7, D8: the ceremony is still symmetric ---
+
+async def test_either_survivor_can_assemble_a_departure(first, second, third, pool):
+    """D7. **[D]** No lead here either: the party who received the proposal assembles it."""
+    alice, bob, carol, witnesses = await introduced(pool, first, second, third)
+    ours, theirs, hers = await assembled_trio(alice, bob, carol, witnesses)
+    await rekey((first, alice), (second, bob), (third, carol))
+
+    proposal = ours.propose_rotation(members=[alice.aid, bob.aid], isith=["1/2", "1/2"],
+                                     departing=[carol.aid], nsith="2")
+    leaving = hers.join_group(proposal=proposal)
+
+    yours = await theirs.assemble_group(proposal=proposal, signatures=[proposal, leaving])
+    assert yours.key_state.sn == 1
+    assert yours.rotators == tuple(sorted([alice.aid, bob.aid]))
+
+
+async def test_two_survivors_derive_the_same_departure(first, second, third, pool):
+    """D8. **[D]** A departure is as much a pure function of its configuration as any rotation.
+
+    The weights are spliced at the leaver's SORTED position, so two survivors naming the roster in
+    opposite orders still derive one event — which is what stops a departure forking a group that
+    is already short a member.
+    """
+    alice, bob, carol, witnesses = await introduced(pool, first, second, third)
+    ours, theirs, _ = await assembled_trio(alice, bob, carol, witnesses)
+    await rekey((first, alice), (second, bob), (third, carol))
+    order = sorted([alice.aid, bob.aid])
+
+    forward = ours.propose_rotation(members=[order[0], order[1]], isith=["1/3", "2/3"],
+                                    departing=[carol.aid], nsith="2")
+    backward = theirs.propose_rotation(members=[order[1], order[0]], isith=["2/3", "1/3"],
+                                       departing=[carol.aid], nsith="2")
+
+    assert ours.review_group(proposal=forward).said == ours.review_group(proposal=backward).said
+
+
+# --- D9 to D13: the refusals that guard a departure ---
+
+async def test_naming_a_leaver_who_is_not_a_member_is_refused(first, second, third, pool):
+    """D9. **[D]** A departure is a member leaving. Somebody who was never here cannot leave."""
+    alice, bob, carol, witnesses = await introduced(pool, first, second, third)
+    ours, _, _ = await assembled_trio(alice, bob, carol, witnesses)
+    await rekey((first, alice), (second, bob), (third, carol))
+    stranger = "E" + "A" * 43
+
+    with pytest.raises(errors.BakoboError) as raised:
+        ours.propose_rotation(members=[alice.aid, bob.aid], isith=["1/2", "1/2"],
+                              departing=[stranger], nsith="2")
+
+    assert raised.value.code == errors.NOT_A_MEMBER.code
+    assert stranger in raised.value.detail
+
+
+async def test_a_departure_that_removes_everyone_is_refused(first, second, third, pool):
+    """D10. **[D]** An empty next key list is ABANDONMENT, which is a one-way door with no undo.
+
+    "When the Next, `n` field value in a Rotation is an empty list, then the associated AID MUST be
+    deemed abandoned." Reaching that by naming everybody as departing would be a caller abandoning
+    a shared identifier while believing they had reorganised it, so it is refused by name — the
+    same reasoning that made `abandon` its own verb rather than an argument to `rotate`.
+    """
+    alice, bob, carol, witnesses = await introduced(pool, first, second, third)
+    ours, _, _ = await assembled_trio(alice, bob, carol, witnesses)
+    await rekey((first, alice), (second, bob), (third, carol))
+
+    with pytest.raises(errors.BakoboError) as raised:
+        ours.propose_rotation(members=[], isith=[],
+                              departing=[alice.aid, bob.aid, carol.aid], nsith="1")
+
+    assert raised.value.code == errors.NOBODY_REMAINS.code
+
+
+async def test_a_leaver_who_is_also_staying_is_refused(first, second, third, pool):
+    """D11, D12. **[D]** The two halves of one contradiction, from either side.
+
+    Naming somebody as departing while also naming them among the members the rotation sets asks
+    for a roster where one AID both keeps and loses rotation authority. And a weight list that
+    counts the leavers is the same contradiction wearing arithmetic: `members` is the survivors, so
+    a weight per leaver is a weight for somebody heti is about to write a zero for. That second one
+    lands on the existing `BAD_SITH`, whose whole subject is a weight list that does not match the
+    roster it binds to.
+    """
+    alice, bob, carol, witnesses = await introduced(pool, first, second, third)
+    ours, _, _ = await assembled_trio(alice, bob, carol, witnesses)
+    await rekey((first, alice), (second, bob), (third, carol))
+
+    with pytest.raises(errors.BakoboError) as raised:
+        ours.propose_rotation(members=[alice.aid, bob.aid, carol.aid],
+                              isith=["1/2", "1/2", "1/2"], departing=[carol.aid], nsith="2")
+    assert raised.value.code == errors.CONTRADICTORY_DEPARTURE.code
+    assert carol.aid in raised.value.detail
+
+    with pytest.raises(errors.BakoboError) as raised:
+        ours.propose_rotation(members=[alice.aid, bob.aid], isith=["1/2", "1/2", "0"],
+                              departing=[carol.aid], nsith="2")
+    assert raised.value.code == errors.BAD_SITH.code
+
+
+async def test_a_departure_needs_a_weighted_threshold(first, second, third, pool):
+    """D13. **[D]** Weight 0 is the mechanism, and `Tholder` cannot write it as m-of-n.
+
+    "Two of these three, and that one counts for nothing" has no unweighted form, so a departure
+    forces the weighted one. heti will not convert a scalar on the caller's behalf, because the
+    weights it would have to invent are a security decision and heti has no posture of its own
+    (`@0wrjurj0`) — the same reason `mint` refuses to compute a witness threshold for you.
+    """
+    alice, bob, carol, witnesses = await introduced(pool, first, second, third)
+    ours, _, _ = await assembled_trio(alice, bob, carol, witnesses)
+    await rekey((first, alice), (second, bob), (third, carol))
+
+    # Matched on the message on purpose: an unmatched `raises(TypeError)` would be satisfied by
+    # the signature error of a `departing=` argument that does not exist yet, and a row that
+    # passes before the feature is built is no row at all.
+    with pytest.raises(TypeError, match="weight"):
+        ours.propose_rotation(members=[alice.aid, bob.aid], isith="2",
+                              departing=[carol.aid], nsith="2")

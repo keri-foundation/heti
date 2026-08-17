@@ -664,3 +664,36 @@ def test_a_source_whose_bytes_heti_cannot_even_frame_is_not_credited(kel):
     from heti.testing.mutations import unknown_genus
 
     assert not establishes(aid=kel.aid, stream=kel.mutate(unknown_genus()).stream())
+
+
+def test_a_weighted_threshold_survives_the_boundary_as_something_tholder_can_read():
+    """A weight list crosses as JSON, because `Tholder` parses a threshold with `json.loads`.
+
+    keripy hands `kt` across as a `list`, and `str(["1/2", "1/2"])` renders single quotes that the
+    very library which produced the field then refuses — so `verify` died on an uncoded
+    `JSONDecodeError` for *every* weighted identifier. That is every real vLEI group, since
+    `@8se38kck` keeps flat weights precisely because a QVI group writes a two-of-two as
+    `["1/2", "1/2"]`: heti could join one and then not verify it.
+
+    Asserted by round-tripping through `Tholder` rather than by matching the rendered string,
+    because the requirement is that the value be *readable*, not that it be spelled one way.
+    """
+    import types
+
+    from keri.core import coring
+
+    from heti.anchored.consume.resolve import read_key_state
+
+    record = types.SimpleNamespace(
+        i="Eexample", s="0", d="Eexample",
+        k=("DOne", "DTwo", "DThree"), kt=["0", "1/2", "1/2"],
+        n=("EOne", "ETwo"), nt=["1/2", "1/2"],
+        b=(), bt="0", c=(), di=None, ee=types.SimpleNamespace(d="Eexample"), et="icp",
+    )
+
+    state = read_key_state(record)
+
+    assert coring.Tholder(sith=state.threshold).weighted
+    assert coring.Tholder(sith=state.threshold).satisfy([1, 2])
+    assert not coring.Tholder(sith=state.threshold).satisfy([0])
+    assert coring.Tholder(sith=state.next_threshold).weighted
