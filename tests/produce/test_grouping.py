@@ -528,14 +528,22 @@ async def test_the_pending_queue_answers_while_a_group_is_still_proposed(first, 
     `pending()` walks this party's own habs and asks each one whether its delegator has sealed it,
     which reads through to `kevers`. A proposed group is in `habs` and not in `kevers`, so the
     queue raised `KeyError` and took down a published verb that has nothing to do with groups.
-    Group rows are a later tranche; not crashing is this one's business.
+
+    Answering is still what this row is for. **What it answers with changed when tick `3wdu`
+    landed**: a proposed multisig is now a row of its own rather than a gap, so this asserts the
+    contents rather than merely surviving the call — the original form passed vacuously over an
+    empty queue, which is no assertion at all.
     """
     alice, bob, witnesses = await members(pool, first, second)
-    alice.propose_group(members=[alice.aid, bob.aid], isith="2", witnesses=witnesses, toad=2)
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2",
+                                   witnesses=witnesses, toad=2)
+    gid = alice.review_group(proposal=proposal).gid
 
     waiting = first.pending()
 
-    assert all(row.aid == alice.aid for row in waiting), "own facets only, and no group rows yet"
+    assert [row.aid for row in waiting] == [gid]
+    assert [row.act for row in waiting] == ["multisig-inception"]
+    assert waiting[0].missing == (bob.aid,), "the member still owed, named rather than counted"
 
 
 async def test_a_delegated_group_assembles_and_still_owes_its_delegator(first, second, pool):

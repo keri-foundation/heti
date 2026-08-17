@@ -6,11 +6,16 @@ no code path from here to a courier, which is what "the pending view must never 
 looks like in an implementation rather than in a promise.
 
 Built **heti-wide rather than multisig-only**, because an unapproved delegated identifier is the
-same shape of fact as an unsigned group event. Two kinds this tranche: an establishment event
-waiting on a delegator's seal, and an event short of its witness threshold. Group rows read
-``db.gpse``, ``db.gdee``, ``db.gpwe`` and ``db.cgms`` and arrive next; :data:`Pending.act` is a
-plain ``str`` and each kind is built by its own function, so a third kind is an addition here
-rather than a rewrite of anything.
+same shape of fact as an unsigned group event. Three kinds: an establishment event waiting on a
+delegator's seal, an event short of its witness threshold, and a multisig short of its
+signatures. :data:`Pending.act` is a plain ``str`` and each kind is built by its own
+function, so a fourth kind is an addition here rather than a rewrite of anything.
+
+**Not** ``db.gpse``, ``db.gdee``, ``db.gpwe`` or ``db.cgms``, which is what `@3k0l2kdk` planned
+the multisig rows over. Those are keripy's ``Counselor`` escrows, and heti does not run the
+``Counselor`` — `@8vhr5458` refused its whole stack. Measured 2026-08-17: they stay empty however
+many ceremonies are in flight, so a queue built on them would have reported nothing, forever, while
+looking correct. See :func:`_inception` for what heti's own path leaves behind instead.
 
 **Only this party's own facets.** heti cannot publish for somebody else and cannot approve on
 their behalf, so a contact's key state — however incomplete it looks from here — is never
@@ -20,17 +25,28 @@ somebody's queue. That is why this walks ``habs`` rather than ``kevers``.
 from __future__ import annotations
 
 import dataclasses
+import fractions
+import itertools
+
+from keri.core import serdering
 
 from . import witnessing
 from .facets import OwnFacet
 
-__all__ = ["DELEGATION_APPROVAL", "Pending", "WITNESS_RECEIPTS", "waiting"]
+__all__ = ["DELEGATION_APPROVAL", "MULTISIG_INCEPTION", "Pending", "WITNESS_RECEIPTS", "waiting"]
 
 DELEGATION_APPROVAL = "delegation-approval"
 """An establishment event a delegator has not yet sealed. Somebody else's move, usually."""
 
 WITNESS_RECEIPTS = "witness-receipts"
 """An event short of its own toad. Always this party's move: ``publish()`` finishes it."""
+
+MULTISIG_INCEPTION = "multisig-inception"
+"""A multisig whose members' signatures have not yet met its threshold.
+
+Somebody else's move: deriving the group is what signs it, so a party holding one has already
+contributed, and what is missing is the other members' (@7eqlgph8).
+"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -49,7 +65,8 @@ class Pending:
     """Its local nickname, or ``None``. Never a key, never a wire value (papers/oia.md)."""
 
     act: str
-    """What kind of act is waiting — :data:`DELEGATION_APPROVAL` or :data:`WITNESS_RECEIPTS`.
+    """What kind of act is waiting — :data:`DELEGATION_APPROVAL`, :data:`WITNESS_RECEIPTS` or
+    :data:`MULTISIG_INCEPTION`.
 
     A plain string rather than an enum closed over today's two values, so a later kind is a new
     row and not a breaking change to a type every caller has already matched on.
@@ -72,9 +89,11 @@ class Pending:
 
     held: int
     needed: int
-    """How much is in hand and how much is required. The two kinds count different things: for
+    """How much is in hand and how much is required. The kinds count different things: for
     receipts, signatures collected against the threshold the controller declared; for a
-    delegation, ``needed`` is 1 because one party owes one seal, and it is not a threshold."""
+    delegation, ``needed`` is 1 because one party owes one seal, and it is not a threshold; for a
+    multisig, members who have signed against the fewest that could still satisfy its threshold,
+    which for a weighted one is not the roster size."""
 
     missing: tuple[str, ...]
     """The AIDs from whom something is still owed.
@@ -97,14 +116,13 @@ def waiting(*, lockbox) -> tuple[Pending, ...]:
     """
     rows = []
     for aid in lockbox._hby.habs:
-        # "Exists" and "has key state" are different questions, and a proposed group is the first
-        # place in heti they came apart. A group whose members' signatures have not met its
-        # threshold is in ``habs`` with an identifier and is in ``kevers`` with nothing, because
-        # its inception is still in escrow (@7eqlgph8) — and every row below reads through to key
-        # state, so without this the queue raised ``KeyError`` and took down a published verb that
-        # has nothing to do with groups. Group rows read ``db.gpse`` and arrive in a later tranche;
-        # answering rather than crashing is this one's business.
+        # "Exists" and "has key state" are different questions, and a multisig is the place in
+        # heti they come apart: one whose members' signatures have not met its threshold is in
+        # ``habs`` with an identifier and in ``kevers`` with nothing, because its inception is
+        # still short (@7eqlgph8). Every row below reads through to key state, so this branch is
+        # what keeps the queue answering — and what it now answers with is the multisig itself.
         if aid not in lockbox._hby.kevers:
+            rows.extend(_inception(lockbox, aid))
             continue
         facet = OwnFacet(lockbox=lockbox, aid=aid)
         rows.extend(_approval(lockbox, facet))
@@ -177,3 +195,56 @@ def _receipts(lockbox, facet: OwnFacet) -> tuple[Pending, ...]:
             witness for index, witness in enumerate(kever.wits) if index not in receipted
         ),
     ),)
+
+
+def _inception(lockbox, aid: str) -> tuple[Pending, ...]:
+    """The row for a multisig whose members' signatures have not met its threshold.
+
+    **Not read off the escrows this module's design named.** `@3k0l2kdk` planned group rows over
+    ``db.gpse``, ``db.gdee`` and ``db.gpwe``, which are keripy's ``Counselor`` escrows — and heti
+    does not run the ``Counselor``, whose whole stack `@8vhr5458` refused. Measured 2026-08-17:
+    those three stay empty however many ceremonies are in flight, so a row built on them would
+    have reported an empty queue forever. What heti's own path leaves behind is this hab, absent
+    from ``kevers``, and ``db.sigs`` holding one indexed signature per member who has signed.
+
+    Roster order comes from ``smids`` and the threshold from the inception's own ``kt``, so a
+    signature's index names the member who made it — which is what lets the row say *who* is
+    still owed rather than only how many.
+    """
+    hab = lockbox._hab(aid)
+    body = serdering.SerderKERI(
+        raw=bytes(hab.msgOwnInception(allowPartiallySigned=True, framed=True))
+    )
+    signed = {siger.index for siger in lockbox._hby.db.sigs.get(keys=(aid, body.said))}
+    return (Pending(
+        aid=aid,
+        alias=lockbox._alias_of(aid),
+        act=MULTISIG_INCEPTION,
+        sn=0,  # an inception, always, since a multisig with key state is past this row
+        said=body.said,
+        # Deriving a multisig is what signs it, so a party holding one has already contributed and
+        # what remains is somebody else's (@7eqlgph8). There is no shape here where the answer is
+        # yes, which is why this is a constant rather than a test.
+        waiting_on_me=False,
+        held=len(signed),
+        needed=_fewest(body.ked["kt"]),
+        missing=tuple(
+            member for index, member in enumerate(hab.smids) if index not in signed
+        ),
+    ),)
+
+
+def _fewest(sith) -> int:
+    """How few signatures could still satisfy this threshold.
+
+    An unweighted threshold is already that number — and hex, per KERI, which is why it is read
+    as base 16 rather than counted. A weighted one is not a count at all: it is satisfied when the
+    weights of the signing members reach unity, so the fewest is what you get by taking the
+    heaviest first. Reporting the roster size instead would be right only by accident, and wrong
+    for exactly the weightings that make a weighted threshold worth having.
+    """
+    if not isinstance(sith, (list, tuple)):
+        return int(sith, 16)
+    heaviest = sorted(map(fractions.Fraction, sith), reverse=True)
+    running = itertools.accumulate(heaviest)
+    return sum(1 for reached in running if reached < 1) + 1

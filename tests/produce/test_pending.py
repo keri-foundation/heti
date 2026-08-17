@@ -334,3 +334,96 @@ def test_reading_the_queue_of_a_closed_lockbox_raises(home, passcode, raises_cod
 
     with raises_code(errors.LOCKBOX_CLOSED):
         box.pending()
+
+
+# --- Q17 to Q19: a multisig in flight, which is what tick `3wdu` was about ---
+#
+# `@3k0l2kdk` planned these rows over `db.gpse`, `db.gdee` and `db.gpwe` — keripy's `Counselor`
+# escrows. That plan was wrong, and measuring it is what showed why: **heti does not run the
+# `Counselor`** (@8vhr5458 refused its whole stack), so those escrows are never written and stay
+# empty however many ceremonies are in flight. What heti's own path leaves behind is the group
+# itself — a hab with an identifier, absent from `kevers` because its inception is still short of
+# signatures — and `db.sigs`, which holds one indexed signature per member who has signed. Roster
+# order comes from `smids` and the threshold from the inception's own `kt`, so every field of a row
+# is derivable without the escrows the design named.
+
+MULTISIG = "multisig-inception"
+
+
+async def proposed(first, second, pool, **overrides):
+    """A multisig one member has signed and the other has not: the ordinary in-flight state."""
+    witnesses = tuple([await first.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+    for aid in pool.aids:
+        await second.learn_witness(oobi=pool.oobi(aid))
+    alice = await first.mint(witnesses=witnesses, toad=2, alias="alice")
+    bob = await second.mint(witnesses=witnesses, toad=2, alias="bob")
+    await first.add_other(oobi=bob.oobis[0], alias="bob")
+    await second.add_other(oobi=alice.oobis[0], alias="alice")
+    settings = dict(members=[alice.aid, bob.aid], isith="2", witnesses=witnesses, toad=2)
+    settings.update(overrides)
+    return alice, bob, witnesses, alice.propose_group(**settings)
+
+
+async def test_a_multisig_short_of_its_signatures_is_one_row(boss, staff, pool):
+    """Q17. **[3wdu]** The row a person needs to see that a ceremony is under way at all.
+
+    One signature of the two in hand, and the member still owed named rather than counted — the
+    same "1 of 2, and here is who" `Q8` gives for receipts.
+    """
+    alice, bob, _, _ = await proposed(boss, staff, pool)
+
+    rows = [row for row in boss.pending() if row.act == MULTISIG]
+
+    assert len(rows) == 1
+    assert rows[0].held == 1
+    assert rows[0].needed == 2
+    assert rows[0].missing == (bob.aid,)
+    assert rows[0].alias is None
+    assert alice.aid not in rows[0].missing
+
+
+async def test_the_move_is_not_mine_while_another_member_owes_a_signature(boss, staff, pool):
+    """Q18. **[3wdu]** Deriving is what signs, so a member holding the group has already signed.
+
+    What is missing is somebody else's, which is exactly the fact `@3k0l2kdk` says the queue
+    exists to report: a person opening a wallet wants to know who they are blocking, and here
+    they are not the blocker.
+    """
+    await proposed(boss, staff, pool)
+
+    rows = [row for row in boss.pending() if row.act == MULTISIG]
+
+    assert rows[0].waiting_on_me is False
+
+
+async def test_a_weighted_multisig_counts_the_fewest_signatures_that_could_finish_it(boss, staff,
+                                                                                    pool):
+    """Q19. **[3wdu]** A weighted threshold is not a count, so the count has to be derived.
+
+    `["1/2","1/2"]` is vlei-qvi's own two-of-two written as weights, and a queue that reported
+    the roster size would be right here by accident. Reporting the fewest signatures whose
+    weights can reach unity is right for any weighting.
+    """
+    await proposed(boss, staff, pool, isith=["1/2", "1/2"])
+
+    rows = [row for row in boss.pending() if row.act == MULTISIG]
+
+    assert rows[0].held == 1
+    assert rows[0].needed == 2
+
+
+async def test_an_assembled_multisig_is_no_longer_waiting_for_signatures(boss, staff, pool):
+    """Q20. **[3wdu]** Once the threshold is met the group has key state, and the row goes.
+
+    The queue asks the store whether the inception was accepted, never whether heti folded
+    enough artifacts to think it should have been.
+    """
+    alice, bob, _, proposal = await proposed(boss, staff, pool)
+    signature = bob.join_group(proposal=proposal)
+    # Asserted before as well as after, or "no row" would be trivially true of a build with no
+    # such row at all, and this would pass while proving nothing (ledger #22).
+    assert [row for row in boss.pending() if row.act == MULTISIG] != []
+
+    await alice.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
+
+    assert [row for row in boss.pending() if row.act == MULTISIG] == []
