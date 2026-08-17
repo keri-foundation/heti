@@ -145,11 +145,26 @@ Nouns and verbs, resolved by prefix, aliases matched with query normalization
 | 10. secrets | `secret set|get|ls|rm` (needs the core tier) |
 | 11. backup | `backup <archive> [--secret] [--force]` / `restore <archive> <path>` — one AES-256 zip; restore reports which addresses may have gone stale and names the command that refreshes each |
 | — | `mint [--delegator …]`, `approve <request-file>`, `accept <approval-file>`, `rotate`, `abandon`, `rename`, `use`, `grant <said> --to <alias>`, `registry create`, `publish` |
+| 12. what waits | `pending` — everything in flight, grouped by whose move it is (`@3k0l2kdk`). The REPL says the count on the way into a lockbox, because a queue nobody looks at is the `kli` failure this replaces; silent when empty |
+| 13. multisig | `multisig propose <alias> <file> [--member … --threshold … --next-threshold … --witness … --toad … --delegator …]`, `multisig review <file>`, `multisig join <in-file> <out-file>`, `multisig assemble <alias> <in-file> <signature-file>…`. Four ceremonies, no lead among them, and no resume verb: assembling again with whatever signatures are in hand *is* resuming (`@7eqlgph8`) |
 
-Deferred out of v1 (*adjudicated*), each carried as a tick: multisig/group AIDs, IPEX
-negotiation (apply/offer/agree — heti refuses them by name), edge-chained ACDCs,
-challenge/response contact authentication (the confirm ceremony keeps a slot for it), an
-ecosystem bootstrap profile beyond a minimal `init --profile <file>` (iurls/durls-style).
+**The UI says multisig** (*adjudicated* 2026-08-17, `@2u7yextt`), directly, and a person is
+expected to learn the term. Not "jointly controlled", not "shared" — joint issuance is likely
+the better model long-term, with multisig becoming a specialized mode of it, so a plain-English
+euphemism would misdescribe the specialized thing once the general one exists. This overrides
+`@7eqlgph8`'s own wording, which said such an identifier appears among one's own *marked
+jointly controlled*; what survives unchanged is that it appears there **marked**, and every
+screen that says multisig also says how many others hold it, so the word is never left to be
+read as shared key material.
+
+Deferred out of v1 (*adjudicated*), each carried as a tick: IPEX negotiation
+(apply/offer/agree — heti refuses them by name), edge-chained ACDCs, challenge/response contact
+authentication (the confirm ceremony keeps a slot for it), an ecosystem bootstrap profile
+beyond a minimal `init --profile <file>` (iurls/durls-style). Multisig identifiers were on that
+list until 2026-08-17 and are now built: the four ceremonies above, over the library's
+`propose_group`/`review_group`/`join_group`/`assemble_group`. What is *not* built is signing as
+a multisig identifier once it exists (tick `2qbd`) and the rotation, registry and issuance
+ceremonies, which take the same four-verb shape.
 
 ## 6. Library growth this forces (the interleaved verticals)
 
@@ -166,6 +181,14 @@ API; an agent framework consumes the core half only.
   need is issuer-side blinding-salt custody, which tick `7vhf` already holds.
 - **V5** backup and restore — one encrypted archive, and a restore that says what it could
   not carry (`0sp4ygs0`).
+- **V6** what waits, and the multisig ceremony — *built*. The queue is a read model over the
+  escrows keripy already keeps, so it needs no transport and no background loop and never
+  touches a courier (`3k0l2kdk`); the ceremony circulates a configuration, returns a signature
+  and assembles locally (`7eqlgph8`, `8se38kck`, `0zv3wt9w`), and `review` reports drift where
+  `join` and `assemble` refuse it (`9m5urzxh`). The screen the vertical exists to prove is
+  `multisig review`: it is the surface a person consents on, so it names every member as this
+  lockbox knows them, the weight bound to each, and whether their keys have moved — with
+  "cannot tell" said honestly rather than rendered as "no".
 
 ## 7. Testing
 

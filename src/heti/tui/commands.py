@@ -20,12 +20,14 @@ terminal. ``tests/tui/test_untrusted.py`` fails if a screen stops doing it.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shlex
 from collections.abc import Callable
 
 from heti.anchored import produce
 from heti.anchored.produce import errors as produce_errors
+from heti.anchored.produce import pending as produce_pending
 from heti.coia import matches_alias, normalize, normalize_query
 from heti.errors import BakoboError
 from heti.tui import errors
@@ -79,6 +81,21 @@ _SURFACE: tuple[tuple[str, str], ...] = (
                                                "you are acting as; --force writes over."),
     ("delegation accept <alias> <file>", "Take up the approval your delegator handed back, so "
                                         "the identifier can act."),
+    ("multisig propose <alias> <file>", "Propose a multisig identifier: --member "
+                                       "<alias-or-identifier> (once per member, you "
+                                       "included), --threshold <n-or-weights>, "
+                                       "--next-threshold <n-or-weights>, --witness "
+                                       "<alias-or-identifier>, --toad <n>, --delegator "
+                                       "<alias-or-identifier>, --force writes over."),
+    ("multisig review <file>", "Read a proposal whole before you sign it: its members, its "
+                              "thresholds, and whether anything has moved since."),
+    ("multisig join <in-file> <out-file>", "Sign a proposal as the identifier you are acting "
+                                          "as; --force writes over."),
+    ("multisig assemble <alias> <in-file> <signature-file>...", "Fold the members' signatures "
+                                                               "in, and say what is still "
+                                                               "owed. Assembling again is how "
+                                                               "you resume."),
+    ("pending", "List what is in flight here, and whether the next move is yours."),
     ("backup <path>", "Write this lockbox to one encrypted file; --secret keys it with "
                       "something other than your passcode, --force writes over."),
     ("restore <archive> <path>", "Build a lockbox at <path> out of a backup, and say what it "
@@ -97,12 +114,15 @@ def help_text() -> str:
 
 
 def completions() -> dict:
-    """The verb tree a completer offers: every command, and delegation's three ceremonies.
+    """The verb tree a completer offers: every command, and the two multi-ceremony verbs.
 
     Built from the dispatch tables rather than written out again, so a command that exists
     is a command that completes, and a ceremony cannot be added without becoming offerable.
     """
-    return dict.fromkeys(COMMANDS) | {"delegation": dict.fromkeys(_DELEGATION)}
+    return dict.fromkeys(COMMANDS) | {
+        "delegation": dict.fromkeys(_DELEGATION),
+        "multisig": dict.fromkeys(_MULTISIG),
+    }
 
 
 def run_line(line: str, session: Session) -> int:
@@ -147,6 +167,11 @@ def open_command(arguments: list[str], session: Session) -> int:
     box = produce.Lockbox.open(path=path, passcode=passcode)
     _adopt(session, box)
     session.console.out.write(f"Opened the lockbox at {safe(box.path)}.\n")
+    # Entry into the lockbox is the moment @3k0l2kdk is about: a person opening a wallet
+    # wants to know who they are blocking, and a queue nobody looks at is the `kli` failure
+    # this replaces. `create` is deliberately not here — a lockbox made a moment ago has
+    # nothing in flight, so the line could only ever be silent.
+    _in_flight(session)
     return 0
 
 
@@ -194,6 +219,12 @@ def identifiers_command(arguments: list[str], session: Session) -> int:
     other parties, and one's own once they are reachable — is `contacts`. Alias first,
     the full identifier when there is no alias, pill second; the name column is padded
     before anything is painted, and an identifier is only ever shown whole.
+
+    The kind column is @7eqlgph8's own requirement rather than decoration: a multisig
+    identifier *appears among my own identifiers, marked*, because it is one of mine that I
+    happen to share rather than a separate thing I participate in. It says how many others
+    hold it, so "multisig" is never left to be interpreted as shared key material — each
+    member signs with keys of their own, and the threshold is what decides.
     """
     _no_arguments(arguments, "identifiers")
     box = _open_lockbox(session)
@@ -202,9 +233,17 @@ def identifiers_command(arguments: list[str], session: Session) -> int:
         session.console.out.write("This lockbox holds none of your own identifiers.\n")
         return 0
     _listing(session.console, [
-        (_name(facet), render_pill(facet.aid)) for facet in chosen
+        (_name(facet), render_pill(facet.aid), _held(facet)) for facet in chosen
     ])
     return 0
+
+
+def _held(facet) -> str:
+    """Who holds an identifier of one's own: this party alone, or several members."""
+    if not isinstance(facet, produce.GroupFacet):
+        return "yours alone"
+    others = len(facet.members) - 1
+    return f"multisig with {others} other" + ("" if others == 1 else "s")
 
 
 def contacts_command(arguments: list[str], session: Session) -> int:
@@ -970,6 +1009,569 @@ def _delegation_accept(arguments: list[str], session: Session) -> int:
     return 0
 
 
+# --- what waits (V6a) ---------------------------------------------------------
+#
+# A read model over the escrows keripy already keeps (@3k0l2kdk), so this screen needs no
+# transport and no background loop and never touches a courier. It is not performed in a
+# capacity — the queue is the lockbox's, and a queue that ranged over one identifier would
+# hide exactly the fact it exists to show — so it echoes no acting identifier.
+#
+# The library's rows carry `waiting_on_me` as a field. This screen refuses to render it as a
+# column: whose move it is IS the question a person opens a wallet with, so it is what the
+# screen is grouped by.
+
+_ACTS = {
+    produce_pending.DELEGATION_APPROVAL: "a delegator's approval",
+    produce_pending.WITNESS_RECEIPTS: "witness receipts",
+    produce_pending.MULTISIG_INCEPTION: "its members' signatures",
+}
+"""What each kind of act is called on screen, by the library's own word for it.
+
+A lookup with a fall-through rather than a closed enumeration, because ``Pending.act`` is a
+plain string so a later kind is a new row and not a breaking change — and a screen with no
+prose for one says the library's word rather than dropping the row. The register's
+degrade-never-fail rule, one layer along.
+
+A multisig short of its signatures is always somebody else's move, because deriving one is what
+signs it — this party has already contributed. So no row of that kind reaches the half of the
+screen that names a remedy, and nothing here suggests a person can finish it themselves.
+"""
+
+_IN_FLIGHT = {
+    (True, 0): "One thing is in flight here, and the next move on it is somebody else's.",
+    (True, 1): "One thing is in flight here, and it is yours to move.",
+    (False, 0): "{total} things are in flight here, and none of them is yours to move.",
+    (False, 1): "{total} things are in flight here, and one of them is yours to move.",
+    (False, 2): "{total} things are in flight here, and {mine} of them are yours to move.",
+}
+"""The line a person reads on the way in, per shape — `_FOUND_NONE`'s idiom.
+
+Keyed by whether there is exactly one thing and by how many of them are this party's, capped
+at two, because the third key is the only one that needs the number spelled out. A table
+rather than an expression so the grammar of each is written out where it can be read.
+"""
+
+
+def pending_command(arguments: list[str], session: Session) -> int:
+    """Everything this lockbox has in flight, led by whose move each one is."""
+    _no_arguments(arguments, "pending")
+    box = _open_lockbox(session)
+    rows = box.pending()
+    if not rows:
+        session.console.out.write("Nothing here is in flight.\n")
+        return 0
+    _pending_screen(session.console, box, rows)
+    return 0
+
+
+def _pending_screen(console, box, rows) -> None:
+    """The queue, in two headed halves, with the parties still owed named under each row.
+
+    Rows keep the order the library gave them — ``(aid, sn, act)`` — so a screen refreshing
+    sees the same list rather than a reshuffle, and one identifier waiting two ways at one
+    sequence number stays two rows.
+
+    The remedies are named once, under the half they belong to — `_reresolution_screen`'s
+    idiom. Naming a command per row would repeat one of two strings down the screen, and
+    naming them under a half whose own column already separates the kinds reads better.
+    """
+    style = console.style
+    mine = [row for row in rows if row.waiting_on_me]
+    for heading, half in (("Yours to move:", mine),
+                          ("Waiting on somebody else:",
+                           [row for row in rows if not row.waiting_on_me])):
+        if not half:
+            continue
+        console.out.write(style.label(heading) + "\n")
+        drawn = _rows([
+            (safe(row.alias or row.aid), render_pill(row.aid),
+             _ACTS.get(row.act, safe(row.act)), f"{row.held} of {row.needed}")
+            for row in half
+        ], style)
+        for line, row in zip(drawn, half):
+            console.out.write("  " + line + "\n")
+            for aid in row.missing:
+                console.out.write(f"      owed by {_party(box, aid, style)}\n")
+    if mine:
+        console.out.write(
+            "Run `publish <alias>` for the witness receipts, and `delegation request "
+            "<alias> <file>` for an approval a delegator owes you.\n"
+        )
+
+
+def _in_flight(session: Session) -> None:
+    """One line on the way into a lockbox, and silence when nothing waits.
+
+    Silent is the whole of the empty case: a line saying nothing is happening would be a
+    line a person learns to skip, and the queue is worth reading precisely because it only
+    speaks when there is something in it.
+    """
+    rows = session.lockbox.pending()
+    if not rows:
+        return
+    mine = sum(1 for row in rows if row.waiting_on_me)
+    sentence = _IN_FLIGHT[len(rows) == 1, min(mine, 2)]
+    session.console.out.write(
+        sentence.format(total=len(rows), mine=mine)
+        + " Type `pending` to see what waits.\n"
+    )
+
+
+# --- the multisig ceremony (V6b) ----------------------------------------------
+#
+# One verb with four ceremonies, exactly as `delegation` is one verb with three, and for the
+# same reason: they are one ceremony seen from every member's side, and naming them together
+# is how a person finds the others.
+#
+# The ceremony is symmetric (@7eqlgph8). A multisig identifier is the SAID of its inception
+# event, that event is a pure function of the configuration, and every member holding the same
+# configuration derives the same identifier — so there is no lead, no role flag, and no resume
+# verb, because assembling again with whatever signatures are in hand IS resuming.
+#
+# propose, join and assemble all sign or fold, so each is performed in a capacity and echoes
+# it. `review` signs nothing, and still names the capacity in its own first sentence: half of
+# what a review answers is who *you* are in this configuration, and a screen that left that
+# implicit would be answering a question it had not asked.
+
+
+def multisig_command(arguments: list[str], session: Session) -> int:
+    """The four acts of a multisig ceremony, each carrying its bytes through a file."""
+    if not arguments or arguments[0] not in _MULTISIG:
+        raise errors.COMMAND_MALFORMED(
+            cause="the shape is `multisig propose|review|join|assemble …`"
+        )
+    return _MULTISIG[arguments[0]](arguments[1:], session)
+
+
+def _multisig_propose(arguments: list[str], session: Session) -> int:
+    """Build this member's copy of a configuration, sign it, and write it out.
+
+    ``<alias>`` names the identifier locally, which costs a round trip: the library's verb
+    returns bytes rather than a facet, so the identifier those bytes derive is learned by
+    reviewing them and the name is set on the facet afterwards. Two public reads, named here
+    rather than apologized for.
+
+    The roster is sorted lexicographically on the way out, so the identifier is a pure
+    function of the member *set* plus the policy rather than of who proposed first — which is
+    why the screen says the order the configuration fixes rather than the order that was typed.
+    """
+    words, flags = _flagged(arguments, "multisig propose",
+                            singles=("threshold", "next-threshold", "toad", "delegator"),
+                            repeated=("member", "witness"), switches=("force",))
+    if len(words) != 2:
+        raise errors.COMMAND_MALFORMED(
+            cause="the shape is `multisig propose <alias> <file>`, with the members and the "
+                  "thresholds as flags"
+        )
+    alias, path = words
+    if not flags["member"]:
+        raise errors.COMMAND_MALFORMED(
+            cause="a configuration names every member with `--member <alias-or-identifier>`, "
+                  "the identifier you are acting as included"
+        )
+    if flags.get("threshold") is None:
+        raise errors.COMMAND_MALFORMED(
+            cause="a configuration says how many members have to sign, with `--threshold <n>` "
+                  "or one weight per member"
+        )
+    stated = None if flags.get("toad") is None else _whole(flags["toad"])
+    signing = _threshold(flags["threshold"])
+    rotating = (None if flags.get("next-threshold") is None
+                else _threshold(flags["next-threshold"]))
+    box = _open_lockbox(session)
+    acting = session.acting()
+    # Before anything is derived. Deriving is permanent — the store keeps the identifier and
+    # this member's signature on it — so a path that is already taken must not cost a person
+    # an identifier they never meant to make.
+    _free(path, force=flags["force"])
+    designated = tuple(_designated(box, given) for given in flags["witness"])
+    delegator = (None if flags.get("delegator") is None
+                 else _locate(box, flags["delegator"]).aid)
+    proposal = session.active.propose_group(
+        members=[_member(box, given) for given in flags["member"]],
+        isith=signing, nsith=rotating, witnesses=designated, toad=stated,
+        delegator=delegator,
+    )
+    described = session.active.review_group(proposal=proposal)
+    written = _write_bytes(path, proposal, force=flags["force"])
+    box.facet(aid=described.gid).rename(alias=alias)
+
+    console = session.console
+    console.out.write(
+        f"Acting as {acting}.\n"
+        + _proposal_screen(box, described, acting, console.style)
+        + f"Wrote {written} bytes to {path}.\n"
+        + f"It is called {safe(alias)} here from now on, and `identifiers` lists it while "
+          "its members sign.\n"
+        + "Send that file to every other member. Each of them answers with `multisig join`, "
+          "and any member folds the answers in with `multisig assemble <alias> "
+          "<proposal-file> <signature-file>...`.\n"
+    )
+    return 0
+
+
+def _multisig_review(arguments: list[str], session: Session) -> int:
+    """The consent surface: what joining would commit this member to, and nothing done.
+
+    Review reports drift and refuses nothing (@9m5urzxh), which is exactly why it is worth a
+    screen: a person needs to see *which* member moved and *why* a configuration went stale,
+    and an exception would be a dead end where a table is an answer.
+    """
+    # Read through `_flagged` rather than `_one_argument` so a flag is refused by its own
+    # name: the flag a person will try here is `--force`, and the answer worth reading is that
+    # this ceremony writes nothing at all rather than that the line had one word too many.
+    words, _ = _flagged(arguments, "multisig review")
+    if len(words) != 1:
+        raise errors.COMMAND_MALFORMED(
+            cause=f"the shape is `multisig review <file>`, and {len(words)} arguments arrived"
+        )
+    path = words[0]
+    box = _open_lockbox(session)
+    acting = session.acting()
+    described = session.active.review_group(proposal=_read_bytes(path))
+    console = session.console
+    console.out.write(_proposal_screen(box, described, acting, console.style))
+    if not described.is_mine:
+        console.out.write(
+            "You are not among its members, so there is nothing here for you to sign. "
+            "Whoever sent it either meant somebody else or built the wrong list of "
+            "members.\n"
+        )
+    elif not _moved(described):
+        console.out.write(
+            f"Joining signs this configuration as {acting} and commits you to the "
+            f"identifier above. Run `multisig join {path} <out-file>` when its members and "
+            f"thresholds are what you expect.\n"
+        )
+    return 0
+
+
+def _multisig_join(arguments: list[str], session: Session) -> int:
+    """Sign somebody's configuration as this member, and say what that committed to."""
+    words, flags = _flagged(arguments, "multisig join", switches=("force",))
+    if len(words) != 2:
+        raise errors.COMMAND_MALFORMED(
+            cause="the shape is `multisig join <in-file> <out-file>`"
+        )
+    source, target = words
+    box = _open_lockbox(session)
+    acting = session.acting()
+    proposal = _read_bytes(source)
+    # The same order propose keeps, and for the same reason: joining derives and signs, which
+    # the store keeps, so a path already taken must not cost a signature nobody can retract.
+    _free(target, force=flags["force"])
+    signature = session.active.join_group(proposal=proposal)
+    written = _write_bytes(target, signature, force=flags["force"])
+    described = session.active.review_group(proposal=proposal)
+
+    console = session.console
+    console.out.write(
+        f"Acting as {acting}.\n"
+        f"You signed this configuration as {acting}, which commits you to the identifier it "
+        f"derives.\n"
+        + "\n".join(_identifier_lines("The identifier you signed for:", described.gid,
+                                      console.style)) + "\n"
+        + f"Wrote {written} bytes to {target}.\n"
+        + "Send that file to whoever is assembling — any member can, with `multisig "
+          "assemble <alias> <proposal-file> <signature-file>...`.\n"
+        + "It appears among your own identifiers from now on; `rename` gives it a name of "
+          "your own here.\n"
+    )
+    return 0
+
+
+def _multisig_assemble(arguments: list[str], session: Session) -> int:
+    """Fold the members' signatures in, and report honestly what is still owed.
+
+    An incomplete assembly is the normal outcome of a multi-step ceremony rather than a
+    failure, so it answers with status 0 and says what it is waiting for. Whether the
+    identifier is complete is asked of the store and never of heti's own arithmetic; what the
+    files carry is a separate question, and the screen says which is which.
+    """
+    words, _ = _flagged(arguments, "multisig assemble")
+    if len(words) < 2:
+        raise errors.COMMAND_MALFORMED(
+            cause="the shape is `multisig assemble <alias> <in-file> <signature-file>...`, "
+                  "and a ceremony with no signatures in hand yet still names the two files"
+        )
+    alias, source, rest = words[0], words[1], words[2:]
+    box = _open_lockbox(session)
+    acting = session.acting()
+    proposal = _read_bytes(source)
+    signatures = [_read_bytes(each) for each in rest]
+    group = _finish(session.active.assemble_group(
+        proposal=proposal, signatures=signatures, alias=alias,
+    ))
+    described = session.active.review_group(proposal=proposal)
+    console, style = session.console, session.console.style
+    console.out.write(f"Acting as {acting}.\n")
+    if group.complete:
+        console.out.write(
+            f"{safe(alias)} is complete: its members' signatures met the threshold its "
+            f"configuration set, and it can act now.\n"
+            + "\n".join(_identifier_lines("The identifier it is:", described.gid, style))
+            + "\n"
+        )
+        return 0
+
+    # Who signed is read out of the artifacts rather than out of the store, and the sentence
+    # says so: the store answers whether the identifier is complete, and only the files can
+    # answer whose endorsement is in this pile.
+    signed = {described.proposer, session.active.aid} | {
+        session.active.review_group(proposal=each).proposer for each in signatures
+    }
+    console.out.write(
+        f"{safe(alias)} is not complete yet, which is the normal way through a ceremony "
+        f"rather than a failure.\n"
+        + "\n".join(_identifier_lines(
+            "The identifier it will be, once enough of its members have signed:",
+            described.gid, style)) + "\n"
+        + f"Its configuration takes "
+          f"{_threshold_words(described.threshold, len(described.members))}, and "
+          f"{len(signed)} of them signed in what you handed me:\n"
+    )
+    for line in _rows([
+        (f"{at + 1}.", _member_name(member), render_pill(member.aid),
+         "signed" if member.aid in signed else "not signed")
+        for at, member in enumerate(described.members)
+    ], style):
+        console.out.write("  " + line + "\n")
+    console.out.write(
+        "Assembling again with more signature files is how you resume; there is no separate "
+        "command for it.\n"
+    )
+    return 0
+
+
+# --- what a proposal says, as a screen ---
+
+
+def _proposal_screen(box, described, acting: str, style: Style) -> str:
+    """One configuration, rendered whole — the screen `review` is and `propose` echoes.
+
+    This is vlei-qvi's participant-and-configuration table, which its own documentation treats
+    as the thing a member reads before agreeing. Every member is here, marked as this lockbox
+    knows them, with the weight that binds to them and whether their keys have moved off what
+    the configuration pinned.
+
+    The members are rendered in the order the artifact carries and are **never sorted**, which
+    is the one place a screen here departs from `_listing`: the same members in another order
+    derive another identifier, and a weighted threshold binds by index (@8se38kck, @0zv3wt9w).
+    """
+    members = described.members
+    weighted = isinstance(described.threshold, tuple)
+    lines = [
+        f"A multisig identifier, proposed by {_party(box, described.proposer, style)}.",
+        f"Its keys would be held by {len(members)} parties, "
+        + (f"{acting} among them" if described.is_mine else f"and {acting} is not one of them")
+        + ". Reading this commits you to nothing"
+        + ("; joining is what signs." if described.is_mine else "."),
+        "",
+    ]
+    lines += _identifier_lines("The identifier this configuration derives:", described.gid,
+                               style)
+    lines += [
+        "",
+        style.label("Its members, in the order this configuration fixes — the same members "
+                    "in another order are another identifier:"),
+    ]
+    table = []
+    for at, member in enumerate(members):
+        row = [f"{at + 1}.", _member_name(member), render_pill(member.aid)]
+        if weighted:
+            row.append(described.threshold[at])
+        table.append(tuple(row + [_member_standing(box, member), _moved_words(member)]))
+    for line, member in zip(_rows(table, style), members):
+        lines.append("  " + line)
+        if not _member_named(member):
+            # The one value on the row a person may need to copy — to resolve a member they
+            # have not been introduced to — so it gets the bare line every other expansion
+            # gives an identifier, rather than padding the name column out to 44 characters.
+            lines.append(f"      {member.aid}")
+    lines += [
+        "",
+        f"Signing anything it does takes "
+        f"{_threshold_words(described.threshold, len(members))}.",
+        "Rotating its keys later takes the same." if described.next_threshold ==
+        described.threshold else
+        f"Rotating its keys later takes "
+        f"{_threshold_words(described.next_threshold, len(members))}.",
+        "",
+    ]
+    if described.witnesses:
+        lines.append(style.label(
+            f"Its {len(described.witnesses)} witnesses, {described.witness_threshold} of "
+            f"which must receipt every key event:"
+        ))
+        lines += [f"  {_party(box, aid, style)}" for aid in described.witnesses]
+    else:
+        lines.append("No witnesses are named, so no other machine has to receipt what it does.")
+    if described.delegator is None:
+        lines.append("It has no delegator, so no identifier above it has to approve what it "
+                     "does.")
+    else:
+        lines.append(f"It is delegated by {_party(box, described.delegator, style)}, whose "
+                     f"approval its inception needs before it can act.")
+    moved = [member for member in described.members if member.moved]
+    unknown = [member for member in described.members if member.moved is None]
+    if moved:
+        lines.append(
+            "These members' keys have moved since this configuration was made: "
+            + ", ".join(_member_name(member) for member in moved)
+            + ". Everybody holding it now derives a different identifier than the one above, "
+              "so joining refuses it. Ask whoever proposed it for a configuration made since "
+              "the move."
+        )
+    if unknown:
+        lines.append(
+            "This lockbox holds no key history for these members, so I cannot say whether "
+            "their keys still match what this pins: "
+            + ", ".join(_member_name(member) for member in unknown)
+            + ". Running `resolve <url>` for them settles that before you sign."
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _identifier_lines(label: str, aid: str, style: Style) -> list[str]:
+    """A party's identifier as `whois` shows one: the whois line, then the bare value.
+
+    Two lines and not one, for the reason the expand affordance exists at all — the whois
+    line's glyph prefix rides along on a line selection, and a base64url value contains ``-``
+    and ``_``, which terminals disagree about as word boundaries (docs/tui-design.md §4).
+    """
+    return [style.label(label), paint(render_whois(aid), style), aid]
+
+
+def _member_named(member) -> str:
+    """The alias this lockbox knows a member under, filtered, or nothing at all.
+
+    Read through ``safe`` here and nowhere else, so every later decision about the name — what
+    the row says, and whether the value goes on a line below it — is made on the filtered
+    string rather than on what a counterparty wrote.
+    """
+    return safe(member.alias or "")
+
+
+def _member_name(member) -> str:
+    """A member by the alias this lockbox knows it under, or by nothing at all.
+
+    An un-aliased member is not named here and the screen says exactly that, with the value
+    itself on a line below the row. Inventing a name would be the worse lie; padding a table
+    column out to a full identifier would push the columns a person is comparing off the edge
+    of the terminal.
+    """
+    return _member_named(member) or "not named here"
+
+
+def _member_standing(box, member) -> str:
+    """How this lockbox knows a member — the doubt COIA's `0-` flag records, as words.
+
+    The strongest thing this screen can do against a roster somebody else composed: an alias
+    a counterparty suggested and nobody checked reads as one, beside a member the person
+    confirmed themselves over a channel they trust.
+    """
+    if member.is_me:
+        return "you"
+    known = next((facet for facet in box.facets() if facet.aid == member.aid), None)
+    if known is None:
+        return "not in your contacts"
+    if isinstance(known, produce.OwnFacet):
+        return "another identifier of yours"
+    return "a contact you confirmed" if known.confirmed else "a contact you have not confirmed"
+
+
+def _moved_words(member) -> str:
+    """Whether a member's keys still match what the configuration pinned.
+
+    ``None`` is "cannot tell" and never "no" (@9m5urzxh): a proposal names members a reviewer
+    may never have been introduced to, and an absent answer and an answer of no are different
+    facts — only one of them is fixed by resolving somebody.
+    """
+    if member.moved is None:
+        return "cannot tell"
+    return "keys have moved" if member.moved else "keys unchanged"
+
+
+def _moved(described) -> bool:
+    """Whether any member has moved off what this configuration pinned."""
+    return any(member.moved for member in described.members)
+
+
+def _threshold(text: str):
+    """A threshold as a person types it: a count, a list of weights, or keripy's own JSON.
+
+    **Decimal in, hex on the wire.** keripy reads an m-of-n threshold as hexadecimal, so a
+    person typing ``--threshold 10`` over sixteen members would otherwise be committing to
+    sixteen signatures, permanently, with nothing on screen to show for it. This surface is
+    the user register and that is exactly the kind of trap it exists to absorb — so the count
+    is translated here and rendered back in decimal by `_threshold_words`. Do not "simplify"
+    the translation away.
+
+    The JSON form is taken because a real vLEI configuration is written in it
+    (``["1/2", "1/2"]`` is a two-of-two written as weights), so one can be pasted verbatim —
+    and because refusing brackets here would be heti deciding a person may not express
+    something the library supports, including the nested form the library refuses by name.
+    """
+    if text.startswith("["):
+        try:
+            return json.loads(text)
+        except ValueError as failure:
+            raise errors.COMMAND_MALFORMED(
+                cause=f"a threshold in brackets is a list of weights like "
+                      f'["1/2", "1/2"], and {text} is not one'
+            ) from failure
+    if "," in text:
+        return [part.strip() for part in text.split(",")]
+    if not text.isdigit():
+        raise errors.COMMAND_MALFORMED(
+            cause=f"a threshold is a whole number of members, a list of weights like "
+                  f'1/2,1/2, or the same list in brackets, and {text} is none of them'
+        )
+    return format(int(text), "x")
+
+
+def _counted(sith: str) -> str:
+    """One m-of-n threshold as a person reads it: decimal, whatever the artifact carries.
+
+    A threshold heti wrote is hexadecimal by `_threshold`'s doing. A threshold that arrived in
+    somebody else's proposal is whatever they wrote, so a value that is not a number at all is
+    shown as it stands rather than crashing a screen over it.
+    """
+    try:
+        return str(int(sith, 16))
+    except ValueError:
+        return safe(sith)
+
+
+def _threshold_words(sith, members: int) -> str:
+    """What it takes to sign, as a phrase — a count of members, or weights that add up."""
+    if isinstance(sith, tuple):
+        return "members whose weights add to at least 1, as the table gives them"
+    return f"{_counted(sith)} of its {members} members"
+
+
+def _member(box, given: str) -> str:
+    """One member, named the way every other party is: an alias, a prefix, an identifier.
+
+    A value this lockbox answers nothing for is passed on rather than refused here, because
+    the library's own refusal is the better one: a member nobody has resolved has no key
+    state to derive from, and that is what it says.
+    """
+    found = _answering(box, given)
+    return given if found is None else found.aid
+
+
+def _free(path: str, *, force: bool) -> None:
+    """Refuse a path already taken **before** the act that would fill it.
+
+    `_write_bytes` refuses one too, and this is not that check twice over: deriving a
+    multisig identifier writes to the store permanently and signing cannot be retracted, so a
+    mistyped path has to cost the refusal and nothing else.
+    """
+    if not force and os.path.exists(path):
+        raise errors.FILE_EXISTS(path=path)
+
+
 # --- backup and restore (V5) --------------------------------------------------
 #
 # Neither is performed in a capacity: a backup is the whole lockbox and a restore has no
@@ -1115,6 +1717,18 @@ _DELEGATION: dict[str, Callable[[list[str], Session], int]] = {
 }
 """The ceremony's three acts, by the word a person types after ``delegation``."""
 
+_MULTISIG: dict[str, Callable[[list[str], Session], int]] = {
+    "propose": _multisig_propose,
+    "review": _multisig_review,
+    "join": _multisig_join,
+    "assemble": _multisig_assemble,
+}
+"""The ceremony's four acts, by the word a person types after ``multisig``.
+
+No lead among them and no resume beside them: every member runs the same four, and assembling
+again with whatever signatures are in hand is what resuming is (@7eqlgph8).
+"""
+
 
 COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "help": help_command,
@@ -1145,6 +1759,8 @@ COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "rotate": rotate_command,
     "abandon": abandon_command,
     "delegation": delegation_command,
+    "multisig": multisig_command,
+    "pending": pending_command,
     "backup": backup_command,
     "restore": restore_command,
 }
@@ -1300,14 +1916,27 @@ def _listing(console, rows) -> None:
     Rows are ordered by their words alone. Every listing sorts by the name in its first
     column, and a pill has no meaningful order — comparing two of them would be comparing
     renderings of values that a lockbox already distinguishes byte-exactly.
+
+    Sorting is what makes this a *listing* rather than a table, and it is the one thing the
+    multisig screens do not want: the order a configuration fixes is part of what the
+    identifier derives from, so `_rows` is the shared half and this is the sort in front of it.
     """
-    rows = sorted(rows, key=lambda row: [cell for cell in row if isinstance(cell, str)])
+    for line in _rows(sorted(rows, key=lambda row: [cell for cell in row
+                                                    if isinstance(cell, str)]),
+                      console.style):
+        console.out.write(line + "\n")
+
+
+def _rows(rows, style: Style) -> list[str]:
+    """The lines of a table, in the order given: every column but the last padded to its
+    widest cell, measured *before* anything is painted."""
     widths = [max(_measured(row[at]) for row in rows) for at in range(len(rows[0]) - 1)]
-    style = console.style
+    drawn = []
     for row in rows:
         padded = [_shown(cell, style) + " " * (width - _measured(cell))
                   for cell, width in zip(row, widths)]
-        console.out.write("  ".join(padded + [_shown(row[-1], style)]) + "\n")
+        drawn.append("  ".join(padded + [_shown(row[-1], style)]))
+    return drawn
 
 
 def _measured(cell) -> int:
@@ -1561,7 +2190,14 @@ def _credential_screen(box, facet, entry, name: str, style: Style) -> str:
 
 def _kind(facet) -> str:
     """The entry's kind as words — own or somebody else's, with the confirmed doubt
-    stated for the latter, since color never carries a meaning alone."""
+    stated for the latter, since color never carries a meaning alone.
+
+    A multisig identifier says so and says how many others hold it (@7eqlgph8): it is one of
+    mine that I happen to share, and the number is what keeps "multisig" from being read as
+    shared key material — each member signs with keys of their own.
+    """
+    if isinstance(facet, produce.GroupFacet):
+        return f"your own identifier, {_held(facet)}"
     if isinstance(facet, produce.OwnFacet):
         return "your own identifier"
     if facet.confirmed:

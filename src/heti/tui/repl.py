@@ -16,7 +16,7 @@ from prompt_toolkit import PromptSession
 from prompt_toolkit.completion import NestedCompleter
 from prompt_toolkit.history import InMemoryHistory
 
-from heti.tui.commands import completions, run_line
+from heti.tui.commands import _in_flight, completions, run_line
 from heti.tui.console import Console
 from heti.tui.session import Session
 
@@ -51,6 +51,12 @@ def loop(
     not-a-terminal warning into it.
     """
     session = Session(console=console) if session is None else session
+    if session.lockbox is not None:
+        # What waits is said on the way in, because a queue nobody looks at is the `kli`
+        # failure this replaces (@3k0l2kdk). A session arrives holding a lockbox when one was
+        # opened by passcode at startup (docs/tui-design.md §3); a person who types `open`
+        # inside the session reads the same line from that command instead.
+        _in_flight(session)
     if input is None and not sys.stdin.isatty():
         return _piped(session)
     prompts: PromptSession = PromptSession(

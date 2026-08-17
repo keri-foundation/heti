@@ -91,6 +91,25 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
     produce_errors.UNSAFE_WITNESS_CHANGE: "delegation approve: the rotation replaces the pool",
     produce_errors.TRAIT_FORBIDS: "delegation approve, acting as an establishment-only "
                                   "identifier (tier B: minted by another heti consumer)",
+    # `multisig propose|review|join|assemble`. The ninth of this tranche's codes is reachable
+    # only because `--threshold` takes the JSON list a real vLEI configuration is written in:
+    # a flag that refused brackets at the door would put NESTED_THRESHOLD out of reach, and an
+    # entry for a code nothing can provoke is prose nobody reads.
+    produce_errors.NESTED_THRESHOLD: "multisig propose: --threshold nests clauses in clauses",
+    produce_errors.DUPLICATE_MEMBER: "multisig propose: --member named one member twice",
+    produce_errors.NOT_IN_ROSTER: "multisig propose/join/assemble: the configuration does not "
+                                  "name the identifier you are acting as",
+    produce_errors.MULTI_KEY_MEMBER: "multisig propose: --member named an identifier that holds "
+                                     "several keys, which is what refuses a multisig identifier "
+                                     "as a member of another",
+    produce_errors.BAD_SITH: "multisig propose: --threshold cannot be met by the members named",
+    produce_errors.MALFORMED_PROPOSAL: "multisig review/join/assemble: the file holds no "
+                                       "proposal I can read",
+    produce_errors.WRONG_GROUP: "multisig assemble: a signature file from another ceremony",
+    produce_errors.MEMBER_MOVED: "multisig join/assemble: a member's keys moved since the "
+                                 "configuration was made",
+    produce_errors.PENDING_SIGNATURES: "status/kel/use of a multisig identifier whose members "
+                                       "have not finished signing",
     # `backup <path> [--secret] [--force]`
     produce_errors.SHORT_SECRET: "backup --secret: the secret is under the floor",
     produce_errors.ARCHIVE_EXISTS: "backup: a file is already at that path",

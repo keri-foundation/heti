@@ -1,5 +1,7 @@
 """U7: the loop itself, driven through prompt_toolkit's own testing seams."""
 
+import asyncio
+
 from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
 from prompt_toolkit.input.defaults import create_pipe_input
@@ -69,6 +71,49 @@ def test_the_completer_offers_the_delegation_ceremonies_only_after_delegation():
     assert _offered("") & {"request", "approve", "accept"} == set(), (
         "a ceremony means nothing at the start of a line"
     )
+
+
+def test_the_completer_offers_the_multisig_ceremonies_only_after_multisig():
+    assert _offered("multisig ") == {"propose", "review", "join", "assemble"}
+    assert _offered("") & {"propose", "review", "assemble"} == set()
+
+
+# --- what waits, said on the way in rather than waited for ---
+
+def test_the_loop_says_on_entry_what_is_in_flight(home, passcode, console_factory):
+    """A queue nobody looks at is the `kli` failure this replaces (`@3k0l2kdk`), so the count
+    is said where a person cannot miss it. Silent when nothing waits.
+
+    Written synchronously, like every row in this module: the loop runs prompt_toolkit, which
+    starts a loop of its own, so a test already holding one could never drive it.
+    """
+    console = console_factory()
+    session = Session(console=console)
+    session.lockbox = produce.Lockbox.create(path=home, passcode=passcode)
+    boss = asyncio.run(session.lockbox.mint(alias="9-boss", witnesses=(), toad=0))
+    asyncio.run(session.lockbox.mint(alias="9-sub", delegator=boss.aid, witnesses=(),
+                                     toad=0))
+
+    assert _loop_over("quit\n", console, session=session) == 0
+
+    assert console.out.getvalue() == (
+        "One thing is in flight here, and it is yours to move. Type `pending` to see what "
+        "waits.\n"
+    )
+
+
+def test_the_loop_says_nothing_when_nothing_is_in_flight(home, passcode, console_factory):
+    console = console_factory()
+    session = Session(console=console)
+    session.lockbox = produce.Lockbox.create(path=home, passcode=passcode)
+    assert _loop_over("quit\n", console, session=session) == 0
+    assert console.out.getvalue() == ""
+
+
+def test_the_loop_says_nothing_when_no_lockbox_is_open_yet(console_factory):
+    console = console_factory()
+    assert _loop_over("quit\n", console) == 0
+    assert console.out.getvalue() == ""
 
 
 # --- piped standard input: the plain loop, with no prompt artifacts in the pipe ---

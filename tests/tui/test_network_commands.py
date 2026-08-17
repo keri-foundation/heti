@@ -288,3 +288,64 @@ async def test_restore_renders_what_it_could_not_carry_and_names_what_re_establi
         assert witness in out, "a witness has no alias here, so it is named in full"
     assert "`refresh <alias>`" in out and "`witness <url>`" in out
     assert theirs.aid not in out.split("Establish these again:")[0]
+
+
+async def test_two_lockboxes_carry_one_multisig_ceremony_through_to_a_complete_identifier(
+        box, stranger, pool, tmp_path, console_factory):
+    """The payoff row: propose here, review and join there, assemble back here.
+
+    Two real lockboxes, because that is the shape a ceremony actually has and because a test
+    that fakes a counterparty tests heti's imagination — the claim under test is precisely
+    that two independent parties agree without talking. Live witnesses, because members learn
+    each other's key state through witness-hosted OOBIs and the multisig's own inception is
+    receipted like any other event.
+
+    What the screens owe, and what is asserted: the joining member reads a configuration that
+    names them and says nothing has moved; joining reports what it committed them to; and
+    assembling says the identifier is complete rather than leaving a person to infer it.
+    """
+    witnesses = tuple([await box.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+    await stranger.learn_witness(oobi=pool.oobi(pool.aids[0]))
+    await stranger.learn_witness(oobi=pool.oobi(pool.aids[1]))
+    mine = await box.mint(witnesses=witnesses, toad=2, alias="9-marta-as-founder")
+    theirs = await stranger.mint(witnesses=witnesses, toad=2, alias="9-tomas-as-cfo")
+    await box.add_other(oobi=theirs.oobis[0], alias="9-tomas-as-cfo")
+    await stranger.add_other(oobi=mine.oobis[0], alias="9-marta-as-founder")
+
+    proposal, signature = str(tmp_path / "proposal.cesr"), str(tmp_path / "join.cesr")
+    proposing = Session(console=console_factory())
+    proposing.lockbox, proposing.active = box, mine
+    designated = " ".join(f"--witness {witness}" for witness in witnesses)
+
+    status, out, err = await _typed(
+        f"multisig propose 9-the-board {proposal} --member 9-marta-as-founder "
+        f"--member 9-tomas-as-cfo --threshold 2 {designated} --toad 2", proposing,
+    )
+    assert (status, err) == (0, ""), out
+    assert "Acting as 9-marta-as-founder." in out
+
+    joining = Session(console=console_factory())
+    joining.lockbox, joining.active = stranger, theirs
+    status, read, err = await _typed(f"multisig review {proposal}", joining)
+    assert (status, err) == (0, ""), read
+    assert "9-tomas-as-cfo among them" in read
+    assert "keys unchanged" in read and "cannot tell" not in read
+    assert f"Run `multisig join {proposal} <out-file>`" in read
+
+    joined = Session(console=console_factory())
+    joined.lockbox, joined.active = stranger, theirs
+    status, out, err = await _typed(f"multisig join {proposal} {signature}", joined)
+    assert (status, err) == (0, ""), out
+    assert out.startswith("Acting as 9-tomas-as-cfo.\n")
+    assert "which commits you to the identifier it derives" in out
+    assert "It appears among your own identifiers from now on" in out
+
+    assembling = Session(console=console_factory())
+    assembling.lockbox, assembling.active = box, mine
+    status, out, err = await _typed(
+        f"multisig assemble 9-the-board {proposal} {signature}", assembling,
+    )
+
+    assert (status, err) == (0, ""), out
+    assert "9-the-board is complete" in out
+    assert box.facet(alias="9-the-board").complete is True

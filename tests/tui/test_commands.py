@@ -90,37 +90,42 @@ def test_help_lists_every_command(console_factory, assert_plain_parity):
     assert plain == (
         "The commands I know:\n"
         "\n"
-        "  help                                      Show every command and what it does.\n"
-        "  open <path>                               Open the lockbox at <path>; I ask for its passcode.\n"
-        "  create <path>                             Create a new lockbox at <path>; I ask for a passcode.\n"
-        "  use <alias>                               Act as the identifier <alias> names from now on.\n"
-        "  identifiers                               List your own identifiers — the capacities you can act in.\n"
-        "  contacts                                  List your contacts — every identifier an OOBI resolution has established.\n"
-        "  whois <alias-or-identifier-prefix>        Show one entry whole: alias, kind, full identifier, OOBIs.\n"
-        "  find <text>                               Search your contacts and identifiers by alias or by prefix.\n"
-        "  status <alias>                            Summarize what an identifier's key state establishes.\n"
-        "  kel <alias> [--full]                      List an identifier's key events, one line each.\n"
-        "  rename <alias-or-identifier> <new-alias>  Change your local alias; the identifier it names is untouched.\n"
-        "  resolve <url> [--alias <text>]            Resolve somebody's OOBI into your contacts.\n"
-        "  confirm <alias>                           Record that you checked who is behind a contact, over a trusted channel.\n"
-        "  refresh <alias>                           Fetch a contact's key history again and take up what it establishes.\n"
-        "  schemas [--known|--pointed]               List the schemas this lockbox holds, and the ones it has only been pointed at.\n"
-        "  schema <said-or-prefix>                   Show one schema whole: what it says it is, and what issuing under it would ask for.\n"
-        "  learn <file-or-url-or-said>               Learn a schema — from a file, from an address, or from a pointer this lockbox already holds.\n"
-        "  credentials [--held|--issued]             List the credentials the identifier you are acting as keeps.\n"
-        "  credential <said-or-prefix>               Show one credential whole, and check where it stands right now.\n"
-        "  forget <said>                             Stop keeping a credential here; I ask you to type a word. Forgetting is not revoking.\n"
-        "  witness <url>                             Learn where a witness lives, so you can designate it by name.\n"
-        "  mint [flags]                              Create an identifier of your own: --alias <text>, --witness <alias-or-identifier> (once per witness), --toad <n>, --delegator <alias-or-identifier>, --do-not-delegate.\n"
-        "  publish <alias>                           Finish the witness receipts an identifier's latest key event is owed.\n"
-        "  rotate <alias> [flags]                    Rotate an identifier's keys: --cut <alias-or-identifier>, --add <alias-or-identifier>, --toad <n>. Saying nothing about witnesses keeps them as they were.\n"
-        "  abandon <alias>                           Give up an identifier's future for good; I ask you to type a word.\n"
-        "  delegation request <alias> <file>         Write the request your delegator approves; --force writes over a file that is already there.\n"
-        "  delegation approve <in-file> <out-file>   Approve somebody's request as the identifier you are acting as; --force writes over.\n"
-        "  delegation accept <alias> <file>          Take up the approval your delegator handed back, so the identifier can act.\n"
-        "  backup <path>                             Write this lockbox to one encrypted file; --secret keys it with something other than your passcode, --force writes over.\n"
-        "  restore <archive> <path>                  Build a lockbox at <path> out of a backup, and say what it could not carry.\n"
-        "  quit | exit                               Leave heti.\n"
+        "  help                                                     Show every command and what it does.\n"
+        "  open <path>                                              Open the lockbox at <path>; I ask for its passcode.\n"
+        "  create <path>                                            Create a new lockbox at <path>; I ask for a passcode.\n"
+        "  use <alias>                                              Act as the identifier <alias> names from now on.\n"
+        "  identifiers                                              List your own identifiers — the capacities you can act in.\n"
+        "  contacts                                                 List your contacts — every identifier an OOBI resolution has established.\n"
+        "  whois <alias-or-identifier-prefix>                       Show one entry whole: alias, kind, full identifier, OOBIs.\n"
+        "  find <text>                                              Search your contacts and identifiers by alias or by prefix.\n"
+        "  status <alias>                                           Summarize what an identifier's key state establishes.\n"
+        "  kel <alias> [--full]                                     List an identifier's key events, one line each.\n"
+        "  rename <alias-or-identifier> <new-alias>                 Change your local alias; the identifier it names is untouched.\n"
+        "  resolve <url> [--alias <text>]                           Resolve somebody's OOBI into your contacts.\n"
+        "  confirm <alias>                                          Record that you checked who is behind a contact, over a trusted channel.\n"
+        "  refresh <alias>                                          Fetch a contact's key history again and take up what it establishes.\n"
+        "  schemas [--known|--pointed]                              List the schemas this lockbox holds, and the ones it has only been pointed at.\n"
+        "  schema <said-or-prefix>                                  Show one schema whole: what it says it is, and what issuing under it would ask for.\n"
+        "  learn <file-or-url-or-said>                              Learn a schema — from a file, from an address, or from a pointer this lockbox already holds.\n"
+        "  credentials [--held|--issued]                            List the credentials the identifier you are acting as keeps.\n"
+        "  credential <said-or-prefix>                              Show one credential whole, and check where it stands right now.\n"
+        "  forget <said>                                            Stop keeping a credential here; I ask you to type a word. Forgetting is not revoking.\n"
+        "  witness <url>                                            Learn where a witness lives, so you can designate it by name.\n"
+        "  mint [flags]                                             Create an identifier of your own: --alias <text>, --witness <alias-or-identifier> (once per witness), --toad <n>, --delegator <alias-or-identifier>, --do-not-delegate.\n"
+        "  publish <alias>                                          Finish the witness receipts an identifier's latest key event is owed.\n"
+        "  rotate <alias> [flags]                                   Rotate an identifier's keys: --cut <alias-or-identifier>, --add <alias-or-identifier>, --toad <n>. Saying nothing about witnesses keeps them as they were.\n"
+        "  abandon <alias>                                          Give up an identifier's future for good; I ask you to type a word.\n"
+        "  delegation request <alias> <file>                        Write the request your delegator approves; --force writes over a file that is already there.\n"
+        "  delegation approve <in-file> <out-file>                  Approve somebody's request as the identifier you are acting as; --force writes over.\n"
+        "  delegation accept <alias> <file>                         Take up the approval your delegator handed back, so the identifier can act.\n"
+        "  multisig propose <alias> <file>                          Propose a multisig identifier: --member <alias-or-identifier> (once per member, you included), --threshold <n-or-weights>, --next-threshold <n-or-weights>, --witness <alias-or-identifier>, --toad <n>, --delegator <alias-or-identifier>, --force writes over.\n"
+        "  multisig review <file>                                   Read a proposal whole before you sign it: its members, its thresholds, and whether anything has moved since.\n"
+        "  multisig join <in-file> <out-file>                       Sign a proposal as the identifier you are acting as; --force writes over.\n"
+        "  multisig assemble <alias> <in-file> <signature-file>...  Fold the members' signatures in, and say what is still owed. Assembling again is how you resume.\n"
+        "  pending                                                  List what is in flight here, and whether the next move is yours.\n"
+        "  backup <path>                                            Write this lockbox to one encrypted file; --secret keys it with something other than your passcode, --force writes over.\n"
+        "  restore <archive> <path>                                 Build a lockbox at <path> out of a backup, and say what it could not carry.\n"
+        "  quit | exit                                              Leave heti.\n"
     )
 
 
@@ -129,12 +134,14 @@ def test_every_command_the_help_lists_is_a_command_that_dispatches(console_facto
     help is undiscoverable, and a help line for a verb nothing dispatches is a lie. The
     delegation ceremonies are the one shape that is not a bare verb, so they are read
     through their own table."""
-    from heti.tui.commands import COMMANDS, _DELEGATION, _SURFACE
+    from heti.tui.commands import COMMANDS, _DELEGATION, _MULTISIG, _SURFACE
 
     listed = {usage.split()[0] for usage, _ in _SURFACE} | {"exit"}
     assert listed == set(COMMANDS)
     assert {usage.split()[1] for usage, _ in _SURFACE
             if usage.startswith("delegation ")} == set(_DELEGATION)
+    assert {usage.split()[1] for usage, _ in _SURFACE
+            if usage.startswith("multisig ")} == set(_MULTISIG)
 
 
 def test_help_takes_no_arguments(console_factory):
@@ -370,9 +377,16 @@ async def test_identifiers_lists_only_your_own(home, passcode, console_factory,
 
         plain = assert_plain_parity(render)
         width = len(unaliased.aid)  # the widest name: a full 44-character identifier
+        drawn = max(entviz_pill(facet.aid).width for facet in (mine, unaliased))
+
+        def cell(aid):
+            # The pill is no longer the last column, so it is padded like any other — by the
+            # width entviz reports rather than by an assumed one.
+            return _pill(aid) + " " * (drawn - entviz_pill(aid).width)
+
         assert plain == (
-            f"{'9-me-as-buyer'.ljust(width)}  {_pill(mine.aid)}\n"
-            f"{unaliased.aid}  {_pill(unaliased.aid)}\n"
+            f"{'9-me-as-buyer'.ljust(width)}  {cell(mine.aid)}  yours alone\n"
+            f"{unaliased.aid}  {cell(unaliased.aid)}  yours alone\n"
         )
 
 

@@ -306,6 +306,86 @@ REGISTER: dict[str, Wording] = {
              "again when you can reach the network.",
     ),
 
+    # --- the multisig ceremony, which every member runs the same way ---
+
+    "e.feature.unsupported.threshold.nested.f": Wording(
+        title="That threshold has clauses inside clauses, and I won't build a multisig "
+              "identifier from one.",
+        detail="The threshold {threshold} puts a list inside a list. A threshold here is a "
+               "number of members, or one weight for each of them, and nothing else.",
+        hint="Give `--threshold` a whole number like 2, or one weight per member like "
+             "[\"1/2\", \"1/2\"] — which is how a real vLEI configuration writes a "
+             "two-of-two.",
+    ),
+    "e.input.format.member.dup.f": Wording(
+        title="You named the same member more than once, and I won't count one key-holder "
+              "twice.",
+        detail="{aid} appears more than once among the members. Counted twice it would meet "
+               "a threshold one key-holder cannot meet alone.",
+        hint="Name each member once with `--member`, and say separately with `--threshold "
+             "<n>` how many of them have to sign.",
+    ),
+    "e.input.format.member.absent.f": Wording(
+        title="That configuration doesn't name the identifier you are acting as, so there is "
+              "nothing in it for you to sign.",
+        detail="{aid} is not among the members {roster}. A member the configuration leaves "
+               "out contributed no key to it, so there is no place for its signature.",
+        hint="`--member` takes every member, the one you are acting as included. If somebody "
+             "sent you this, `use <alias>` to act as the identifier they named, or ask them "
+             "for a configuration that names you.",
+    ),
+    "e.input.format.member.keys.f": Wording(
+        title="One of the members you named holds more than one key, so it cannot contribute "
+              "one.",
+        detail="{aid} has {count} signing keys of its own right now, and a multisig "
+               "identifier takes exactly one key from each of its members.",
+        hint="This is what stops a multisig identifier being a member of another one. Name "
+             "one of its own members to `--member` instead, or an identifier with a single "
+             "key.",
+    ),
+    "e.input.range.sith.f": Wording(
+        title="That threshold cannot be met by the members you named.",
+        detail="A threshold of {sith} cannot be met by {count} members.",
+        hint="Say it with `--threshold <n>`: at least one, and no more than the number of "
+             "members you named. With weights, give exactly one weight per member. A "
+             "threshold nobody could ever meet would also be one nobody could ever rotate "
+             "out of.",
+    ),
+    "e.input.format.proposal.f": Wording(
+        title="That file isn't a proposal I can read, so I stopped before deriving anything.",
+        detail="I could not read a proposal out of what you handed me ({cause}).",
+        hint="The file you want is the one somebody's `multisig propose` wrote, or the one "
+             "their `multisig join` handed back. Ask them to send it again exactly as it was "
+             "written.",
+    ),
+    "e.state.conflict.gid.f": Wording(
+        title="That signature is for a different identifier, so I won't fold it into this "
+              "one.",
+        detail="The signature names {named} and this ceremony is about {gid}. Folding it in "
+               "would put a member's endorsement of one configuration onto another one.",
+        hint="Check which file belongs to which ceremony, and run `multisig assemble` again "
+             "naming the files the members sent for this proposal.",
+    ),
+    "e.state.conflict.member.moved.f": Wording(
+        title="A member's keys have moved since this configuration was made, so it derives "
+              "nothing now.",
+        detail="{aid} committed the key {pinned} to this configuration and its key is "
+               "{current} now. The identifier comes from the members' keys, so everybody "
+               "holding this configuration would now derive a different one.",
+        hint="Nothing repairs a configuration already in circulation: somebody has to run "
+             "`multisig propose` again and send the new file round. `multisig review <file>` "
+             "shows which member moved.",
+    ),
+    "e.state.pending.signatures.r": Wording(
+        title="That identifier's members haven't finished signing, so it has no key state to "
+              "answer from.",
+        detail="{aid} is still short of the signatures its own configuration asks for, so "
+               "there is no key history to read yet.",
+        hint="The next move is the other members'. When their files arrive, run `multisig "
+             "assemble <alias> <proposal-file> <signature-file>...` again — assembling again "
+             "is how a ceremony resumes.",
+    ),
+
     # --- backups: one encrypted file, and the secret that opens it ---
 
     "e.input.range.secret.f": Wording(
