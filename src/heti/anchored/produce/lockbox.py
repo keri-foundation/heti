@@ -817,14 +817,24 @@ class Lockbox:
     # --- delegation, which neither party can finish alone (@8vhr5458, @9uedl5cg) ---
 
     def _sealed(self, aid: str) -> bool:
-        """Whether a delegator's approving seal for this facet's latest event is on record.
+        """Whether a delegator's approving seal for this facet's latest ESTABLISHMENT event is on
+        record.
 
         Read off keripy's authorizer-event-seal store, which is where ``accept`` puts it and where
         ``clonePreIter`` later reads it from to attach the ``-S`` couple. So the question heti
         answers is the same one a third party's replay will ask.
+
+        The latest establishment event, and not simply the latest event. A delegator seals ``dip``
+        and ``drt`` and nothing else (spec-body.md:1615) — an interaction event changes no keys and
+        needs nobody's approval — so asking about the latest event of any kind poses a question no
+        delegation ever answers, and answers it wrong the moment a delegated facet anchors
+        anything: ``approved`` would go false for good, and every verb behind ``_demand_approved``
+        would then refuse on a facet whose delegator had done everything asked of it. The two
+        readings agree everywhere else, because ``_take_approval`` pins the seal at a moment when
+        the latest event *is* the establishment event under decision.
         """
         hab = self._hab(aid)
-        return self._hby.db.aess.get(keys=(aid.encode(), hab.kever.serder.saidb)) is not None
+        return self._hby.db.aess.get(keys=(aid.encode(), hab.kever.lastEst.d.encode())) is not None
 
     async def _take_approval(self, aid: str, approval: bytes, *, timeout):
         """Absorb a delegator's KEL, find the seal for this facet's latest event, and record it."""

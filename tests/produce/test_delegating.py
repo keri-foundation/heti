@@ -294,6 +294,26 @@ async def test_a_request_that_is_not_bytes_is_the_calling_programmers_mistake(bo
         await top.approve(request="not bytes")
 
 
+async def test_an_interaction_event_does_not_undo_a_delegators_approval(boss, staff, pool):
+    """K19. **[D]** A delegator seals establishment events, and an `ixn` is not one (`:1615`).
+
+    Anchoring changes no keys, so nothing about it needs anybody's approval — and after it the
+    facet is exactly as approved as it was before. Asking whether the *latest* event carries a
+    seal answers a question no delegation ever poses, and answers it wrong: `approved` would go
+    false for good, and `_demand_approved` would then refuse signing, rotating, anchoring,
+    abandoning and issuing on a facet whose delegator has done everything asked of it. Fail
+    closed is a refusal that protects somebody; this would be a refusal that protects nobody.
+    """
+    top, sub = await delegation(boss, staff, pool)
+    await complete(top, sub)
+
+    await sub.anchor(seals=[{"d": "E" + "A" * 43}])
+
+    assert sub.key_state.sn == 1, "the interaction event is in the key history"
+    assert sub.approved is True, "the seal is on the last establishment event, not on the ixn"
+    assert sub.sign(data=b"still usable"), "an approved facet stays usable after it anchors"
+
+
 async def test_a_key_history_with_nothing_awaiting_approval_is_refused(boss, staff, pool):
     """K18. A well-formed KEL that asks nothing of a delegator.
 
