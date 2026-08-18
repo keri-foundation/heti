@@ -88,6 +88,18 @@ async def test_the_transcript_shows_the_whole_story(performance):
     assert "owns more than one registry, so I won't choose" in shown
     assert "grade: gold" in shown
     assert "Passcode: •" in shown, "a secret is shown as typed, never as itself"
+    # The nested wizard actually walked something nested, asked a list its length, and
+    # resolved a macro rather than the person typing a timestamp out.
+    assert "standing.committees — how many?" in shown
+    assert "standing.committees[0]" in shown
+    assert "since: <NOW>" in shown and "sponsor: <ME>" in shown
+    assert "Issue this? (blank abandons)" in shown
+    # And the revocation window, which is the one thing here that prose cannot teach: the same
+    # command at two terminals, disagreeing correctly.
+    assert "The holder has NOT been told" in shown
+    assert "Standing, checked just now: revoked" in shown
+    assert "Standing, checked just now: issued" in shown
+    assert "A spurn is not a verdict" in shown
 
 
 # --- the scrub, on its own ---

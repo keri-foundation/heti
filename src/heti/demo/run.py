@@ -405,6 +405,39 @@ class _Demo:
         )
         self.name_holdings("alice")
 
+    async def revokes(self) -> None:
+        self.act("Revoking, and who does not hear about it")
+        self.says(
+            "Revoking is the issuer's public word: an act in a registry anybody can gather.\n"
+            "What it is not is a message. Nobody has conveyed the grown chain to Bob, so his\n"
+            "own copy still re-checks as issued — the window the spec says exists, showing\n"
+            "through exactly where it lives. The screen says so rather than letting Alice\n"
+            "believe her counterparty has been told."
+        )
+        await self.typed("alice", "revoke {said}")
+        self.says("Alice's own copy reads the revocation, because revoking grew the chain "
+                  "she retained:")
+        await self.typed("alice", "credential {said}")
+        self.says("Bob's does not, because nothing reached him:")
+        await self.typed("bob", "credential {said}")
+
+    async def declines(self) -> None:
+        self.act("Refusing something, without saying why")
+        self.says(
+            "Alice hands the now-revoked credential to Carol. Admitting refuses it, which is\n"
+            "the whole point of admitting. Spurning does not care: it checks no signature,\n"
+            "gathers nothing and reaches no verdict, so refusing on your own policy never\n"
+            "becomes a claim that the thing was invalid. You do not have to be able to verify\n"
+            "something in order to say no to it."
+        )
+        offered = self.home / "for-carol-again.cesr"
+        refusal = self.home / "carols-refusal.cesr"
+        self.scrub.name(str(offered), "the second offer")
+        self.scrub.name(str(refusal), "the refusal file")
+        await self.typed("alice", f"grant {{said}} --to {{carol_alias}} {offered}")
+        await self.typed("carol", f"admit {offered}", refused=True)
+        await self.typed("carol", f"spurn {offered} --receipt {refusal}")
+
     async def look_around(self) -> None:
         self.act("What Alice can see afterwards")
         for line in ("identifiers", "contacts", "registries", "credentials --issued",
@@ -438,6 +471,8 @@ async def perform(*, home, witnesses: int = 2) -> Performance:
         await demo.issue()
         await demo.hand_over()
         await demo.present()
+        await demo.revokes()
+        await demo.declines()
         await demo.look_around()
         await demo.refuses_to_guess()
     finally:

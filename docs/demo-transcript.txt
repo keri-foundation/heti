@@ -352,6 +352,80 @@ Presented by 9-bob-as-member  «pill bob's identifier», proven against their ke
 9-carol-as-auditor keeps no credentials.
 
 ════════════════════════════════════════════════════════════════════════
+  Revoking, and who does not hear about it
+════════════════════════════════════════════════════════════════════════
+
+Revoking is the issuer's public word: an act in a registry anybody can gather.
+What it is not is a message. Nobody has conveyed the grown chain to Bob, so his
+own copy still re-checks as issued — the window the spec says exists, showing
+through exactly where it lives. The screen says so rather than letting Alice
+believe her counterparty has been told.
+
+[alice] heti> revoke «the gold credential»
+9-alice-as-secretary revoked that credential in membership.
+The registry says so from now on, so anybody who gathers it — including anyone who has already been shown the credential — reads it as revoked when they next look.
+The holder has NOT been told. Nobody has conveyed the grown chain to them, so their own copy still re-checks as issued until somebody does; heti moves nothing between parties and this act is no exception.
+
+Alice's own copy reads the revocation, because revoking grew the chain she retained:
+
+[alice] heti> credential «the gold credential»
+Club Membership — a credential 9-alice-as-secretary issued.
+«whois the gold credential»
+Its full SAID, on a line of its own:
+«the gold credential»
+Issued by 9-alice-as-secretary  «pill alice's identifier»
+Issued to 9-bob-as-member  «pill bob's identifier»
+What it says:
+  grade: gold
+  since: «when»
+  sponsor: «alice's identifier»
+  standing: {"paidUntil": "2027-01-01", "committees": ["rules", "events"]}
+Standing, checked just now: revoked. Only a fresh issuance could change that.
+
+Bob's does not, because nothing reached him:
+
+[bob] heti> credential «the gold credential»
+Club Membership — a credential 9-bob-as-member holds.
+«whois the gold credential»
+Its full SAID, on a line of its own:
+«the gold credential»
+Issued by 9-alice-as-secretary  «pill alice's identifier»
+Issued to 9-bob-as-member  «pill bob's identifier»
+What it says:
+  grade: gold
+  since: «when»
+  sponsor: «alice's identifier»
+  standing: {"paidUntil": "2027-01-01", "committees": ["rules", "events"]}
+Standing, checked just now: issued.
+
+════════════════════════════════════════════════════════════════════════
+  Refusing something, without saying why
+════════════════════════════════════════════════════════════════════════
+
+Alice hands the now-revoked credential to Carol. Admitting refuses it, which is
+the whole point of admitting. Spurning does not care: it checks no signature,
+gathers nothing and reaches no verdict, so refusing on your own policy never
+becomes a claim that the thing was invalid. You do not have to be able to verify
+something in order to say no to it.
+
+[alice] heti> grant «the gold credential» --to 9-carol-as-auditor «the second offer»
+9-alice-as-secretary granted a credential to 9-carol-as-auditor, and I wrote it to «the second offer» (2573 bytes).
+heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
+
+[carol] heti> admit «the second offer»
+ERROR  e.state.conflict.acdc.revoked.f
+  That credential has been revoked, so I won't tell you it is good.
+  The registry «the membership registry» records «the gold credential» as revoked, which is the issuer saying in public that it no longer stands behind it.
+  Retrying will not help: this condition is permanent.
+  Nothing you or I can do un-revokes a credential; only its issuer issuing a new one would. What is kept here is untouched, and `credential «the gold credential»` still shows it.
+
+[carol] heti> spurn «the second offer» --receipt «the refusal file»
+9-carol-as-auditor refused that credential, and said nothing else about it.
+A spurn is not a verdict. heti did not check its signatures, gather anybody's key history, or form any view of whether the credential is good — refusing on your own policy is the whole point, and nothing here claims the thing was invalid.
+Nothing about it is kept here either, which is the same answer `admit` gives for a credential you are not the issuee of.
+The signed refusal is in «the refusal file» (527 bytes) — your non-repudiable word that you declined, for whoever offered it. heti has no verb that reads one back yet.
+
+════════════════════════════════════════════════════════════════════════
   What Alice can see afterwards
 ════════════════════════════════════════════════════════════════════════
 

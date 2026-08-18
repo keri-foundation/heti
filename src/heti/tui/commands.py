@@ -71,6 +71,10 @@ _SURFACE: tuple[tuple[str, str], ...] = (
                                         "take up; --force writes over."),
     ("admit <grant-file> [--receipt <f>]", "Take up a credential somebody granted you, and "
                                           "say what it establishes."),
+    ("spurn <grant-file> [--receipt <f>]", "Refuse a credential somebody granted you, without "
+                                          "judging it."),
+    ("revoke <said> [--registry <r>]", "Revoke a credential you issued; the holder is not "
+                                       "told."),
     ("credentials [--held|--issued]", "List the credentials the identifier you are acting as "
                                       "keeps."),
     ("credential <said-or-prefix>", "Show one credential whole, and check where it stands "
@@ -825,6 +829,77 @@ def admit_command(arguments: list[str], session: Session) -> int:
             f"one back yet, so it is for the other party's records rather than yours."
         )
     console.out.write("\n".join(lines) + "\n")
+    return 0
+
+
+def spurn_command(arguments: list[str], session: Session) -> int:
+    """Refuse a credential somebody granted, and assert nothing at all by doing it.
+
+    Not admit's opposite — admit's *abstention*. The grant is parsed far enough to know what is
+    being refused and no further: no signature is checked, nothing is gathered, no verdict is
+    reached. A spurn of a forged grant and a spurn of a sound one are the same act, which is
+    what lets somebody decline on their own policy without heti holding one (@3pszqp).
+
+    So the screen's job is to stop a refusal from being read as a judgment. Saying no to a
+    credential is not saying it was bad, and a person's counterparty should not be able to
+    quote this as though it were.
+    """
+    words, flags = _flagged(arguments, "spurn", singles=("receipt",), switches=("force",))
+    path = _one_argument(words, "spurn <grant-file> [--receipt <file>]")
+    _open_lockbox(session)
+    name = session.acting()
+    facet = _granting_facet(session, verb="a spurn")
+    refusal = facet.spurn(grant=_read_bytes(path))
+
+    console = session.console
+    lines = [
+        f"{name} refused that credential, and said nothing else about it.",
+        "A spurn is not a verdict. heti did not check its signatures, gather anybody's key "
+        "history, or form any view of whether the credential is good — refusing on your own "
+        "policy is the whole point, and nothing here claims the thing was invalid.",
+        "Nothing about it is kept here either, which is the same answer `admit` gives for a "
+        "credential you are not the issuee of.",
+    ]
+    if flags.get("receipt") is not None:
+        written = _write_bytes(flags["receipt"], refusal, force=flags["force"])
+        lines.append(
+            f"The signed refusal is in {safe(flags['receipt'])} ({written} bytes) — your "
+            f"non-repudiable word that you declined, for whoever offered it. heti has no verb "
+            f"that reads one back yet."
+        )
+    console.out.write("\n".join(lines) + "\n")
+    return 0
+
+
+def revoke_command(arguments: list[str], session: Session) -> int:
+    """Revoke a credential this identifier issued, and say who has not been told.
+
+    Addressed by whole SAID and never through retention, deliberately: revoking is an act in a
+    registry rather than a fact about this lockbox's memory, and an issuer who forgot their copy
+    may still need to revoke it. Forgetting does not resurrect on revocation either (@7rq9hqn7),
+    so the two stay independent, which is only true if this verb never consults the store.
+
+    The reach it does not have is the part the screen must not leave out. Nobody conveyed the
+    grown chain to the holder, so their own re-check still reads issued until somebody does —
+    a screen that stayed quiet would let a person believe their counterparty had been told.
+    """
+    words, flags = _flagged(arguments, "revoke", singles=("registry",))
+    query = _one_argument(words, "revoke <said> [--registry <alias-or-said>]")
+    _open_lockbox(session)
+    name = session.acting()
+    facet = _single_signer(session, verb="revoking a credential",
+                           ceremony="multisig revoke")
+    registry = _issuing_registry(facet, name, flags.get("registry"))
+    _finish(registry.revoke(said=query))
+
+    session.console.out.write(
+        f"{name} revoked that credential in {_registry_name(registry)}.\n"
+        f"The registry says so from now on, so anybody who gathers it — including anyone who "
+        f"has already been shown the credential — reads it as revoked when they next look.\n"
+        f"The holder has NOT been told. Nobody has conveyed the grown chain to them, so their "
+        f"own copy still re-checks as issued until somebody does; heti moves nothing between "
+        f"parties and this act is no exception.\n"
+    )
     return 0
 
 
@@ -2072,6 +2147,8 @@ COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "issue": issue_command,
     "grant": grant_command,
     "admit": admit_command,
+    "spurn": spurn_command,
+    "revoke": revoke_command,
     "credentials": credentials_command,
     "credential": credential_command,
     "forget": forget_command,
