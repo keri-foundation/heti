@@ -91,3 +91,80 @@ def test_the_default_console_is_over_the_real_streams(monkeypatch):
     # Over the real streams, and never straight onto them: a console guards what it writes, so
     # what stands where the stream was is the guard around it (`heti.tui.safe`).
     assert (console.out.stream, console.err.stream) == (sys.stdout, sys.stderr)
+
+
+# --- U16: `heti demo`, the one argument besides --help ---
+
+def test_demo_refuses_an_argument_it_does_not_have(console_factory):
+    console = console_factory()
+    assert run(["demo", "--fast"], console) == 2
+    assert "e.input.format.command.f" in console.err.getvalue()
+    assert "--fast" in console.err.getvalue()
+
+
+def test_demo_refuses_a_home_with_no_path_after_it(console_factory):
+    console = console_factory()
+    assert run(["demo", "--home"], console) == 2
+    assert "e.input.format.command.f" in console.err.getvalue()
+
+
+def test_demo_fails_closed_when_the_extras_are_absent(console_factory, monkeypatch):
+    """Same posture as the REPL's: the demo drives the screens, so it needs what they need."""
+    monkeypatch.setitem(sys.modules, "heti.demo", None)
+    console = console_factory()
+    assert run(["demo"], console) == 2
+    assert "e.env.missing.tui.f" in console.err.getvalue()
+
+
+def test_demo_prints_the_transcript_and_says_where_the_lockboxes_are(console_factory,
+                                                                    monkeypatch, tmp_path):
+    """The run itself is substituted: `tests/demo/` owns proving the demo does what it says,
+    and this is about the entry point handing it a home and reporting where that was."""
+    performed = SimpleNamespace(transcript="a transcript\n", surprises=())
+
+    async def fake_perform(*, home):
+        assert home == str(tmp_path)
+        return performed
+
+    monkeypatch.setitem(sys.modules, "heti.demo",
+                        SimpleNamespace(perform=fake_perform))
+    console = console_factory()
+
+    assert run(["demo", "--home", str(tmp_path)], console) == 0
+
+    out = console.out.getvalue()
+    assert "a transcript" in out
+    assert str(tmp_path) in out
+
+
+def test_demo_exits_nonzero_when_a_line_was_refused_unexpectedly(console_factory,
+                                                                monkeypatch, tmp_path):
+    """A demo that shrugged at a refusal would report success while showing failure."""
+    performed = SimpleNamespace(transcript="", surprises=("[bob] admit somewhere",))
+
+    async def fake_perform(*, home):
+        return performed
+
+    monkeypatch.setitem(sys.modules, "heti.demo",
+                        SimpleNamespace(perform=fake_perform))
+    console = console_factory()
+
+    assert run(["demo", "--home", str(tmp_path)], console) == 2
+    assert "[bob] admit somewhere" in console.err.getvalue()
+
+
+def test_demo_without_a_home_makes_one_and_names_it(console_factory, monkeypatch):
+    performed = SimpleNamespace(transcript="", surprises=())
+    homes = []
+
+    async def fake_perform(*, home):
+        homes.append(home)
+        return performed
+
+    monkeypatch.setitem(sys.modules, "heti.demo",
+                        SimpleNamespace(perform=fake_perform))
+    console = console_factory()
+
+    assert run(["demo"], console) == 0
+    assert homes and "heti-demo-" in homes[0], "a temporary home, left behind on purpose"
+    assert homes[0] in console.out.getvalue()

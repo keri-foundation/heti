@@ -1,0 +1,423 @@
+"""The demo itself: three people, three lockboxes, one transcript.
+
+Every act here goes through :func:`heti.tui.commands.run_line`. Nothing reaches around the
+screens into the library, because the demo's whole claim is that a person at a terminal can do
+this — a portrait of the user rather than of the product (`this.i` @5st68zfc). Where a command
+asks a question, the answer comes from that party's scripted queue through the injected
+``Console``, which is the same seam the TUI's own tests use.
+
+**Three sessions at once, not one taking turns.** A person drives one lockbox; a *story* about
+three people needs all three visible, and `open`/`close` churn between every act would bury the
+plot. The transcript names whose terminal each line was typed at, so nothing about it implies one
+person is doing all of it.
+
+**Why every line runs on a thread.** ``run_line`` bridges to the library's async verbs with
+``asyncio.run`` on the calling thread, so it cannot be awaited from a loop that is already
+running — and the witnesses need that loop free to keep serving while a command waits on them.
+So each line goes through ``asyncio.to_thread``, which is the shape
+``tests/tui/test_network_commands.py`` already uses, and which is also what production looks
+like: the REPL thread and a witness are different schedulers there too.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from heti.tui.commands import run_line
+from heti.tui.console import Console
+from heti.tui.session import Session
+
+from .scrub import Scrub, residue
+from .witnesses import Witnesses
+
+__all__ = ["Performance", "perform"]
+
+PASSCODE = "0123456789abcdefghijk"
+"""One passcode for all three lockboxes, at keripy's 21-character floor. A demo that used three
+would be teaching secret management, which is not what it is for."""
+
+SCHEMA = {
+    "$id": "",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Club Membership",
+    "description": "What a club says about one of its members.",
+    "type": "object",
+    "properties": {
+        "a": {
+            "type": "object",
+            "properties": {
+                "d": {"type": "string"},
+                "i": {"type": "string"},
+                "dt": {"type": "string"},
+                "grade": {"type": "string"},
+                "since": {"type": "string"},
+            },
+        },
+    },
+}
+"""A deliberately FLAT schema, and the reason is recorded rather than incidental: the wizard
+reads `SchemaEntry.attributes`, which carries the attribute block's top-level names and no types,
+so a schema whose fields are objects — the real GCD 3.0.0's `facet` and `constraints` among them
+— would ask a person to type JSON at a prompt. Nesting is the next tranche; this schema is what
+the surface honestly supports today."""
+
+
+@dataclass
+class Party:
+    """One person's terminal: a lockbox, a session, and the answers they are going to give."""
+
+    who: str
+    session: Session
+    answers: deque = field(default_factory=deque)
+    secrets: deque = field(default_factory=deque)
+
+
+@dataclass
+class Performance:
+    """What a run produced: the transcript, and the facts a test can check independently."""
+
+    transcript: str
+    scrubbed: str
+    parties: dict
+    said: str | None = None
+    """The credential the story is about, once it exists."""
+
+    findings: dict = field(default_factory=dict)
+    """Facts read out of the lockboxes DURING the run, not out of the transcript afterwards.
+
+    This is the half that makes the golden file honest. A transcript agrees with whatever the
+    code did, including whatever it did wrong, so the oracle needs something independent of
+    rendering — and it has to be gathered here because the run closes every lockbox on its way
+    out, exactly as the REPL does.
+    """
+
+    residue: tuple[str, ...] = ()
+    """Values the scrub failed to take out. Non-empty means the transcript is not comparable
+    across runs, whatever else it says."""
+
+    surprises: tuple[str, ...] = ()
+    """Every line that was refused without the story meaning it to be. Empty is the only
+    acceptable value, and it is what makes this a usable oracle: the transcript alone would
+    agree with a run in which half the acts failed."""
+
+
+def _console(stream, party_answers: deque, party_secrets: deque) -> Console:
+    """A console over the shared transcript, answering from one party's own queues."""
+    return Console(
+        out=stream, err=stream, color=False,
+        ask=lambda prompt: _answered(stream, prompt, party_answers),
+        ask_secret=lambda prompt: _answered(stream, prompt, party_secrets, secret=True),
+    )
+
+
+def _answered(stream, prompt: str, queue: deque, *, secret: bool = False) -> str:
+    """Take the next scripted answer, and show the exchange the way a terminal would.
+
+    A prompt and its answer are written into the transcript because a wizard whose questions
+    were invisible would read as though the values appeared from nowhere. A secret is echoed as
+    dots for the same reason a terminal does not echo it at all: what matters to a reader is
+    that something was typed, not what.
+    """
+    given = queue.popleft()
+    stream.write(f"{prompt}{'•' * len(given) if secret else given}\n")
+    return given
+
+
+class _Demo:
+    """The run, with the state the acts thread through it."""
+
+    def __init__(self, home: Path) -> None:
+        self.home = home
+        self.stream = io.StringIO()
+        self.scrub = Scrub()
+        self.parties: dict[str, Party] = {}
+        self.pool: Witnesses | None = None
+        self.context: dict[str, str] = {}
+        self.surprises: list[str] = []
+        self.findings: dict = {}
+
+    # --- the transcript's own furniture ---
+
+    def act(self, title: str) -> None:
+        self.stream.write(f"\n{'═' * 72}\n  {title}\n{'═' * 72}\n")
+
+    def says(self, words: str) -> None:
+        self.stream.write(f"\n{words}\n")
+
+    async def typed(self, who: str, line: str, *, answers=(), secrets=(),
+                    refused: bool = False) -> int:
+        """One line, at one person's terminal, exactly as they would have typed it.
+
+        `refused=True` marks a line the story means to be refused — a person meeting a
+        guardrail is worth showing. Anything else that refuses is a SURPRISE and is recorded
+        as one, because a demo that shrugs at a refusal is how a broken transcript ships
+        looking finished. Twice while this was being written, a missing step turned an act
+        into an error and the run still ended reporting success.
+        """
+        party = self.parties[who]
+        party.answers.extend(answers)
+        party.secrets.extend(secrets)
+        shown = line.format(**self.context)
+        self.stream.write(f"\n[{who}] heti> {shown}\n")
+        status = await asyncio.to_thread(run_line, shown, party.session)
+        if status != 0 and not refused:
+            self.surprises.append(f"[{who}] {shown}")
+            self.stream.write("  ^^ THIS WAS NOT SUPPOSED TO BE REFUSED.\n")
+        return status
+
+    def joins(self, who: str) -> Party:
+        answers, secrets = deque(), deque()
+        party = Party(who=who, answers=answers, secrets=secrets,
+                      session=Session(console=_console(self.stream, answers, secrets)))
+        self.parties[who] = party
+        return party
+
+    def reads(self, who: str, alias: str):
+        """A value the demo needs in order to type the next line.
+
+        This is the one place the demo touches the library, and it is not performing an act:
+        it is reading something the person can already see. `whois <alias>` prints an
+        identifier's addresses on screen precisely so they can be copied, and every value
+        taken this way is one a person would copy from the screen into the next command. The
+        acts themselves all go through `run_line` without exception.
+        """
+        return self.parties[who].session.lockbox.facet(alias=alias)
+
+    def name_holdings(self, who: str) -> None:
+        """Name every registry and credential this party now has, for the scrub.
+
+        Keyed on the registry's own alias and on a credential's `grade` — values the story
+        fixes — rather than on iteration order, which is not promised to be the same twice and
+        would make the placeholders themselves a source of instability.
+        """
+        from heti.anchored import produce
+
+        facet = self.parties[who].session.active
+        for registry in facet.registries():
+            self.scrub.name(registry.regid,
+                            f"the {registry.alias or 'unnamed'} registry", drawn=True)
+        for entry in facet.credentials(role=produce.ISSUED):
+            grade = dict(entry.attributes).get("grade", "a")
+            self.scrub.name(entry.said, f"the {grade} credential", drawn=True)
+
+    # --- the story ---
+
+    async def open_lockboxes(self) -> None:
+        self.act("Three people, three lockboxes")
+        self.says(
+            "A lockbox is storage and never an interface. Each of these people is at their\n"
+            "own terminal, driving their own lockbox, and heti moves nothing between them."
+        )
+        for who in ("alice", "bob", "carol"):
+            self.joins(who)
+            path = self.home / who
+            self.scrub.name(str(path), f"{who}'s lockbox")
+            await self.typed(who, f"create {path}", secrets=(PASSCODE,))
+
+    async def learn_witnesses(self) -> None:
+        self.act("Learning where two witnesses live")
+        self.says(
+            "These witnesses are real: keripy's own, running in this process, doing real\n"
+            "HTTP and real receipting. A witness is how anybody else can find an identifier,\n"
+            "which is why the demo needs them before anyone can be introduced."
+        )
+        for which, aid in enumerate(self.pool.aids):
+            self.scrub.name(aid, f"witness {which}", drawn=True)
+        for who in ("alice", "bob", "carol"):
+            for aid in self.pool.aids:
+                await self.typed(who, f"witness {self.pool.oobi(aid)}")
+
+    async def mint(self) -> None:
+        self.act("An identifier each, witnessed by both")
+        self.says(
+            "heti has no witness posture of its own and computes no threshold, so the line\n"
+            "says both. The aliases carry COIA's `9` flag, which marks an identifier as\n"
+            "belonging to a demo with no real-world consequences — a demo identifier that did\n"
+            "not say so would be teaching the wrong lesson."
+        )
+        designated = " ".join(f"--witness {aid}" for aid in self.pool.aids)
+        for who, alias in (("alice", "9-alice-as-secretary"),
+                           ("bob", "9-bob-as-member"),
+                           ("carol", "9-carol-as-auditor")):
+            await self.typed(who, f"mint --alias {alias} {designated} --toad 2")
+            await self.typed(who, f"use {alias}")
+            facet = self.reads(who, alias)
+            self.scrub.name(facet.aid, f"{who}'s identifier", drawn=True)
+            self.context[f"{who}_oobi"] = facet.oobis[0]
+            self.context[f"{who}_alias"] = alias
+
+    async def introduce(self) -> None:
+        self.act("Introductions, by resolving each other's addresses")
+        self.says(
+            "Resolving an address is what turns a stranger into a contact. Until it happens,\n"
+            "one party cannot name another in any command at all."
+        )
+        # Every direction that any later act needs. Bob granting onward to Carol means Bob
+        # must know Carol, which the first run of this demo missed — a party can only name
+        # somebody it has resolved.
+        pairs = (("alice", "bob"), ("alice", "carol"),
+                 ("bob", "alice"), ("bob", "carol"),
+                 ("carol", "alice"), ("carol", "bob"))
+        for who, whom in pairs:
+            await self.typed(
+                who, "resolve {%s_oobi} --alias {%s_alias}" % (whom, whom)
+            )
+
+    async def learn_schema(self) -> None:
+        self.act("A schema, because a credential has to be about something")
+        self.says(
+            "Fetching is a network act with a timing signal, so it belongs to a verb a person\n"
+            "chose to run: `learn`. No other command ever fetches a schema behind your back."
+        )
+        from keri.core import scheming
+
+        schemer = scheming.Schemer(sed=dict(SCHEMA))
+        path = self.home / "membership.json"
+        path.write_bytes(schemer.raw)
+        self.scrub.name(str(path), "the schema file")
+        self.scrub.name(schemer.said, "the schema", drawn=True)
+        self.context["schema"] = schemer.said
+        await self.typed("alice", f"learn {path}")
+        await self.typed("alice", "schema {schema}")
+        self.says(
+            "Everyone who will check this credential needs the schema too, not just the issuer.\n"
+            "Verifying refuses an ACDC whose schema is unknown — there is no way to judge what\n"
+            "a credential says without the thing that says what it may say — so Bob and Carol\n"
+            "learn it as well. The first run of this demo left that step out and Bob's `admit`\n"
+            "refused, which is the protocol being right and the story being wrong."
+        )
+        for who in ("bob", "carol"):
+            await self.typed(who, f"learn {path}")
+
+    async def issue(self) -> None:
+        self.act("A registry, and a credential issued in it")
+        self.says(
+            "A registry is where an issuance is recorded, and later where a revocation would\n"
+            "be. heti will not choose one for you when there is more than one, because which\n"
+            "registry a credential lives in is part of what a verifier checks."
+        )
+        await self.typed("alice", "registry create --alias membership")
+        await self.typed("alice", "registries")
+        self.says(
+            "Issuing asks once per field the schema declares, in the schema's own order."
+        )
+        await self.typed("alice", "issue {schema} --to {bob_alias}",
+                         answers=("gold", "2026-01-01"))
+        from heti.anchored import produce
+
+        (kept,) = self.parties["alice"].session.active.credentials(role=produce.ISSUED)
+        self.context["said"] = kept.said
+        self.name_holdings("alice")
+
+    async def hand_over(self) -> None:
+        self.act("Handing it to Bob, and Bob taking it up")
+        self.says(
+            "heti carries nothing between parties. `grant` writes signed bytes into a file,\n"
+            "and whatever moves that file is your own business — here, the demo moves it."
+        )
+        handed = self.home / "for-bob.cesr"
+        receipt = self.home / "bobs-receipt.cesr"
+        self.scrub.name(str(handed), "the grant file")
+        self.scrub.name(str(receipt), "the receipt file")
+        await self.typed("alice", f"grant {{said}} --to {{bob_alias}} {handed}")
+        await self.typed("bob", f"admit {handed} --receipt {receipt}")
+        from heti.anchored import produce
+
+        held = self.parties["bob"].session.active.credentials(role=produce.HELD)
+        self.findings["bob_holds"] = tuple(entry.said for entry in held)
+        self.findings["receipt_bytes"] = receipt.stat().st_size
+        await self.typed("bob", "credentials --held")
+        await self.typed("bob", "credential {said}")
+
+    async def present(self) -> None:
+        self.act("Bob shows it to Carol, who is only checking")
+        self.says(
+            "Carol is not the issuee, so admitting verifies and keeps nothing. A log of\n"
+            "presentations received would be a correlation store aimed at other people, so\n"
+            "heti does not keep one — and the screen says which of the two just happened."
+        )
+        onward = self.home / "for-carol.cesr"
+        self.scrub.name(str(onward), "the presentation file")
+        await self.typed("bob", f"grant {{said}} --to {{carol_alias}} {onward}")
+        await self.typed("carol", f"admit {onward}")
+        from heti.anchored import produce
+
+        self.findings["carol_keeps"] = len(
+            self.parties["carol"].session.active.credentials(role=None)
+        )
+        await self.typed("carol", "credentials")
+
+    async def refuses_to_guess(self) -> None:
+        self.act("What heti will not guess at")
+        self.says(
+            "A demo of a wallet that only ever succeeds teaches you nothing about the moment it\n"
+            "stops you. Alice makes a second registry, and now `issue` will not choose between\n"
+            "them: which registry a credential lives in is part of what a verifier checks, so it\n"
+            "is not heti's to pick. The refusal names both and says how to settle it."
+        )
+        # Last act on purpose (~63dj). Once a second credential exists under the same schema,
+        # `credentials --issued` has two rows whose words tie, and `_listing` breaks that tie
+        # with store order — which is SAID order, and differs every run. That is a real defect
+        # in the listing rather than in this demo, and the transcript should not be the thing
+        # that has to work around it, so the read screens run before it exists.
+        await self.typed("alice", "registry create --alias honours")
+        self.name_holdings("alice")
+        await self.typed("alice", "issue {schema} --to {bob_alias}", refused=True)
+        self.says("Naming one settles it, and the credential is issued in the one you meant.")
+        await self.typed("alice", "issue {schema} --registry honours --to {bob_alias}",
+                         answers=("honorary", "2026-06-01"))
+        self.name_holdings("alice")
+
+    async def look_around(self) -> None:
+        self.act("What Alice can see afterwards")
+        for line in ("identifiers", "contacts", "registries", "credentials --issued",
+                     "pending"):
+            await self.typed("alice", line)
+
+    def close(self) -> None:
+        """Every lockbox shut, whatever happened — the REPL's own guarantee."""
+        for party in self.parties.values():
+            if party.session.lockbox is not None:
+                party.session.lockbox.close()
+
+
+async def perform(*, home, witnesses: int = 2) -> Performance:
+    """Run the whole demo under `home`, and hand back the transcript and the facts.
+
+    Returns rather than prints, so the same run serves all three of the demo's jobs: something
+    to watch, something that ships, and something a test can assert against
+    (`this.i` @5st68zfc). The caller decides what to do with the transcript.
+    """
+    home = Path(home)
+    home.mkdir(parents=True, exist_ok=True)
+    demo = _Demo(home)
+    demo.pool = await Witnesses(count=witnesses).start()
+    try:
+        await demo.open_lockboxes()
+        await demo.learn_witnesses()
+        await demo.mint()
+        await demo.introduce()
+        await demo.learn_schema()
+        await demo.issue()
+        await demo.hand_over()
+        await demo.present()
+        await demo.look_around()
+        await demo.refuses_to_guess()
+    finally:
+        demo.close()
+        await demo.pool.stop()
+    transcript = demo.stream.getvalue()
+    scrubbed = demo.scrub(transcript)
+    return Performance(
+        transcript=transcript,
+        scrubbed=scrubbed,
+        parties=demo.parties,
+        said=demo.context.get("said"),
+        surprises=tuple(demo.surprises),
+        residue=residue(scrubbed),
+        findings=demo.findings,
+    )

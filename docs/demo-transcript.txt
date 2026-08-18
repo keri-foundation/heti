@@ -1,0 +1,383 @@
+
+════════════════════════════════════════════════════════════════════════
+  Three people, three lockboxes
+════════════════════════════════════════════════════════════════════════
+
+A lockbox is storage and never an interface. Each of these people is at their
+own terminal, driving their own lockbox, and heti moves nothing between them.
+
+[alice] heti> create «alice's lockbox»
+Passcode: •••••••••••••••••••••
+Created a new lockbox at «alice's lockbox».
+
+[bob] heti> create «bob's lockbox»
+Passcode: •••••••••••••••••••••
+Created a new lockbox at «bob's lockbox».
+
+[carol] heti> create «carol's lockbox»
+Passcode: •••••••••••••••••••••
+Created a new lockbox at «carol's lockbox».
+
+════════════════════════════════════════════════════════════════════════
+  Learning where two witnesses live
+════════════════════════════════════════════════════════════════════════
+
+These witnesses are real: keripy's own, running in this process, doing real
+HTTP and real receipting. A witness is how anybody else can find an identifier,
+which is why the demo needs them before anyone can be introduced.
+
+[alice] heti> witness http://127.0.0.1:«port»/oobi/«witness 0»/controller
+I know where that witness lives now.
+Its full identifier, on a line of its own:
+«witness 0»
+Designating it is a separate act, and a permanent one: name that identifier to `mint --witness` or `rotate --add`.
+
+[alice] heti> witness http://127.0.0.1:«port»/oobi/«witness 1»/controller
+I know where that witness lives now.
+Its full identifier, on a line of its own:
+«witness 1»
+Designating it is a separate act, and a permanent one: name that identifier to `mint --witness` or `rotate --add`.
+
+[bob] heti> witness http://127.0.0.1:«port»/oobi/«witness 0»/controller
+I know where that witness lives now.
+Its full identifier, on a line of its own:
+«witness 0»
+Designating it is a separate act, and a permanent one: name that identifier to `mint --witness` or `rotate --add`.
+
+[bob] heti> witness http://127.0.0.1:«port»/oobi/«witness 1»/controller
+I know where that witness lives now.
+Its full identifier, on a line of its own:
+«witness 1»
+Designating it is a separate act, and a permanent one: name that identifier to `mint --witness` or `rotate --add`.
+
+[carol] heti> witness http://127.0.0.1:«port»/oobi/«witness 0»/controller
+I know where that witness lives now.
+Its full identifier, on a line of its own:
+«witness 0»
+Designating it is a separate act, and a permanent one: name that identifier to `mint --witness` or `rotate --add`.
+
+[carol] heti> witness http://127.0.0.1:«port»/oobi/«witness 1»/controller
+I know where that witness lives now.
+Its full identifier, on a line of its own:
+«witness 1»
+Designating it is a separate act, and a permanent one: name that identifier to `mint --witness` or `rotate --add`.
+
+════════════════════════════════════════════════════════════════════════
+  An identifier each, witnessed by both
+════════════════════════════════════════════════════════════════════════
+
+heti has no witness posture of its own and computes no threshold, so the line
+says both. The aliases carry COIA's `9` flag, which marks an identifier as
+belonging to a demo with no real-world consequences — a demo identifier that did
+not say so would be teaching the wrong lesson.
+
+[alice] heti> mint --alias 9-alice-as-secretary --witness «witness 0» --witness «witness 1» --toad 2
+9-alice-as-secretary — your own identifier.
+«whois alice's identifier»
+Its full identifier, on a line of its own:
+«alice's identifier»
+Reachable at:
+http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0»
+http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 1»
+An alias carries no security claim; compare the full value, never a piece of it.
+
+[alice] heti> use 9-alice-as-secretary
+Acting as 9-alice-as-secretary.
+
+[bob] heti> mint --alias 9-bob-as-member --witness «witness 0» --witness «witness 1» --toad 2
+9-bob-as-member — your own identifier.
+«whois bob's identifier»
+Its full identifier, on a line of its own:
+«bob's identifier»
+Reachable at:
+http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0»
+http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 1»
+An alias carries no security claim; compare the full value, never a piece of it.
+
+[bob] heti> use 9-bob-as-member
+Acting as 9-bob-as-member.
+
+[carol] heti> mint --alias 9-carol-as-auditor --witness «witness 0» --witness «witness 1» --toad 2
+9-carol-as-auditor — your own identifier.
+«whois carol's identifier»
+Its full identifier, on a line of its own:
+«carol's identifier»
+Reachable at:
+http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0»
+http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 1»
+An alias carries no security claim; compare the full value, never a piece of it.
+
+[carol] heti> use 9-carol-as-auditor
+Acting as 9-carol-as-auditor.
+
+════════════════════════════════════════════════════════════════════════
+  Introductions, by resolving each other's addresses
+════════════════════════════════════════════════════════════════════════
+
+Resolving an address is what turns a stranger into a contact. Until it happens,
+one party cannot name another in any command at all.
+
+[alice] heti> resolve http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0» --alias 9-bob-as-member
+9-bob-as-member — somebody else's identifier, not yet confirmed.
+«whois bob's identifier»
+Its full identifier, on a line of its own:
+«bob's identifier»
+Reachable at:
+http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0»
+http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 1»
+An alias carries no security claim; compare the full value, never a piece of it.
+Resolving proves nothing about who is behind an identifier, so this entry starts unconfirmed; `confirm` records that a human checked.
+
+[alice] heti> resolve http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0» --alias 9-carol-as-auditor
+9-carol-as-auditor — somebody else's identifier, not yet confirmed.
+«whois carol's identifier»
+Its full identifier, on a line of its own:
+«carol's identifier»
+Reachable at:
+http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0»
+http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 1»
+An alias carries no security claim; compare the full value, never a piece of it.
+Resolving proves nothing about who is behind an identifier, so this entry starts unconfirmed; `confirm` records that a human checked.
+
+[bob] heti> resolve http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0» --alias 9-alice-as-secretary
+9-alice-as-secretary — somebody else's identifier, not yet confirmed.
+«whois alice's identifier»
+Its full identifier, on a line of its own:
+«alice's identifier»
+Reachable at:
+http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0»
+http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 1»
+An alias carries no security claim; compare the full value, never a piece of it.
+Resolving proves nothing about who is behind an identifier, so this entry starts unconfirmed; `confirm` records that a human checked.
+
+[bob] heti> resolve http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0» --alias 9-carol-as-auditor
+9-carol-as-auditor — somebody else's identifier, not yet confirmed.
+«whois carol's identifier»
+Its full identifier, on a line of its own:
+«carol's identifier»
+Reachable at:
+http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0»
+http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 1»
+An alias carries no security claim; compare the full value, never a piece of it.
+Resolving proves nothing about who is behind an identifier, so this entry starts unconfirmed; `confirm` records that a human checked.
+
+[carol] heti> resolve http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0» --alias 9-alice-as-secretary
+9-alice-as-secretary — somebody else's identifier, not yet confirmed.
+«whois alice's identifier»
+Its full identifier, on a line of its own:
+«alice's identifier»
+Reachable at:
+http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0»
+http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 1»
+An alias carries no security claim; compare the full value, never a piece of it.
+Resolving proves nothing about who is behind an identifier, so this entry starts unconfirmed; `confirm` records that a human checked.
+
+[carol] heti> resolve http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0» --alias 9-bob-as-member
+9-bob-as-member — somebody else's identifier, not yet confirmed.
+«whois bob's identifier»
+Its full identifier, on a line of its own:
+«bob's identifier»
+Reachable at:
+http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0»
+http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 1»
+An alias carries no security claim; compare the full value, never a piece of it.
+Resolving proves nothing about who is behind an identifier, so this entry starts unconfirmed; `confirm` records that a human checked.
+
+════════════════════════════════════════════════════════════════════════
+  A schema, because a credential has to be about something
+════════════════════════════════════════════════════════════════════════
+
+Fetching is a network act with a timing signal, so it belongs to a verb a person
+chose to run: `learn`. No other command ever fetches a schema behind your back.
+
+[alice] heti> learn «the schema file»
+Club Membership — a schema this lockbox knows.
+«whois the schema»
+Its full SAID, on a line of its own:
+«the schema»
+What a club says about one of its members.
+Issuing under it asks for:
+  grade
+  since
+
+[alice] heti> schema «the schema»
+Club Membership — a schema this lockbox knows.
+«whois the schema»
+Its full SAID, on a line of its own:
+«the schema»
+What a club says about one of its members.
+Issuing under it asks for:
+  grade
+  since
+
+Everyone who will check this credential needs the schema too, not just the issuer.
+Verifying refuses an ACDC whose schema is unknown — there is no way to judge what
+a credential says without the thing that says what it may say — so Bob and Carol
+learn it as well. The first run of this demo left that step out and Bob's `admit`
+refused, which is the protocol being right and the story being wrong.
+
+[bob] heti> learn «the schema file»
+Club Membership — a schema this lockbox knows.
+«whois the schema»
+Its full SAID, on a line of its own:
+«the schema»
+What a club says about one of its members.
+Issuing under it asks for:
+  grade
+  since
+
+[carol] heti> learn «the schema file»
+Club Membership — a schema this lockbox knows.
+«whois the schema»
+Its full SAID, on a line of its own:
+«the schema»
+What a club says about one of its members.
+Issuing under it asks for:
+  grade
+  since
+
+════════════════════════════════════════════════════════════════════════
+  A registry, and a credential issued in it
+════════════════════════════════════════════════════════════════════════
+
+A registry is where an issuance is recorded, and later where a revocation would
+be. heti will not choose one for you when there is more than one, because which
+registry a credential lives in is part of what a verifier checks.
+
+[alice] heti> registry create --alias membership
+9-alice-as-secretary owns a new registry, and can issue credentials in it.
+membership  «pill the membership registry»
+
+[alice] heti> registries
+The registries 9-alice-as-secretary owns:
+membership  «pill the membership registry»
+
+Issuing asks once per field the schema declares, in the schema's own order.
+
+[alice] heti> issue «the schema» --to 9-bob-as-member
+grade: gold
+since: 2026-01-01
+9-alice-as-secretary issued a credential under Club Membership, and keeps a copy of it.
+Club Membership — a credential 9-alice-as-secretary issued.
+«whois the gold credential»
+Its full SAID, on a line of its own:
+«the gold credential»
+Issued by 9-alice-as-secretary  «pill alice's identifier»
+Issued to 9-bob-as-member  «pill bob's identifier»
+What it says:
+  grade: gold
+  since: 2026-01-01
+Standing, checked just now: issued.
+
+════════════════════════════════════════════════════════════════════════
+  Handing it to Bob, and Bob taking it up
+════════════════════════════════════════════════════════════════════════
+
+heti carries nothing between parties. `grant` writes signed bytes into a file,
+and whatever moves that file is your own business — here, the demo moves it.
+
+[alice] heti> grant «the gold credential» --to 9-bob-as-member «the grant file»
+9-alice-as-secretary granted a credential to 9-bob-as-member, and I wrote it to «the grant file» (1898 bytes).
+heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
+
+[bob] heti> admit «the grant file» --receipt «the receipt file»
+9-bob-as-member admitted a credential, and it verified.
+Presented by 9-alice-as-secretary  «pill alice's identifier», proven against their key state as it is now.
+9-bob-as-member is its issuee, so it is kept here; `credentials --held` lists it.
+The signed receipt is in «the receipt file» (527 bytes). It is your non-repudiable word that you took this up; heti has no verb that reads one back yet, so it is for the other party's records rather than yours.
+
+[bob] heti> credentials --held
+The credentials 9-bob-as-member holds:
+Club Membership  «pill the gold credential»  held
+
+[bob] heti> credential «the gold credential»
+Club Membership — a credential 9-bob-as-member holds.
+«whois the gold credential»
+Its full SAID, on a line of its own:
+«the gold credential»
+Issued by 9-alice-as-secretary  «pill alice's identifier»
+Issued to 9-bob-as-member  «pill bob's identifier»
+What it says:
+  grade: gold
+  since: 2026-01-01
+Standing, checked just now: issued.
+
+════════════════════════════════════════════════════════════════════════
+  Bob shows it to Carol, who is only checking
+════════════════════════════════════════════════════════════════════════
+
+Carol is not the issuee, so admitting verifies and keeps nothing. A log of
+presentations received would be a correlation store aimed at other people, so
+heti does not keep one — and the screen says which of the two just happened.
+
+[bob] heti> grant «the gold credential» --to 9-carol-as-auditor «the presentation file»
+9-bob-as-member granted a credential to 9-carol-as-auditor, and I wrote it to «the presentation file» (1898 bytes).
+heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
+
+[carol] heti> admit «the presentation file»
+9-carol-as-auditor admitted a credential, and it verified.
+Presented by 9-bob-as-member  «pill bob's identifier», proven against their key state as it is now.
+9-carol-as-auditor is not its issuee, so nothing about it is kept — it was verified and forgotten.
+
+[carol] heti> credentials
+9-carol-as-auditor keeps no credentials.
+
+════════════════════════════════════════════════════════════════════════
+  What Alice can see afterwards
+════════════════════════════════════════════════════════════════════════
+
+[alice] heti> identifiers
+9-alice-as-secretary  «pill alice's identifier»  yours alone
+
+[alice] heti> contacts
+9-alice-as-secretary  «pill alice's identifier»  own
+9-bob-as-member       «pill bob's identifier»  other, unconfirmed
+9-carol-as-auditor    «pill carol's identifier»  other, unconfirmed
+
+[alice] heti> registries
+The registries 9-alice-as-secretary owns:
+membership  «pill the membership registry»
+
+[alice] heti> credentials --issued
+The credentials 9-alice-as-secretary issued:
+Club Membership  «pill the gold credential»  issued
+
+[alice] heti> pending
+Nothing here is in flight.
+
+════════════════════════════════════════════════════════════════════════
+  What heti will not guess at
+════════════════════════════════════════════════════════════════════════
+
+A demo of a wallet that only ever succeeds teaches you nothing about the moment it
+stops you. Alice makes a second registry, and now `issue` will not choose between
+them: which registry a credential lives in is part of what a verifier checks, so it
+is not heti's to pick. The refusal names both and says how to settle it.
+
+[alice] heti> registry create --alias honours
+9-alice-as-secretary owns a new registry, and can issue credentials in it.
+honours  «pill the honours registry»
+
+[alice] heti> issue «the schema» --to 9-bob-as-member
+ERROR  e.state.conflict.registry.choice.f
+  That identifier owns more than one registry, so I won't choose which to issue in.
+  9-alice-as-secretary owns 2 registries: honours, membership. Which one a credential lives in is part of what a verifier checks, so it is not something to guess at.
+  Retrying will not help: this condition is permanent.
+  Name one with `--registry <alias-or-said>`; `registries` lists them.
+
+Naming one settles it, and the credential is issued in the one you meant.
+
+[alice] heti> issue «the schema» --registry honours --to 9-bob-as-member
+grade: honorary
+since: 2026-06-01
+9-alice-as-secretary issued a credential under Club Membership, and keeps a copy of it.
+Club Membership — a credential 9-alice-as-secretary issued.
+«whois the honorary credential»
+Its full SAID, on a line of its own:
+«the honorary credential»
+Issued by 9-alice-as-secretary  «pill alice's identifier»
+Issued to 9-bob-as-member  «pill bob's identifier»
+What it says:
+  grade: honorary
+  since: 2026-06-01
+Standing, checked just now: issued.

@@ -58,6 +58,24 @@ Everything it does is a call into the library, and nothing it does is only reach
 an agent that never opens a terminal has the same powers. **→ [`docs/tui-design.md`](docs/tui-design.md)**
 explains the design, including why identifiers are shown the way they are.
 
+### Seeing it work, in about five seconds
+
+```sh
+uv run heti demo      # or `heti demo --home ./somewhere` to keep the lockboxes
+```
+
+Three people — alice, bob and carol — with a lockbox each, behind two real witnesses running in
+the same process. They introduce themselves by resolving each other's addresses, and then a
+credential is issued, granted, admitted, presented to a third party and checked. Every line in it
+is a line you could type yourself; nothing reaches around the screens into the library.
+
+It leaves the three lockboxes behind on purpose, so you can open one and look:
+`heti`, then `open <home>/alice`.
+
+The transcript it prints ships too, at
+[`docs/demo-transcript.txt`](docs/demo-transcript.txt) — worth reading before installing
+anything, and compared against a live run on every CI build so it cannot quietly go stale.
+
 ## Design
 
 - [`this.i`](this.i) — the intent tree (**source of truth**; read it before making design decisions).
