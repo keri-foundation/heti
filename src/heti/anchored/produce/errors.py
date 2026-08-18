@@ -908,3 +908,43 @@ SINGLY_CONTROLLED = ErrorCode(
     hint="The mirror of the jointly-controlled refusal, and it exists for the same reason: the "
          "verb that does apply is named here rather than left to be guessed at.",
 )
+
+# --- the opt-in courier: the four leaves a transport adapter needs and no more (@2lgh9zx2) ---
+
+NO_MAILBOX = ErrorCode(
+    "e.state.missing.mailbox.f",
+    "I have no mailbox to reach that party at, so there is nowhere to leave this.",
+    detail="I hold no witness address for {aid}, so there is no mailbox to leave an artifact in.",
+    args=("aid",),
+    hint="An AID is not an address. Resolve that party's OOBI first — or carry the bytes yourself, "
+         "since the courier is optional and moves nothing a caller cannot convey by hand.",
+)
+
+MAILBOX_UNANSWERED = ErrorCode(
+    "e.env.mailbox.timeout.r",
+    "No mailbox answered, so nothing was delivered and nothing was read.",
+    detail="No mailbox for {aid} answered ({cause}), so nothing moved in either direction.",
+    args=("aid", "cause"),
+    hint="Retryable: a witness unreachable now may answer later, and nothing has been written "
+         "either way. heti neither retries nor schedules on your behalf, so repeating this is "
+         "yours to decide — a delivery that failed quietly would be worse than one that stopped.",
+)
+
+MALFORMED_DELIVERY = ErrorCode(
+    "e.input.format.delivery.f",
+    "Those bytes are not something I can carry, or not something I can read as an artifact.",
+    detail="I could not read this as an artifact the courier carries ({cause}).",
+    args=("cause",),
+    hint="The courier moves the artifacts the ceremony verbs produce, unchanged, and checks only "
+         "that bytes are a message — what they mean is the ceremony's to judge, exactly as it is "
+         "for bytes carried by hand.",
+)
+
+NOT_MINE_TO_SEND = ErrorCode(
+    "e.state.conflict.not-sender.f",
+    "That artifact is somebody else's to send, because they are the one who endorsed it.",
+    detail="{aid} did not endorse this artifact; {named} did.",
+    args=("aid", "named"),
+    hint="Send it as the facet that produced it. Carrying somebody else's endorsement would put "
+         "their name on an act you performed.",
+)

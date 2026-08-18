@@ -57,6 +57,7 @@ _MINTED_HERE = {
     "CANNOT_EJECT", "NOT_A_MEMBER", "NOBODY_REMAINS", "CONTRADICTORY_DEPARTURE",
     "UNSEALED_PROPOSAL", "REGISTRY_EXISTS", "DIVERGED_ACT", "WRONG_REGISTRY",
     "JOINTLY_CONTROLLED", "SINGLY_CONTROLLED",
+    "NO_MAILBOX", "MAILBOX_UNANSWERED", "MALFORMED_DELIVERY", "NOT_MINE_TO_SEND",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -216,6 +217,10 @@ RAISED_BY = {
     "WRONG_REGISTRY": "test_group_registry.py",
     "JOINTLY_CONTROLLED": "test_group_registry.py",
     "SINGLY_CONTROLLED": "test_group_registry.py",
+    "NO_MAILBOX": "test_courier.py",
+    "MAILBOX_UNANSWERED": "test_courier.py",
+    "MALFORMED_DELIVERY": "test_courier.py",
+    "NOT_MINE_TO_SEND": "test_courier.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 
@@ -281,12 +286,13 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_ten_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_eleven_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
         "e.state.pending.signatures.r",     # the other members may still sign
         "e.state.pending.member-keys.r",    # the members may still rotate their own AIDs
+        "e.env.mailbox.timeout.r",          # a witness unreachable now may answer later
         "e.state.pending.witness.r",        # more receipts arrive, and the event is in the KEL
         "e.state.missing.kel.r",            # better material answers it
         "e.env.oobi.timeout.r",             # nothing was written, so asking again is honest

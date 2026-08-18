@@ -12,6 +12,7 @@ preserves, and it is enforced structurally rather than by review.
 """
 
 from .archive import CONTACT, WITNESS, Backup, Reresolution, Restoration
+from .courier import CREDENTIAL, DELEGATE, MULTISIG, Courier, Delivery
 from .credentials import HELD, ISSUED, CredentialEntry
 from .facets import Facet, OtherFacet, OwnFacet
 from .grouping import GroupFacet, GroupMember, GroupProposal, GroupRotation
@@ -22,7 +23,9 @@ from .registries import Issuance, Registry, Revocation
 from .schemas import SchemaEntry, SchemaField
 from .verifying import AcdcVerdict, Observation
 
-__all__ = ["AcdcVerdict", "AdmitResult", "Backup", "CONTACT", "CredentialEntry", "Facet",
+__all__ = ["AcdcVerdict", "AdmitResult", "Backup", "CONTACT", "CREDENTIAL", "Courier",
+           "CredentialEntry", "DELEGATE", "Delivery", "Facet",
            "GroupFacet", "GroupMember", "GroupProposal", "GroupRotation", "HELD", "ISSUED",
-           "Issuance", "Lockbox", "Observation", "OtherFacet", "OwnFacet", "Pending", "Registry",
-           "Reresolution", "Restoration", "Revocation", "SchemaEntry", "SchemaField", "WITNESS"]
+           "Issuance", "Lockbox", "MULTISIG", "Observation", "OtherFacet", "OwnFacet", "Pending",
+           "Registry", "Reresolution", "Restoration", "Revocation", "SchemaEntry", "SchemaField",
+           "WITNESS"]
