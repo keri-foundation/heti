@@ -68,6 +68,8 @@ _SURFACE: tuple[tuple[str, str], ...] = (
                                                        "field it declares."),
     ("grant <said> --to <alias> <file>", "Write a credential into a file for somebody to "
                                         "take up; --force writes over."),
+    ("admit <grant-file> [--receipt <f>]", "Take up a credential somebody granted you, and "
+                                          "say what it establishes."),
     ("credentials [--held|--issued]", "List the credentials the identifier you are acting as "
                                       "keeps."),
     ("credential <said-or-prefix>", "Show one credential whole, and check where it stands "
@@ -762,6 +764,60 @@ def grant_command(arguments: list[str], session: Session) -> int:
         f"heti does not move it for you: send that file however you already reach them, "
         f"and they take it up with `admit`.\n"
     )
+    return 0
+
+
+def admit_command(arguments: list[str], session: Session) -> int:
+    """Take up a credential somebody granted, and report what admitting established.
+
+    The order is the library's contract and the whole point: substream integrity, then the
+    full `verify_acdc` judgment, then presenter-binding against the sender's *current* key
+    state. A grant that fails any of it leaves nothing signed, because an admit is a
+    non-repudiable receipt and heti does not receipt what it refused — so this screen never
+    reaches the reporting path for bytes that were rejected, and prints nothing from them.
+
+    Retention is the library's too, and it is narrow: what is kept is what this identifier
+    *holds*, meaning it is the issuee. A credential merely presented here is admitted,
+    verified and not remembered, because a log of presentations received is a correlation
+    store aimed at other people (@368skmjs).
+    """
+    words, flags = _flagged(arguments, "admit", singles=("receipt",), switches=("force",))
+    path = _one_argument(words, "admit <grant-file> [--receipt <file>]")
+    box = _open_lockbox(session)
+    name = session.acting()
+    facet = _granting_facet(session, verb="an admit")
+    result = _finish(facet.admit(grant=_read_bytes(path), recency=RECHECK_RECENCY))
+
+    console, style = session.console, session.console.style
+    lines = [f"{name} admitted a credential, and it verified."]
+    if result.presenter is None:
+        # @8wgrc4ld: an untargeted ACDC is an affidavit. It binds to no presenter, and the
+        # verdict's shape is how admit says so — naming whoever handed over the bytes would
+        # manufacture exactly the claim this case exists to withhold.
+        lines.append(
+            "It names no issuee, so it is an affidavit: it binds to nobody in particular, "
+            "and there is no presenter to report. Whoever gave it to you is not part of "
+            "what it establishes."
+        )
+    else:
+        lines.append(f"Presented by {_party(box, result.presenter, style)}, proven against "
+                     f"their key state as it is now.")
+    kept = [held for held in facet.credentials(role=produce.HELD)
+            if held.acdc == result.acdc]
+    if kept:
+        lines.append(f"{name} is its issuee, so it is kept here; `credentials --held` "
+                     f"lists it.")
+    else:
+        lines.append(f"{name} is not its issuee, so nothing about it is kept — it was "
+                     f"verified and forgotten.")
+    if flags.get("receipt") is not None:
+        written = _write_bytes(flags["receipt"], result.admit, force=flags["force"])
+        lines.append(
+            f"The signed receipt is in {safe(flags['receipt'])} ({written} bytes). It is "
+            f"your non-repudiable word that you took this up; heti has no verb that reads "
+            f"one back yet, so it is for the other party's records rather than yours."
+        )
+    console.out.write("\n".join(lines) + "\n")
     return 0
 
 
@@ -2003,6 +2059,7 @@ COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "registry": registry_command,
     "issue": issue_command,
     "grant": grant_command,
+    "admit": admit_command,
     "credentials": credentials_command,
     "credential": credential_command,
     "forget": forget_command,

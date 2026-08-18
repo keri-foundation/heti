@@ -111,6 +111,7 @@ def test_help_lists_every_command(console_factory, assert_plain_parity):
         "  registry create [--alias <text>]                         Make a registry for the identifier you are acting as; credentials you issue live in it.\n"
         "  issue <schema> [--registry <r>] [--to <alias>]           Issue a credential under a schema this lockbox holds; I ask for each field it declares.\n"
         "  grant <said> --to <alias> <file>                         Write a credential into a file for somebody to take up; --force writes over.\n"
+        "  admit <grant-file> [--receipt <f>]                       Take up a credential somebody granted you, and say what it establishes.\n"
         "  credentials [--held|--issued]                            List the credentials the identifier you are acting as keeps.\n"
         "  credential <said-or-prefix>                              Show one credential whole, and check where it stands right now.\n"
         "  forget <said>                                            Stop keeping a credential here; I ask you to type a word. Forgetting is not revoking.\n"
