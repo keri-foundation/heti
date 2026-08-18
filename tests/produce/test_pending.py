@@ -508,3 +508,27 @@ async def test_an_inception_and_a_rotation_are_never_the_same_row(boss, staff, p
     acts = [row.act for row in boss.pending() if row.aid == group.aid]
 
     assert acts == [ROTATION]
+
+
+async def test_a_rotation_names_the_member_still_owed_and_never_the_group_itself(boss, staff, pool):
+    """Q24. **[P-7DPC]** A group's own current keys ARE its members' keys.
+
+    So resolving an event's key list back to identifiers over every key state in the store maps a
+    member's key to whichever identifier the walk reached first — and for a group that can be the
+    group. A queue saying an identifier owes itself a signature is nonsense a person cannot act on,
+    and it hid behind the two-member case where the group and the first member share a key.
+
+    **Honest about its own reach:** whether the defect MANIFESTS depends on which member sorts
+    first, since the group's first key is the lexicographically first member's and the misnaming
+    only shows when that member is the one still owed. So this row catches a regression about half
+    the time on random key material. It is stated as a property over every named party rather than
+    as one expected value, because that is the claim that is true on every run.
+    """
+    alice, bob, group, _ = await rotating(boss, staff, pool)
+
+    rows = [row for row in boss.pending() if row.act == ROTATION]
+
+    assert group.aid not in rows[0].missing, "a group never owes itself a signature"
+    assert set(rows[0].missing) <= {alice.aid, bob.aid}, (
+        f"every party named as owing must be a member, got {rows[0].missing}"
+    )

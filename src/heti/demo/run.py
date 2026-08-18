@@ -444,6 +444,131 @@ class _Demo:
                      "pending"):
             await self.typed("alice", line)
 
+    async def jointly(self) -> None:
+        """The multisig act: two people holding one identifier, and issuing as it.
+
+        Last on purpose, like `refuses_to_guess` before it, and for a different reason: it leaves
+        Alice acting as the shared identifier rather than as herself, which every earlier act
+        would have to work around.
+
+        What this act can prove and what it cannot are both stated in the transcript, because the
+        second half is the more interesting one. Two lockboxes, no shared state, and the same
+        credential at both terminals is a real result — it is the ceremony agreeing. A third
+        party checking that credential is what a demo would like to show next, and cannot: a
+        credential a group issues cannot leave its members' lockboxes at all (tick `46gf`).
+        """
+        self.act("Two people, one identifier, and a credential neither issues alone")
+        self.says(
+            "A multisig identifier is one identifier that several people hold together. The\n"
+            "screens say multisig, in that word, and every one of them also says how many\n"
+            "other people hold it — so the word is never left to be read as shared keys."
+        )
+        proposal = self.home / "the-board.cesr"
+        joined = self.home / "bobs-signature.cesr"
+        for path, what in ((proposal, "the board's proposal"), (joined, "Bob's signature")):
+            self.scrub.name(str(path), what)
+        designated = " ".join(f"--witness {aid}" for aid in self.pool.aids)
+        await self.typed(
+            "alice",
+            f"multisig propose 9-the-board {proposal} --member {{alice_alias}} "
+            f"--member {{bob_alias}} --threshold 2 {designated} --toad 2",
+        )
+        board = self.reads("alice", "9-the-board")
+        self.scrub.name(board.aid, "the board's identifier", drawn=True)
+        self.says(
+            "Bob reads the whole configuration before he signs anything. This is the screen\n"
+            "the ceremony exists for: every member as his own lockbox knows them, the weight\n"
+            "bound to each, and whether anybody's keys have moved since it was made."
+        )
+        await self.typed("bob", f"multisig review {proposal}")
+        await self.typed("bob", f"multisig join {proposal} {joined}")
+        self.says(
+            "Both of them assemble, because both of them need the identifier in their own\n"
+            "store. Assembling again with whatever signatures are in hand is what resuming\n"
+            "is, so there is no separate command for it."
+        )
+        await self.typed("alice", f"multisig assemble 9-the-board {proposal} {joined}")
+        await self.typed("bob", f"multisig assemble 9-the-board {joined} {proposal}")
+
+        self.says(
+            "Alice now acts as the board. Issuing on her own is refused — not because she may\n"
+            "not, but because she cannot: the identifier commits only when enough of its\n"
+            "members sign. The refusal names the ceremony that does it."
+        )
+        await self.typed("alice", "use 9-the-board")
+        await self.typed("alice", "issue {schema}", refused=True)
+
+        registry = self.home / "the-boards-registry.cesr"
+        registry_signed = self.home / "bobs-registry-signature.cesr"
+        for path, what in ((registry, "the board's registry proposal"),
+                           (registry_signed, "Bob's registry signature")):
+            self.scrub.name(str(path), what)
+        await self.typed("bob", "use 9-the-board")
+        await self.typed(
+            "alice", f"multisig registry create {registry} --alias 9-the-boards-registry",
+        )
+        proposed = self.parties["alice"].session.active.review_group(
+            proposal=registry.read_bytes(),
+        )
+        self.scrub.name(proposed.regid, "the board's registry", drawn=True)
+        self.scrub.name(proposed.nonce, "the registry's nonce")
+        await self.typed("bob", f"multisig review {registry}")
+        await self.typed("bob", f"multisig join {registry} {registry_signed}")
+        await self.typed(
+            "alice",
+            f"multisig assemble 9-the-boards-registry {registry} {registry_signed}",
+        )
+        await self.typed(
+            "bob", f"multisig assemble 9-the-boards-registry {registry_signed} {registry}",
+        )
+
+        issuance = self.home / "the-boards-issuance.cesr"
+        issuance_signed = self.home / "bobs-issuance-signature.cesr"
+        for path, what in ((issuance, "the board's issuance proposal"),
+                           (issuance_signed, "Bob's issuance signature")):
+            self.scrub.name(str(path), what)
+        self.says(
+            "Issuing jointly asks Alice the same questions issuing alone asks her, and then\n"
+            "writes a proposal instead of a credential. What Bob reads before he signs is what\n"
+            "is being attested and under which schema — the group's name goes on it as much as\n"
+            "hers."
+        )
+        await self.typed(
+            "alice", f"multisig issue {{schema}} {issuance} --to {{carol_alias}}",
+            # Blank declines an optional block; anything else is taken as wanting it. The
+            # nested walk has its own act earlier in the story, so this one stays flat.
+            answers=("silver", "<NOW>", "", "", "yes"),
+        )
+        attested = self.parties["alice"].session.active.review_group(
+            proposal=issuance.read_bytes(),
+        )
+        self.scrub.name(attested.said_acdc, "the board's credential", drawn=True)
+        await self.typed("bob", f"multisig review {issuance}")
+        await self.typed("bob", f"multisig join {issuance} {issuance_signed}")
+        await self.typed(
+            "alice", f"multisig assemble 9-the-board {issuance} {issuance_signed}",
+        )
+        await self.typed(
+            "bob", f"multisig assemble 9-the-board {issuance_signed} {issuance}",
+        )
+        # Read from each lockbox's own parse of the artifact IT holds — Alice's proposal and
+        # Bob's signature over it — so the finding is two parties agreeing rather than one file
+        # being read twice.
+        self.findings["jointly_issued"] = (
+            attested.said_acdc,
+            self.parties["bob"].session.active.review_group(
+                proposal=issuance_signed.read_bytes(),
+            ).said_acdc,
+        )
+        self.says(
+            "The same credential is on both screens, and neither terminal was told what the\n"
+            "other did: each of them signed the same event, and that is the whole of how they\n"
+            "arrived at one credential. What this does NOT show is somebody outside checking\n"
+            "it. A jointly issued credential cannot be shown to anybody outside the group yet,\n"
+            "because handing one over has to be signed BY the group, and signing as a group is\n"
+            "not built. That gap is recorded rather than papered over here."
+        )
+
     def close(self) -> None:
         """Every lockbox shut, whatever happened — the REPL's own guarantee."""
         for party in self.parties.values():
@@ -475,6 +600,7 @@ async def perform(*, home, witnesses: int = 2) -> Performance:
         await demo.declines()
         await demo.look_around()
         await demo.refuses_to_guess()
+        await demo.jointly()
     finally:
         demo.close()
         await demo.pool.stop()

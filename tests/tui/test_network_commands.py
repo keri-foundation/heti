@@ -349,3 +349,265 @@ async def test_two_lockboxes_carry_one_multisig_ceremony_through_to_a_complete_i
     assert (status, err) == (0, ""), out
     assert "9-the-board is complete" in out
     assert box.facet(alias="9-the-board").complete is True
+
+
+async def test_a_member_reading_a_rotation_that_removes_them_is_told_before_anything_else(
+        box, stranger, pool, tmp_path, console_factory):
+    """The screen a person meets when somebody else proposes taking their place away.
+
+    Two lockboxes and live witnesses, because these are the two things one lockbox cannot
+    produce: an artifact that *arrives* from another party, and a witness designation to change.
+    The rotation ejects the joining member — no departure, no signature of theirs anywhere — and
+    what their screen owes them is that fact in its second line rather than in a table.
+
+    `--next-threshold 1` at inception is what makes an ejection lawful at all: a member left out
+    of the new roster exposes no prior-next commitment, so the survivors must satisfy that
+    threshold alone (`_demand_prior_next`, and the spec rule at spec-body.md:1479).
+    """
+    witnesses = tuple([await box.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+    for aid in pool.aids:
+        await stranger.learn_witness(oobi=pool.oobi(aid))
+    mine = await box.mint(witnesses=witnesses, toad=2, alias="9-marta-as-founder")
+    theirs = await stranger.mint(witnesses=witnesses, toad=2, alias="9-tomas-as-cfo")
+    await box.add_other(oobi=theirs.oobis[0], alias="9-tomas-as-cfo")
+    await stranger.add_other(oobi=mine.oobis[0], alias="9-marta-as-founder")
+
+    proposal, signature = str(tmp_path / "icp.cesr"), str(tmp_path / "join.cesr")
+    designated = " ".join(f"--witness {witness}" for witness in witnesses)
+    proposing = Session(console=console_factory())
+    proposing.lockbox, proposing.active = box, mine
+    assert (await _typed(
+        f"multisig propose 9-the-board {proposal} --member 9-marta-as-founder "
+        f"--member 9-tomas-as-cfo --threshold 2 --next-threshold 1 {designated} --toad 2",
+        proposing,
+    ))[0] == 0
+    joining = Session(console=console_factory())
+    joining.lockbox, joining.active = stranger, theirs
+    assert (await _typed(f"multisig join {proposal} {signature}", joining))[0] == 0
+    for party, active, first, second in ((box, mine, proposal, signature),
+                                         (stranger, theirs, signature, proposal)):
+        settling = Session(console=console_factory())
+        settling.lockbox, settling.active = party, active
+        assert (await _typed(
+            f"multisig assemble 9-the-board {first} {second}", settling,
+        ))[0] == 0
+    # A group's new keys are its members' current keys, so both members rotate their own first.
+    await mine.rotate()
+    await theirs.rotate()
+
+    rotation = str(tmp_path / "ejection.cesr")
+    ejecting = Session(console=console_factory())
+    ejecting.lockbox, ejecting.active = box, mine
+    status, out, err = await _typed(
+        f"multisig rotate 9-the-board {rotation} --member 9-marta-as-founder "
+        f"--threshold 1 --cut {witnesses[1]} --toad 1", ejecting,
+    )
+    assert (status, err) == (0, ""), out
+
+    reading = Session(console=console_factory())
+    reading.lockbox, reading.active = stranger, theirs
+    status, seen, err = await _typed(f"multisig review {rotation}", reading)
+
+    assert (status, err) == (0, ""), seen
+    assert seen.splitlines()[1] == (
+        "It removes you from 9-the-board: you are not among the members it sets, and this "
+        "event does not carry your key at all — so there is nothing here for you to sign, and "
+        "nothing a signature of yours could do about it."
+    ), seen
+    assert f"It drops the witness {witnesses[1]}" in seen
+    assert "1 of them must receipt every key event" in seen
+    assert "Run `multisig join" not in seen
+
+
+async def test_a_tel_ceremony_short_of_signatures_says_what_it_is_waiting_for(
+        box, stranger, pool, tmp_path, console_factory):
+    """The ordinary middle of a ceremony, which one lockbox cannot produce.
+
+    A registry, an issuance and a revocation each ride on an entry in the group's key history,
+    and until enough members have signed that entry nothing has happened at all: no registry,
+    no credential, no revocation. Two real lockboxes are what makes that state reachable — with
+    a two-of-two group, one member's own signature never meets the threshold — and the screen
+    owes a person the difference between "in flight" and "done", per act.
+
+    Run as one story rather than three, because each act needs the one before it to have
+    settled: you cannot issue in a registry that is not open, or revoke what was never issued.
+    """
+    from keri.core import scheming
+
+    witnesses = tuple([await box.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+    for aid in pool.aids:
+        await stranger.learn_witness(oobi=pool.oobi(aid))
+    mine = await box.mint(witnesses=witnesses, toad=2, alias="9-marta-as-founder")
+    theirs = await stranger.mint(witnesses=witnesses, toad=2, alias="9-tomas-as-cfo")
+    await box.add_other(oobi=theirs.oobis[0], alias="9-tomas-as-cfo")
+    await stranger.add_other(oobi=mine.oobis[0], alias="9-marta-as-founder")
+    schema = scheming.Schemer(sed={
+        "$id": "", "type": "object", "title": "Membership",
+        "properties": {"a": {"type": "object", "properties": {"grade": {"type": "string"}}}},
+    }).raw
+    for party in (box, stranger):
+        party.learn_schema(raw=schema)
+    said = box.schemas()[0].said
+
+    def sitting(party, facet):
+        session = Session(console=console_factory(answers=("gold", "yes")))
+        session.lockbox, session.active = party, facet
+        return session
+
+    proposal, signature = str(tmp_path / "icp.cesr"), str(tmp_path / "join.cesr")
+    designated = " ".join(f"--witness {witness}" for witness in witnesses)
+    proposing = Session(console=console_factory())
+    proposing.lockbox, proposing.active = box, mine
+    assert (await _typed(
+        f"multisig propose 9-the-board {proposal} --member 9-marta-as-founder "
+        f"--member 9-tomas-as-cfo --threshold 2 --next-threshold 1 {designated} --toad 2",
+        proposing,
+    ))[0] == 0
+    joining = Session(console=console_factory())
+    joining.lockbox, joining.active = stranger, theirs
+    assert (await _typed(f"multisig join {proposal} {signature}", joining))[0] == 0
+    for party, active, first, second in ((box, mine, proposal, signature),
+                                         (stranger, theirs, signature, proposal)):
+        settling = Session(console=console_factory())
+        settling.lockbox, settling.active = party, active
+        assert (await _typed(
+            f"multisig assemble 9-the-board {first} {second}", settling,
+        ))[0] == 0
+    # A group's new keys are its members' current keys, so both members rotate their own first.
+    await mine.rotate()
+    await theirs.rotate()
+
+    rotation = str(tmp_path / "ejection.cesr")
+    ejecting = Session(console=console_factory())
+    ejecting.lockbox, ejecting.active = box, mine
+    status, out, err = await _typed(
+        f"multisig rotate 9-the-board {rotation} --member 9-marta-as-founder "
+        f"--threshold 1 --cut {witnesses[1]} --toad 1", ejecting,
+    )
+    assert (status, err) == (0, ""), out
+
+    reading = Session(console=console_factory())
+    reading.lockbox, reading.active = stranger, theirs
+    status, seen, err = await _typed(f"multisig review {rotation}", reading)
+
+    assert (status, err) == (0, ""), seen
+    assert seen.splitlines()[1] == (
+        "It removes you from 9-the-board: you are not among the members it sets, and this "
+        "event does not carry your key at all — so there is nothing here for you to sign, and "
+        "nothing a signature of yours could do about it."
+    ), seen
+    assert f"It drops the witness {witnesses[1]}" in seen
+    assert "1 of them must receipt every key event" in seen
+    assert "Run `multisig join" not in seen
+
+
+async def test_a_tel_ceremony_short_of_signatures_says_what_it_is_waiting_for(
+        box, stranger, pool, tmp_path, console_factory):
+    """The ordinary middle of a ceremony, which one lockbox cannot produce.
+
+    A registry, an issuance and a revocation each ride on an entry in the group's key history,
+    and until enough members have signed that entry nothing has happened at all: no registry,
+    no credential, no revocation. Two real lockboxes are what makes that state reachable — with
+    a two-of-two group, one member's own signature never meets the threshold — and the screen
+    owes a person the difference between "in flight" and "done", per act.
+
+    Run as one story rather than three, because each act needs the one before it to have
+    settled: you cannot issue in a registry that is not open, or revoke what was never issued.
+    """
+    from keri.core import scheming
+
+    witnesses = tuple([await box.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+    for aid in pool.aids:
+        await stranger.learn_witness(oobi=pool.oobi(aid))
+    mine = await box.mint(witnesses=witnesses, toad=2, alias="9-marta-as-founder")
+    theirs = await stranger.mint(witnesses=witnesses, toad=2, alias="9-tomas-as-cfo")
+    await box.add_other(oobi=theirs.oobis[0], alias="9-tomas-as-cfo")
+    await stranger.add_other(oobi=mine.oobis[0], alias="9-marta-as-founder")
+    schema = scheming.Schemer(sed={
+        "$id": "", "type": "object", "title": "Membership",
+        "properties": {"a": {"type": "object", "properties": {"grade": {"type": "string"}}}},
+    }).raw
+    for party in (box, stranger):
+        party.learn_schema(raw=schema)
+    said = box.schemas()[0].said
+
+    def sitting(party, facet):
+        session = Session(console=console_factory(answers=("gold", "yes")))
+        session.lockbox, session.active = party, facet
+        return session
+
+    async def ceremony(name, line, alias):
+        """Propose here, assemble alone — then join there and assemble with both."""
+        proposal, signature = str(tmp_path / f"{name}.cesr"), str(tmp_path / f"{name}-in.cesr")
+        status, out, err = await _typed(line.format(file=proposal), sitting(box, mine))
+        assert (status, err) == (0, ""), out
+        status, alone, err = await _typed(
+            f"multisig assemble {alias} {proposal}", sitting(box, mine),
+        )
+        assert (status, err) == (0, ""), alone
+        assert (await _typed(f"multisig join {proposal} {signature}",
+                             sitting(stranger, theirs)))[0] == 0
+        for party, facet, first, second in ((box, mine, proposal, signature),
+                                            (stranger, theirs, signature, proposal)):
+            status, out, err = await _typed(
+                f"multisig assemble {alias} {first} {second}", sitting(party, facet),
+            )
+            assert (status, err) == (0, ""), out
+        return alone, out
+
+    proposal, signature = str(tmp_path / "icp.cesr"), str(tmp_path / "icp-in.cesr")
+    designated = " ".join(f"--witness {witness}" for witness in witnesses)
+    assert (await _typed(
+        f"multisig propose 9-the-board {proposal} --member 9-marta-as-founder "
+        f"--member 9-tomas-as-cfo --threshold 2 {designated} --toad 2", sitting(box, mine),
+    ))[0] == 0
+    assert (await _typed(f"multisig join {proposal} {signature}",
+                         sitting(stranger, theirs)))[0] == 0
+    for party, facet, first, second in ((box, mine, proposal, signature),
+                                        (stranger, theirs, signature, proposal)):
+        assert (await _typed(f"multisig assemble 9-the-board {first} {second}",
+                             sitting(party, facet)))[0] == 0
+    board = box.facet(alias="9-the-board")
+    theirboard = stranger.facet(alias="9-the-board")
+
+    async def as_the_group(name, line, alias):
+        """The same ceremony, acting as the shared identifier rather than as one member."""
+        proposal, signature = str(tmp_path / f"{name}.cesr"), str(tmp_path / f"{name}-in.cesr")
+        status, out, err = await _typed(line.format(file=proposal), sitting(box, board))
+        assert (status, err) == (0, ""), out
+        status, alone, err = await _typed(
+            f"multisig assemble {alias} {proposal}", sitting(box, board),
+        )
+        assert (status, err) == (0, ""), alone
+        assert (await _typed(f"multisig join {proposal} {signature}",
+                             sitting(stranger, theirboard)))[0] == 0
+        for party, facet, first, second in ((box, board, proposal, signature),
+                                            (stranger, theirboard, signature, proposal)):
+            status, out, err = await _typed(
+                f"multisig assemble {alias} {first} {second}", sitting(party, facet),
+            )
+            assert (status, err) == (0, ""), out
+        return alone, out
+
+    waiting, settled = await as_the_group(
+        "registry", "multisig registry create {file} --alias 9-membership", "9-membership",
+    )
+    assert "That registry is not open yet" in waiting
+    assert "9-the-board owns a new registry" in settled
+
+    waiting, settled = await as_the_group(
+        "issuance", f"multisig issue {said} {{file}} --to 9-tomas-as-cfo", "9-the-board",
+    )
+    assert "Nothing is issued yet" in waiting
+    assert "9-the-board issued a credential jointly" in settled
+    credential = box.facet(alias="9-the-board").registries()[0]
+
+    said_acdc = board.review_group(
+        proposal=open(str(tmp_path / "issuance.cesr"), "rb").read(),
+    ).said_acdc
+    waiting, settled = await as_the_group(
+        "revocation", f"multisig revoke {said_acdc} {{file}}", "9-the-board",
+    )
+    assert "Nothing is revoked yet" in waiting
+    assert "revoked that credential in" in settled
+    assert credential.regid in settled or "9-membership" in settled

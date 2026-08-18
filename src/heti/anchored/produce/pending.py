@@ -307,7 +307,16 @@ def _unsigned(lockbox, keys, signed) -> tuple[str, ...]:
     # No guard on ``verfers``: an accepted key event always establishes at least one current key,
     # so a kever without one is a state that cannot occur — and a branch nothing can exercise is
     # one nobody can ever prove correct, as well as a hole in the coverage gate.
-    mine = {state.verfers[0].qb64: known for known, state in lockbox._hby.kevers.items()}
+    # Groups are excluded, and that is the whole correctness of this map. A group's own current
+    # keys ARE its members' keys, so a group in here maps a member's key to the group and the
+    # queue says an identifier owes itself a signature. Which member it misnames depends on
+    # insertion order, so the defect appears about half the time — it shipped, and the live smoke
+    # is what caught it.
+    mine = {
+        state.verfers[0].qb64: known
+        for known, state in lockbox._hby.kevers.items()
+        if getattr(lockbox._hby.habs.get(known), "mhab", None) is None
+    }
     return tuple(
         mine[key] for index, key in enumerate(keys)
         if index not in signed and key in mine

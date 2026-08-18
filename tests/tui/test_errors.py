@@ -56,7 +56,10 @@ def test_a_detail_that_says_more_is_shown_after_the_title():
 # --- U3.4: no hint line when a code carries no hint ---
 
 def test_an_error_without_a_hint_renders_no_hint_line():
-    error = produce_errors.ALREADY_REVOKED(regid="R", said="S")
+    # A code that carries no hint AND has no entry in the register, which is what leaves the
+    # renderer with nothing to put on a last line. ALREADY_REVOKED stood here until the
+    # multisig ceremonies made it person-reachable and it was given prose of its own.
+    error = produce_errors.DIRECT_REGISTRY_CONFLICT(said="S", regid="R")
     lines = _lines(errors.render_error(error, Style(enabled=False)))
     assert lines[-1] == "  Retrying will not help: this condition is permanent."
 

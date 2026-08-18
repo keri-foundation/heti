@@ -27,6 +27,7 @@ from collections.abc import Callable
 
 from heti.anchored import produce
 from heti.anchored.produce import errors as produce_errors
+from heti.anchored.produce import grouping as produce_grouping
 from heti.anchored.produce import pending as produce_pending
 from heti.coia import matches_alias, normalize, normalize_query
 from heti.errors import BakoboError
@@ -110,6 +111,18 @@ _SURFACE: tuple[tuple[str, str], ...] = (
                                                                "in, and say what is still "
                                                                "owed. Assembling again is how "
                                                                "you resume."),
+    ("multisig rotate <alias> <file>", "Propose changing who holds a multisig identifier: "
+                                      "--member <alias-or-identifier> (once per remaining "
+                                      "member), --departing <alias-or-identifier> for somebody "
+                                      "leaving, --threshold, --next-threshold, --cut, --add, "
+                                      "--toad, --force writes over."),
+    ("multisig registry create <file>", "Propose a registry under the multisig identifier you "
+                                       "are acting as; --alias names it here, --force writes "
+                                       "over."),
+    ("multisig issue <schema> <file>", "Propose issuing a credential jointly; --registry <r>, "
+                                      "--to <alias>, --force writes over."),
+    ("multisig revoke <said> <file>", "Propose taking back a credential the group issued; "
+                                     "--registry <r>, --force writes over."),
     ("pending", "List what is in flight here, and whether the next move is yours."),
     ("backup <path>", "Write this lockbox to one encrypted file; --secret keys it with "
                       "something other than your passcode, --force writes over."),
@@ -136,7 +149,9 @@ def completions() -> dict:
     """
     return dict.fromkeys(COMMANDS) | {
         "delegation": dict.fromkeys(_DELEGATION),
-        "multisig": dict.fromkeys(_MULTISIG),
+        "multisig": dict.fromkeys(_MULTISIG) | {
+            "registry": dict.fromkeys(_MULTISIG_REGISTRY),
+        },
         "registry": dict.fromkeys(_REGISTRY),
     }
 
@@ -920,7 +935,7 @@ def _by_alias(box) -> dict:
     return {safe(facet.alias): facet.aid for facet in box.facets() if facet.alias}
 
 
-def _reviewed(console, name: str, entry, attributes: dict) -> bool:
+def _reviewed(console, name: str, entry, attributes: dict, *, proposing: bool = False) -> bool:
     """Show what is about to be committed, and ask once. Blank abandons.
 
     Nothing has anchored yet — `Registry.issue` validates before it writes anything — so this is
@@ -928,12 +943,14 @@ def _reviewed(console, name: str, entry, attributes: dict) -> bool:
     role `multisig review` plays: the surface a person consents on, showing what they are
     consenting to rather than asking them to remember it.
     """
-    console.out.write(f"About to issue under {_schema_name(entry)}, as {name}:\n")
+    doing, asking = (("propose issuing", "Propose this?") if proposing
+                     else ("issue", "Issue this?"))
+    console.out.write(f"About to {doing} under {_schema_name(entry)}, as {name}:\n")
     if not attributes:
         console.out.write("  (nothing — the schema declares no fields, or none were given)\n")
     for field, value in attributes.items():
         console.out.write(f"  {safe(field)}: {_shown_value(value)}\n")
-    return bool(console.ask("Issue this? (blank abandons) "))
+    return bool(console.ask(f"{asking} (blank abandons) "))
 
 
 def _shown_value(value) -> str:
@@ -980,14 +997,37 @@ def _single_signer(session: Session, *, verb: str, ceremony: str):
     ruled the screens must make visible. The refusal stands whether or not the ceremony it
     names is built yet, which is what let this land ahead of that work.
     """
-    facet = session.active
+    return _alone(session.active, session.acting(), verb=verb, ceremony=ceremony)
+
+
+def _alone(facet, name: str, *, verb: str, ceremony: str):
+    """One identifier, refused when it is a multisig — wherever the verb found it.
+
+    Split out of `_single_signer` because two of the verbs that must refuse take their target
+    on the line rather than from the session (`rotate <alias>`, `abandon <alias>`), and both of
+    them reached keripy and raised an uncaught exception before this existed: measured
+    2026-08-18, `rotate` on a multisig raised ``AttributeError`` out of ``_demand_committed``
+    and `abandon` raised ``TypeError`` out of ``BaseHab.rotate``. A traceback is not a refusal.
+    """
     if isinstance(facet, produce.GroupFacet):
         others = len(facet.members) - 1
         raise errors.NEEDS_THE_CEREMONY(
-            alias=session.acting(),
+            alias=name,
             others=f"{others} other " + ("person" if others == 1 else "people"),
             verb=verb, ceremony=ceremony,
         )
+    return facet
+
+
+def _multisig_only(facet, name: str, *, verb: str, alone: str):
+    """The mirror: one identifier, refused when this party holds it by itself.
+
+    A ceremony over an identifier nobody else holds has nobody to circulate a proposal to, so
+    the act is relocated back to the verb that performs it outright — the same courtesy
+    `_alone` extends in the other direction.
+    """
+    if not isinstance(facet, produce.GroupFacet):
+        raise errors.NOT_A_MULTISIG(alias=name, verb=verb, alone=alone)
     return facet
 
 
@@ -1243,6 +1283,8 @@ def rotate_command(arguments: list[str], session: Session) -> int:
     stated = None if flags.get("toad") is None else _whole(flags["toad"])
     box = _open_lockbox(session)
     facet = _mine(box, query)
+    _alone(facet, _name(facet), verb="rotating its keys",
+           ceremony=f"multisig rotate {_name(facet)} <file>")
     state = _finish(facet.rotate(
         cuts=[_designated(box, given) for given in flags["cut"]],
         adds=[_designated(box, given) for given in flags["add"]],
@@ -1281,6 +1323,15 @@ def abandon_command(arguments: list[str], session: Session) -> int:
     query = _query(arguments, "abandon <alias>")
     box = _open_lockbox(session)
     facet = _mine(box, query)
+    if isinstance(facet, produce.GroupFacet):
+        # Not a NEEDS_THE_CEREMONY: there is no ceremony to name. Abandoning a multisig would be
+        # a rotation to no next keys at all, and `multisig rotate` refuses that by name because
+        # abandonment is a one-way door that gets its own verb — which for a multisig is
+        # unbuilt (tick `2qbd`, and the gap ticked with it). Before this guard the line reached
+        # keripy and raised `TypeError: BaseHab.rotate() got an unexpected keyword argument
+        # 'ncount'`, measured 2026-08-18.
+        raise errors.GROUP_SIGNING_UNBUILT(alias=_name(facet),
+                                           verb="abandoning an identifier")
     state = facet.key_state
     if state.abandoned:
         raise produce_errors.ABANDONED(aid=state.aid, sn=state.sn)
@@ -1413,6 +1464,7 @@ _ACTS = {
     produce_pending.DELEGATION_APPROVAL: "a delegator's approval",
     produce_pending.WITNESS_RECEIPTS: "witness receipts",
     produce_pending.MULTISIG_INCEPTION: "its members' signatures",
+    produce_pending.MULTISIG_ROTATION: "its members' signatures on a key change",
 }
 """What each kind of act is called on screen, by the library's own word for it.
 
@@ -1527,7 +1579,11 @@ def multisig_command(arguments: list[str], session: Session) -> int:
     """The four acts of a multisig ceremony, each carrying its bytes through a file."""
     if not arguments or arguments[0] not in _MULTISIG:
         raise errors.COMMAND_MALFORMED(
-            cause="the shape is `multisig propose|review|join|assemble …`"
+            # Every act named and nothing else: an echoed argument is capped at 80 characters
+            # by the error registry, and a list that ran over would be ellipsized mid-word —
+            # which is how this was first written, and how it was caught.
+            cause="the acts are propose, review, join, assemble, rotate, registry, issue, "
+                  "revoke"
         )
     return _MULTISIG[arguments[0]](arguments[1:], session)
 
@@ -1619,20 +1675,24 @@ def _multisig_review(arguments: list[str], session: Session) -> int:
     acting = session.acting()
     described = session.active.review_group(proposal=_read_bytes(path))
     console = session.console
-    console.out.write(_proposal_screen(box, described, acting, console.style))
-    if not described.is_mine:
-        console.out.write(
-            "You are not among its members, so there is nothing here for you to sign. "
-            "Whoever sent it either meant somebody else or built the wrong list of "
-            "members.\n"
-        )
-    elif not _moved(described):
-        console.out.write(
-            f"Joining signs this configuration as {acting} and commits you to the "
-            f"identifier above. Run `multisig join {path} <out-file>` when its members and "
-            f"thresholds are what you expect.\n"
-        )
+    console.out.write(_SCREENS[type(described)](box, described, acting, console.style))
+    console.out.write(_next_step(described, acting, path))
     return 0
+
+
+def _next_step(described, acting: str, path: str) -> str:
+    """What the reader can do about what they just read — or nothing, where nothing is honest.
+
+    Three answers and one rule. A reader the artifact does not name is told there is nothing
+    here for them to sign; a configuration whose members have moved offers no next step at all,
+    because joining refuses it and naming a command that will be refused is worse than silence
+    (`@9m5urzxh`); everything else names the one command that signs.
+    """
+    if not described.is_mine:
+        return _NOT_YOURS[type(described)]
+    if any(member.moved for member in getattr(described, "members", ())):
+        return ""
+    return _JOINING[type(described)].format(acting=acting, path=path)
 
 
 def _multisig_join(arguments: list[str], session: Session) -> int:
@@ -1654,17 +1714,15 @@ def _multisig_join(arguments: list[str], session: Session) -> int:
     described = session.active.review_group(proposal=proposal)
 
     console = session.console
+    label, sentence, tail = _SIGNED[type(described)]
     console.out.write(
         f"Acting as {acting}.\n"
-        f"You signed this configuration as {acting}, which commits you to the identifier it "
-        f"derives.\n"
-        + "\n".join(_identifier_lines("The identifier you signed for:", described.gid,
-                                      console.style)) + "\n"
+        + sentence.format(acting=acting) + "\n"
+        + "\n".join(_identifier_lines(label, _subject(described), console.style)) + "\n"
         + f"Wrote {written} bytes to {target}.\n"
         + "Send that file to whoever is assembling — any member can, with `multisig "
           "assemble <alias> <proposal-file> <signature-file>...`.\n"
-        + "It appears among your own identifiers from now on; `rename` gives it a name of "
-          "your own here.\n"
+        + tail
     )
     return 0
 
@@ -1688,12 +1746,19 @@ def _multisig_assemble(arguments: list[str], session: Session) -> int:
     acting = session.acting()
     proposal = _read_bytes(source)
     signatures = [_read_bytes(each) for each in rest]
-    group = _finish(session.active.assemble_group(
+    outcome = _finish(session.active.assemble_group(
         proposal=proposal, signatures=signatures, alias=alias,
     ))
     described = session.active.review_group(proposal=proposal)
-    console, style = session.console, session.console.style
+    console = session.console
     console.out.write(f"Acting as {acting}.\n")
+    _ASSEMBLED[type(described)](box, session, described, outcome, alias, signatures)
+    return 0
+
+
+def _assembled_inception(box, session, described, group, alias, signatures) -> None:
+    """A group that either exists now or is still collecting signatures for its inception."""
+    console, style = session.console, session.console.style
     if group.complete:
         console.out.write(
             f"{safe(alias)} is complete: its members' signatures met the threshold its "
@@ -1701,23 +1766,35 @@ def _multisig_assemble(arguments: list[str], session: Session) -> int:
             + "\n".join(_identifier_lines("The identifier it is:", described.gid, style))
             + "\n"
         )
-        return 0
+        return
 
-    # Who signed is read out of the artifacts rather than out of the store, and the sentence
-    # says so: the store answers whether the identifier is complete, and only the files can
-    # answer whose endorsement is in this pile.
-    signed = {described.proposer, session.active.aid} | {
-        session.active.review_group(proposal=each).proposer for each in signatures
-    }
     console.out.write(
         f"{safe(alias)} is not complete yet, which is the normal way through a ceremony "
         f"rather than a failure.\n"
         + "\n".join(_identifier_lines(
             "The identifier it will be, once enough of its members have signed:",
             described.gid, style)) + "\n"
-        + f"Its configuration takes "
-          f"{_threshold_words(described.threshold, len(described.members))}, and "
-          f"{len(signed)} of them signed in what you handed me:\n"
+    )
+    _tally(session, described, signatures, "Its configuration takes")
+
+
+def _tally(session, described, signatures, opening: str) -> None:
+    """What the configuration asks for, what is in hand, and which member each signature is.
+
+    Who signed is read out of the ARTIFACTS rather than out of the store, and the sentence says
+    so: the store answers whether the act landed, and only the files can answer whose
+    endorsement is in this pile. This party's own signature is in neither — deriving is what
+    signs — so it comes from the member the read model marks as this one.
+    """
+    console, style = session.console, session.console.style
+    roster = [member.aid for member in described.members]
+    signed = ({described.proposer}
+              | {member.aid for member in described.members if member.is_me}
+              | {session.active.review_group(proposal=each).proposer for each in signatures})
+    signed &= set(roster)
+    console.out.write(
+        f"{opening} {_threshold_words(described.threshold, len(roster))}, and "
+        f"{len(signed)} of them signed in what you handed me:\n"
     )
     for line in _rows([
         (f"{at + 1}.", _member_name(member), render_pill(member.aid),
@@ -1729,7 +1806,333 @@ def _multisig_assemble(arguments: list[str], session: Session) -> int:
         "Assembling again with more signature files is how you resume; there is no separate "
         "command for it.\n"
     )
+
+
+# --- the four acts a ceremony can be about, beyond an inception ------------------------------
+#
+# `propose` is the one verb that differs per kind, because only the configuration does — which is
+# why there are four commands here and no fourth copy of review, join or assemble. Each takes
+# what its single-signer counterpart takes plus the file the proposal is written to, file last:
+# `rotate` names its target because `rotate <alias>` does, and the other three act as the
+# identifier `use` chose because `registry create`, `issue` and `revoke` do — and because the
+# refusal that sends a person here is printed while they are already acting as the group.
+
+
+def _multisig_rotate(arguments: list[str], session: Session) -> int:
+    """Propose a change to who holds a multisig identifier, including a departure.
+
+    Silence means "as before", exactly as `rotate` means it: every flag omitted carries the
+    roster, both thresholds and the whole witness designation forward untouched, and never
+    becomes anything heti would have chosen (@0wrjurj0).
+
+    `--departing` is the cooperative case, and it needs weights. A leaver's key goes into the
+    signing list at weight 0 — which is what exposes their own commitment on the way out while
+    leaving them no authority — and weight 0 has no m-of-n form. The library answers a departure
+    without weights with a ``TypeError``, which is right for a programmer and would reach a
+    person as a traceback, so the line is judged here (`_whole`'s precedent).
+    """
+    words, flags = _flagged(arguments, "multisig rotate",
+                            singles=("threshold", "next-threshold", "toad"),
+                            repeated=("member", "departing", "cut", "add"),
+                            switches=("force",))
+    if len(words) != 2:
+        raise errors.COMMAND_MALFORMED(
+            cause="the shape is `multisig rotate <alias> <file>`, with the members and the "
+                  "thresholds as flags"
+        )
+    query, path = words
+    signing = None if flags.get("threshold") is None else _threshold(flags["threshold"])
+    rotating = (None if flags.get("next-threshold") is None
+                else _threshold(flags["next-threshold"]))
+    if flags["departing"] and not isinstance(signing, list):
+        raise errors.COMMAND_MALFORMED(
+            cause="a member leaving carries no weight, and there is no way to say that with a "
+                  "count — so `--departing` takes one weight per remaining member, like "
+                  "`--threshold 1/2,1/2`"
+        )
+    stated = None if flags.get("toad") is None else _whole(flags["toad"])
+    box = _open_lockbox(session)
+    facet = _multisig_only(_mine(box, query), _name(_mine(box, query)),
+                           verb="changing its keys", alone="rotate")
+    name = _name(facet)
+    # Before anything is derived, for `multisig propose`'s reason: deriving signs, the store
+    # keeps the signature, and a mistyped path must cost the refusal and nothing else.
+    _free(path, force=flags["force"])
+    proposal = facet.propose_rotation(
+        members=[_member(box, given) for given in flags["member"]] or None,
+        isith=signing, nsith=rotating,
+        departing=[_member(box, given) for given in flags["departing"]] or None,
+        cuts=[_designated(box, given) for given in flags["cut"]] or None,
+        adds=[_designated(box, given) for given in flags["add"]] or None,
+        toad=stated,
+    )
+    described = facet.review_group(proposal=proposal)
+    written = _write_bytes(path, proposal, force=flags["force"])
+
+    console = session.console
+    console.out.write(
+        f"Acting as {name}.\n"
+        + _rotation_screen(box, described, name, console.style)
+        + f"Wrote {written} bytes to {path}.\n"
+        + "Send that file to every other member. Each of them answers with `multisig join`, "
+          f"and any member folds the answers in with `multisig assemble {name} "
+          f"<rotation-file> <signature-file>...`.\n"
+    )
     return 0
+
+
+def _multisig_registry(arguments: list[str], session: Session) -> int:
+    """The registry acts of the ceremony. One so far, named rather than guessed at."""
+    if not arguments or arguments[0] not in _MULTISIG_REGISTRY:
+        given = arguments[0] if arguments else "nothing"
+        raise errors.COMMAND_MALFORMED(
+            cause=f"the shape is `multisig registry create <file>`, and {given} is not one of "
+                  f"its acts"
+        )
+    return _MULTISIG_REGISTRY[arguments[0]](arguments[1:], session)
+
+
+def _multisig_registry_create(arguments: list[str], session: Session) -> int:
+    """Propose opening a registry under the multisig identifier being acted as.
+
+    No `--nonce` and no `--stamp`, deliberately. Both are inside the registry's identifier by the
+    spec's own field order, so two members cannot arrive at one registry by agreeing a nonce —
+    they arrive by signing one proposal (`@69r2r86e`). Exposing either would offer a person a
+    ritual that does not work.
+    """
+    words, flags = _flagged(arguments, "multisig registry create", singles=("alias",),
+                            switches=("force",))
+    if len(words) != 1:
+        raise errors.COMMAND_MALFORMED(
+            cause="the shape is `multisig registry create <file>`, with the name as a flag"
+        )
+    path = words[0]
+    box = _open_lockbox(session)
+    acting = session.acting()
+    facet = _multisig_only(session.active, acting, verb="creating a registry",
+                           alone="registry create")
+    _free(path, force=flags["force"])
+    proposal = facet.propose_registry(alias=flags.get("alias"))
+    described = facet.review_group(proposal=proposal)
+    written = _write_bytes(path, proposal, force=flags["force"])
+
+    console = session.console
+    console.out.write(
+        f"Acting as {acting}.\n"
+        + _registry_screen(box, described, acting, console.style)
+        + f"Wrote {written} bytes to {path}.\n"
+        + _circulate(acting)
+    )
+    return 0
+
+
+def _multisig_issue(arguments: list[str], session: Session) -> int:
+    """Propose issuing a credential jointly, under a schema this lockbox holds.
+
+    `issue`'s screen with one word changed and one thing added: the answers are shown before
+    anything is written, and what is written is a proposal rather than an issuance, because the
+    other members have to read it before the group's name goes on anything.
+    """
+    words, flags = _flagged(arguments, "multisig issue", singles=("registry", "to"),
+                            switches=("force",))
+    if len(words) != 2:
+        raise errors.COMMAND_MALFORMED(
+            cause="the shape is `multisig issue <schema> <file>`, with the registry and the "
+                  "issuee as flags"
+        )
+    query, path = words
+    box = _open_lockbox(session)
+    acting = session.acting()
+    facet = _multisig_only(session.active, acting, verb="issuing a credential", alone="issue")
+    entry = _schema_answering(box, query)
+    if not entry.known:
+        raise produce_errors.UNKNOWN_SCHEMA(said=entry.said)
+    registry = _issuing_registry(facet, acting, flags.get("registry"))
+    issuee = None if flags.get("to") is None else _locate(box, flags["to"]).aid
+    session.console.out.write(f"Acting as {acting}.\n")
+    attributes = wizard.asked(
+        wizard.Ask(console=session.console, acting=facet.aid, contacts=_by_alias(box)),
+        entry.shape,
+    )
+    if not _reviewed(session.console, acting, entry, attributes, proposing=True):
+        session.console.out.write("Nothing was proposed, and nothing was written down.\n")
+        return 0
+    _free(path, force=flags["force"])
+    proposal = registry.propose_issuance(schema=entry.said, attributes=attributes,
+                                         issuee=issuee)
+    described = facet.review_group(proposal=proposal)
+    written = _write_bytes(path, proposal, force=flags["force"])
+
+    console = session.console
+    console.out.write(
+        _issuance_screen(box, described, acting, console.style)
+        + f"Wrote {written} bytes to {path}.\n"
+        + _circulate(acting)
+    )
+    return 0
+
+
+def _multisig_revoke(arguments: list[str], session: Session) -> int:
+    """Propose taking back a credential the group issued, addressed by its whole SAID."""
+    words, flags = _flagged(arguments, "multisig revoke", singles=("registry",),
+                            switches=("force",))
+    if len(words) != 2:
+        raise errors.COMMAND_MALFORMED(
+            cause="the shape is `multisig revoke <said> <file>`, with the registry as a flag"
+        )
+    query, path = words
+    box = _open_lockbox(session)
+    acting = session.acting()
+    facet = _multisig_only(session.active, acting, verb="revoking a credential", alone="revoke")
+    registry = _issuing_registry(facet, acting, flags.get("registry"))
+    _free(path, force=flags["force"])
+    proposal = registry.propose_revocation(said=query)
+    described = facet.review_group(proposal=proposal)
+    written = _write_bytes(path, proposal, force=flags["force"])
+
+    console = session.console
+    console.out.write(
+        f"Acting as {acting}.\n"
+        + _revocation_screen(box, described, acting, console.style)
+        + f"Wrote {written} bytes to {path}.\n"
+        + _circulate(acting)
+    )
+    return 0
+
+
+def _assembled_rotation(box, session, described, group, alias, signatures) -> None:
+    """A key change that either is in the identifier's history now or is still owed signatures.
+
+    Whether it landed is asked of the STORE — the key history's own position — and never of
+    heti's arithmetic about how many artifacts were folded.
+    """
+    console = session.console
+    if not _landed(box, described):
+        console.out.write(
+            f"{safe(alias)} has not changed its keys yet, which is the normal way through a "
+            f"ceremony rather than a failure.\n"
+        )
+        _tally(session, described, signatures, "The change it proposes takes")
+        return
+    console.out.write(
+        f"{safe(alias)} has moved to key event {described.sn}: its members' signatures met the "
+        f"threshold its configuration set.\n"
+    )
+    if described.departing:
+        # Everything about consent stops here, and the sentence says so rather than letting a
+        # reader carry the artifact's own fact forward into the key history (tick `7qgq`).
+        console.out.write(
+            "From here its key history shows that those members were removed, and it cannot "
+            "show more than that: the accepted event is the same whether they signed it or "
+            "not, and the signatures that told the two apart are not kept.\n"
+        )
+
+
+def _assembled_registry(box, session, described, registry, alias, signatures) -> None:
+    """A registry that is open under the group now, or an anchor still short of signatures."""
+    console = session.console
+    named = _identifier_named(box, described.gid)
+    if not _landed(box, described):
+        console.out.write(
+            f"That registry is not open yet: the entry that anchors it into {named}'s key "
+            f"history still needs its members' signatures.\n"
+            "Assembling again with more signature files is how you resume; there is no "
+            "separate command for it.\n"
+        )
+        return
+    console.out.write(f"{named} owns a new registry, and can issue credentials in it.\n")
+    _listing(console, [(_registry_name(registry), render_pill(registry.regid))])
+
+
+def _assembled_issuance(box, session, described, issuance, alias, signatures) -> None:
+    """A credential the group has issued jointly, shown as `issue` shows one."""
+    console = session.console
+    named = _identifier_named(box, described.gid)
+    if not _landed(box, described):
+        console.out.write(
+            f"Nothing is issued yet: the entry that anchors this credential into {named}'s key "
+            f"history still needs its members' signatures.\n"
+            "Assembling again with more signature files is how you resume; there is no "
+            "separate command for it.\n"
+        )
+        console.out.write(_unnamed(described, alias))
+        return
+    console.out.write(
+        f"{named} issued a credential jointly, and the registry records it from now on.\n"
+        + "\n".join(_credential_lines(box, described, console.style,
+                                      label="The credential it issued:")) + "\n"
+        + "Nothing about it is kept here. A credential a group issues is not retained by heti "
+          "yet, so `credentials --issued` will not list it and there is no verb that hands it "
+          "to the party it is about — the bytes exist in the registry and in this screen "
+          "(tick `46gf`).\n"
+        + _unnamed(described, alias)
+    )
+
+
+def _assembled_revocation(box, session, described, revocation, alias, signatures) -> None:
+    """A revocation the group has made, and the reach it does not have."""
+    console = session.console
+    named = _identifier_named(box, described.gid)
+    if not _landed(box, described):
+        console.out.write(
+            f"Nothing is revoked yet: the entry that anchors this revocation into {named}'s key "
+            f"history still needs its members' signatures.\n"
+            "Assembling again with more signature files is how you resume; there is no "
+            "separate command for it.\n"
+        )
+        console.out.write(_unnamed(described, alias))
+        return
+    console.out.write(
+        f"{named} revoked that credential in "
+        f"{_registry_words(box, described, console.style)}.\n"
+        f"The registry says so from now on, so anybody who gathers it — including anyone who "
+        f"has already been shown the credential — reads it as revoked when they next look.\n"
+        f"The holder has NOT been told. Nobody has conveyed the grown chain to them, so their "
+        f"own copy still re-checks as issued until somebody does.\n"
+        + _unnamed(described, alias)
+    )
+
+
+def _landed(box, described) -> bool:
+    """Whether the key history has reached the point this act anchors at, asked of the store.
+
+    One question for a rotation and for all three TEL acts, because it is the same question: a
+    TEL event is accepted only once its anchor is in the issuer's key history, so the anchor
+    landing is what "did it happen" means for every one of them.
+
+    Reached, rather than sitting exactly there. A key history that has moved PAST this point has
+    still passed through it, and it can do so between the act landing and this screen being
+    drawn — most visibly where one member's own signature already meets the threshold, in which
+    case proposing completes the act and anything after it is a later event. Never heti's own
+    arithmetic about how many artifacts were folded; always the store's own position.
+    """
+    return box.facet(aid=described.gid).key_state.sn >= described.sn
+
+
+def _unnamed(described, alias: str) -> str:
+    """Say plainly when the name a person typed had nothing to name.
+
+    `multisig assemble <alias>` is one shape over every kind, because a person handed a file is
+    not supposed to know which kind it is — so the argument's meaning depends on the kind, and
+    for an issuance and a revocation there is nothing for it to mean. Ignoring it silently would
+    leave somebody believing they had named something.
+    """
+    return (f"The name you gave is not used for this kind of act: {_ACT_NOUNS[type(described)]} "
+            f"is recorded in the registry it names, so there was nothing here to name.\n")
+
+
+_ACT_NOUNS: dict[type, str] = {
+    produce_grouping.GroupIssuance: "an issuance",
+    produce_grouping.GroupRevocation: "a revocation",
+}
+"""The two kinds whose assembly names nothing, in the words the sentence above needs."""
+
+
+def _circulate(acting: str) -> str:
+    """Where a proposal goes next, as the two commands the other members type."""
+    return ("Send that file to every other member. Each of them answers with `multisig join`, "
+            f"and any member folds the answers in with `multisig assemble {acting} <file> "
+            f"<signature-file>...`.\n")
 
 
 # --- what a proposal says, as a screen ---
@@ -1801,8 +2204,20 @@ def _proposal_screen(box, described, acting: str, style: Style) -> str:
     else:
         lines.append(f"It is delegated by {_party(box, described.delegator, style)}, whose "
                      f"approval its inception needs before it can act.")
+    lines += _drift_lines(described)
+    return "\n".join(lines) + "\n"
+
+
+def _drift_lines(described) -> list[str]:
+    """What has moved off what the artifact pinned, and what this lockbox cannot say.
+
+    Shared by every screen with a roster on it, because drift is the same fact wherever it is
+    read: review REPORTS it and join and assemble refuse it (`@9m5urzxh`), so the words have to
+    be the same in both places or a person would think they were being told two things.
+    """
     moved = [member for member in described.members if member.moved]
     unknown = [member for member in described.members if member.moved is None]
+    lines = []
     if moved:
         lines.append(
             "These members' keys have moved since this configuration was made: "
@@ -1818,7 +2233,357 @@ def _proposal_screen(box, described, acting: str, style: Style) -> str:
             + ", ".join(_member_name(member) for member in unknown)
             + ". Running `resolve <url>` for them settles that before you sign."
         )
+    return lines
+
+
+def _rotation_screen(box, described, acting: str, style: Style) -> str:
+    """One rotation, rendered whole — the screen a person hands over control on.
+
+    Everything `_proposal_screen` shows about a roster, plus the three things only a rotation
+    has: where in the key history it sits, how the roster CHANGES, and who is positioned to
+    leave. The reader's own position leads, because it is the fact they must not have to work
+    out of a table — somebody signing away their own place should never do it by accident.
+
+    **Tick `7qgq` binds every word about a leaver.** ``consented`` is read off the signatures
+    attached to the copy in hand: it is a fact about these bytes and never about the world, so a
+    leaver who has not signed THIS copy is reported as not having signed this copy, never as
+    refusing — heti has no way to learn a refusal at all. And the fact does not survive: once
+    the rotation is in the key history the accepted event is byte-identical whether they signed
+    or not, so no screen anywhere may say a member departed, left, resigned, agreed or
+    consented. All any of them can say is that a member was removed.
+    """
+    members = described.members
+    weighted = isinstance(described.threshold, tuple)
+    named = _identifier_named(box, described.gid)
+    before = _roster_in_force(box, described.gid)
+    mine = next((member for member in members if member.is_me), None)
+    lines = [
+        f"A multisig rotation, proposed by {_party(box, described.proposer, style)}.",
+        _standpoint(described, named, mine, before),
+        "",
+    ]
+    lines += _identifier_lines("The identifier this rotation changes:", described.gid, style)
+    lines += [
+        "",
+        f"It is key event {described.sn} in that identifier's key history, and it follows the "
+        f"event {described.prior}.",
+        "",
+        style.label("Its members after this rotation, in the order this event fixes — the "
+                    "same members in another order are another event:"),
+    ]
+    table = []
+    for at, member in enumerate(members):
+        row = [f"{at + 1}.", _member_name(member), render_pill(member.aid)]
+        if weighted:
+            row.append(described.threshold[at])
+        row += [_member_standing(box, member), _moved_words(member)]
+        if before is not None:
+            row.append(_change_words(member, described, before))
+        table.append(tuple(row))
+    for line, member in zip(_rows(table, style), members):
+        lines.append("  " + line)
+        if not _member_named(member):
+            lines.append(f"      {member.aid}")
+    if before is None:
+        lines.append("This lockbox does not hold this identifier, so I cannot say which of "
+                     "these members are new.")
+    lines += [
+        "",
+        f"Signing anything it does takes {_threshold_words(described.threshold, len(members))}.",
+        _rotating_words(described),
+        "",
+    ]
+    lines += _leaving_lines(described)
+    lines += _witness_lines(box, described, style)
+    lines += _drift_lines(described)
     return "\n".join(lines) + "\n"
+
+
+def _standpoint(described, named: str, mine, before) -> str:
+    """Where the reader stands in this rotation, said before anything else on the screen.
+
+    Four answers, and the order matters more than the wording. Being the member positioned to
+    leave comes first because it is the costliest thing a rotation can say to somebody; being
+    removed comes next, and is distinguishable from never having been a member only where this
+    lockbox holds the identifier — holding it is what proves there was a place to lose.
+    """
+    if mine is not None and mine.aid in described.departing:
+        return (f"It hands your own place in {named} over: you are the member it positions to "
+                f"leave. Joining is what puts your signature on this copy, and that signature "
+                f"is the only record heti keeps of your part in it.")
+    if described.is_mine:
+        return (f"It changes who holds {named} and what it takes to act as it. Reading this "
+                f"commits you to nothing; joining is what signs.")
+    if before is not None:
+        return (f"It removes you from {named}: you are not among the members it sets, and this "
+                f"event does not carry your key at all — so there is nothing here for you to "
+                f"sign, and nothing a signature of yours could do about it.")
+    return (f"It changes who holds {named} and what it takes to act as it. Reading this commits "
+            f"you to nothing.")
+
+
+def _change_words(member, described, before) -> str:
+    """What this rotation does to one member, against the roster in force."""
+    if member.aid in described.departing:
+        return "leaving"
+    return "stays" if member.aid in before else "joining"
+
+
+def _rotating_words(described) -> str:
+    """What taking the identifier forward again will take, of the members who still can.
+
+    Counted against the ROTATION list rather than the signing list, because they differ the
+    moment somebody is on their way out: a leaver is in the signing list at weight 0 and holds
+    nothing onward, so counting them among who can rotate would overstate what remains.
+    """
+    keeping = len(described.rotators)
+    if isinstance(described.next_threshold, tuple):
+        return (f"Rotating its keys again takes weights adding to at least 1 among the "
+                f"{keeping} members who keep rotation authority.")
+    return (f"Rotating its keys again takes {_counted(described.next_threshold)} of the "
+            f"{keeping} members who keep rotation authority.")
+
+
+def _leaving_lines(described) -> list[str]:
+    """Who is positioned to leave, and exactly what this copy of the event says about them.
+
+    The paragraph under the names is the whole of tick `7qgq` in a person's words, and it is
+    not decoration: without it, "has not signed this copy" reads as a refusal, and "has signed
+    this copy" reads as a fact that will still be true tomorrow. Neither is so.
+    """
+    if not described.departing:
+        return []
+    leaving = ", ".join(_named_member(described, aid) for aid in described.departing)
+    lines = [
+        f"Positioned to leave: {leaving}. This event carries their key at weight 0, which "
+        f"exposes the commitment they made on the way in and leaves them no say afterwards.",
+    ]
+    for aid in described.departing:
+        signed = "has signed" if aid in described.consented else "has not signed"
+        lines.append(f"{_named_member(described, aid)} {signed} this copy.")
+    if set(described.departing) - set(described.consented):
+        lines.append(
+            "What that does and does not mean: heti can tell you what these bytes carry, and "
+            "nothing else. A copy they signed may not have reached you yet, and heti has no "
+            "way to learn that anybody refused — so this is never a report that they said no. "
+            "If the remaining weights meet the threshold this event can be assembled whether "
+            "or not they ever sign, and once it is in the key history nobody can tell the two "
+            "apart."
+        )
+    else:
+        lines.append(
+            "That is what these bytes carry, and it does not survive assembly: once this "
+            "rotation is in the key history the event is the same whether they signed or not."
+        )
+    return lines + [""]
+
+
+def _witness_lines(box, described, style: Style) -> list[str]:
+    """The witness change as the delta the event actually carries, and never as a set.
+
+    A ``rot`` has no ``b`` field at all — it carries ``br`` and ``ba`` — so a screen showing
+    "its witnesses" would be showing either the delta dressed up as a set or a projection only
+    a party holding the prior state could compute.
+    """
+    if not described.witness_cuts and not described.witness_adds:
+        return ["No witnesses are added or dropped, so the machines that receipt its events "
+                "stay as they were."]
+    lines = [f"It drops the witness {_party(box, aid, style)}."
+             for aid in described.witness_cuts]
+    lines += [f"It adds the witness {_party(box, aid, style)}."
+              for aid in described.witness_adds]
+    lines.append(f"After it, {described.witness_threshold} of them must receipt every key "
+                 f"event.")
+    return lines
+
+
+def _named_member(described, aid: str) -> str:
+    """One member of this artifact, by the name the table gave it."""
+    return next((_member_name(member) for member in described.members if member.aid == aid), aid)
+
+
+def _roster_in_force(box, gid: str):
+    """The roster this identifier is running on now, or ``None`` where this lockbox has none.
+
+    ``None`` is the honest answer rather than an empty roster: a party that does not hold the
+    identifier cannot say which of a proposed roster's members are new, and an empty tuple would
+    make every one of them look new.
+    """
+    held = next((facet for facet in box.facets() if facet.aid == gid), None)
+    if not isinstance(held, produce.GroupFacet):
+        return None
+    return held.members
+
+
+def _identifier_named(box, aid: str) -> str:
+    """What to call an identifier in a sentence: its alias here, or a phrase that names none."""
+    held = next((facet for facet in box.facets() if facet.aid == aid), None)
+    return "that identifier" if held is None else _name(held)
+
+
+_ENVELOPE = ("d", "u", "i", "dt")
+"""The attribute-block fields a credential fills in for itself rather than states about anybody.
+
+The same four `heti.anchored.produce.credentials._entry` filters out when it reads a retained
+credential, repeated here because that name is private and this screen reads an artifact the
+library has not retained yet. If one list ever grows, so must the other.
+"""
+
+
+def _tel_lines(box, described, style: Style, *, verb: str) -> list[str]:
+    """What every TEL act's screen ends with: the key event a member is actually signing.
+
+    Worth saying on all three, because it is the thing a reader will otherwise look for and not
+    find. A v2 registry event is never signed — it is authenticated by an anchor in the issuer's
+    key history — so what a member signs is an ordinary key event of the group's that seals it
+    (`@69r2r86e`). Checking what the screen shows above is therefore checking the whole act.
+    """
+    named = _identifier_named(box, described.gid)
+    return [
+        f"What you would actually sign is key event {described.sn} in {named}'s key history: "
+        f"an entry that seals {verb}. A registry event is never signed itself — the seal is "
+        f"what binds it — so what this screen shows is the whole of what you would be "
+        f"committing to.",
+    ]
+
+
+def _registry_screen(box, described, acting: str, style: Style) -> str:
+    """One proposed registry, and the two values its identifier is computed from.
+
+    Both of them, always. The nonce alone is what a reader will assume makes two members agree,
+    and it does not: the moment the event was made is inside its identifier by the ACDC spec's
+    own field order, so members converge by signing one proposal and never by agreeing a value
+    (`@69r2r86e`, measured 2026-08-18).
+    """
+    named = _identifier_named(box, described.gid)
+    lines = [
+        f"A multisig registry, proposed by {_party(box, described.proposer, style)}.",
+        f"Opening it gives {named} somewhere to record what it issues, and somewhere a "
+        f"revocation would later be recorded. Reading this commits you to nothing; joining is "
+        f"what signs.",
+        "",
+    ]
+    lines += _identifier_lines("The registry this would open:", described.regid, style)
+    lines += [
+        "",
+        f"The nonce it pins: {safe(described.nonce)}",
+        f"The moment it pins: {safe(described.stamp)}",
+        "Both of those are what its identifier is computed from, so members do not agree on a "
+        "registry by agreeing on a nonce — they agree by signing this one proposal.",
+        "",
+    ]
+    lines += _tel_lines(box, described, style, verb="this registry into it")
+    return "\n".join(lines) + "\n"
+
+
+def _issuance_screen(box, described, acting: str, style: Style) -> str:
+    """One proposed credential, whole — what the group's name would go on.
+
+    Everything a member needs in order to judge the claim, and the loudest possible line where
+    they cannot: a schema this lockbox does not hold is a schema whose requirements nobody here
+    can check, so what the credential says might be missing half of what it should say.
+
+    Every value on this screen was written by whoever proposed it, so every one of them is read
+    through ``safe`` — attribute values most of all, because an attribute is the one place in
+    heti where a counterparty writes prose that another person reads in order to decide.
+    """
+    named = _identifier_named(box, described.gid)
+    lines = [
+        f"A multisig issuance, proposed by {_party(box, described.proposer, style)}.",
+        f"Signing it puts {named}'s name to the credential below — jointly, so it is your word "
+        f"as much as theirs. Reading this commits you to nothing; joining is what signs.",
+        "",
+    ]
+    lines += _credential_lines(box, described, style,
+                               label="The credential this would issue:")
+    lines.append("")
+    lines += _tel_lines(box, described, style,
+                        verb="this credential and the registry entry recording it")
+    return "\n".join(lines) + "\n"
+
+
+def _credential_lines(box, described, style: Style, *, label: str) -> list[str]:
+    """One credential as lines: what it is, who it is between, and every word it states.
+
+    Shared by the screen that proposes an issuance and the one that reports it, because it is
+    the same credential and a person should be able to read it the same way twice. What is NOT
+    shared is the framing around it — "the credential this would issue" is a lie the moment it
+    has been issued, which is the kind of thing only reading the real screen catches.
+    """
+    lines = list(_identifier_lines(label, described.said_acdc, style))
+    lines += ["", _schema_words(box, described.schema)]
+    lines.append(f"Issued by {_party(box, described.gid, style)}, in its registry "
+                 f"{_registry_words(box, described, style)}.")
+    # Every read of the attribute block happens INSIDE a filter, rather than through a local
+    # bound once above: that is what `tests/tui/test_untrusted.py` can actually check, and the
+    # stricter rule is the point — "it was filtered three lines ago" is something a test would
+    # have to take on faith.
+    issuee = safe(described.attributes.get("i") or "")
+    if issuee:
+        lines.append(f"Issued to {_party(box, issuee, style)}.")
+    else:
+        lines.append("It names no holder, so it binds to nobody in particular.")
+    dated = safe(described.attributes.get("dt") or "")
+    if dated:
+        lines.append(f"Issued at {dated}, by its own account.")
+    stated = safe_all(f"{field}: {value if isinstance(value, str) else json.dumps(value)}"
+                      for field, value in described.attributes.items()
+                      if field not in _ENVELOPE)
+    if stated:
+        lines.append(style.label("What it says:"))
+        lines.extend(f"  {said}" for said in stated)
+    else:
+        lines.append("It states no attributes of its own.")
+    return lines
+
+
+def _revocation_screen(box, described, acting: str, style: Style) -> str:
+    """One proposed revocation: which credential, and what revoking does not say.
+
+    It re-states nothing about the credential's content, which is the honest shape — the chain's
+    head names its SAID and whoever holds it already has the bytes — so the screen says what the
+    act reaches and, more importantly, what it does not.
+    """
+    named = _identifier_named(box, described.gid)
+    lines = [
+        f"A multisig revocation, proposed by {_party(box, described.proposer, style)}.",
+        f"Signing it is {named} saying in public that it no longer stands behind the credential "
+        f"below. It says nothing about why, and nothing about what the credential claimed. "
+        f"Reading this commits you to nothing; joining is what signs.",
+        "",
+    ]
+    lines += _identifier_lines("The credential this would revoke:", described.said_acdc, style)
+    lines += [
+        "",
+        f"It is recorded in the registry {_registry_words(box, described, style)}.",
+        "The holder is not told by this. Anybody who gathers the registry reads it as revoked "
+        "from then on, and their own copy re-checks as issued until somebody conveys the grown "
+        "chain to them — heti moves nothing between parties.",
+        "",
+    ]
+    lines += _tel_lines(box, described, style, verb="this revocation into it")
+    return "\n".join(lines) + "\n"
+
+
+def _schema_words(box, said: str) -> str:
+    """Which schema a proposed credential is under, and whether this lockbox can read it."""
+    entry = next((held for held in box.schemas() if held.said == said and held.known), None)
+    if entry is None:
+        return (f"Under a schema this lockbox does not hold, {safe(said)} — so I cannot show "
+                f"you what it requires, and neither of us can tell whether what it says below "
+                f"is all of what it should say. Run `learn <file-or-url>` before you sign.")
+    return f"Under {_schema_name(entry)} — the schema this lockbox holds as {safe(said)}."
+
+
+def _registry_words(box, described, style: Style) -> str:
+    """A registry by the name its owner gave it here, or by its identifier in full."""
+    held = next((registry for facet in box.facets() if isinstance(facet, produce.OwnFacet)
+                 and facet.aid == described.gid
+                 for registry in facet.registries()
+                 if registry.regid == described.regid), None)
+    if held is None:
+        return f"{safe(described.regid)}"
+    return f"{_registry_name(held)}  {paint(render_pill(held.regid), style)}"
 
 
 def _identifier_lines(label: str, aid: str, style: Style) -> list[str]:
@@ -1879,11 +2644,6 @@ def _moved_words(member) -> str:
     if member.moved is None:
         return "cannot tell"
     return "keys have moved" if member.moved else "keys unchanged"
-
-
-def _moved(described) -> bool:
-    """Whether any member has moved off what this configuration pinned."""
-    return any(member.moved for member in described.members)
 
 
 def _threshold(text: str):
@@ -2115,17 +2875,152 @@ One so far. It is a dispatch table rather than a bare `if` because `completions(
 from these tables, so an act that exists is an act the line offers — a rule that only pays
 once there are two, and only holds if the first one was written this way."""
 
+_MULTISIG_REGISTRY: dict[str, Callable[[list[str], Session], int]] = {
+    "create": _multisig_registry_create,
+}
+"""The registry acts of the ceremony, by the word after ``multisig registry`` — `_REGISTRY`'s
+shape one verb along, so the two surfaces read the same way."""
+
 _MULTISIG: dict[str, Callable[[list[str], Session], int]] = {
     "propose": _multisig_propose,
     "review": _multisig_review,
     "join": _multisig_join,
     "assemble": _multisig_assemble,
+    "rotate": _multisig_rotate,
+    "registry": _multisig_registry,
+    "issue": _multisig_issue,
+    "revoke": _multisig_revoke,
 }
-"""The ceremony's four acts, by the word a person types after ``multisig``.
+"""The ceremony's acts, by the word a person types after ``multisig``.
+
+Four verbs and four things they can be about. `review`, `join` and `assemble` serve every kind,
+because the library's do — a person handed a file should not have to know in advance whether it
+is an inception, a rotation, a registry, an issuance or a revocation — so only the proposing
+half grows a command per kind.
 
 No lead among them and no resume beside them: every member runs the same four, and assembling
 again with whatever signatures are in hand is what resuming is (@7eqlgph8).
 """
+
+_SCREENS: dict[type, Callable] = {
+    produce.GroupProposal: _proposal_screen,
+    produce.GroupRotation: _rotation_screen,
+    produce_grouping.GroupRegistry: _registry_screen,
+    produce_grouping.GroupIssuance: _issuance_screen,
+    produce_grouping.GroupRevocation: _revocation_screen,
+}
+"""Which screen renders which artifact, by the read model the library hands back.
+
+Keyed by type rather than by a route string, because the type IS the library's answer to "what
+kind of act is this" — `review` dispatches on the route once, and a second dispatch here on a
+string it parsed itself would be a second place for the two to disagree.
+"""
+
+_TEL_NOT_YOURS = ("This lockbox does not hold the identifier that act would be under, so there "
+                  "is nothing here for you to sign.\n")
+"""What the three TEL kinds say to a reader who holds no part of the group. One string, because
+the three acts differ in what they do and not at all in what being outside them means."""
+
+_NOT_YOURS: dict[type, str] = {
+    produce.GroupProposal:
+        "You are not among its members, so there is nothing here for you to sign. Whoever sent "
+        "it either meant somebody else or built the wrong list of members.\n",
+    produce.GroupRotation:
+        "You are not among its members, so there is nothing here for you to sign. Whoever sent "
+        "it either meant somebody else or built the wrong list of members.\n",
+    produce_grouping.GroupRegistry: _TEL_NOT_YOURS,
+    produce_grouping.GroupIssuance: _TEL_NOT_YOURS,
+    produce_grouping.GroupRevocation: _TEL_NOT_YOURS,
+}
+"""What a reader the artifact does not name is told, per kind.
+
+A rotation says exactly what an inception says, deliberately: from a lockbox that holds no
+roster, "you were removed" and "you were never in it" are the same fact, and the screen's own
+second line says the stronger thing only where the identifier is held here and the difference
+is therefore knowable.
+"""
+
+_JOINING: dict[type, str] = {
+    produce.GroupProposal:
+        "Joining signs this configuration as {acting} and commits you to the identifier above. "
+        "Run `multisig join {path} <out-file>` when its members and thresholds are what you "
+        "expect.\n",
+    produce.GroupRotation:
+        "Joining signs this rotation as {acting} and commits you to the members and thresholds "
+        "above. Run `multisig join {path} <out-file>` when they are what you expect.\n",
+    produce_grouping.GroupRegistry:
+        "Joining signs this registry as {acting}. Run `multisig join {path} <out-file>` when "
+        "the identifier above is the one you meant to open.\n",
+    produce_grouping.GroupIssuance:
+        "Joining signs this issuance as {acting}. Run `multisig join {path} <out-file>` when "
+        "what it says is what you expect.\n",
+    produce_grouping.GroupRevocation:
+        "Joining signs this revocation as {acting}. Run `multisig join {path} <out-file>` when "
+        "the credential above is the one you mean to take back.\n",
+}
+"""The one command that signs, per kind — named only where it would be accepted."""
+
+_SIGNED: dict[type, tuple[str, str, str]] = {
+    produce.GroupProposal: (
+        "The identifier you signed for:",
+        "You signed this configuration as {acting}, which commits you to the identifier it "
+        "derives.",
+        "It appears among your own identifiers from now on; `rename` gives it a name of your "
+        "own here.\n",
+    ),
+    produce.GroupRotation: (
+        "The identifier whose keys you signed for:",
+        "You signed this rotation as {acting}, which commits you to the members and thresholds "
+        "it sets.",
+        "",
+    ),
+    produce_grouping.GroupRegistry: (
+        "The registry you signed for:",
+        "You signed this registry as {acting}, which commits the identifier it is under to "
+        "opening it.",
+        "",
+    ),
+    produce_grouping.GroupIssuance: (
+        "The credential you signed for:",
+        "You signed this issuance as {acting}, which puts the group's name to the credential it "
+        "carries.",
+        "",
+    ),
+    produce_grouping.GroupRevocation: (
+        "The credential you signed to take back:",
+        "You signed this revocation as {acting}, which is the group saying in public that it no "
+        "longer stands behind that credential.",
+        "",
+    ),
+}
+"""What a signature went on, per kind: the label over the identifier, the sentence, and the one
+line that only an inception has — a group that did not exist before now appears among your own.
+"""
+
+_SUBJECTS: dict[type, str] = {
+    produce.GroupProposal: "gid",
+    produce.GroupRotation: "gid",
+    produce_grouping.GroupRegistry: "regid",
+    produce_grouping.GroupIssuance: "said_acdc",
+    produce_grouping.GroupRevocation: "said_acdc",
+}
+"""Which value each kind of act is ABOUT — the one a person would copy off the screen."""
+
+
+def _subject(described) -> str:
+    """The identifier or SAID this act is about, whichever the kind's own subject is."""
+    return getattr(described, _SUBJECTS[type(described)])
+
+
+_ASSEMBLED: dict[type, Callable] = {
+    produce.GroupProposal: _assembled_inception,
+    produce.GroupRotation: _assembled_rotation,
+    produce_grouping.GroupRegistry: _assembled_registry,
+    produce_grouping.GroupIssuance: _assembled_issuance,
+    produce_grouping.GroupRevocation: _assembled_revocation,
+}
+"""What folding signatures in produced, per kind. Each reporter answers the same two questions —
+did it land, and what is owed if not — over the value the library handed back for that kind."""
 
 
 COMMANDS: dict[str, Callable[[list[str], Session], int]] = {

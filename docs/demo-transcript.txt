@@ -490,3 +490,255 @@ What it says:
   grade: bronze
   since: «when»
 Standing, checked just now: issued.
+
+════════════════════════════════════════════════════════════════════════
+  Two people, one identifier, and a credential neither issues alone
+════════════════════════════════════════════════════════════════════════
+
+A multisig identifier is one identifier that several people hold together. The
+screens say multisig, in that word, and every one of them also says how many
+other people hold it — so the word is never left to be read as shared keys.
+
+[alice] heti> multisig propose 9-the-board «the board's proposal» --member 9-alice-as-secretary --member 9-bob-as-member --threshold 2 --witness «witness 0» --witness «witness 1» --toad 2
+Acting as 9-alice-as-secretary.
+A multisig identifier, proposed by 9-alice-as-secretary  «pill alice's identifier».
+Its keys would be held by 2 parties, 9-alice-as-secretary among them. Reading this commits you to nothing; joining is what signs.
+
+The identifier this configuration derives:
+«whois the board's identifier»
+«the board's identifier»
+
+Its members, in the order this configuration fixes — the same members in another order are another identifier:
+  1.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged
+  2.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged
+
+Signing anything it does takes 2 of its 2 members.
+Rotating its keys later takes the same.
+
+Its 2 witnesses, 2 of which must receipt every key event:
+  «witness 0»  «pill witness 0»
+  «witness 1»  «pill witness 1»
+It has no delegator, so no identifier above it has to approve what it does.
+Wrote 1504 bytes to «the board's proposal».
+It is called 9-the-board here from now on, and `identifiers` lists it while its members sign.
+Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble <alias> <proposal-file> <signature-file>...`.
+
+Bob reads the whole configuration before he signs anything. This is the screen
+the ceremony exists for: every member as his own lockbox knows them, the weight
+bound to each, and whether anybody's keys have moved since it was made.
+
+[bob] heti> multisig review «the board's proposal»
+A multisig identifier, proposed by 9-alice-as-secretary  «pill alice's identifier».
+Its keys would be held by 2 parties, 9-bob-as-member among them. Reading this commits you to nothing; joining is what signs.
+
+The identifier this configuration derives:
+«whois the board's identifier»
+«the board's identifier»
+
+Its members, in the order this configuration fixes — the same members in another order are another identifier:
+  1.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged
+  2.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
+
+Signing anything it does takes 2 of its 2 members.
+Rotating its keys later takes the same.
+
+Its 2 witnesses, 2 of which must receipt every key event:
+  «witness 0»  «pill witness 0»
+  «witness 1»  «pill witness 1»
+It has no delegator, so no identifier above it has to approve what it does.
+Joining signs this configuration as 9-bob-as-member and commits you to the identifier above. Run `multisig join «the board's proposal» <out-file>` when its members and thresholds are what you expect.
+
+[bob] heti> multisig join «the board's proposal» «Bob's signature»
+Acting as 9-bob-as-member.
+You signed this configuration as 9-bob-as-member, which commits you to the identifier it derives.
+The identifier you signed for:
+«whois the board's identifier»
+«the board's identifier»
+Wrote 1504 bytes to «Bob's signature».
+Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
+It appears among your own identifiers from now on; `rename` gives it a name of your own here.
+
+Both of them assemble, because both of them need the identifier in their own
+store. Assembling again with whatever signatures are in hand is what resuming
+is, so there is no separate command for it.
+
+[alice] heti> multisig assemble 9-the-board «the board's proposal» «Bob's signature»
+Acting as 9-alice-as-secretary.
+9-the-board is complete: its members' signatures met the threshold its configuration set, and it can act now.
+The identifier it is:
+«whois the board's identifier»
+«the board's identifier»
+
+[bob] heti> multisig assemble 9-the-board «Bob's signature» «the board's proposal»
+Acting as 9-bob-as-member.
+9-the-board is complete: its members' signatures met the threshold its configuration set, and it can act now.
+The identifier it is:
+«whois the board's identifier»
+«the board's identifier»
+
+Alice now acts as the board. Issuing on her own is refused — not because she may
+not, but because she cannot: the identifier commits only when enough of its
+members sign. The refusal names the ceremony that does it.
+
+[alice] heti> use 9-the-board
+Acting as 9-the-board.
+
+[alice] heti> issue «the schema»
+ERROR  e.state.conflict.facet.multisig.f
+  That identifier is a multisig, so this is not an act you can perform alone.
+  9-the-board is a multisig held with 1 other person, and issuing a credential commits the identifier, so it takes a signature from enough of them. The act that starts that is `multisig issue`.
+  Retrying will not help: this condition is permanent.
+  That act writes a proposal for the others to review and sign, and `multisig assemble` finishes it once you have their signatures back.
+
+[bob] heti> use 9-the-board
+Acting as 9-the-board.
+
+[alice] heti> multisig registry create «the board's registry proposal» --alias 9-the-boards-registry
+Acting as 9-the-board.
+A multisig registry, proposed by 9-alice-as-secretary  «pill alice's identifier».
+Opening it gives 9-the-board somewhere to record what it issues, and somewhere a revocation would later be recorded. Reading this commits you to nothing; joining is what signs.
+
+The registry this would open:
+«whois the board's registry»
+«the board's registry»
+
+The nonce it pins: «the registry's nonce»
+The moment it pins: «when»
+Both of those are what its identifier is computed from, so members do not agree on a registry by agreeing on a nonce — they agree by signing this one proposal.
+
+What you would actually sign is key event 1 in 9-the-board's key history: an entry that seals this registry into it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
+Wrote 1382 bytes to «the board's registry proposal».
+Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble 9-the-board <file> <signature-file>...`.
+
+[bob] heti> multisig review «the board's registry proposal»
+A multisig registry, proposed by 9-alice-as-secretary  «pill alice's identifier».
+Opening it gives 9-the-board somewhere to record what it issues, and somewhere a revocation would later be recorded. Reading this commits you to nothing; joining is what signs.
+
+The registry this would open:
+«whois the board's registry»
+«the board's registry»
+
+The nonce it pins: «the registry's nonce»
+The moment it pins: «when»
+Both of those are what its identifier is computed from, so members do not agree on a registry by agreeing on a nonce — they agree by signing this one proposal.
+
+What you would actually sign is key event 1 in 9-the-board's key history: an entry that seals this registry into it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
+Joining signs this registry as 9-the-board. Run `multisig join «the board's registry proposal» <out-file>` when the identifier above is the one you meant to open.
+
+[bob] heti> multisig join «the board's registry proposal» «Bob's registry signature»
+Acting as 9-the-board.
+You signed this registry as 9-the-board, which commits the identifier it is under to opening it.
+The registry you signed for:
+«whois the board's registry»
+«the board's registry»
+Wrote 1382 bytes to «Bob's registry signature».
+Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
+
+[alice] heti> multisig assemble 9-the-boards-registry «the board's registry proposal» «Bob's registry signature»
+Acting as 9-the-board.
+9-the-board owns a new registry, and can issue credentials in it.
+9-the-boards-registry  «pill the board's registry»
+
+[bob] heti> multisig assemble 9-the-boards-registry «Bob's registry signature» «the board's registry proposal»
+Acting as 9-the-board.
+9-the-board owns a new registry, and can issue credentials in it.
+9-the-boards-registry  «pill the board's registry»
+
+Issuing jointly asks Alice the same questions issuing alone asks her, and then
+writes a proposal instead of a credential. What Bob reads before he signs is what
+is being attested and under which schema — the group's name goes on it as much as
+hers.
+
+[alice] heti> multisig issue «the schema» «the board's issuance proposal» --to 9-carol-as-auditor
+Acting as 9-the-board.
+grade (gold/silver/bronze): silver
+since: <NOW>
+sponsor: 
+standing — fill this in? (blank to skip): 
+About to propose issuing under Club Membership, as 9-the-board:
+  grade: silver
+  since: «when»
+Propose this? (blank abandons) yes
+A multisig issuance, proposed by 9-alice-as-secretary  «pill alice's identifier».
+Signing it puts 9-the-board's name to the credential below — jointly, so it is your word as much as theirs. Reading this commits you to nothing; joining is what signs.
+
+The credential this would issue:
+«whois the board's credential»
+«the board's credential»
+
+Under Club Membership — the schema this lockbox holds as «the schema».
+Issued by 9-the-board  «pill the board's identifier», in its registry 9-the-boards-registry  «pill the board's registry».
+Issued to 9-carol-as-auditor  «pill carol's identifier».
+What it says:
+  grade: silver
+  since: «when»
+
+What you would actually sign is key event 2 in 9-the-board's key history: an entry that seals this credential and the registry entry recording it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
+Wrote 2034 bytes to «the board's issuance proposal».
+Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble 9-the-board <file> <signature-file>...`.
+
+[bob] heti> multisig review «the board's issuance proposal»
+A multisig issuance, proposed by 9-alice-as-secretary  «pill alice's identifier».
+Signing it puts 9-the-board's name to the credential below — jointly, so it is your word as much as theirs. Reading this commits you to nothing; joining is what signs.
+
+The credential this would issue:
+«whois the board's credential»
+«the board's credential»
+
+Under Club Membership — the schema this lockbox holds as «the schema».
+Issued by 9-the-board  «pill the board's identifier», in its registry 9-the-boards-registry  «pill the board's registry».
+Issued to 9-carol-as-auditor  «pill carol's identifier».
+What it says:
+  grade: silver
+  since: «when»
+
+What you would actually sign is key event 2 in 9-the-board's key history: an entry that seals this credential and the registry entry recording it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
+Joining signs this issuance as 9-the-board. Run `multisig join «the board's issuance proposal» <out-file>` when what it says is what you expect.
+
+[bob] heti> multisig join «the board's issuance proposal» «Bob's issuance signature»
+Acting as 9-the-board.
+You signed this issuance as 9-the-board, which puts the group's name to the credential it carries.
+The credential you signed for:
+«whois the board's credential»
+«the board's credential»
+Wrote 2034 bytes to «Bob's issuance signature».
+Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
+
+[alice] heti> multisig assemble 9-the-board «the board's issuance proposal» «Bob's issuance signature»
+Acting as 9-the-board.
+9-the-board issued a credential jointly, and the registry records it from now on.
+The credential it issued:
+«whois the board's credential»
+«the board's credential»
+
+Under Club Membership — the schema this lockbox holds as «the schema».
+Issued by 9-the-board  «pill the board's identifier», in its registry 9-the-boards-registry  «pill the board's registry».
+Issued to 9-carol-as-auditor  «pill carol's identifier».
+What it says:
+  grade: silver
+  since: «when»
+Nothing about it is kept here. A credential a group issues is not retained by heti yet, so `credentials --issued` will not list it and there is no verb that hands it to the party it is about — the bytes exist in the registry and in this screen (tick `46gf`).
+The name you gave is not used for this kind of act: an issuance is recorded in the registry it names, so there was nothing here to name.
+
+[bob] heti> multisig assemble 9-the-board «Bob's issuance signature» «the board's issuance proposal»
+Acting as 9-the-board.
+9-the-board issued a credential jointly, and the registry records it from now on.
+The credential it issued:
+«whois the board's credential»
+«the board's credential»
+
+Under Club Membership — the schema this lockbox holds as «the schema».
+Issued by 9-the-board  «pill the board's identifier», in its registry 9-the-boards-registry  «pill the board's registry».
+Issued to 9-carol-as-auditor  «pill carol's identifier».
+What it says:
+  grade: silver
+  since: «when»
+Nothing about it is kept here. A credential a group issues is not retained by heti yet, so `credentials --issued` will not list it and there is no verb that hands it to the party it is about — the bytes exist in the registry and in this screen (tick `46gf`).
+The name you gave is not used for this kind of act: an issuance is recorded in the registry it names, so there was nothing here to name.
+
+The same credential is on both screens, and neither terminal was told what the
+other did: each of them signed the same event, and that is the whole of how they
+arrived at one credential. What this does NOT show is somebody outside checking
+it. A jointly issued credential cannot be shown to anybody outside the group yet,
+because handing one over has to be signed BY the group, and signing as a group is
+not built. That gap is recorded rather than papered over here.

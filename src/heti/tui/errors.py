@@ -151,6 +151,25 @@ NEEDS_THE_CEREMONY = ErrorCode(
          "assemble` finishes it once you have their signatures back.",
 )
 
+NOT_A_MULTISIG = ErrorCode(
+    # The mirror of NEEDS_THE_CEREMONY, and the fourth member of the facet-kind family. That code
+    # sends somebody holding a multisig to the ceremony; this one sends somebody holding an
+    # identifier alone back to the verb that performs the act outright, because a ceremony over
+    # an identifier nobody else holds has nobody to circulate a proposal to.
+    #
+    # A TUI code rather than a library one on purpose: the library's own SINGLY_CONTROLLED
+    # refuses this for a REGISTRY, keyed by regid, and what is wrong here is the acting
+    # identifier — which is a fact about the session and belongs to the surface that has one.
+    "e.state.conflict.facet.solo.f",
+    "That identifier is yours alone, so there is nobody to circulate a proposal to.",
+    detail="{alias} is an identifier you hold by yourself. A ceremony collects other members' "
+           "signatures, and there are none to collect, so {verb} is done outright with "
+           "`{alone}`.",
+    args=("alias", "verb", "alone"),
+    hint="`identifiers` says which of yours are multisig and which are yours alone, and `use "
+         "<alias>` switches between them.",
+)
+
 GROUP_SIGNING_UNBUILT = ErrorCode(
     # NOT a NEEDS_THE_CEREMONY: that code relocates an act to a ceremony that performs it,
     # and there is no ceremony to relocate this one to. Signing *as* a multisig is its own

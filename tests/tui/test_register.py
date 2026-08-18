@@ -110,6 +110,38 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
                                  "configuration was made",
     produce_errors.PENDING_SIGNATURES: "status/kel/use of a multisig identifier whose members "
                                        "have not finished signing",
+    # `multisig rotate <alias> <file>` — the rotation ceremony, departures included. Each of
+    # these is decidable from the typed line or from the group's own key state, so each is
+    # something a person reaches by typing a rotation somebody has to read.
+    produce_errors.CONTRADICTORY_DEPARTURE: "multisig rotate: one member named both as staying "
+                                            "and as departing",
+    produce_errors.NOT_A_MEMBER: "multisig rotate: --departing named somebody who holds no "
+                                 "rotation authority to give up",
+    produce_errors.NOBODY_REMAINS: "multisig rotate: every member departing, which would "
+                                   "abandon the identifier",
+    produce_errors.MEMBERS_NOT_ROTATED: "multisig rotate: the members have not rotated their "
+                                        "own identifiers yet",
+    produce_errors.CANNOT_EJECT: "multisig rotate: a roster that leaves out a member the "
+                                 "rotation threshold cannot spare",
+    produce_errors.WRONG_PRIOR: "multisig join/assemble: a rotation or an anchor that follows "
+                                "an event this group's key history has moved past",
+    produce_errors.DIVERGED_ROTATION: "multisig join/assemble: the same configuration derives a "
+                                      "different rotation here",
+    # `multisig registry create|issue|revoke` — the same ceremony over a TEL. WRONG_REGISTRY and
+    # UNSEALED_PROPOSAL are reached over a file somebody else composed, which is the case they
+    # exist for: both halves of an artifact are the proposer's to choose.
+    produce_errors.DIVERGED_ACT: "multisig registry create/issue/revoke: this member has "
+                                 "already signed a different act at that point in the history",
+    produce_errors.WRONG_REGISTRY: "multisig review/join/assemble: the artifact's two halves "
+                                   "name different registries",
+    produce_errors.UNSEALED_PROPOSAL: "multisig join/assemble: the anchoring event seals "
+                                      "something other than the registry event carried",
+    produce_errors.NOT_ISSUED: "revoke, multisig revoke: the registry does not attest that "
+                               "credential at its head",
+    produce_errors.ALREADY_REVOKED: "revoke, multisig revoke: the registry already records it "
+                                    "as revoked",
+    produce_errors.SCHEMA_MISMATCH: "issue, multisig issue: the answers do not fit the schema "
+                                    "named",
     # `backup <path> [--secret] [--force]`
     produce_errors.SHORT_SECRET: "backup --secret: the secret is under the floor",
     produce_errors.ARCHIVE_EXISTS: "backup: a file is already at that path",
@@ -166,7 +198,7 @@ def test_the_tui_mints_its_own_prose_in_the_user_register_already():
         tui_errors.AMBIGUOUS_SCHEMA, tui_errors.AMBIGUOUS_CREDENTIAL,
         tui_errors.CONFIRM_DECLINED, tui_errors.ABANDON_DECLINED,
         tui_errors.FORGET_DECLINED, tui_errors.FILE_EXISTS,
-        tui_errors.UNCHARACTERIZED,
+        tui_errors.UNCHARACTERIZED, tui_errors.NOT_A_MULTISIG,
     }
     assert [entry.code for entry in minted if entry.code in register.REGISTER] == []
 

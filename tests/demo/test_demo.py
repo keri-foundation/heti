@@ -20,6 +20,7 @@ the entry point's argument handling — is tested without standing a witness up 
 """
 
 import pathlib
+import re
 
 import pytest
 
@@ -70,13 +71,59 @@ async def test_bobs_receipt_is_real_bytes(performance):
     assert performance.findings["receipt_bytes"] > 0
 
 
+async def test_both_members_end_up_holding_the_same_jointly_issued_credential(performance):
+    """The multisig act's own finding, and the strongest claim it can honestly make.
+
+    Two people at two terminals, each driving their own lockbox, each folding the other's
+    signature — and the credential that comes out has one SAID, read out of both lockboxes
+    rather than out of the transcript. What it does NOT show is a third party verifying it:
+    a jointly-issued credential cannot leave the members' lockboxes at all today, because
+    `grant` refuses for a multisig identifier (tick `46gf`).
+    """
+    alice_copy, bob_copy = performance.findings["jointly_issued"]
+    assert alice_copy is not None
+    assert alice_copy == bob_copy
+
+
 # --- the golden transcript, reviewed as prose and compared as bytes ---
+
+
+_ROW = re.compile(r"^(  )\d+\.(  .*)$")
+"""A numbered row in one of the ceremony's member tables — the one thing in this transcript that
+cannot be made stable, and the reason `_comparable` exists."""
+
+
+def _comparable(text: str) -> str:
+    """The transcript with member-table rows put in a fixed order, so two runs can be compared.
+
+    A multisig roster is sorted by the members' identifiers, which are fresh key material every
+    run — so Alice and Bob swap places between runs, and no scrub can fix that: the scrub
+    substitutes values it knows, and this is an *order* rather than a value. Normalising it here
+    rather than in the shipped file is deliberate. The file says what the run actually did, and
+    the sentence above each table — "in the order this configuration fixes" — stays true of it;
+    sorting the rows on disk would make that sentence a lie about a document nobody could check.
+
+    What this stops checking is which member is row 1. What it keeps checking is every word of
+    every row, every other line of every screen, and the fact that the rows are there at all.
+    """
+    lines = []
+    block: list[str] = []
+    for line in text.splitlines(keepends=True):
+        found = _ROW.match(line.rstrip("\n"))
+        if found:
+            block.append(f"{found.group(1)}n.{found.group(2)}\n")
+            continue
+        lines.extend(sorted(block))
+        block = []
+        lines.append(line)
+    lines.extend(sorted(block))
+    return "".join(lines)
 
 
 async def test_the_transcript_matches_the_one_that_ships(performance):
     """If this fails, read the diff before regenerating the file. A changed screen is the thing
     this is here to notice."""
-    assert performance.scrubbed == GOLDEN.read_text()
+    assert _comparable(performance.scrubbed) == _comparable(GOLDEN.read_text())
 
 
 async def test_the_transcript_shows_the_whole_story(performance):
@@ -100,6 +147,23 @@ async def test_the_transcript_shows_the_whole_story(performance):
     assert "Standing, checked just now: revoked" in shown
     assert "Standing, checked just now: issued" in shown
     assert "A spurn is not a verdict" in shown
+    # The multisig act: the word itself (@2u7yextt), the guardrail that relocates a single
+    # signer's verb to the ceremony, and the claim the act does not make.
+    assert "multisig" in shown
+    assert "The act that starts that is `multisig issue`" in shown
+    assert "A multisig issuance, proposed by" in shown
+    assert "cannot be shown to anybody outside the group yet" in shown
+
+
+async def test_the_transcript_never_claims_a_gathered_history_shows_consent(performance):
+    """Tick `7qgq`, over the one artifact that ships: the transcript is prose a reader trusts,
+    and it is rendered by the same screens the suite sweeps."""
+    import re
+
+    forbidden = re.compile(r"\b(departed|resigned|agreed|consent(?:ed|s|ing)?)\b",
+                           re.IGNORECASE)
+    found = forbidden.search(performance.scrubbed)
+    assert found is None, found and found.group(0)
 
 
 # --- the scrub, on its own ---

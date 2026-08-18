@@ -146,7 +146,8 @@ Nouns and verbs, resolved by prefix, aliases matched with query normalization
 | 11. backup | `backup <archive> [--secret] [--force]` / `restore <archive> <path>` — one AES-256 zip; restore reports which addresses may have gone stale and names the command that refreshes each |
 | — | `mint [--delegator …]`, `approve <request-file>`, `accept <approval-file>`, `rotate`, `abandon`, `rename`, `use`, `grant <said> --to <alias>`, `registry create`, `publish` |
 | 12. what waits | `pending` — everything in flight, grouped by whose move it is (`@3k0l2kdk`). The REPL says the count on the way into a lockbox, because a queue nobody looks at is the `kli` failure this replaces; silent when empty |
-| 13. multisig | `multisig propose <alias> <file> [--member … --threshold … --next-threshold … --witness … --toad … --delegator …]`, `multisig review <file>`, `multisig join <in-file> <out-file>`, `multisig assemble <alias> <in-file> <signature-file>…`. Four ceremonies, no lead among them, and no resume verb: assembling again with whatever signatures are in hand *is* resuming (`@7eqlgph8`) |
+| 13. multisig | `multisig propose <alias> <file> [--member … --threshold … --next-threshold … --witness … --toad … --delegator …]`, `multisig review <file>`, `multisig join <in-file> <out-file>`, `multisig assemble <alias> <in-file> <signature-file>…`. Four verbs, no lead among them, and no resume verb: assembling again with whatever signatures are in hand *is* resuming (`@7eqlgph8`) |
+| — | `multisig rotate <alias> <file> [--member … --departing … --threshold … --next-threshold … --cut … --add … --toad …]`, `multisig registry create <file> [--alias …]`, `multisig issue <schema> <file> [--registry … --to …]`, `multisig revoke <said> <file> [--registry …]`. The four verbs above serve **every** kind, because the library's do — a person hands `review` a file without knowing what is in it — so only the proposing half grows a command per act. Each takes what its single-signer counterpart takes plus the file, file last: `rotate` names its target because `rotate <alias>` does, and the other three act as the identifier `use` chose because their single-signer forms do |
 
 **The UI says multisig** (*adjudicated* 2026-08-17, `@2u7yextt`), directly, and a person is
 expected to learn the term. Not "jointly controlled", not "shared" — joint issuance is likely
@@ -161,10 +162,12 @@ Deferred out of v1 (*adjudicated*), each carried as a tick: IPEX negotiation
 (apply/offer/agree — heti refuses them by name), edge-chained ACDCs, challenge/response contact
 authentication (the confirm ceremony keeps a slot for it), an ecosystem bootstrap profile
 beyond a minimal `init --profile <file>` (iurls/durls-style). Multisig identifiers were on that
-list until 2026-08-17 and are now built: the four ceremonies above, over the library's
-`propose_group`/`review_group`/`join_group`/`assemble_group`. What is *not* built is signing as
-a multisig identifier once it exists (tick `2qbd`) and the rotation, registry and issuance
-ceremonies, which take the same four-verb shape.
+list until 2026-08-17 and are now built: the four verbs above, over the library's
+`propose_group`/`review_group`/`join_group`/`assemble_group`, and since 2026-08-18 over every
+act a group can perform — rotation and departure, registry inception, issuance and revocation.
+What is *not* built is signing as a multisig identifier once it exists (tick `2qbd`), which is
+what stops a jointly issued credential from being handed to anybody outside the group (tick
+`46gf`), and abandoning one (tick `754j`).
 
 ## 6. Library growth this forces (the interleaved verticals)
 
@@ -189,6 +192,18 @@ API; an agent framework consumes the core half only.
   `multisig review`: it is the surface a person consents on, so it names every member as this
   lockbox knows them, the weight bound to each, and whether their keys have moved — with
   "cannot tell" said honestly rather than rendered as "no".
+
+  **The rotation screen is the one where control changes hands, and tick `7qgq` binds every
+  word of it.** It shows the roster change — who joins, who stays, who is leaving — and per
+  leaver whether they have signed *this copy*, which is a fact about the bytes in hand and
+  never about the world: a leaver who has not signed this copy is reported as not having
+  signed it, never as refusing, because heti has no way to learn a refusal at all. The
+  reader's own position leads the screen rather than sitting in a table, since somebody
+  signing away their own place should never do it by accident. And **nothing anywhere may
+  render "departed", "left", "resigned", "agreed" or "consented" over a gathered KEL** — a
+  finished departure is byte-identical to an ejection there, so all any screen can say is that
+  a member was removed. `tests/tui/conftest.py` sweeps every console the suite renders for
+  those words, so a screen added later inherits the rule.
 
 ## 7. Testing
 

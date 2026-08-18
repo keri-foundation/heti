@@ -386,6 +386,125 @@ REGISTER: dict[str, Wording] = {
              "is how a ceremony resumes.",
     ),
 
+    # --- the same ceremony over a rotation, where a member's own place is what moves ---
+
+    "e.input.format.member.leaving.f": Wording(
+        title="You named the same member as both staying and leaving, so I can't tell which you "
+              "meant.",
+        detail="{aid} is in the roster this rotation sets and is also named with `--departing`. "
+               "A member either keeps the right to take the identifier forward or gives it up, "
+               "and it cannot do both in one change.",
+        hint="`--member` is who remains afterwards, so leave a departing member out of it. Their "
+             "key is added for them, carrying no weight, which is what lets their own commitment "
+             "count on the way out.",
+    ),
+    "e.input.format.member.leaver.f": Wording(
+        title="You asked somebody to leave who holds nothing here to give up.",
+        detail="{aid} is not one of the members who can take {gid} forward, so there is nothing "
+               "for it to hand over.",
+        hint="Somebody who was never a member, or who is already out, cannot be asked to leave "
+             "again. `multisig review <file>` on the identifier's latest change shows who holds "
+             "what.",
+    ),
+    "e.input.range.roster.f": Wording(
+        title="That change would leave nobody able to take the identifier forward, which ends it "
+              "for good.",
+        detail="Every one of {gid}'s members is named as leaving, so nothing would be committed "
+               "to next. An identifier with no next keys can never have another key event of any "
+               "kind, by anybody.",
+        hint="That is a one-way door with no undo anywhere, so it is not something to reach by "
+             "getting a roster wrong. Leave at least one member in `--member`.",
+    ),
+    "e.state.pending.member-keys.r": Wording(
+        title="The members haven't rotated their own identifiers yet, so this one cannot change "
+              "its keys.",
+        detail="A multisig identifier's new keys are its members' current keys, and {gid} "
+               "committed to the keys they promised to move to next — so until enough of them "
+               "have rotated, there is nothing to move to. Still offering the key they "
+               "contributed before: {count}, starting with {lagging}.",
+        hint="Each member named runs `rotate <alias>` on their own identifier, and everybody "
+             "else runs `refresh <alias>` for them so the change is visible here. Then try this "
+             "again.",
+    ),
+    "e.state.conflict.ejection.f": Wording(
+        title="That change drops a member the identifier cannot afford to lose this way.",
+        detail="Leaving {count} member(s) out of {gid}'s new roster — the first being {absent} — "
+               "means their promise about the next keys is never used, and what is left cannot "
+               "meet the bar the identifier itself set for changing its keys.",
+        hint="Ask them to leave instead: name them with `--departing` and their key is carried "
+             "at no weight, so their own promise counts on the way out. That takes one change "
+             "and their signature; dropping them without it takes two.",
+    ),
+    "e.state.conflict.prior.f": Wording(
+        title="That change follows an event this identifier has already moved past, so I won't "
+              "sign it.",
+        detail="It follows {named} at position {sn}, and {gid}'s history is at {current} now. A "
+               "signature on it would be a signature on something nobody could ever accept.",
+        hint="Usually it means somebody assembled a different change while this file was going "
+             "round. Nothing repairs the file: whoever proposed it runs `multisig rotate` again "
+             "and sends the new one.",
+    ),
+    "e.state.conflict.derivation.f": Wording(
+        title="I work out a different event from that file, so signing it would split the "
+              "identifier in two.",
+        detail="The change I was handed is {named}, and the same settings produce {mine} here. "
+               "Two different events under {gid} would each collect signatures with nothing on "
+               "screen to show the split, because a change of keys leaves the identifier itself "
+               "the same.",
+        hint="Ask whoever sent it what their copy says, and agree on one file before anybody "
+             "signs. This is checked rather than discovered because there would be no other "
+             "sign of it.",
+    ),
+
+    # --- the same ceremony over a registry, an issuance and a revocation ---
+
+    "e.state.conflict.act.diverged.f": Wording(
+        title="You have already signed a different act at that point, so signing this one would "
+              "split the identifier in two.",
+        detail="This identifier has already signed {mine} at that point in {gid}'s history, and "
+               "this file is {named}. Two acts in one place would each collect signatures with "
+               "nothing to show the split.",
+        hint="Two members proposing at the same moment is the ordinary way this happens. Agree "
+             "with them on which file to use, and everybody assembles that one.",
+    ),
+    "e.state.conflict.registry.gid.f": Wording(
+        title="That file's two halves name different registries, so I won't act on it.",
+        detail="It names the registry {named} and the event inside it belongs to {found}. Acting "
+               "on it would add to a record this ceremony was never about.",
+        hint="Nothing is wrong with what you typed. Ask whoever sent the file to send the one "
+             "they meant — a file naming the wrong registry is otherwise well-formed, and only "
+             "its subject is wrong.",
+    ),
+    "e.state.conflict.seal.f": Wording(
+        title="That file commits to something other than what it shows you, so I won't sign it.",
+        detail="The event it asks you to sign commits to {sealed}, and the file carries "
+               "{carried}. Signing it would put your name to something you were never shown.",
+        hint="This is the check everything else here rests on, so treat a file that fails it as "
+             "one to ask about rather than retry. Nothing was written, and nothing was signed.",
+    ),
+    "e.state.missing.issuance.f": Wording(
+        title="That registry doesn't say it stands behind that credential, so there is nothing "
+              "to take back.",
+        detail="The registry {regid} does not currently attest {said}. Taking back something it "
+               "never said would be recording a change that never happened.",
+        hint="Check the SAID against `credentials --issued`, and that you named the registry you "
+             "meant with `--registry`.",
+    ),
+    "e.state.conflict.revoked.f": Wording(
+        title="That credential is already revoked, so there is nothing left to do to it.",
+        detail="The registry {regid} already records {said} as revoked, and saying so twice adds "
+               "nothing anybody reads.",
+        hint="Nothing un-revokes a credential; only issuing a new one would. `credential {said}` "
+             "shows where this one stands.",
+    ),
+    "e.input.format.acdc.f": Wording(
+        title="What you answered doesn't fit the schema you named, so nothing was issued.",
+        detail="The credential built from your answers fails against the schema {said}: {cause}.",
+        hint="A schema is the issuer's own promise about what a credential of this kind says, so "
+             "this is checked before anything is written down. `schema {said}` shows what it "
+             "asks for; run the command again and answer what it declares.",
+    ),
+
     # --- backups: one encrypted file, and the secret that opens it ---
 
     "e.input.range.secret.f": Wording(
