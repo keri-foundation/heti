@@ -98,9 +98,19 @@ def _file_for(module_name):
 
 
 def _anchor_for(py):
-    """The package a file sits in, as a name list, so relative imports resolve correctly."""
+    """The package a file sits in, as a name list, so relative imports resolve correctly.
+
+    The last part is always dropped, for a module and for an ``__init__`` alike: the anchor of
+    ``produce/pending.py`` is ``heti.anchored.produce``, not ``…produce.pending``. Returning the
+    module's own path instead made ``_file_for`` answer ``None`` for every ``from . import x``,
+    which silently truncated every walk below at its first relative import — and this half is
+    written almost entirely in relative imports, so the sweeps were passing because they stopped
+    rather than because the boundary held. A reachability assertion over a graph the walker never
+    traversed excludes nothing, which is why the rows below now assert that the walk ARRIVED
+    somewhere before asserting what it did not reach.
+    """
     parts = py.resolve().relative_to(_SRC.parent).with_suffix("").parts
-    return list(parts[:-1]) if parts[-1] == "__init__" else list(parts)
+    return list(parts[:-1])
 
 
 def _reachable(seeds):
@@ -132,6 +142,21 @@ def test_nothing_reachable_from_the_consume_half_pulls_in_the_produce_half():
     in a consume file.
     """
     routes = _reachable(sorted(_CONSUME_DIR.rglob("*.py")))
+
+    # Guard on the guard, and it is not decoration. An exclusion asserted over a graph the walker
+    # failed to traverse excludes nothing and passes for ever — which is exactly what happened
+    # here until 2026-08-18: `_anchor_for` returned each module's own path instead of its package,
+    # so `_file_for` answered None at every `from . import x`, and this half is written almost
+    # entirely in relative imports. The walk stopped at the first hop and the row went green on a
+    # graph one node deep. So prove arrival before asserting absence: consume reaches its own
+    # `resolve` module only by following a relative import, and reaching keripy proves the walk
+    # left heti at all.
+    # `scratch` is reachable ONLY by resolving a relative import correctly, which is what makes it
+    # the discriminator: with the old anchor this assertion fails while the offender check below
+    # still passes. Note the broken walk reached MORE names, not fewer — it minted unresolvable
+    # ones it could not follow — so "the walk looked big" would not have caught it either.
+    assert "heti.anchored.consume.scratch" in routes, "the walk never followed a relative import"
+
     offenders = [
         " -> ".join(route)
         for name, route in sorted(routes.items())
