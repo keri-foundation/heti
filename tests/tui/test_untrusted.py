@@ -316,6 +316,10 @@ EXEMPT = frozenset({
     # registry whose alias carried a stripped character could never be named at all. What
     # this function *shows* — the names in its refusals — goes through `_registry_name`.
     ("commands.py", "_issuing_registry", "alias"),
+    # Keying the alias-to-identifier map `<@alias>` resolves against. The value that becomes
+    # the key IS filtered — a person types what the screens showed them — and this is the
+    # presence test beside it, which is selecting rather than showing.
+    ("commands.py", "_by_alias", "alias"),
     # The path a backup closes and reopens the lockbox at. It reaches the library rather than a
     # screen, and a filtered path would name a different place on disk.
     ("commands.py", "backup_command", "path"),
@@ -371,6 +375,9 @@ ASKS_ITS_OWN_WORDS = frozenset({
     ("commands.py", "confirm_command"),
     ("commands.py", "forget_command"),
     ("commands.py", "abandon_command"),
+    # The review step before an issuance anchors. Its prompt is heti's own sentence; what it
+    # SHOWS above the prompt — the schema's field names and the answers — goes through `safe`.
+    ("commands.py", "_reviewed"),
 })
 """Every place that asks a person a question in words heti wrote itself."""
 

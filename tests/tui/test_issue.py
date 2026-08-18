@@ -5,13 +5,10 @@ the order the schema declares them, and hands the answers to `Registry.issue`, w
 against that schema **before anything anchors** — an issuer that cannot validate its own
 credential must not commit to it (`registries.py:145`).
 
-**The wizard asks for text and lets the schema judge it.** `SchemaEntry.attributes` carries the
-declared field names and nothing else — no types, no required flags — so this screen cannot know
-which fields are mandatory or which want an object, and it deliberately does not guess. Every
-answer is taken as text; a schema that wanted something else refuses the whole issuance by its
-own reason, through `SCHEMA_MISMATCH`. That keeps validation in the one place that owns it
-rather than half-reimplementing JSON Schema at a prompt, and it means the v1 wizard is honest
-for flat schemas and fails closed on nested ones rather than pretending.
+The asking itself lives in `heti.tui.wizard` and is tested there, without a lockbox — recursion,
+paths, counts, macros and the advisory checks (`this.i` @29fgxphv). What this module owns is the
+command around it: which registry, which schema, who it is for, and the review step that stands
+between the last answer and anything anchoring.
 
 The AID a credential needs is the **issuee**, and it is not an attribute field — it is
 `--to <alias>`, completed from contacts the way every other alias argument is. So no field
@@ -116,7 +113,7 @@ def test_issuing_with_several_registries_refuses_and_lists_them(issuer, grade):
 
 
 def test_a_named_registry_settles_the_choice(box, console_factory, grade):
-    session = _session(console_factory, box, answers=("first", ""))
+    session = _session(console_factory, box, answers=("first", "", "yes"))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
     assert run_line("registry create --alias payroll", session) == 0
     assert run_line("registry create --alias expenses", session) == 0
@@ -209,19 +206,46 @@ def test_the_wizard_asks_once_per_field_in_the_schemas_own_order(
     """A schema author's field order is information; re-sorting would scramble a form a
     person may have met somewhere else."""
     prompts = []
-    session = _session(console_factory, box, answers=("A", "B"), prompts=prompts)
+    session = _session(console_factory, box, answers=("A", "B", "yes"), prompts=prompts)
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
     assert run_line("registry create", session) == 0
 
     assert run_line(f"issue {grade}", session) == 0, session.console.err.getvalue()
 
-    assert len(prompts) == 2, "one prompt per declared field, and no others"
+    assert len(prompts) == 3, "one per declared field, then the review"
     assert "grade" in prompts[0]
     assert "note" in prompts[1]
+    assert "Issue this?" in prompts[2]
+
+
+def test_nothing_is_issued_when_the_review_is_abandoned(box, console_factory, grade):
+    """The review is what makes a wrong answer cost nothing: blank abandons, and nothing
+    anchored because `Registry.issue` was never reached."""
+    session = _session(console_factory, box, answers=("A", "B", ""))
+    session.active = asyncio.run(box.mint(alias="alice", **NONE))
+    assert run_line("registry create", session) == 0
+
+    status, out, err = _run(f"issue {grade}", session)
+
+    assert (status, err) == (0, "")
+    assert "Nothing was issued" in out
+    assert session.active.credentials(role=produce.ISSUED) == ()
+
+
+def test_the_review_shows_what_is_about_to_be_committed(box, console_factory, grade):
+    session = _session(console_factory, box, answers=("gold", "since then", "yes"))
+    session.active = asyncio.run(box.mint(alias="alice", **NONE))
+    assert run_line("registry create", session) == 0
+
+    assert run_line(f"issue {grade}", session) == 0, session.console.err.getvalue()
+
+    shown = session.console.out.getvalue()
+    assert "About to issue under" in shown
+    assert "grade: gold" in shown and "note: since then" in shown
 
 
 def test_an_empty_answer_omits_the_field(box, console_factory, grade):
-    session = _session(console_factory, box, answers=("A", ""))
+    session = _session(console_factory, box, answers=("A", "", "yes"))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
     assert run_line("registry create", session) == 0
 
@@ -237,7 +261,7 @@ def test_an_empty_answer_omits_the_field(box, console_factory, grade):
 def test_what_was_issued_is_retained_under_the_issued_role(box, console_factory, grade):
     """@368skmjs: bytes are kept for what was issued too, because a TEL carries the SAID
     and not the attributes."""
-    session = _session(console_factory, box, answers=("A", "B"))
+    session = _session(console_factory, box, answers=("A", "B", "yes"))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
     assert run_line("registry create", session) == 0
 
@@ -250,7 +274,7 @@ def test_what_was_issued_is_retained_under_the_issued_role(box, console_factory,
 def test_the_issued_credential_names_its_issuee_when_one_was_given(
     box, console_factory, grade
 ):
-    session = _session(console_factory, box, answers=("A", "B"))
+    session = _session(console_factory, box, answers=("A", "B", "yes"))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
     bob = asyncio.run(box.mint(alias="bob", **NONE))
     assert run_line("registry create", session) == 0
@@ -263,9 +287,22 @@ def test_the_issued_credential_names_its_issuee_when_one_was_given(
 
 
 def test_the_screen_echoes_the_capacity_it_issued_in(box, console_factory, grade):
-    session = _session(console_factory, box, answers=("A", "B"))
+    session = _session(console_factory, box, answers=("A", "B", "yes"))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
     assert run_line("registry create", session) == 0
 
     assert run_line(f"issue {grade}", session) == 0
     assert "alice" in session.console.out.getvalue()
+
+
+def test_the_review_says_so_when_a_schema_asked_for_nothing(box, console_factory):
+    """A schema shaped like a credential but declaring no fields of its own. The review still
+    happens, because consenting to issue an empty credential is still consenting."""
+    bare = box.learn_schema(raw=_schema(title="Bare"))
+    session = _session(console_factory, box, answers=("yes",))
+    session.active = asyncio.run(box.mint(alias="alice", **NONE))
+    assert run_line("registry create", session) == 0
+
+    assert run_line(f"issue {bare}", session) == 0, session.console.err.getvalue()
+
+    assert "the schema declares no fields" in session.console.out.getvalue()

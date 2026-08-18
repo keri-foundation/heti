@@ -36,6 +36,7 @@ from heti.tui.register import reword
 from heti.tui.safe import safe, safe_all
 from heti.tui.session import Session
 from heti.tui.style import Style
+from heti.tui import wizard
 
 __all__ = ["COMMANDS", "completions", "help_text", "run_line"]
 
@@ -714,8 +715,14 @@ def issue_command(arguments: list[str], session: Session) -> int:
         raise produce_errors.UNKNOWN_SCHEMA(said=entry.said)
     registry = _issuing_registry(facet, name, flags.get("registry"))
     issuee = None if flags.get("to") is None else _locate(box, flags["to"]).aid
-    issuance = _finish(registry.issue(schema=entry.said,
-                                      attributes=_asked(session.console, entry),
+    attributes = wizard.asked(
+        wizard.Ask(console=session.console, acting=facet.aid, contacts=_by_alias(box)),
+        entry.shape,
+    )
+    if not _reviewed(session.console, name, entry, attributes):
+        session.console.out.write("Nothing was issued, and nothing was written down.\n")
+        return 0
+    issuance = _finish(registry.issue(schema=entry.said, attributes=attributes,
                                       issuee=issuee))
     # The SAID comes from the retained entry rather than from parsing the bytes here: the
     # library derived it when it kept them, and matching on the very bytes just handed back
@@ -829,33 +836,38 @@ def _granting_facet(session: Session, *, verb: str):
     return facet
 
 
-def _asked(console, entry) -> dict:
-    """One question per field the schema declares, in the order the schema declares them.
+def _by_alias(box) -> dict:
+    """Every alias this lockbox knows, to the identifier behind it — what `<@alias>` resolves.
 
-    A schema author's order is information — re-sorting would scramble a form a person may
-    have met somewhere else — and `SchemaEntry.attributes` already preserves it.
-
-    `safe_all` is the single door, and it is doing two jobs. The field names are somebody
-    else's text, so filtering them is what keeps a schema from asking a person a question of
-    an attacker's choosing. And the *filtered* name is also the key that gets stored, which
-    means a schema whose field names carry terminal instructions cannot quietly issue a
-    credential under a name nobody saw: the answers no longer match what the schema declares,
-    and validation refuses the whole issuance before anything anchors.
-
-    An empty answer omits the field. This screen cannot tell required from optional —
-    `attributes` carries names and nothing else — so it does not pretend to: a schema that
-    wanted the field refuses the issuance by its own reason, which keeps the judgment in the
-    one place that owns it.
+    Built here rather than inside the wizard so that module never reaches into a lockbox and
+    stays a pure function of (schema, answers), which is what makes it testable without one.
     """
-    answers = {}
-    for field in safe_all(entry.attributes):
-        # Filtered again, here, where the prompt is composed. `field` already came through
-        # `safe_all`, so this is a no-op at runtime — but the fitness test checks the prompt
-        # expression itself, and a rule that a test can only take on faith is not a rule.
-        given = console.ask(f"{safe(field)}: ").strip()
-        if given:
-            answers[field] = given
-    return answers
+    return {safe(facet.alias): facet.aid for facet in box.facets() if facet.alias}
+
+
+def _reviewed(console, name: str, entry, attributes: dict) -> bool:
+    """Show what is about to be committed, and ask once. Blank abandons.
+
+    Nothing has anchored yet — `Registry.issue` validates before it writes anything — so this is
+    where a wrong answer costs nothing, which is a better answer than an undo. It is the same
+    role `multisig review` plays: the surface a person consents on, showing what they are
+    consenting to rather than asking them to remember it.
+    """
+    console.out.write(f"About to issue under {_schema_name(entry)}, as {name}:\n")
+    if not attributes:
+        console.out.write("  (nothing — the schema declares no fields, or none were given)\n")
+    for field, value in attributes.items():
+        console.out.write(f"  {safe(field)}: {_shown_value(value)}\n")
+    return bool(console.ask("Issue this? (blank abandons) "))
+
+
+def _shown_value(value) -> str:
+    """One answer as a line, however deep it went. A nested block is shown as the JSON it will
+    become, because that is what is going into the credential and a person consenting to it
+    should see the thing rather than a summary of it."""
+    if isinstance(value, str):
+        return safe(value)
+    return safe(json.dumps(value, sort_keys=False))
 
 
 def _issuing_registry(facet, name: str, given: str | None):

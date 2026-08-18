@@ -55,7 +55,7 @@ def box(home, passcode):
 
 def _granted(box, console_factory, tmp_path, *, to):
     """Alice issues under a one-field schema and grants it; returns the file and the SAID."""
-    session = _session(console_factory, box, answers=("distinction",))
+    session = _session(console_factory, box, answers=("distinction", "yes"))
     session.active = (box.facet(alias="alice") if _has(box, "alice")
                       else asyncio.run(box.mint(alias="alice", **NONE)))
     said = box.learn_schema(raw=_schema())

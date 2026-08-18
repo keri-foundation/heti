@@ -63,7 +63,7 @@ def box(home, passcode):
 @pytest.fixture
 def issued(box, console_factory):
     """A session whose acting identifier has issued one credential to `bob`."""
-    session = _session(console_factory, box, answers=("distinction",))
+    session = _session(console_factory, box, answers=("distinction", "yes"))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
     asyncio.run(box.mint(alias="bob", **NONE))
     said = box.learn_schema(raw=_schema("grade"))

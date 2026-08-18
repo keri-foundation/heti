@@ -19,10 +19,10 @@ from .ipex import AdmitResult
 from .lockbox import Lockbox
 from .pending import Pending
 from .registries import Issuance, Registry, Revocation
-from .schemas import SchemaEntry
+from .schemas import SchemaEntry, SchemaField
 from .verifying import AcdcVerdict, Observation
 
 __all__ = ["AcdcVerdict", "AdmitResult", "Backup", "CONTACT", "CredentialEntry", "Facet",
            "GroupFacet", "GroupMember", "GroupProposal", "GroupRotation", "HELD", "ISSUED",
            "Issuance", "Lockbox", "Observation", "OtherFacet", "OwnFacet", "Pending", "Registry",
-           "Reresolution", "Restoration", "Revocation", "SchemaEntry", "WITNESS"]
+           "Reresolution", "Restoration", "Revocation", "SchemaEntry", "SchemaField", "WITNESS"]

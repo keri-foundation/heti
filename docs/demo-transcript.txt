@@ -199,6 +199,8 @@ What a club says about one of its members.
 Issuing under it asks for:
   grade
   since
+  sponsor
+  standing
 
 [alice] heti> schema «the schema»
 Club Membership — a schema this lockbox knows.
@@ -209,6 +211,8 @@ What a club says about one of its members.
 Issuing under it asks for:
   grade
   since
+  sponsor
+  standing
 
 Everyone who will check this credential needs the schema too, not just the issuer.
 Verifying refuses an ACDC whose schema is unknown — there is no way to judge what
@@ -225,6 +229,8 @@ What a club says about one of its members.
 Issuing under it asks for:
   grade
   since
+  sponsor
+  standing
 
 [carol] heti> learn «the schema file»
 Club Membership — a schema this lockbox knows.
@@ -235,6 +241,8 @@ What a club says about one of its members.
 Issuing under it asks for:
   grade
   since
+  sponsor
+  standing
 
 ════════════════════════════════════════════════════════════════════════
   A registry, and a credential issued in it
@@ -252,11 +260,28 @@ membership  «pill the membership registry»
 The registries 9-alice-as-secretary owns:
 membership  «pill the membership registry»
 
-Issuing asks once per field the schema declares, in the schema's own order.
+Issuing asks once per field the schema declares, in the schema's own order — all
+the way down. A nested block is offered before you are walked through it, a list
+asks how many first, and the path in each prompt says where you are. `<NOW>` and
+`<ME>` are macros; `?` at any prompt says what the field is. Nothing anchors until
+the review at the end, so a wrong answer costs a re-run and nothing else.
 
 [alice] heti> issue «the schema» --to 9-bob-as-member
-grade: gold
-since: 2026-01-01
+grade (gold/silver/bronze): gold
+since: <NOW>
+sponsor: <ME>
+standing — fill this in? (blank to skip): y
+standing:
+  standing.paidUntil: 2027-01-01
+  standing.committees — how many?: 2
+    standing.committees[0]: rules
+    standing.committees[1]: events
+About to issue under Club Membership, as 9-alice-as-secretary:
+  grade: gold
+  since: «when»
+  sponsor: «alice's identifier»
+  standing: {"paidUntil": "2027-01-01", "committees": ["rules", "events"]}
+Issue this? (blank abandons) yes
 9-alice-as-secretary issued a credential under Club Membership, and keeps a copy of it.
 Club Membership — a credential 9-alice-as-secretary issued.
 «whois the gold credential»
@@ -266,7 +291,9 @@ Issued by 9-alice-as-secretary  «pill alice's identifier»
 Issued to 9-bob-as-member  «pill bob's identifier»
 What it says:
   grade: gold
-  since: 2026-01-01
+  since: «when»
+  sponsor: «alice's identifier»
+  standing: {"paidUntil": "2027-01-01", "committees": ["rules", "events"]}
 Standing, checked just now: issued.
 
 ════════════════════════════════════════════════════════════════════════
@@ -277,7 +304,7 @@ heti carries nothing between parties. `grant` writes signed bytes into a file,
 and whatever moves that file is your own business — here, the demo moves it.
 
 [alice] heti> grant «the gold credential» --to 9-bob-as-member «the grant file»
-9-alice-as-secretary granted a credential to 9-bob-as-member, and I wrote it to «the grant file» (1898 bytes).
+9-alice-as-secretary granted a credential to 9-bob-as-member, and I wrote it to «the grant file» (2098 bytes).
 heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
 
 [bob] heti> admit «the grant file» --receipt «the receipt file»
@@ -299,7 +326,9 @@ Issued by 9-alice-as-secretary  «pill alice's identifier»
 Issued to 9-bob-as-member  «pill bob's identifier»
 What it says:
   grade: gold
-  since: 2026-01-01
+  since: «when»
+  sponsor: «alice's identifier»
+  standing: {"paidUntil": "2027-01-01", "committees": ["rules", "events"]}
 Standing, checked just now: issued.
 
 ════════════════════════════════════════════════════════════════════════
@@ -311,7 +340,7 @@ presentations received would be a correlation store aimed at other people, so
 heti does not keep one — and the screen says which of the two just happened.
 
 [bob] heti> grant «the gold credential» --to 9-carol-as-auditor «the presentation file»
-9-bob-as-member granted a credential to 9-carol-as-auditor, and I wrote it to «the presentation file» (1898 bytes).
+9-bob-as-member granted a credential to 9-carol-as-auditor, and I wrote it to «the presentation file» (2098 bytes).
 heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
 
 [carol] heti> admit «the presentation file»
@@ -368,16 +397,22 @@ ERROR  e.state.conflict.registry.choice.f
 Naming one settles it, and the credential is issued in the one you meant.
 
 [alice] heti> issue «the schema» --registry honours --to 9-bob-as-member
-grade: honorary
-since: 2026-06-01
+grade (gold/silver/bronze): bronze
+since: <NOW>
+sponsor: 
+standing — fill this in? (blank to skip): 
+About to issue under Club Membership, as 9-alice-as-secretary:
+  grade: bronze
+  since: «when»
+Issue this? (blank abandons) yes
 9-alice-as-secretary issued a credential under Club Membership, and keeps a copy of it.
 Club Membership — a credential 9-alice-as-secretary issued.
-«whois the honorary credential»
+«whois the bronze credential»
 Its full SAID, on a line of its own:
-«the honorary credential»
+«the bronze credential»
 Issued by 9-alice-as-secretary  «pill alice's identifier»
 Issued to 9-bob-as-member  «pill bob's identifier»
 What it says:
-  grade: honorary
-  since: 2026-06-01
+  grade: bronze
+  since: «when»
 Standing, checked just now: issued.

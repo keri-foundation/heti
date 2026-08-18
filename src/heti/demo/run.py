@@ -49,21 +49,36 @@ SCHEMA = {
     "properties": {
         "a": {
             "type": "object",
+            "required": ["grade", "since"],
             "properties": {
                 "d": {"type": "string"},
                 "i": {"type": "string"},
                 "dt": {"type": "string"},
-                "grade": {"type": "string"},
-                "since": {"type": "string"},
+                "grade": {"type": "string", "title": "Grade",
+                          "description": "Which tier of membership this is.",
+                          "enum": ["gold", "silver", "bronze"]},
+                "since": {"type": "string", "title": "Member since"},
+                "sponsor": {"type": "string", "title": "Sponsor",
+                            "description": "The identifier of whoever vouched for them."},
+                "standing": {
+                    "type": "object", "title": "Standing",
+                    "required": ["paidUntil"],
+                    "properties": {
+                        "paidUntil": {"type": "string"},
+                        "committees": {"type": "array", "items": {"type": "string"}},
+                    },
+                },
             },
         },
     },
 }
-"""A deliberately FLAT schema, and the reason is recorded rather than incidental: the wizard
-reads `SchemaEntry.attributes`, which carries the attribute block's top-level names and no types,
-so a schema whose fields are objects — the real GCD 3.0.0's `facet` and `constraints` among them
-— would ask a person to type JSON at a prompt. Nesting is the next tranche; this schema is what
-the surface honestly supports today."""
+"""Nested on purpose, now that the wizard walks a schema all the way down (@29fgxphv): an
+object inside the attribute block, a list inside that, an enum to be advised on, and a field
+whose value is an identifier so `<@alias>` has somewhere to be useful.
+
+Still not the real GCD 3.0.0, and the reason is a different gap rather than this one: GCD
+requires a rules block, `Registry.issue` takes one as `rules=`, and `issue` does not collect
+one. That is what stands between this demo and a real schema now."""
 
 
 @dataclass
@@ -303,10 +318,26 @@ class _Demo:
         await self.typed("alice", "registry create --alias membership")
         await self.typed("alice", "registries")
         self.says(
-            "Issuing asks once per field the schema declares, in the schema's own order."
+            "Issuing asks once per field the schema declares, in the schema's own order — all\n"
+            "the way down. A nested block is offered before you are walked through it, a list\n"
+            "asks how many first, and the path in each prompt says where you are. `<NOW>` and\n"
+            "`<ME>` are macros; `?` at any prompt says what the field is. Nothing anchors until\n"
+            "the review at the end, so a wrong answer costs a re-run and nothing else."
         )
-        await self.typed("alice", "issue {schema} --to {bob_alias}",
-                         answers=("gold", "2026-01-01"))
+        await self.typed(
+            "alice", "issue {schema} --to {bob_alias}",
+            answers=(
+                "gold",             # grade — one of the enum it was offered
+                "<NOW>",            # since — a macro, rather than typing a timestamp out
+                "<ME>",             # sponsor — the identifier Alice is acting as
+                "y",                # standing is optional, and this one is wanted
+                "2027-01-01",       #   standing.paidUntil
+                "2",                #   standing.committees — how many
+                "rules",            #     [0]
+                "events",           #     [1]
+                "yes",              # the review, which is the last thing before anything anchors
+            ),
+        )
         from heti.anchored import produce
 
         (kept,) = self.parties["alice"].session.active.credentials(role=produce.ISSUED)
@@ -368,8 +399,10 @@ class _Demo:
         self.name_holdings("alice")
         await self.typed("alice", "issue {schema} --to {bob_alias}", refused=True)
         self.says("Naming one settles it, and the credential is issued in the one you meant.")
-        await self.typed("alice", "issue {schema} --registry honours --to {bob_alias}",
-                         answers=("honorary", "2026-06-01"))
+        await self.typed(
+            "alice", "issue {schema} --registry honours --to {bob_alias}",
+            answers=("bronze", "<NOW>", "", "", "yes"),
+        )
         self.name_holdings("alice")
 
     async def look_around(self) -> None:
