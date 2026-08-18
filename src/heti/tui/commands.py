@@ -63,6 +63,9 @@ _SURFACE: tuple[tuple[str, str], ...] = (
     ("registries", "List the registries you can issue credentials in."),
     ("registry create [--alias <text>]", "Make a registry for the identifier you are acting "
                                         "as; credentials you issue live in it."),
+    ("issue <schema> [--registry <r>] [--to <alias>]", "Issue a credential under a schema "
+                                                       "this lockbox holds; I ask for each "
+                                                       "field it declares."),
     ("credentials [--held|--issued]", "List the credentials the identifier you are acting as "
                                       "keeps."),
     ("credential <said-or-prefix>", "Show one credential whole, and check where it stands "
@@ -683,6 +686,98 @@ def _registry_name(registry) -> str:
     passes through `safe` unchanged; it is base64url and carries nothing a terminal obeys.
     """
     return safe(registry.alias or registry.regid)
+
+
+def issue_command(arguments: list[str], session: Session) -> int:
+    """Issue a credential under a schema this lockbox holds, asking for what it declares.
+
+    Performed *as* the acting identifier, so the capacity is echoed (docs/tui-design.md §3),
+    and retained under the issued role on the way out — a TEL carries the SAID and not the
+    attributes, so an issuer that kept nothing could not say what it issued (@368skmjs).
+
+    The schema is never fetched here. Fetching is a network act with a timing signal and
+    belongs to a verb a person chose to run (@7xfg5kqq); that verb is `learn`.
+    """
+    words, flags = _flagged(arguments, "issue", singles=("registry", "to"))
+    query = _one_argument(words, "issue <schema> [--registry …] [--to <alias>]")
+    box = _open_lockbox(session)
+    name = session.acting()
+    facet = _single_signer(session, verb="issuing a credential", ceremony="multisig issue")
+    entry = _schema_answering(box, query)
+    if not entry.known:
+        # Pointed at is not held: the bytes have never been fetched, so nothing here can
+        # say what issuing would ask for, let alone validate what was answered.
+        raise produce_errors.UNKNOWN_SCHEMA(said=entry.said)
+    registry = _issuing_registry(facet, name, flags.get("registry"))
+    issuee = None if flags.get("to") is None else _locate(box, flags["to"]).aid
+    issuance = _finish(registry.issue(schema=entry.said,
+                                      attributes=_asked(session.console, entry),
+                                      issuee=issuee))
+    # The SAID comes from the retained entry rather than from parsing the bytes here: the
+    # library derived it when it kept them, and matching on the very bytes just handed back
+    # is exact where a "newest row" would be a guess about ordering.
+    (kept,) = [held for held in facet.credentials(role=produce.ISSUED)
+               if held.acdc == issuance.acdc]
+    console = session.console
+    console.out.write(
+        f"{name} issued a credential under {_schema_name(entry)}, and keeps a copy of it.\n"
+    )
+    console.out.write(_credential_screen(box, facet, kept, name, console.style))
+    return 0
+
+
+def _asked(console, entry) -> dict:
+    """One question per field the schema declares, in the order the schema declares them.
+
+    A schema author's order is information — re-sorting would scramble a form a person may
+    have met somewhere else — and `SchemaEntry.attributes` already preserves it.
+
+    `safe_all` is the single door, and it is doing two jobs. The field names are somebody
+    else's text, so filtering them is what keeps a schema from asking a person a question of
+    an attacker's choosing. And the *filtered* name is also the key that gets stored, which
+    means a schema whose field names carry terminal instructions cannot quietly issue a
+    credential under a name nobody saw: the answers no longer match what the schema declares,
+    and validation refuses the whole issuance before anything anchors.
+
+    An empty answer omits the field. This screen cannot tell required from optional —
+    `attributes` carries names and nothing else — so it does not pretend to: a schema that
+    wanted the field refuses the issuance by its own reason, which keeps the judgment in the
+    one place that owns it.
+    """
+    answers = {}
+    for field in safe_all(entry.attributes):
+        # Filtered again, here, where the prompt is composed. `field` already came through
+        # `safe_all`, so this is a no-op at runtime — but the fitness test checks the prompt
+        # expression itself, and a rule that a test can only take on faith is not a rule.
+        given = console.ask(f"{safe(field)}: ").strip()
+        if given:
+            answers[field] = given
+    return answers
+
+
+def _issuing_registry(facet, name: str, given: str | None):
+    """Which registry to issue in: the only one, or the one named, and never a guess."""
+    owned = facet.registries()
+    if given is None:
+        if not owned:
+            raise errors.NO_REGISTRY(alias=name)
+        if len(owned) > 1:
+            raise errors.AMBIGUOUS_REGISTRY(
+                alias=name, count=len(owned),
+                names=", ".join(sorted(_registry_name(registry) for registry in owned)),
+            )
+        return owned[0]
+    sought = {given, normalize_query(given)}
+    matches = [registry for registry in owned
+               if registry.alias in sought or registry.regid.startswith(given)]
+    if not matches:
+        raise errors.NO_SUCH_REGISTRY(alias=name, given=given)
+    if len(matches) > 1:
+        raise errors.AMBIGUOUS_REGISTRY(
+            alias=name, count=len(matches),
+            names=", ".join(sorted(_registry_name(registry) for registry in matches)),
+        )
+    return matches[0]
 
 
 def _single_signer(session: Session, *, verb: str, ceremony: str):
@@ -1859,6 +1954,7 @@ COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "rename": rename_command,
     "registries": registries_command,
     "registry": registry_command,
+    "issue": issue_command,
     "credentials": credentials_command,
     "credential": credential_command,
     "forget": forget_command,

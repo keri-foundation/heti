@@ -27,6 +27,7 @@ from heti.tui.style import RED, Style
 __all__ = [
     "ABANDON_DECLINED",
     "AMBIGUOUS_CREDENTIAL",
+    "AMBIGUOUS_REGISTRY",
     "AMBIGUOUS_SCHEMA",
     "COMMAND_MALFORMED",
     "CONFIRM_DECLINED",
@@ -37,6 +38,8 @@ __all__ = [
     "NEEDS_THE_CEREMONY",
     "NO_ACTIVE_FACET",
     "NO_LOCKBOX_OPEN",
+    "NO_REGISTRY",
+    "NO_SUCH_REGISTRY",
     "TUI_MISSING",
     "UNCHARACTERIZED",
     "UNKNOWN_COMMAND",
@@ -145,6 +148,38 @@ NEEDS_THE_CEREMONY = ErrorCode(
     args=("alias", "others", "verb", "ceremony"),
     hint="That act writes a proposal for the others to review and sign, and `multisig "
          "assemble` finishes it once you have their signatures back.",
+)
+
+# --- naming the registry a credential is issued in ---
+
+NO_REGISTRY = ErrorCode(
+    "e.state.missing.registry.f",
+    "That identifier owns no registry, and a credential has to be issued in one.",
+    detail="{alias} owns no registry. A registry is where an issuance is recorded, and "
+           "where a revocation would later be recorded against it, so there is nowhere "
+           "for this credential to live.",
+    args=("alias",),
+    hint="`registry create` makes one, and `registries` lists what you have.",
+)
+
+AMBIGUOUS_REGISTRY = ErrorCode(
+    # heti never defaults a capacity (@3v6pr7st), and a registry is one of the same kind:
+    # which registry a credential lives in is part of what a verifier checks, so choosing
+    # for somebody would be choosing a fact about the credential rather than a convenience.
+    "e.state.conflict.registry.choice.f",
+    "That identifier owns more than one registry, so I won't choose which to issue in.",
+    detail="{alias} owns {count} registries: {names}. Which one a credential lives in is "
+           "part of what a verifier checks, so it is not something to guess at.",
+    args=("alias", "count", "names"),
+    hint="Name one with `--registry <alias-or-said>`; `registries` lists them.",
+)
+
+NO_SUCH_REGISTRY = ErrorCode(
+    "e.state.missing.registry.named.f",
+    "That identifier owns no registry by that name.",
+    detail="Nothing {alias} owns answers to {given}.",
+    args=("alias", "given"),
+    hint="`registries` lists the ones you have, by alias and by SAID.",
 )
 
 # --- naming a witness, which is not the same as knowing where one lives ---

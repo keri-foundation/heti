@@ -311,6 +311,11 @@ EXEMPT = frozenset({
     ("commands.py", "find_command", "alias"),
     ("commands.py", "find_command", "title"),
     ("commands.py", "contacts_command", "oobis"),
+    # Which registry to issue in, matched against what was typed after `--registry`. The
+    # same reason as the aliases above: filtering here would match altered text, so a
+    # registry whose alias carried a stripped character could never be named at all. What
+    # this function *shows* — the names in its refusals — goes through `_registry_name`.
+    ("commands.py", "_issuing_registry", "alias"),
     # The path a backup closes and reopens the lockbox at. It reaches the library rather than a
     # screen, and a filtered path would name a different place on disk.
     ("commands.py", "backup_command", "path"),
@@ -358,6 +363,71 @@ def _reads(source: pathlib.Path) -> set[tuple[str, str, str]]:
         # `os.path` is the standard library's module, not anybody's field.
         and not (isinstance(node.value, ast.Name) and node.value.id == "os")
     }
+
+
+ASKS_ITS_OWN_WORDS = frozenset({
+    # The type-a-word ceremonies. Every one of these prompts is heti's own prose, fixed at
+    # the source and carrying nothing anybody else wrote.
+    ("commands.py", "confirm_command"),
+    ("commands.py", "forget_command"),
+    ("commands.py", "abandon_command"),
+})
+"""Every place that asks a person a question in words heti wrote itself."""
+
+
+def _filters(expression: ast.AST) -> bool:
+    """Whether a filter is called anywhere inside one expression.
+
+    Deliberately *not* written as `id(node) in _filtered(tree)`, the way the read rule
+    below works. That set holds every descendant of every filter call, and CPython reuses
+    singleton instances for expression contexts (`ast.Load`), so one `safe(...)` anywhere
+    in the module puts the shared `Load` into the set and every expression then looks
+    covered. The read rule is unaffected because it tests the attribute node itself; a rule
+    that tests a subtree has to look for the call.
+    """
+    return any(
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        and node.func.id in FILTERS
+        for node in ast.walk(expression)
+    )
+
+
+def _prompts(source: pathlib.Path) -> set[tuple[str, str]]:
+    """Every `.ask(...)` whose prompt is not built through a filter.
+
+    The filter has to be *in the prompt expression*, not merely somewhere upstream of it.
+    That is a stricter rule than the data flow strictly requires, and it is the point: a
+    local property is one this test can actually check, where "the value was filtered three
+    lines ago" is one it would have to take on faith.
+    """
+    tree = ast.parse(source.read_text(), filename=str(source))
+    where = _enclosing(tree)
+    return {
+        (source.name, where[id(node)])
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "ask"
+        and not any(_filters(argument) for argument in node.args)
+    }
+
+
+def test_a_prompt_built_from_somebody_elses_words_goes_through_the_filter():
+    """The sibling of the rule below, for text that reaches a person as a *question*.
+
+    The output rule cannot catch this. It walks attribute reads, and a schema's field names
+    arrive as subscripts of parsed JSON — so `issue`'s wizard, which turns those names into
+    the prompts a person answers, would have sailed straight past it. A prompt is a worse
+    place for unfiltered text than a line of output, because a person is about to type into
+    it: an escape sequence there can repaint the question that is being answered.
+
+    So the default is the same as everywhere else — filtered — and asking in heti's own
+    words is the thing that has to be declared.
+    """
+    tui = pathlib.Path(heti.__file__).parent / "tui"
+    found = set().union(*(_prompts(source) for source in sorted(tui.rglob("*.py"))))
+
+    assert found == ASKS_ITS_OWN_WORDS, \
+        "a prompt is built from somebody else's text without `safe`, or an exemption is stale"
 
 
 def test_every_untrusted_field_a_screen_shows_goes_through_the_filter():
