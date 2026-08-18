@@ -129,6 +129,7 @@ class Registry:
         """
         lockbox = self._lockbox
         lockbox._open_or_raise()
+        self._demand_solely_mine(verb="propose_issuance")
         facet = OwnFacet(lockbox=lockbox, aid=self._aid)
         _demand_live(facet.key_state)
         facet._demand_approved()
@@ -149,6 +150,10 @@ class Registry:
         if await facet._settle_prior(timeout):
             lockbox._drain()
             found = _settled_act(lockbox, self._aid)
+            # `td` is the pinned fork's label for the target ACDC SAID; the ACDC spec names the
+            # field `ta` (spec/spec-body.md:1993 against the table at :1980). heti follows the
+            # fork, because the fork is what verifies these bytes — the divergence is upstream's
+            # and is held on tick `4aik` for Daniel to raise in his own words.
             if found is not None and found.ilk == Ilks.upd and found.sad["rd"] == self._regid \
                     and found.sad["ts"] == ISSUED and found.sad["td"] == acdc.said:
                 return self._retained(_pinned(acdc.raw), facet)
@@ -172,6 +177,7 @@ class Registry:
         """
         lockbox = self._lockbox
         lockbox._open_or_raise()
+        self._demand_solely_mine(verb="propose_revocation")
         facet = OwnFacet(lockbox=lockbox, aid=self._aid)
         _demand_live(facet.key_state)
         facet._demand_approved()
@@ -228,18 +234,62 @@ class Registry:
                           said=said, tel=revocation.chain)
         return revocation
 
+    def propose_issuance(self, *, schema: str, attributes, issuee: str | None = None,
+                         rules=None, stamp: str | None = None) -> bytes:
+        """Propose issuing a credential from this **jointly controlled** registry.
+
+        :meth:`issue`'s ceremony form, and the pair exist because the registry does not change
+        when its issuer is a group — only the act does. The credential is built and validated
+        here, exactly as :meth:`issue` builds and validates it, and then circulated for the other
+        members' signatures instead of anchored outright.
+
+        Synchronous, because proposing is building and signing: heti carries no transport, so
+        conveying the bytes is the caller's (@8vhr5458).
+        """
+        from . import grouping
+
+        return grouping.propose_issuance(registry=self, schema=schema, attributes=attributes,
+                                         issuee=issuee, rules=rules, stamp=stamp)
+
+    def propose_revocation(self, *, said: str, stamp: str | None = None) -> bytes:
+        """Propose revoking a credential from this **jointly controlled** registry.
+
+        :meth:`revoke`'s ceremony form, refusing exactly what :meth:`revoke` refuses — a
+        credential the head does not commit to, and one already revoked — one artifact earlier,
+        so a group never circulates a proposal its own members would have to reject.
+        """
+        from . import grouping
+
+        return grouping.propose_revocation(registry=self, said=said, stamp=stamp)
+
+    def _demand_solely_mine(self, *, verb: str) -> None:
+        """Refuse a lone act on a jointly controlled registry, naming the verb that does apply.
+
+        The mirror of ``grouping._group_or_raise``. A registry over a group AID answers every
+        other question exactly as this one does — which is why it is the same type — but an act
+        performed alone here would produce an interaction event one member's signature can never
+        satisfy, so the caller would get a registry that looks issued and is not.
+        """
+        from . import errors as codes
+        from .grouping import GroupFacet, own_facet
+
+        if isinstance(own_facet(lockbox=self._lockbox, aid=self._aid), GroupFacet):
+            raise codes.JOINTLY_CONTROLLED(regid=self._regid, gid=self._aid, verb=verb)
+
     def _head(self) -> object:
         """The settled head event, which every mutation builds on and every refusal reads."""
         reger = self._lockbox._reger
         return reger.evts.get(keys=reger.heads.get(keys=self._regid).qb64)
 
 
-async def create(*, facet, alias, timeout) -> Registry:
+async def create(*, facet, alias, nonce, timeout) -> Registry:
     """The body of :meth:`OwnFacet.create_registry`, kept beside the type it returns."""
     lockbox = facet._lockbox
     lockbox._open_or_raise()
     if alias is not None and not isinstance(alias, str):
         raise TypeError(f"alias must be a str or None, not {type(alias).__name__}")
+    if nonce is not None and not isinstance(nonce, str):
+        raise TypeError(f"nonce must be a str or None, not {type(nonce).__name__}")
     state = facet.key_state
     _demand_live(state)
     facet._demand_approved()
@@ -255,7 +305,8 @@ async def create(*, facet, alias, timeout) -> Registry:
             return Registry(lockbox=lockbox, aid=facet.aid, regid=found.said)
         raise errors.PRIOR_SETTLED(aid=facet.aid)
 
-    serder = messaging.regcept(israid=facet.aid, uuid=Salter().qb64, stamp=nowIso8601())
+    serder = messaging.regcept(israid=facet.aid, uuid=nonce or Salter().qb64,
+                               stamp=nowIso8601())
     lockbox._ingest(serder)
     if alias is not None:
         lockbox._set_alias(serder.said, alias)

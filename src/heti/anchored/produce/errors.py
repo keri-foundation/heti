@@ -828,3 +828,83 @@ GRANT_SIG_MISMATCH = ErrorCode(
          "superseded-key window (upstream-ledger 5lnt). A grant signed before a rotation is dead; "
          "ask the presenter to grant again under its current keys.",
 )
+
+# --- the same ceremony over a TEL: registry inception, issuance and revocation (design §7.3) ---
+#
+# A v2 TEL event is never signed — `Rever` calls them "unsigned, anchor-authenticated events"
+# (`keri/acdc/registring.py:515`) — so what a member signs is the group's anchoring interaction
+# event, and every refusal below is about the relation between that anchor and the TEL event
+# travelling beside it.
+
+UNSEALED_PROPOSAL = ErrorCode(
+    "e.state.conflict.seal.f",
+    "That proposal's anchoring event doesn't seal the registry event it carries, so I won't "
+    "sign it.",
+    detail="The anchoring event seals {sealed} and the proposal carries {carried}. Signing it "
+           "would put this member's endorsement on a commitment to something the proposal never "
+           "showed it.",
+    args=("sealed", "carried"),
+    hint="The seal is what binds a TEL event to the group that issued it, so this is the check "
+         "the rest of the ceremony rests on: every other verb trusts that a matching anchor "
+         "implies a matching registry event. A proposer chooses both halves, and nothing else "
+         "here would notice them disagreeing.",
+)
+
+REGISTRY_EXISTS = ErrorCode(
+    "e.state.conflict.registry.exists.f",
+    "A registry with that identifier is already in this lockbox, and a second one would "
+    "silently become the first.",
+    detail="The registry {regid} is already here, and the nonce and timestamp you named derive "
+           "that same identifier.",
+    args=("regid",),
+    hint="keripy treats a repeated registry inception as idempotent and returns without "
+         "complaining (`registring.py:562`), which is right for a replayed event and wrong for a "
+         "second registry — the caller would come away holding the first one believing it was "
+         "new. Leave the nonce and the timestamp unset and heti mints fresh ones.",
+)
+
+DIVERGED_ACT = ErrorCode(
+    "e.state.conflict.act.diverged.f",
+    "This group already has a different act in flight at that point in its key history, so "
+    "signing this one would fork it.",
+    detail="This member has already signed {mine} at that point in {gid}'s key history, and this "
+           "proposal is {named}. Two events at one sequence number would collect signatures with "
+           "nothing to reveal the split.",
+    args=("gid", "mine", "named"),
+    hint="Named for the ACT rather than for any one kind of act, because the fork does not care "
+         "what the events were: a registry inception and an issuance proposed at the same moment "
+         "collide exactly as two registry inceptions do. Both members proposing independently is "
+         "the ordinary way it happens. Agree on one proposal and assemble that.",
+)
+
+WRONG_REGISTRY = ErrorCode(
+    "e.state.conflict.registry.gid.f",
+    "That registry event belongs to a different registry than the proposal names, so I won't "
+    "act on it.",
+    detail="The proposal names the registry {named} and the event it carries belongs to {found}. "
+           "Acting on it would grow a chain this ceremony was never about.",
+    args=("named", "found"),
+    hint="A member in more than one group holds more than one registry, and an artifact naming "
+         "the wrong one is well-formed and correctly signed — only its subject is wrong.",
+)
+
+JOINTLY_CONTROLLED = ErrorCode(
+    "e.state.conflict.registry.joint.f",
+    "This registry is jointly controlled, so that verb would produce something no verifier "
+    "could accept.",
+    detail="The registry {regid} belongs to the group {gid}, whose acts need its members' "
+           "signatures. Use {verb} instead, which circulates the act for those signatures.",
+    args=("regid", "gid", "verb"),
+    hint="The capability exists one verb along — this is not a registry heti cannot act on, but "
+         "an act that has to be proposed rather than performed alone.",
+)
+
+SINGLY_CONTROLLED = ErrorCode(
+    "e.state.conflict.registry.solo.f",
+    "This registry has one controller, so there is nobody to circulate a proposal to.",
+    detail="The registry {regid} belongs to {aid}, which this lockbox controls alone. Use {verb} "
+           "instead, which performs the act outright.",
+    args=("regid", "aid", "verb"),
+    hint="The mirror of the jointly-controlled refusal, and it exists for the same reason: the "
+         "verb that does apply is named here rather than left to be guessed at.",
+)

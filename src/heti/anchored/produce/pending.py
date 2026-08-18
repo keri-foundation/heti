@@ -304,10 +304,10 @@ def _unsigned(lockbox, keys, signed) -> tuple[str, ...]:
     order to derive the event at all. A key that resolves to nobody is left unnamed rather than
     guessed at — the count in :attr:`Pending.needed` still tells the truth.
     """
-    mine = {}
-    for known, state in lockbox._hby.kevers.items():
-        if state.verfers:
-            mine[state.verfers[0].qb64] = known
+    # No guard on ``verfers``: an accepted key event always establishes at least one current key,
+    # so a kever without one is a state that cannot occur — and a branch nothing can exercise is
+    # one nobody can ever prove correct, as well as a hole in the coverage gate.
+    mine = {state.verfers[0].qb64: known for known, state in lockbox._hby.kevers.items()}
     return tuple(
         mine[key] for index, key in enumerate(keys)
         if index not in signed and key in mine

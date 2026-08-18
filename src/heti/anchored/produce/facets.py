@@ -301,9 +301,19 @@ class OwnFacet(Facet):
         await self._demand_witnessed(timeout)
         return self.key_state
 
-    async def create_registry(self, *, alias: str | None = None,
+    async def create_registry(self, *, alias: str | None = None, nonce: str | None = None,
                               timeout: float | None = None):
         """Open a credential registry under this facet, anchored into its own key history.
+
+        **``nonce`` buys unpredictability, not agreement.** It is the ``rip``'s ``u`` field, whose
+        job the ACDC spec states plainly: with it, an adversary holding the registry's SAID and
+        knowing every possible state cannot recover the actual state
+        (`kswg-acdc-specification` spec/spec-body.md:2010). What it does **not** do is make two
+        parties derive one registry — the ``rip`` SAID covers ``dt`` as well as ``u``
+        (spec/spec-body.md:1985), so two lockboxes passing the same nonce still get different
+        registries, and the group ceremony
+        (:meth:`~heti.anchored.produce.grouping.GroupFacet.propose_registry`) is the only
+        convergent path. Omit it and heti mints a cryptographic one.
 
         A registry inception is a ``rip`` event, and the commitment to it is its ``{s, d}`` couple
         sealed into this facet's KEL — the issuer's only signature-equivalent over the registry, so
@@ -316,7 +326,7 @@ class OwnFacet(Facet):
         """
         from . import registries
 
-        return await registries.create(facet=self, alias=alias, timeout=timeout)
+        return await registries.create(facet=self, alias=alias, nonce=nonce, timeout=timeout)
 
     def registries(self) -> tuple:
         """Every registry this facet has incepted, and no other facet's.
