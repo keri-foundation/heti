@@ -1062,17 +1062,18 @@ async def test_a_witness_is_added_and_the_threshold_raised(first, second, pool):
     assert rotated.key_state.witness_threshold == 2
 
 
-async def test_the_pending_queue_does_not_yet_see_a_rotation_in_flight(first, second, pool):
-    """R13. A **documented gap**, pinned as a test so that closing it changes a colour.
+async def test_the_pending_queue_sees_a_rotation_in_flight(first, second, pool):
+    """R13. **The gap this row was written to pin is closed, and the colour changed.**
 
-    `pending()` branches on a hab being absent from `kevers`, which is what a proposed group looks
-    like. A *rotating* group is present in `kevers` with an unsigned rotation in escrow, so it is a
-    different shape and today's rows do not see it: `approved` is true and the latest ACCEPTED
-    event has its receipts, so neither row fires.
+    `_inception` keys on a hab being absent from `kevers`, which is what a *proposed* group looks
+    like. A rotating group is present in `kevers` with its unsigned rotation in escrow, so it is a
+    different shape and none of the older rows saw it: `approved` is true and the latest ACCEPTED
+    event has its receipts, so neither fired.
 
-    "We have to be able to see a pending multisig" covers this by any reading a person would give
-    it, so this row is expected to be inverted by the tranche that teaches `pending.py` the shape.
-    Until then it says exactly what is true, which is better than prose saying it somewhere else.
+    "We have to be able to see a pending multisig" covers a rotation by any reading a person would
+    give it, so `pending.py` now reads `db.pses` at one past the accepted sequence number — the
+    same place `getEscrowedEvent` looks. This row asserted the absence until it was built; it
+    asserts the presence now, which is what pinning a gap as a test is for.
     """
     alice, bob, witnesses = await members(pool, first, second)
     mine, _ = await assembled(alice, bob, witnesses)
@@ -1080,7 +1081,12 @@ async def test_the_pending_queue_does_not_yet_see_a_rotation_in_flight(first, se
 
     mine.propose_rotation()
 
-    assert first.pending() == (), "not yet a shape the queue knows"
+    waiting = [row for row in first.pending() if row.aid == mine.aid]
+
+    assert [row.act for row in waiting] == ["multisig-rotation"]
+    assert waiting[0].sn == 1, "the rotation in flight, not the inception already accepted"
+    assert waiting[0].held == 1 and waiting[0].needed == 2
+    assert waiting[0].missing == (bob.aid,), "the member still owed, named rather than counted"
 
 
 # --- R14 to R25: the refusals that guard a rotation ---

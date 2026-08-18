@@ -427,3 +427,84 @@ async def test_an_assembled_multisig_is_no_longer_waiting_for_signatures(boss, s
     await alice.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
 
     assert [row for row in boss.pending() if row.act == MULTISIG] == []
+
+
+# --- Q21 to Q23: a multisig ROTATION in flight ---
+#
+# A group whose members are still signing an *inception* has no key state, which is what `Q17`
+# keys on. A group rotating has key state — the accepted event is the old one, with its receipts
+# complete — so none of the rows above fire and the queue went quiet at exactly the moment a
+# person most needs it. Detection is keripy's own: an unaccepted event sits in `db.pses` at
+# `kever.sn + 1`, which is where `getEscrowedEvent` looks for it too.
+
+ROTATION = "multisig-rotation"
+
+
+async def rotating(first, second, pool):
+    """A complete group whose members have proposed a rotation nobody else has signed."""
+    alice, bob, _, proposal = await proposed(first, second, pool)
+    signature = bob.join_group(proposal=proposal)
+    group = await alice.assemble_group(proposal=proposal, signatures=[signature],
+                                       alias="board", timeout=8.0)
+    # Both parties assemble. A member signs from the key state ITS OWN store holds, so a member
+    # that joined but never assembled is still at the previous event and cannot act on the next
+    # one — which is a trap for a test author rather than a defect.
+    await bob.assemble_group(proposal=proposal, signatures=[proposal], alias="board", timeout=8.0)
+    # `rekey` is the precondition for any group rotation: every member rotates its own facet, and
+    # every party then LOOKS, because another party's rotation is invisible until somebody does.
+    # Reused from the grouping bundle rather than re-derived — the reason is written there.
+    from .test_grouping import rekey
+
+    await rekey((first, alice), (second, bob))
+    rotation = group.propose_rotation(members=[alice.aid, bob.aid], isith="2", nsith="2")
+    return alice, bob, group, rotation
+
+
+async def test_a_multisig_rotation_short_of_its_signatures_is_one_row(boss, staff, pool):
+    """Q21. **[3wdu]** The row that keeps the queue answering once a group can act.
+
+    A rotating group has key state, so nothing above it fires: `approved` is true and the accepted
+    event's receipts are complete. Without this row a person driving the ceremony that changes who
+    controls their identifier sees an empty queue.
+    """
+    alice, bob, group, _ = await rotating(boss, staff, pool)
+
+    rows = [row for row in boss.pending() if row.act == ROTATION]
+
+    assert len(rows) == 1
+    assert rows[0].aid == group.aid
+    assert rows[0].alias == "board"
+    assert rows[0].sn == 1, "the rotation in flight, not the inception already accepted"
+    assert rows[0].held == 1
+    assert rows[0].needed == 2
+    assert rows[0].missing == (bob.aid,)
+    assert rows[0].waiting_on_me is False
+
+
+async def test_an_assembled_rotation_leaves_the_queue_empty_again(boss, staff, pool):
+    """Q22. **[3wdu]** The row goes when keripy accepts the event, not when heti folds enough.
+
+    Asserted before as well as after, or "no row" would be trivially true of a build that never
+    produced one, and this would pass while proving nothing (ledger #22).
+    """
+    alice, bob, group, rotation = await rotating(boss, staff, pool)
+    assert [row for row in boss.pending() if row.act == ROTATION] != []
+
+    signature = bob.join_group(proposal=rotation)
+    await alice.assemble_group(proposal=rotation, signatures=[signature], timeout=8.0)
+
+    assert [row for row in boss.pending() if row.act == ROTATION] == []
+
+
+async def test_an_inception_and_a_rotation_are_never_the_same_row(boss, staff, pool):
+    """Q23. The two multisig rows key on opposite facts, and one group is only ever in one.
+
+    An inception in flight has no key state; a rotation in flight has it. A group cannot be in
+    both conditions, and a queue that reported both for one identifier would be describing a
+    state that cannot exist.
+    """
+    alice, bob, group, _ = await rotating(boss, staff, pool)
+
+    acts = [row.act for row in boss.pending() if row.aid == group.aid]
+
+    assert acts == [ROTATION]

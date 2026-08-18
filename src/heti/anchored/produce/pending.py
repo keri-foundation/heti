@@ -33,13 +33,21 @@ from keri.core import serdering
 from . import witnessing
 from .facets import OwnFacet
 
-__all__ = ["DELEGATION_APPROVAL", "MULTISIG_INCEPTION", "Pending", "WITNESS_RECEIPTS", "waiting"]
+__all__ = ["DELEGATION_APPROVAL", "MULTISIG_INCEPTION", "MULTISIG_ROTATION", "Pending",
+           "WITNESS_RECEIPTS", "waiting"]
 
 DELEGATION_APPROVAL = "delegation-approval"
 """An establishment event a delegator has not yet sealed. Somebody else's move, usually."""
 
 WITNESS_RECEIPTS = "witness-receipts"
 """An event short of its own toad. Always this party's move: ``publish()`` finishes it."""
+
+MULTISIG_ROTATION = "multisig-rotation"
+"""A multisig rotation its members have not finished signing.
+
+Somebody else's move, for the same reason an inception is: deriving the event is what signs
+it, so a party holding one has already contributed (@7eqlgph8).
+"""
 
 MULTISIG_INCEPTION = "multisig-inception"
 """A multisig whose members' signatures have not yet met its threshold.
@@ -127,6 +135,7 @@ def waiting(*, lockbox) -> tuple[Pending, ...]:
         facet = OwnFacet(lockbox=lockbox, aid=aid)
         rows.extend(_approval(lockbox, facet))
         rows.extend(_receipts(lockbox, facet))
+        rows.extend(_rotation(lockbox, aid))
     return tuple(sorted(rows, key=lambda row: (row.aid, row.sn, row.act)))
 
 
@@ -248,3 +257,58 @@ def _fewest(sith) -> int:
     heaviest = sorted(map(fractions.Fraction, sith), reverse=True)
     running = itertools.accumulate(heaviest)
     return sum(1 for reached in running if reached < 1) + 1
+
+
+def _rotation(lockbox, aid: str) -> tuple[Pending, ...]:
+    """The row for an establishment event this identifier's members have not finished signing.
+
+    :func:`_inception` keys on the group having **no** key state. A group that is rotating has key
+    state — the accepted event is the previous one, with its receipts complete and its delegator
+    satisfied — so every row above it stays silent, and the queue went quiet at exactly the moment
+    a person most needs it: the ceremony that changes who can act as their identifier.
+
+    Detection is keripy's own. An event that has not met its signing threshold waits in ``db.pses``
+    at one past the accepted sequence number, which is where ``getEscrowedEvent`` looks for it
+    (``app/grouping.py:780``). A facet that is not a group never has one, so the empty answer costs
+    no test of its own.
+    """
+    kever = lockbox._hby.kevers[aid]
+    waiting_at = kever.sner.num + 1
+    said = lockbox._hby.db.pses.getLast(keys=aid, on=waiting_at)
+    if said is None:
+        return ()
+
+    body = lockbox._hby.db.evts.get(keys=(aid, said.encode("utf-8")))
+    signed = {siger.index for siger in lockbox._hby.db.sigs.get(keys=(aid, said))}
+    return (Pending(
+        aid=aid,
+        alias=lockbox._alias_of(aid),
+        act=MULTISIG_ROTATION,
+        sn=waiting_at,
+        said=said,
+        # Deriving the rotation is what signs it, so a party holding one has already contributed
+        # and what remains is the other members' (@7eqlgph8) — the same reasoning as an inception.
+        waiting_on_me=False,
+        held=len(signed),
+        needed=_fewest(body.ked["kt"]),
+        missing=_unsigned(lockbox, body.ked["k"], signed),
+    ),)
+
+
+def _unsigned(lockbox, keys, signed) -> tuple[str, ...]:
+    """The members still owed, named by resolving the event's own keys back to identifiers.
+
+    A rotation may change the roster, so the roster in force is not the one the event commits, and
+    naming from the hab would name the wrong people. The keys in the event are the answer: each is
+    some party's current signing key, and this party holds the key state of everyone it needed in
+    order to derive the event at all. A key that resolves to nobody is left unnamed rather than
+    guessed at — the count in :attr:`Pending.needed` still tells the truth.
+    """
+    mine = {}
+    for known, state in lockbox._hby.kevers.items():
+        if state.verfers:
+            mine[state.verfers[0].qb64] = known
+    return tuple(
+        mine[key] for index, key in enumerate(keys)
+        if index not in signed and key in mine
+    )
