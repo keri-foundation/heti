@@ -35,6 +35,7 @@ __all__ = [
     "FACET_NOT_THEIRS",
     "FILE_EXISTS",
     "FORGET_DECLINED",
+    "GROUP_SIGNING_UNBUILT",
     "NEEDS_THE_CEREMONY",
     "NO_ACTIVE_FACET",
     "NO_LOCKBOX_OPEN",
@@ -148,6 +149,26 @@ NEEDS_THE_CEREMONY = ErrorCode(
     args=("alias", "others", "verb", "ceremony"),
     hint="That act writes a proposal for the others to review and sign, and `multisig "
          "assemble` finishes it once you have their signatures back.",
+)
+
+GROUP_SIGNING_UNBUILT = ErrorCode(
+    # NOT a NEEDS_THE_CEREMONY: that code relocates an act to a ceremony that performs it,
+    # and there is no ceremony to relocate this one to. Signing *as* a multisig is its own
+    # ceremony over a payload rather than an event, and it is unbuilt (tick 2qbd).
+    #
+    # Refusing matters more here than it looks. GroupFacet.sign returns ONE member's
+    # indexed signature, typed as the same bytes a single-signature facet returns — so a
+    # grant produced this way would satisfy no verifier and nothing about it would say so.
+    # A refusal a person can read beats an artifact that fails silently somewhere else.
+    "e.feature.unsupported.multisig.sign.f",
+    "Signing as a multisig identifier isn't built yet, so I can't produce this.",
+    detail="{alias} is a multisig, and {verb} has to be signed by it. A multisig signature "
+           "is collected from its members the way an event's signatures are, and heti has "
+           "no ceremony for that yet — what it can produce alone is one member's signature, "
+           "which no verifier would accept and which would not say why.",
+    args=("alias", "verb"),
+    hint="Act as an identifier you hold alone for this. `identifiers` shows which are "
+         "which.",
 )
 
 # --- naming the registry a credential is issued in ---

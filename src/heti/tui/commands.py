@@ -66,6 +66,8 @@ _SURFACE: tuple[tuple[str, str], ...] = (
     ("issue <schema> [--registry <r>] [--to <alias>]", "Issue a credential under a schema "
                                                        "this lockbox holds; I ask for each "
                                                        "field it declares."),
+    ("grant <said> --to <alias> <file>", "Write a credential into a file for somebody to "
+                                        "take up; --force writes over."),
     ("credentials [--held|--issued]", "List the credentials the identifier you are acting as "
                                       "keeps."),
     ("credential <said-or-prefix>", "Show one credential whole, and check where it stands "
@@ -724,6 +726,51 @@ def issue_command(arguments: list[str], session: Session) -> int:
     )
     console.out.write(_credential_screen(box, facet, kept, name, console.style))
     return 0
+
+
+def grant_command(arguments: list[str], session: Session) -> int:
+    """Hand a credential to somebody: signed bytes, in a file the caller moves.
+
+    heti carries nothing between parties (@8ht325vx), so what this produces is an artifact
+    and not a delivery — the same shape `delegation request` and `multisig propose` use.
+
+    Always the retained bytes, never the `issuance=` door. Retention keeps the ACDC and its
+    chain for what a facet issued *and* for what it holds (@368skmjs), so issuing and
+    re-granting differ in which role the credential was kept under rather than in how it
+    travels — one path here, and one fewer way to convey mismatched halves.
+    """
+    words, flags = _flagged(arguments, "grant", singles=("to",), switches=("force",))
+    if len(words) != 2:
+        raise errors.COMMAND_MALFORMED(
+            cause="the shape is `grant <said> --to <alias> <file>`"
+        )
+    query, path = words
+    if flags.get("to") is None:
+        raise errors.COMMAND_MALFORMED(
+            cause="a grant is handed to somebody, and `--to <alias>` is who"
+        )
+    box = _open_lockbox(session)
+    name = session.acting()
+    facet = _granting_facet(session, verb="a grant")
+    entry = _credential_answering(facet, query)
+    recipient = _locate(box, flags["to"])
+    payload = facet.grant(recipient=recipient.aid, acdc=entry.acdc, tel=entry.tel)
+    written = _write_bytes(path, payload, force=flags["force"])
+    session.console.out.write(
+        f"{name} granted a credential to {_name(recipient)}, and I wrote it to "
+        f"{safe(path)} ({written} bytes).\n"
+        f"heti does not move it for you: send that file however you already reach them, "
+        f"and they take it up with `admit`.\n"
+    )
+    return 0
+
+
+def _granting_facet(session: Session, *, verb: str):
+    """The acting identifier, refused when signing as it is not something heti can do."""
+    facet = session.active
+    if isinstance(facet, produce.GroupFacet):
+        raise errors.GROUP_SIGNING_UNBUILT(alias=session.acting(), verb=verb)
+    return facet
 
 
 def _asked(console, entry) -> dict:
@@ -1955,6 +2002,7 @@ COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "registries": registries_command,
     "registry": registry_command,
     "issue": issue_command,
+    "grant": grant_command,
     "credentials": credentials_command,
     "credential": credential_command,
     "forget": forget_command,
