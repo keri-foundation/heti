@@ -34,6 +34,7 @@ __all__ = [
     "FACET_NOT_THEIRS",
     "FILE_EXISTS",
     "FORGET_DECLINED",
+    "NEEDS_THE_CEREMONY",
     "NO_ACTIVE_FACET",
     "NO_LOCKBOX_OPEN",
     "TUI_MISSING",
@@ -117,6 +118,33 @@ FACET_NOT_THEIRS = ErrorCode(
     detail="The identifier answering to {alias} is your own: {why}.",
     args=("alias", "why"),
     hint="`contacts` lists the parties this lockbox has resolved.",
+)
+
+NEEDS_THE_CEREMONY = ErrorCode(
+    # The third member of the facet-kind family, and the one that refuses on what an
+    # identifier IS rather than on whose it is. A multisig identifier can do everything a
+    # single-signer one can; it simply cannot do any of it alone, so the act is not refused
+    # but relocated — every message names the ceremony that performs it.
+    #
+    # Deliberately not a dispatch. `issue` could notice the acting identifier is a multisig
+    # and quietly become a four-step ceremony needing other people's signatures, and that
+    # is exactly the fact @2u7yextt ruled the screens must make visible rather than hide.
+    "e.state.conflict.facet.multisig.f",
+    "That identifier is a multisig, so this is not an act you can perform alone.",
+    # The ceremony is named in the DETAIL and not in the hint, because only the title and
+    # the detail are filled from the named values — a `{ceremony}` in the hint renders as
+    # those eight literal characters, which is how this was first written and caught.
+    #
+    # `others` arrives already worded ("1 other person", "3 other people") rather than as a
+    # bare count. A template cannot pluralize, and the count is not decoration: every screen
+    # that says multisig also says how many others hold it, so the word is never left to be
+    # read as shared key material (docs/tui-design.md §5).
+    detail="{alias} is a multisig held with {others}, and {verb} commits the identifier, so "
+           "it takes a signature from enough of them. The act that starts that is "
+           "`{ceremony}`.",
+    args=("alias", "others", "verb", "ceremony"),
+    hint="That act writes a proposal for the others to review and sign, and `multisig "
+         "assemble` finishes it once you have their signatures back.",
 )
 
 # --- naming a witness, which is not the same as knowing where one lives ---

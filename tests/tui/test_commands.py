@@ -107,6 +107,8 @@ def test_help_lists_every_command(console_factory, assert_plain_parity):
         "  schemas [--known|--pointed]                              List the schemas this lockbox holds, and the ones it has only been pointed at.\n"
         "  schema <said-or-prefix>                                  Show one schema whole: what it says it is, and what issuing under it would ask for.\n"
         "  learn <file-or-url-or-said>                              Learn a schema — from a file, from an address, or from a pointer this lockbox already holds.\n"
+        "  registries                                               List the registries you can issue credentials in.\n"
+        "  registry create [--alias <text>]                         Make a registry for the identifier you are acting as; credentials you issue live in it.\n"
         "  credentials [--held|--issued]                            List the credentials the identifier you are acting as keeps.\n"
         "  credential <said-or-prefix>                              Show one credential whole, and check where it stands right now.\n"
         "  forget <said>                                            Stop keeping a credential here; I ask you to type a word. Forgetting is not revoking.\n"

@@ -60,6 +60,9 @@ _SURFACE: tuple[tuple[str, str], ...] = (
                                "under it would ask for."),
     ("learn <file-or-url-or-said>", "Learn a schema — from a file, from an address, or from a "
                                     "pointer this lockbox already holds."),
+    ("registries", "List the registries you can issue credentials in."),
+    ("registry create [--alias <text>]", "Make a registry for the identifier you are acting "
+                                        "as; credentials you issue live in it."),
     ("credentials [--held|--issued]", "List the credentials the identifier you are acting as "
                                       "keeps."),
     ("credential <said-or-prefix>", "Show one credential whole, and check where it stands "
@@ -122,6 +125,7 @@ def completions() -> dict:
     return dict.fromkeys(COMMANDS) | {
         "delegation": dict.fromkeys(_DELEGATION),
         "multisig": dict.fromkeys(_MULTISIG),
+        "registry": dict.fromkeys(_REGISTRY),
     }
 
 
@@ -602,6 +606,106 @@ def learn_command(arguments: list[str], session: Session) -> int:
 #
 # A credential is HELD or ISSUED by an identifier and by no lockbox in general (`this.i`
 # @368skmjs), so all three verbs act as the identifier `use` chose and say so on screen.
+# --- the registries a credential is issued in ---------------------------------
+
+
+def registries_command(arguments: list[str], session: Session) -> int:
+    """The registries the acting identifier owns — the capacities `issue` acts in.
+
+    Facet-affine like every retention screen, and for the same reason: a listing that
+    ranged over identifiers would be exactly the cross-facet correlation isolation exists
+    to deny (@368skmjs, @3v6pr7st). So this reads the active identifier rather than taking
+    one as an argument.
+    """
+    _no_arguments(arguments, "registries")
+    _open_lockbox(session)
+    name = session.acting()
+    owned = session.active.registries()
+    console = session.console
+    if not owned:
+        console.out.write(
+            f"{name} owns no registries, and a credential has to be issued in one.\n"
+            f"`registry create` makes one.\n"
+        )
+        return 0
+    console.out.write(f"The registries {name} owns:\n")
+    _listing(console, [(_registry_name(registry), render_pill(registry.regid))
+                       for registry in owned])
+    return 0
+
+
+def registry_command(arguments: list[str], session: Session) -> int:
+    """The registry acts. One so far, and the shape `delegation` and `multisig` already
+    established: a verb whose second word is also a verb names the acts it has rather
+    than guessing at one it does not."""
+    if not arguments or arguments[0] not in _REGISTRY:
+        given = arguments[0] if arguments else "nothing"
+        raise errors.COMMAND_MALFORMED(
+            cause=f"the shape is `registry create`, and {given} is not one of its acts"
+        )
+    return _REGISTRY[arguments[0]](arguments[1:], session)
+
+
+def _registry_create(arguments: list[str], session: Session) -> int:
+    """Make a registry for the acting identifier, and show what was made.
+
+    Performed *as* the acting identifier — the rip is anchored in that identifier's own
+    KEL — so the capacity is echoed, the way every act-performing screen echoes it
+    (docs/tui-design.md §3).
+
+    An alias here is the owner's own nickname for the registry and never reaches the wire
+    (`Registry.alias`), so it is a convenience for the person and not a name anybody else
+    will ever see.
+    """
+    # The line is read before the session is consulted, the way every verb reads it: a
+    # shape nobody could act on is refused whether or not a lockbox is open.
+    words, flags = _flagged(arguments, "registry create", singles=("alias",))
+    if words:
+        raise errors.COMMAND_MALFORMED(
+            cause=f"registry create takes flags only, and {words[0]} is not one"
+        )
+    _open_lockbox(session)
+    name = session.acting()
+    facet = _single_signer(session, verb="creating a registry",
+                           ceremony="multisig registry create")
+    registry = _finish(facet.create_registry(alias=flags.get("alias")))
+    console = session.console
+    console.out.write(f"{name} owns a new registry, and can issue credentials in it.\n")
+    _listing(console, [(_registry_name(registry), render_pill(registry.regid))])
+    return 0
+
+
+def _registry_name(registry) -> str:
+    """A registry's own nickname, or its whole SAID where it has none.
+
+    One read of the alias, inside the filter, because an alias is attacker-influenced text
+    whoever last typed it — the shape `Session.acting` uses for exactly this reason. A SAID
+    passes through `safe` unchanged; it is base64url and carries nothing a terminal obeys.
+    """
+    return safe(registry.alias or registry.regid)
+
+
+def _single_signer(session: Session, *, verb: str, ceremony: str):
+    """The acting identifier, refused when it is one this party cannot commit alone.
+
+    A multisig identifier can do everything a single-signer one can and none of it by
+    itself, so the act is *relocated* rather than denied, and the refusal names the
+    ceremony that performs it. Deliberately not a dispatch: letting the verb quietly become
+    a ceremony would hide that other people are now needed, which is the fact @2u7yextt
+    ruled the screens must make visible. The refusal stands whether or not the ceremony it
+    names is built yet, which is what let this land ahead of that work.
+    """
+    facet = session.active
+    if isinstance(facet, produce.GroupFacet):
+        others = len(facet.members) - 1
+        raise errors.NEEDS_THE_CEREMONY(
+            alias=session.acting(),
+            others=f"{others} other " + ("person" if others == 1 else "people"),
+            verb=verb, ceremony=ceremony,
+        )
+    return facet
+
+
 # There is deliberately no way to type a lockbox-wide listing: one would correlate the
 # faces its owner meant to keep apart (@3v6pr7st), and the library offers none either.
 #
@@ -1717,6 +1821,15 @@ _DELEGATION: dict[str, Callable[[list[str], Session], int]] = {
 }
 """The ceremony's three acts, by the word a person types after ``delegation``."""
 
+_REGISTRY: dict[str, Callable[[list[str], Session], int]] = {
+    "create": _registry_create,
+}
+"""The registry acts, by the word a person types after ``registry``.
+
+One so far. It is a dispatch table rather than a bare `if` because `completions()` is built
+from these tables, so an act that exists is an act the line offers — a rule that only pays
+once there are two, and only holds if the first one was written this way."""
+
 _MULTISIG: dict[str, Callable[[list[str], Session], int]] = {
     "propose": _multisig_propose,
     "review": _multisig_review,
@@ -1744,6 +1857,8 @@ COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "status": status_command,
     "kel": kel_command,
     "rename": rename_command,
+    "registries": registries_command,
+    "registry": registry_command,
     "credentials": credentials_command,
     "credential": credential_command,
     "forget": forget_command,
