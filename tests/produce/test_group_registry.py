@@ -899,7 +899,6 @@ async def test_a_group_tel_act_in_flight_gets_its_own_row(pool, first, second):
     from the group's KEY STATE rather than from the event. That difference is why this is a
     fourth kind rather than a widened third — which `pending.py`'s own docstring anticipated.
 
-    Tick ~32za.
     """
     alice, bob, witnesses = await members(pool, first, second)
     proposal, signature = await ceremony(alice, bob, witnesses)

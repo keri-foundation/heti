@@ -306,7 +306,7 @@ def _anchoring(lockbox, aid: str) -> tuple[Pending, ...]:
 
     Everything a rotation reads off the event has to come from key state here, because an
     interaction event carries no key list and no threshold — which is exactly why reading it as
-    a rotation raised `KeyError` and took a REPL session down with it (~32za).
+    a rotation raised `KeyError` and took a REPL session down with it .
     """
     found = _escrowed(lockbox, aid)
     if found is None:

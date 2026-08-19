@@ -151,7 +151,7 @@ async def test_the_transcript_shows_the_whole_story(performance):
     # only when nothing was in flight, which showed the feature looking pointless.
     assert "Waiting on somebody else:" in shown
     assert "its members' signatures  1 of 2" in shown
-    # And the fourth kind of row (~32za): a credential act the group is committing to, read
+    # And the fourth kind of row: a credential act the group is committing to, read
     # from its key state because an interaction event carries no roster of its own.
     assert "its members' signatures on a credential act  1 of 2" in shown
     # The multisig act: the word itself (@2u7yextt), the guardrail that relocates a single
