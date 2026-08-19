@@ -476,6 +476,13 @@ class _Demo:
         board = self.reads("alice", "9-the-board")
         self.scrub.name(board.aid, "the board's identifier", drawn=True)
         self.says(
+            "Alice can already see what she is waiting on, and who she is waiting on it for.\n"
+            "The queue is a read over what is in her own store — nothing polls, nothing has\n"
+            "arrived, and nothing here is a message from Bob — and it groups what is in flight\n"
+            "by whose move it is. A queue nobody looks at is the failure this replaces."
+        )
+        await self.typed("alice", "pending")
+        self.says(
             "Bob reads the whole configuration before he signs anything. This is the screen\n"
             "the ceremony exists for: every member as his own lockbox knows them, the weight\n"
             "bound to each, and whether anybody's keys have moved since it was made."

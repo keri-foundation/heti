@@ -43,6 +43,7 @@ from heti.anchored import produce
 from heti.anchored.produce import errors
 
 from .test_grouping import ceremony, first, members, pool, second, third  # noqa: F401
+from heti.anchored.produce.pending import MULTISIG_ROTATION
 from .test_registries import ATTRS, SCHEMA_RAW
 
 A_DIGEST = "EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z"
@@ -859,3 +860,31 @@ async def test_a_member_holding_its_own_proposal_can_still_join_the_peers(
 
     assert issuance.acdc, "the group moved, despite this member holding a proposal of its own"
     assert ga.key_state.sn == gb.key_state.sn, "and both members are at the same place"
+
+
+async def test_the_queue_survives_a_group_tel_act_in_flight(pool, first, second):
+    """`pending` must not crash while a group registry or issuance ceremony is half-done.
+
+    Every group TEL act anchors with an INTERACTION event (`OwnFacet.anchor` calls
+    `hab.interact`), so between proposing and full assembly there is a partially-signed `ixn`
+    in the escrow. `_rotation` reads that escrow at `sn + 1` and took `kt` and `k` off whatever
+    it found — fields only an ESTABLISHMENT event carries — so the queue raised `KeyError` at
+    precisely the moment it exists for.
+
+    It is worse than a wrong answer: `run_line` catches `BakoboError` and nothing else, so the
+    exception escapes and takes a real REPL session down with it. A person half-way through the
+    ceremony, typing the one command that tells them what is in flight, loses their session.
+
+    Found 2026-08-18 by the demo, adding a `pending` screen to the multisig act.
+    """
+    alice, bob, witnesses = await members(pool, first, second)
+    proposal, signature = await ceremony(alice, bob, witnesses)
+    ga = await alice.assemble_group(proposal=proposal, signatures=[signature], alias="grp")
+    await bob.assemble_group(proposal=signature, signatures=[proposal], alias="grp")
+
+    await ga.assemble_group(proposal=ga.propose_registry(), signatures=[], timeout=8.0)
+
+    rows = first.pending()
+
+    assert all(row.act != MULTISIG_ROTATION for row in rows), \
+        "an interaction event is not a rotation, and reading `kt` off one raises"

@@ -509,8 +509,8 @@ The identifier this configuration derives:
 «the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged
-  2.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged
+  1.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged
+  2.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -522,6 +522,16 @@ It has no delegator, so no identifier above it has to approve what it does.
 Wrote 1504 bytes to «the board's proposal».
 It is called 9-the-board here from now on, and `identifiers` lists it while its members sign.
 Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble <alias> <proposal-file> <signature-file>...`.
+
+Alice can already see what she is waiting on, and who she is waiting on it for.
+The queue is a read over what is in her own store — nothing polls, nothing has
+arrived, and nothing here is a message from Bob — and it groups what is in flight
+by whose move it is. A queue nobody looks at is the failure this replaces.
+
+[alice] heti> pending
+Waiting on somebody else:
+  9-the-board  «pill the board's identifier»  its members' signatures  1 of 2
+      owed by 9-bob-as-member  «pill bob's identifier»
 
 Bob reads the whole configuration before he signs anything. This is the screen
 the ceremony exists for: every member as his own lockbox knows them, the weight
@@ -536,8 +546,8 @@ The identifier this configuration derives:
 «the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged
-  2.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
+  1.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
+  2.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.

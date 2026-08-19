@@ -147,6 +147,10 @@ async def test_the_transcript_shows_the_whole_story(performance):
     assert "Standing, checked just now: revoked" in shown
     assert "Standing, checked just now: issued" in shown
     assert "A spurn is not a verdict" in shown
+    # The queue, doing the job it exists for. Every earlier version of this demo ran `pending`
+    # only when nothing was in flight, which showed the feature looking pointless.
+    assert "Waiting on somebody else:" in shown
+    assert "its members' signatures  1 of 2" in shown
     # The multisig act: the word itself (@2u7yextt), the guardrail that relocates a single
     # signer's verb to the ceremony, and the claim the act does not make.
     assert "multisig" in shown

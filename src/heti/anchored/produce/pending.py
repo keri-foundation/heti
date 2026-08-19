@@ -259,6 +259,14 @@ def _fewest(sith) -> int:
     return sum(1 for reached in running if reached < 1) + 1
 
 
+_ESTABLISHMENT = ("rot", "drt")
+"""The event kinds a rotation row may be built from — the two that carry  and .
+
+Written as the ilk strings rather than taken from , to match how this module already reads
+events: it goes through  by key everywhere else, and one import for two constants would be
+the only place it did otherwise."""
+
+
 def _rotation(lockbox, aid: str) -> tuple[Pending, ...]:
     """The row for an establishment event this identifier's members have not finished signing.
 
@@ -279,6 +287,20 @@ def _rotation(lockbox, aid: str) -> tuple[Pending, ...]:
         return ()
 
     body = lockbox._hby.db.evts.get(keys=(aid, said.encode("utf-8")))
+    if body.ked["t"] not in _ESTABLISHMENT:
+        # Not everything partially signed at this sequence number is an establishment event. A
+        # group anchors a TEL act with an INTERACTION event (`OwnFacet.anchor` calls
+        # `hab.interact`), so a registry, issuance or revocation ceremony in flight leaves an
+        # `ixn` right here — and an `ixn` carries neither `kt` nor `k`, which is what every
+        # field below is built from. Reading them off one raised `KeyError` and, because
+        # `run_line` catches `BakoboError` and nothing else, took a whole REPL session down at
+        # the moment a person most wanted the queue.
+        #
+        # Returning nothing is the CORRECT answer for *this* row and an incomplete answer for
+        # the queue: a group TEL act in flight is genuinely waiting on somebody and deserves a
+        # row of its own, built from the group's key state rather than from the event. That is
+        # tick ~32za, and it is a gap rather than a crash.
+        return ()
     signed = {siger.index for siger in lockbox._hby.db.sigs.get(keys=(aid, said))}
     return (Pending(
         aid=aid,
