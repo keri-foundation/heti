@@ -509,8 +509,8 @@ The identifier this configuration derives:
 «the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged
-  2.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged
+  1.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged
+  2.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -546,8 +546,8 @@ The identifier this configuration derives:
 «the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
-  2.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged
+  1.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged
+  2.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -736,7 +736,8 @@ Issued to 9-carol-as-auditor  «pill carol's identifier».
 What it says:
   grade: silver
   since: «when»
-Nothing about it is kept here. A credential a group issues is not retained by heti yet, so `credentials --issued` will not list it and there is no verb that hands it to the party it is about — the bytes exist in the registry and in this screen (tick `46gf`).
+It is kept under 9-the-board, so `credentials --issued` lists it while you are acting as the multisig — here, and at every other member's terminal, because each of you keeps your own copy of it under the multisig rather than under yourself.
+What there is still no verb for is handing it to the party it is about: that has to be signed BY the group, and signing as a group is not built (tick `46gf`).
 The name you gave is not used for this kind of act: an issuance is recorded in the registry it names, so there was nothing here to name.
 
 [bob] heti> multisig assemble 9-the-board «Bob's issuance signature» «the board's issuance proposal»
@@ -752,8 +753,18 @@ Issued to 9-carol-as-auditor  «pill carol's identifier».
 What it says:
   grade: silver
   since: «when»
-Nothing about it is kept here. A credential a group issues is not retained by heti yet, so `credentials --issued` will not list it and there is no verb that hands it to the party it is about — the bytes exist in the registry and in this screen (tick `46gf`).
+It is kept under 9-the-board, so `credentials --issued` lists it while you are acting as the multisig — here, and at every other member's terminal, because each of you keeps your own copy of it under the multisig rather than under yourself.
+What there is still no verb for is handing it to the party it is about: that has to be signed BY the group, and signing as a group is not built (tick `46gf`).
 The name you gave is not used for this kind of act: an issuance is recorded in the registry it names, so there was nothing here to name.
+
+The credential is kept under the board rather than under Alice, so it is there to
+be looked at again — at her terminal and at Bob's, each of them holding a copy of
+their own. Nothing is stored in common; the two lockboxes agree because the two
+of them signed the same event, and for no other reason.
+
+[alice] heti> credentials --issued
+The credentials 9-the-board issued:
+Club Membership  «pill the board's credential»  issued
 
 The same credential is on both screens, and neither terminal was told what the
 other did: each of them signed the same event, and that is the whole of how they
@@ -823,6 +834,22 @@ The registry says so from now on, so anybody who gathers it — including anyone
 The holder has NOT been told. Nobody has conveyed the grown chain to them, so their own copy still re-checks as issued until somebody does.
 The name you gave is not used for this kind of act: a revocation is recorded in the registry it names, so there was nothing here to name.
 
+And the board's own copy answers for it. Nothing about the credential was stored
+as a verdict when it was issued, so asking where it stands re-checks the registry
+here and now — which is the only reason the answer can have changed.
+
+[alice] heti> credential «the board's credential»
+Club Membership — a credential 9-the-board issued.
+«whois the board's credential»
+Its full SAID, on a line of its own:
+«the board's credential»
+Issued by 9-the-board  «pill the board's identifier»
+Issued to 9-carol-as-auditor  «pill carol's identifier»
+What it says:
+  grade: silver
+  since: «when»
+Standing, checked just now: revoked. Only a fresh issuance could change that.
+
 ════════════════════════════════════════════════════════════════════════
   Changing the keys the board is held with
 ════════════════════════════════════════════════════════════════════════
@@ -874,8 +901,8 @@ The identifier this rotation changes:
 It is key event 4 in that identifier's key history, and it follows the event «the board's key event 3».
 
 Its members after this rotation, in the order this event fixes — the same members in another order are another event:
-  1.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged  stays
-  2.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged  stays
+  1.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged  stays
+  2.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged  stays
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys again takes 2 of the 2 members who keep rotation authority.
@@ -903,8 +930,8 @@ The identifier this rotation changes:
 It is key event 4 in that identifier's key history, and it follows the event «the board's key event 3».
 
 Its members after this rotation, in the order this event fixes — the same members in another order are another event:
-  1.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged  stays
-  2.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged  stays
+  1.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged  stays
+  2.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged  stays
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys again takes 2 of the 2 members who keep rotation authority.

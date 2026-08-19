@@ -580,6 +580,118 @@ async def test_an_issuance_naming_another_groups_registry_is_refused(
         gb.join_group(proposal=misaddressed)
 
 
+# --- I6 to I8: what a joint act leaves retained ---
+
+
+async def test_a_jointly_issued_credential_is_retained_under_the_group(first, second, pool):
+    """I6. **[D]** The group is who issued it, so the group is who keeps it (@8qjtuw68).
+
+    Filed under the GROUP's identifier inside each member's own lockbox, because there is no
+    group lockbox to file it in and a member's personal listing is what facet isolation exists to
+    keep separate (@3v6pr7st). So both members end up holding their own copy under one shared
+    identifier, and neither of them holds it as an issuance of their own.
+
+    The retained bytes are checked by re-verifying rather than by looking at them, which is the
+    only test that says the evidence is *good* evidence: a chain that did not attest the
+    credential would satisfy every equality here and fail the recheck.
+    """
+    alice, bob, witnesses = await members(pool, first, second)
+    proposal, signature = await ceremony(alice, bob, witnesses)
+    ga = await alice.assemble_group(proposal=proposal, signatures=[signature], alias="grp")
+    gb = await bob.assemble_group(proposal=signature, signatures=[proposal], alias="grp")
+    schema = first.learn_schema(raw=SCHEMA_RAW)
+    second.learn_schema(raw=SCHEMA_RAW)
+    registry = await registry_of(ga, gb)
+
+    issuance = await jointly(ga, gb, registry.propose_issuance(schema=schema, attributes=ATTRS))
+
+    said = serdering.SerderACDC(raw=_bare(issuance.acdc)).said
+    for facet in (ga, gb):
+        (kept,) = facet.credentials(role=produce.ISSUED)
+        assert kept.said == said
+        assert kept.issuer == ga.aid, "the group issued it, and the entry reads the bytes"
+        assert kept.acdc == issuance.acdc
+        assert kept.tel == issuance.chain, "the chain as it was handed over"
+    assert alice.credentials() == () and bob.credentials() == (), (
+        "a group's credential never lands in a member's own listing"
+    )
+
+    verdict = await ga.recheck(said=said, recency=60)
+    assert verdict.state == "issued" and verdict.registry == registry.regid
+
+
+async def test_an_issuance_short_of_signatures_is_retained_nowhere(first, second, pool):
+    """I7. Retention waits for the act to land, so no listing shows an uncommitted credential.
+
+    ``assemble`` hands back through the same ``yielded`` hook on three paths and only one of them
+    is an issuance — V4's shape, one artifact along. Keeping the credential on the others would
+    be worse than premature: ``Registry.chain()`` returns settled events, so what was kept would
+    be evidence that could not verify.
+    """
+    ga, gb, _ = await grouped(pool, first, second)
+    schema = first.learn_schema(raw=SCHEMA_RAW)
+    second.learn_schema(raw=SCHEMA_RAW)
+    registry = await registry_of(ga, gb)
+
+    await ga.assemble_group(
+        proposal=registry.propose_issuance(schema=schema, attributes=ATTRS),
+        signatures=[], timeout=8.0,
+    )
+
+    assert ga.credentials() == (), "nothing is kept for an act the group has not committed to"
+
+
+async def test_a_joint_revocation_renews_the_groups_retained_chain(
+        first, second, pool, raises_code):
+    """I8. Revoking grows the chain the group keeps, for @7rq9hqn7's reason one artifact along.
+
+    A joint revocation is more evidence about a credential the group already holds rather than a
+    judgment about it, so the chain it grew from is replaced by the chain it grew into. Without
+    that, the group's own recheck would go on telling it that its own credential still stands.
+    """
+    ga, gb, _ = await grouped(pool, first, second)
+    schema = first.learn_schema(raw=SCHEMA_RAW)
+    second.learn_schema(raw=SCHEMA_RAW)
+    registry = await registry_of(ga, gb)
+    issuance = await jointly(ga, gb, registry.propose_issuance(schema=schema, attributes=ATTRS))
+    said = serdering.SerderACDC(raw=_bare(issuance.acdc)).said
+
+    revocation = await jointly(ga, gb, registry.propose_revocation(said=said))
+
+    for facet in (ga, gb):
+        (kept,) = facet.credentials(role=produce.ISSUED)
+        assert kept.tel == revocation.chain, "the chain it grew into, not the one it grew from"
+    with raises_code(errors.ACDC_REVOKED):
+        await ga.recheck(said=said, recency=60)
+
+
+async def test_a_revocation_short_of_signatures_leaves_the_retained_chain_alone(
+        first, second, pool):
+    """I9. I7's guarantee for the other half: a revocation nobody finished revokes nothing here.
+
+    The group's own recheck is the assertion that matters, because it is the one a person reaches
+    through. A chain quietly grown by an act the group never committed to would have the issuer
+    told its credential is revoked while the registry the world reads says otherwise.
+
+    Renewal is deliberately *unguarded*, unlike retention on the issuance path, so this row is
+    what says the unguarded form is safe: ``Registry.chain()`` returns settled events, so an
+    unfinished revocation renews the retained chain with the chain already retained.
+    """
+    ga, gb, _ = await grouped(pool, first, second)
+    schema = first.learn_schema(raw=SCHEMA_RAW)
+    second.learn_schema(raw=SCHEMA_RAW)
+    registry = await registry_of(ga, gb)
+    issuance = await jointly(ga, gb, registry.propose_issuance(schema=schema, attributes=ATTRS))
+    said = serdering.SerderACDC(raw=_bare(issuance.acdc)).said
+
+    await ga.assemble_group(proposal=registry.propose_revocation(said=said),
+                            signatures=[], timeout=8.0)
+
+    (kept,) = ga.credentials(role=produce.ISSUED)
+    assert kept.tel == issuance.chain, "the chain it was issued with, ungrown"
+    assert (await ga.recheck(said=said, recency=60)).state == "issued"
+
+
 # --- X1 to X3: group revocation ---
 
 

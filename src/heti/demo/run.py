@@ -574,6 +574,23 @@ class _Demo:
                 proposal=issuance_signed.read_bytes(),
             ).said_acdc,
         )
+        # And what each of them KEPT, read out of the two lockboxes rather than off a screen —
+        # the rendering-independent half of tick `24mh`. Under the board at both terminals,
+        # because there is no board lockbox for it to be under (@8qjtuw68).
+        from heti.anchored import produce
+
+        self.findings["jointly_kept"] = tuple(
+            tuple(entry.said
+                  for entry in self.reads(who, "9-the-board").credentials(role=produce.ISSUED))
+            for who in ("alice", "bob")
+        )
+        self.says(
+            "The credential is kept under the board rather than under Alice, so it is there to\n"
+            "be looked at again — at her terminal and at Bob's, each of them holding a copy of\n"
+            "their own. Nothing is stored in common; the two lockboxes agree because the two\n"
+            "of them signed the same event, and for no other reason."
+        )
+        await self.typed("alice", "credentials --issued")
         self.says(
             "The same credential is on both screens, and neither terminal was told what the\n"
             "other did: each of them signed the same event, and that is the whole of how they\n"
@@ -619,6 +636,12 @@ class _Demo:
         await self.typed(
             "bob", f"multisig assemble 9-the-board {revocation_signed} {revocation}",
         )
+        self.says(
+            "And the board's own copy answers for it. Nothing about the credential was stored\n"
+            "as a verdict when it was issued, so asking where it stands re-checks the registry\n"
+            "here and now — which is the only reason the answer can have changed."
+        )
+        await self.typed("alice", "credential {board_said}")
 
     async def changes_hands(self) -> None:
         """The board rotating its keys — the ceremony over an establishment event.

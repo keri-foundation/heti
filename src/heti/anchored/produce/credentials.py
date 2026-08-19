@@ -22,7 +22,10 @@ correlation handle isolation exists to deny (@3v6pr7st).
 Revocation is an act in a TEL the world can see, and nothing here touches one.
 
 Retention happens at admit and at issue, the two acts where a party takes something up or emits
-it. ``verify_acdc`` stays memoryless — a verifier that accumulated a store would become the
+it — and at the assembly of a *joint* issuance, which is issuing where the issuer is a group. A
+group's credential is filed under the **group's** AID inside each member's own lockbox, because
+there is no group lockbox and the group is who issued it (@8qjtuw68). ``verify_acdc`` stays
+memoryless — a verifier that accumulated a store would become the
 presentation log the next decision refuses — and so, deliberately, does admitting a credential
 that was merely *presented*: a facet retains what it is the issuee of, and the presented case is
 deferred rather than refused (@368skmjs, deferred by Daniel 2026-08-16).

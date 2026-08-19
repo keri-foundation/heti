@@ -85,6 +85,17 @@ async def test_both_members_end_up_holding_the_same_jointly_issued_credential(pe
     assert alice_copy == bob_copy
 
 
+async def test_both_members_keep_the_jointly_issued_credential_under_the_group(performance):
+    """Tick `24mh`: a joint issuance used to leave nothing behind at all.
+
+    So `credentials --issued` was empty at every member and no screen could show the credential
+    again. Read out of the two lockboxes rather than out of the transcript, and read under the
+    BOARD at both of them, since there is no board lockbox for it to be under (@8qjtuw68).
+    """
+    issued = performance.findings["jointly_issued"][0]
+    assert performance.findings["jointly_kept"] == ((issued,), (issued,))
+
+
 # --- the golden transcript, reviewed as prose and compared as bytes ---
 
 
@@ -167,6 +178,11 @@ async def test_the_transcript_shows_the_whole_story(performance):
     assert "The act that starts that is `multisig issue`" in shown
     assert "A multisig issuance, proposed by" in shown
     assert "cannot be shown to anybody outside the group yet" in shown
+    # Tick `24mh`, both halves: the group's own listing of what it issued, and the group
+    # re-checking that credential after taking it back. Neither screen could exist while a
+    # joint issuance was retained nowhere.
+    assert "The credentials 9-the-board issued:" in shown
+    assert "Club Membership — a credential 9-the-board issued." in shown
 
 
 async def test_the_transcript_never_claims_a_gathered_history_shows_consent(performance):

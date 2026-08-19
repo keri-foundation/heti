@@ -2046,7 +2046,14 @@ def _assembled_registry(box, session, described, registry, alias, signatures) ->
 
 
 def _assembled_issuance(box, session, described, issuance, alias, signatures) -> None:
-    """A credential the group has issued jointly, shown as `issue` shows one."""
+    """A credential the group has issued jointly, shown as `issue` shows one.
+
+    Rendered from the ARTIFACT rather than from the retained row, which is not an oversight now
+    that a joint issuance is retained (@8qjtuw68): the acting identifier may be the member rather
+    than the group, and a screen that read the group's listing would be reaching past the
+    capacity the act was performed in. What the screen says about retention names the identifier
+    the copy is under, because that is the one thing a person cannot see from where they stand.
+    """
     console = session.console
     named = _identifier_named(box, described.gid)
     if not _landed(box, described):
@@ -2062,10 +2069,11 @@ def _assembled_issuance(box, session, described, issuance, alias, signatures) ->
         f"{named} issued a credential jointly, and the registry records it from now on.\n"
         + "\n".join(_credential_lines(box, described, console.style,
                                       label="The credential it issued:")) + "\n"
-        + "Nothing about it is kept here. A credential a group issues is not retained by heti "
-          "yet, so `credentials --issued` will not list it and there is no verb that hands it "
-          "to the party it is about — the bytes exist in the registry and in this screen "
-          "(tick `46gf`).\n"
+        + f"It is kept under {named}, so `credentials --issued` lists it while you are acting "
+          f"as the multisig — here, and at every other member's terminal, because each of you "
+          f"keeps your own copy of it under the multisig rather than under yourself.\n"
+          "What there is still no verb for is handing it to the party it is about: that has to "
+          "be signed BY the group, and signing as a group is not built (tick `46gf`).\n"
         + _unnamed(described, alias)
     )
 

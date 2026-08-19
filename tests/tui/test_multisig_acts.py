@@ -901,20 +901,23 @@ def test_assemble_opens_the_registry_and_lists_it(board, box, session, tmp_path)
     assert "9-honours" in out
 
 
-def test_assemble_of_an_issuance_shows_the_credential_and_says_what_is_not_kept(board, registry,
+def test_assemble_of_an_issuance_shows_the_credential_and_says_where_it_is_kept(board, registry,
                                                                                 grade, issuance,
                                                                                 session):
-    """Measured 2026-08-18: a credential a group issues is retained NOWHERE — the single-signer
-    path keeps a copy and this one does not. So the screen re-renders it from the artifact in
-    hand and says plainly that nothing is kept, rather than pointing at a listing that will be
-    empty (tick `46gf`)."""
+    """The credential is rendered from the artifact and the screen names where the copy went.
+
+    Which identifier holds it is the one thing a person cannot see from where they stand, because
+    it is the GROUP rather than whoever they are acting as (@8qjtuw68) — so the screen says it
+    rather than pointing at a listing and leaving them to find out it is empty here."""
     status, out, err = _run(f"multisig assemble 9-membership {issuance}", session(board))
 
     assert (status, err) == (0, "")
     assert "9-the-board issued a credential jointly" in out
     assert "grade: gold" in out
-    assert "Nothing about it is kept here." in out
-    assert board.credentials(role=produce.ISSUED) == ()
+    assert "It is kept under 9-the-board" in out
+    assert "signing as a group is not built" in out, "the gap that is left is still named"
+    (kept,) = board.credentials(role=produce.ISSUED)
+    assert kept.said == board.review_group(proposal=issuance.read_bytes()).said_acdc
 
 
 def test_assemble_says_plainly_when_the_name_it_was_given_had_nothing_to_name(board, registry,

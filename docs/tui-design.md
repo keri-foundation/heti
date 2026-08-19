@@ -178,7 +178,9 @@ API; an agent framework consumes the core half only.
 - **V2** schemas — *built*. A schema is known (bytes held) or pointed at (an address on
   record, unfetched); resolution is the only road between them (`7xfg5kqq`, `641b12c`).
 - **V3** credential retention — *built*, closing tick `442f`. Evidence is kept and a verdict
-  never is; held and issued only (`368skmjs`).
+  never is; held and issued only (`368skmjs`). A credential a *group* issues is kept under the
+  **group's** identifier inside each member's own lockbox, since there is no group lockbox and a
+  member's own listing is what facet isolation keeps separate (`8qjtuw68`, closing tick `24mh`).
 - **V4** arbitrary secrets — **deferred by Daniel, 2026-08-16.** Not an oversight: no named
   consumer needs them, and a password manager may be a different product. The nearest real
   need is issuer-side blinding-salt custody, which tick `7vhf` already holds.

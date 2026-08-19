@@ -1866,25 +1866,73 @@ def _yielded_registry(lockbox, described: GroupRegistry, alias):
     return Registry(lockbox=lockbox, aid=described.gid, regid=described.regid)
 
 
+def _committed(lockbox, described, state: str) -> bool:
+    """Whether the registry's settled head commits this act's credential to ``state``.
+
+    What retention waits on, and it is asked of the store rather than of how many artifacts were
+    folded — :attr:`Rite.landed`'s own discipline, one artifact along. :func:`assemble` hands back
+    through ``yielded`` on two paths that are not an act at all: signatures short of the threshold,
+    and a delegated group still owing its delegator's seal. A credential kept on either of those
+    would be listed as issued by a group that has committed to nothing, attested by a chain that
+    does not carry it, since :meth:`Registry.chain` returns settled events only (@8qjtuw68).
+
+    A ``rip`` head answers ``False`` without a check of its own: it carries no ``td`` at all.
+    """
+    head = _head_of(lockbox, described.regid)
+    return (head is not None and head.sad.get("td") == described.said_acdc
+            and head.sad.get("ts") == state)
+
+
 def _yielded_issuance(lockbox, described: GroupIssuance, alias):
-    """The issuance, in the shape the single-signature path hands back."""
-    from .registries import Issuance, Registry
+    """The issuance in the shape the single-signature path hands back, and the group's own copy.
+
+    Kept under the **group's** identifier rather than the acting member's (@8qjtuw68). There is no
+    group lockbox to keep it in — a group is a hab inside each member's own store — so the only
+    question was which AID to file under there, and the group is who issued it: ``use`` the group
+    and ``credentials --issued`` shows it at either member's terminal, where a person looks for
+    what an identifier issued. A member's own listing is what facet isolation keeps separate
+    (@3v6pr7st). Each member therefore ends up with its own copy under the one shared identifier.
+    """
+    from . import credentials
+    from .registries import ISSUED, Issuance, Registry
 
     del alias
     registry = Registry(lockbox=lockbox, aid=described.gid, regid=described.regid)
     facet = OwnFacet(lockbox=lockbox, aid=described.gid)
-    return Issuance(acdc=_pinned(described.events[0].raw), chain=registry.chain(),
-                    kel=facet.kel())
+    issuance = Issuance(acdc=_pinned(described.events[0].raw), chain=registry.chain(),
+                        kel=facet.kel())
+    if _committed(lockbox, described, ISSUED):
+        credentials.keep(lockbox=lockbox, aid=described.gid, role=credentials.ISSUED,
+                         acdc=issuance.acdc, tel=issuance.chain)
+    return issuance
 
 
 def _yielded_revocation(lockbox, described: GroupRevocation, alias):
-    """The revocation: the grown chain and the KEL evidence behind it, and no credential."""
+    """The revocation: the grown chain and the KEL evidence behind it, and no credential.
+
+    The group's retained chain is replaced by the one it grew into, for @7rq9hqn7's reason one
+    artifact along — a joint revocation is more evidence about a credential the group already
+    holds rather than a judgment about it, and an issuer re-checking against a chain that stopped
+    short would be told its own credential still stands. A credential the group has forgotten
+    stays forgotten, which is :func:`credentials.renew`'s own guarantee rather than a rule here.
+
+    **No :func:`_committed` check, and its absence is the honest code rather than an omission.**
+    The issuance path needs one because it would otherwise *add* a row for an act the group never
+    committed to. Renewing cannot: :meth:`Registry.chain` returns settled events, so a revocation
+    short of its signatures renews the retained chain with the chain that is already there. The
+    guard was written, measured to change nothing a test could observe, and removed — a branch
+    whose arms are indistinguishable is a claim about behaviour that the behaviour does not make.
+    """
+    from . import credentials
     from .registries import Registry, Revocation
 
     del alias
     registry = Registry(lockbox=lockbox, aid=described.gid, regid=described.regid)
     facet = OwnFacet(lockbox=lockbox, aid=described.gid)
-    return Revocation(chain=registry.chain(), kel=facet.kel())
+    revocation = Revocation(chain=registry.chain(), kel=facet.kel())
+    credentials.renew(lockbox=lockbox, aid=described.gid, role=credentials.ISSUED,
+                      said=described.said_acdc, tel=revocation.chain)
+    return revocation
 
 
 def _pinned(raw: bytes) -> bytes:
