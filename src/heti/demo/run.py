@@ -550,6 +550,7 @@ class _Demo:
             proposal=issuance.read_bytes(),
         )
         self.scrub.name(attested.said_acdc, "the board's credential", drawn=True)
+        self.context["board_said"] = attested.said_acdc
         await self.typed("bob", f"multisig review {issuance}")
         await self.typed("bob", f"multisig join {issuance} {issuance_signed}")
         self.says(
@@ -580,6 +581,109 @@ class _Demo:
             "it. A jointly issued credential cannot be shown to anybody outside the group yet,\n"
             "because handing one over has to be signed BY the group, and signing as a group is\n"
             "not built. That gap is recorded rather than papered over here."
+        )
+
+    async def takes_back(self) -> None:
+        """The group revoking what it jointly issued — the same four steps over a third artifact.
+
+        Worth showing because it is the ceremony's shape holding across a *different kind* of
+        act: an inception commits an identifier, a registry and an issuance commit TEL events,
+        and a revocation commits one more. Propose, review, join, assemble does all of them.
+
+        What the demo does NOT show is a departure. `--departing` needs a group whose survivors
+        can be compared against its prior threshold, which in practice means three members
+        rotating down to two (`tests/produce/test_grouping.py:1391`), and Carol's part in this
+        story is the outside verifier — making her a member would cost the demo its third party.
+        """
+        self.act("Taking it back, together")
+        self.says(
+            "Revoking jointly is the same four steps again. The shape does not change with the\n"
+            "kind of act: an inception commits an identifier, a registry and an issuance commit\n"
+            "registry events, and this commits one more."
+        )
+        revocation = self.home / "the-boards-revocation.cesr"
+        revocation_signed = self.home / "bobs-revocation-signature.cesr"
+        for path, what in ((revocation, "the board's revocation proposal"),
+                           (revocation_signed, "Bob's revocation signature")):
+            self.scrub.name(str(path), what)
+        await self.typed(
+            "alice",
+            f"multisig revoke {{board_said}} {revocation} "
+            f"--registry 9-the-boards-registry",
+        )
+        await self.typed("bob", f"multisig review {revocation}")
+        await self.typed("bob", f"multisig join {revocation} {revocation_signed}")
+        await self.typed(
+            "alice", f"multisig assemble 9-the-board {revocation} {revocation_signed}",
+        )
+        await self.typed(
+            "bob", f"multisig assemble 9-the-board {revocation_signed} {revocation}",
+        )
+
+    async def changes_hands(self) -> None:
+        """The board rotating its keys — the ceremony over an establishment event.
+
+        Last, because it moves key state: every member's own keys change first, which makes the
+        group's committed keys stale, and rotating the group is what catches it up. Any earlier
+        act would then be reasoning about a party whose keys had moved underneath it.
+
+        This is also the only place the demo shows the queue's rotation row. The three kinds it
+        now shows — an inception, a credential act and a key change — are three of the four the
+        library builds; the fourth is a delegation approval, which has no multisig in it.
+        """
+        self.act("Changing the keys the board is held with")
+        self.says(
+            "A group's keys are its members' keys, so changing them starts with each member\n"
+            "changing their own. Until the group rotates to catch up, what it commits is the\n"
+            "keys its members used to hold."
+        )
+        await self.typed("alice", "rotate {alice_alias}")
+        await self.typed("bob", "rotate {bob_alias}")
+        self.says(
+            "That is not enough on its own, and the refusal below says why better than this\n"
+            "narration could. Rotating changes what a person's OWN lockbox knows; everybody\n"
+            "else still holds the key they last fetched. So each of them has to go and look."
+        )
+        await self.typed(
+            "alice",
+            f"multisig rotate 9-the-board {self.home / 'too-early.cesr'} "
+            f"--member {{alice_alias}} --member {{bob_alias}} --threshold 2",
+            refused=True,
+        )
+        self.scrub.name(str(self.home / "too-early.cesr"), "a proposal never written")
+        await self.typed("alice", "refresh {bob_alias}")
+        await self.typed("bob", "refresh {alice_alias}")
+
+        # Every key event the board has, named before the ceremony shows any of them. The
+        # rotation review says which event it follows, and naming only THAT one would leave the
+        # transcript incomparable the next time a screen mentioned a different one — the same
+        # way adding an act once left a registry and a credential unnamed. Sweep, do not
+        # remember.
+        for event in self.reads("alice", "9-the-board").events():
+            self.scrub.name(event.said, f"the board's key event {event.sn}", drawn=True)
+
+        rotation = self.home / "the-boards-rotation.cesr"
+        rotation_signed = self.home / "bobs-rotation-signature.cesr"
+        for path, what in ((rotation, "the board's rotation proposal"),
+                           (rotation_signed, "Bob's rotation signature")):
+            self.scrub.name(str(path), what)
+        await self.typed(
+            "alice",
+            f"multisig rotate 9-the-board {rotation} --member {{alice_alias}} "
+            f"--member {{bob_alias}} --threshold 2",
+        )
+        self.says(
+            "And the third kind of thing the queue knows how to show: a key change waiting on\n"
+            "the people it would change."
+        )
+        await self.typed("alice", "pending")
+        await self.typed("bob", f"multisig review {rotation}")
+        await self.typed("bob", f"multisig join {rotation} {rotation_signed}")
+        await self.typed(
+            "alice", f"multisig assemble 9-the-board {rotation} {rotation_signed}",
+        )
+        await self.typed(
+            "bob", f"multisig assemble 9-the-board {rotation_signed} {rotation}",
         )
 
     def close(self) -> None:
@@ -614,6 +718,8 @@ async def perform(*, home, witnesses: int = 2) -> Performance:
         await demo.look_around()
         await demo.refuses_to_guess()
         await demo.jointly()
+        await demo.takes_back()
+        await demo.changes_hands()
     finally:
         demo.close()
         await demo.pool.stop()

@@ -51,7 +51,12 @@ class Scrub:
         anything that is not an entropy value and a file path is not one. Asking for the pill of
         a path is a mistake in this module, not a condition to swallow.
         """
-        if value:
+        if value and value not in self._named:
+            # FIRST name wins. A value is named where it is learned, which is where the demo
+            # knows what it is; a later sweep over some collection is a safety net and must not
+            # talk over that. The case that forced this: a group identifier IS the SAID of its
+            # inception event (@7eqlgph8), so naming a group's whole key history re-offers the
+            # identifier under a duller name and renamed it everywhere it appeared.
             self._named[value] = (placeholder, drawn)
         return value
 

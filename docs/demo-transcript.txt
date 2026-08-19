@@ -509,8 +509,8 @@ The identifier this configuration derives:
 «the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged
-  2.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged
+  1.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged
+  2.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -546,8 +546,8 @@ The identifier this configuration derives:
 «the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged
-  2.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
+  1.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
+  2.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -761,3 +761,170 @@ arrived at one credential. What this does NOT show is somebody outside checking
 it. A jointly issued credential cannot be shown to anybody outside the group yet,
 because handing one over has to be signed BY the group, and signing as a group is
 not built. That gap is recorded rather than papered over here.
+
+════════════════════════════════════════════════════════════════════════
+  Taking it back, together
+════════════════════════════════════════════════════════════════════════
+
+Revoking jointly is the same four steps again. The shape does not change with the
+kind of act: an inception commits an identifier, a registry and an issuance commit
+registry events, and this commits one more.
+
+[alice] heti> multisig revoke «the board's credential» «the board's revocation proposal» --registry 9-the-boards-registry
+Acting as 9-the-board.
+A multisig revocation, proposed by 9-alice-as-secretary  «pill alice's identifier».
+Signing it is 9-the-board saying in public that it no longer stands behind the credential below. It says nothing about why, and nothing about what the credential claimed. Reading this commits you to nothing; joining is what signs.
+
+The credential this would revoke:
+«whois the board's credential»
+«the board's credential»
+
+It is recorded in the registry 9-the-boards-registry  «pill the board's registry».
+The holder is not told by this. Anybody who gathers the registry reads it as revoked from then on, and their own copy re-checks as issued until somebody conveys the grown chain to them — heti moves nothing between parties.
+
+What you would actually sign is key event 3 in 9-the-board's key history: an entry that seals this revocation into it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
+Wrote 1534 bytes to «the board's revocation proposal».
+Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble 9-the-board <file> <signature-file>...`.
+
+[bob] heti> multisig review «the board's revocation proposal»
+A multisig revocation, proposed by 9-alice-as-secretary  «pill alice's identifier».
+Signing it is 9-the-board saying in public that it no longer stands behind the credential below. It says nothing about why, and nothing about what the credential claimed. Reading this commits you to nothing; joining is what signs.
+
+The credential this would revoke:
+«whois the board's credential»
+«the board's credential»
+
+It is recorded in the registry 9-the-boards-registry  «pill the board's registry».
+The holder is not told by this. Anybody who gathers the registry reads it as revoked from then on, and their own copy re-checks as issued until somebody conveys the grown chain to them — heti moves nothing between parties.
+
+What you would actually sign is key event 3 in 9-the-board's key history: an entry that seals this revocation into it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
+Joining signs this revocation as 9-the-board. Run `multisig join «the board's revocation proposal» <out-file>` when the credential above is the one you mean to take back.
+
+[bob] heti> multisig join «the board's revocation proposal» «Bob's revocation signature»
+Acting as 9-the-board.
+You signed this revocation as 9-the-board, which is the group saying in public that it no longer stands behind that credential.
+The credential you signed to take back:
+«whois the board's credential»
+«the board's credential»
+Wrote 1534 bytes to «Bob's revocation signature».
+Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
+
+[alice] heti> multisig assemble 9-the-board «the board's revocation proposal» «Bob's revocation signature»
+Acting as 9-the-board.
+9-the-board revoked that credential in 9-the-boards-registry  «pill the board's registry».
+The registry says so from now on, so anybody who gathers it — including anyone who has already been shown the credential — reads it as revoked when they next look.
+The holder has NOT been told. Nobody has conveyed the grown chain to them, so their own copy still re-checks as issued until somebody does.
+The name you gave is not used for this kind of act: a revocation is recorded in the registry it names, so there was nothing here to name.
+
+[bob] heti> multisig assemble 9-the-board «Bob's revocation signature» «the board's revocation proposal»
+Acting as 9-the-board.
+9-the-board revoked that credential in 9-the-boards-registry  «pill the board's registry».
+The registry says so from now on, so anybody who gathers it — including anyone who has already been shown the credential — reads it as revoked when they next look.
+The holder has NOT been told. Nobody has conveyed the grown chain to them, so their own copy still re-checks as issued until somebody does.
+The name you gave is not used for this kind of act: a revocation is recorded in the registry it names, so there was nothing here to name.
+
+════════════════════════════════════════════════════════════════════════
+  Changing the keys the board is held with
+════════════════════════════════════════════════════════════════════════
+
+A group's keys are its members' keys, so changing them starts with each member
+changing their own. Until the group rotates to catch up, what it commits is the
+keys its members used to hold.
+
+[alice] heti> rotate 9-alice-as-secretary
+Acting as 9-alice-as-secretary.
+Rotated 9-alice-as-secretary to sequence number 6.
+Signing keys: 1, threshold 1
+Witnesses: 2, threshold 2 — carried forward, because silence means as before.
+
+[bob] heti> rotate 9-bob-as-member
+Acting as 9-bob-as-member.
+Rotated 9-bob-as-member to sequence number 1.
+Signing keys: 1, threshold 1
+Witnesses: 2, threshold 2 — carried forward, because silence means as before.
+
+That is not enough on its own, and the refusal below says why better than this
+narration could. Rotating changes what a person's OWN lockbox knows; everybody
+else still holds the key they last fetched. So each of them has to go and look.
+
+[alice] heti> multisig rotate 9-the-board «a proposal never written» --member 9-alice-as-secretary --member 9-bob-as-member --threshold 2
+ERROR  e.state.pending.member-keys.r
+  The members haven't rotated their own identifiers yet, so this one cannot change its keys.
+  A multisig identifier's new keys are its members' current keys, and «the board's identifier» committed to the keys they promised to move to next — so until enough of them have rotated, there is nothing to move to. Still offering the key they contributed before: 1, starting with «bob's identifier».
+  Retrying may help: this condition is transient.
+  Each member named runs `rotate <alias>` on their own identifier, and everybody else runs `refresh <alias>` for them so the change is visible here. Then try this again.
+
+[alice] heti> refresh 9-bob-as-member
+Refreshed 9-bob-as-member: sequence number 0 → 1.
+A refresh never changes whether the entry is confirmed: that records who is behind the identifier, not where it lives.
+
+[bob] heti> refresh 9-alice-as-secretary
+Refreshed 9-alice-as-secretary: sequence number 3 → 6.
+A refresh never changes whether the entry is confirmed: that records who is behind the identifier, not where it lives.
+
+[alice] heti> multisig rotate 9-the-board «the board's rotation proposal» --member 9-alice-as-secretary --member 9-bob-as-member --threshold 2
+Acting as 9-the-board.
+A multisig rotation, proposed by 9-alice-as-secretary  «pill alice's identifier».
+It changes who holds 9-the-board and what it takes to act as it. Reading this commits you to nothing; joining is what signs.
+
+The identifier this rotation changes:
+«whois the board's identifier»
+«the board's identifier»
+
+It is key event 4 in that identifier's key history, and it follows the event «the board's key event 3».
+
+Its members after this rotation, in the order this event fixes — the same members in another order are another event:
+  1.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged  stays
+  2.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged  stays
+
+Signing anything it does takes 2 of its 2 members.
+Rotating its keys again takes 2 of the 2 members who keep rotation authority.
+
+No witnesses are added or dropped, so the machines that receipt its events stay as they were.
+Wrote 1460 bytes to «the board's rotation proposal».
+Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble 9-the-board <rotation-file> <signature-file>...`.
+
+And the third kind of thing the queue knows how to show: a key change waiting on
+the people it would change.
+
+[alice] heti> pending
+Waiting on somebody else:
+  9-the-board  «pill the board's identifier»  its members' signatures on a key change  1 of 2
+      owed by 9-bob-as-member  «pill bob's identifier»
+
+[bob] heti> multisig review «the board's rotation proposal»
+A multisig rotation, proposed by 9-alice-as-secretary  «pill alice's identifier».
+It changes who holds 9-the-board and what it takes to act as it. Reading this commits you to nothing; joining is what signs.
+
+The identifier this rotation changes:
+«whois the board's identifier»
+«the board's identifier»
+
+It is key event 4 in that identifier's key history, and it follows the event «the board's key event 3».
+
+Its members after this rotation, in the order this event fixes — the same members in another order are another event:
+  1.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged  stays
+  2.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged  stays
+
+Signing anything it does takes 2 of its 2 members.
+Rotating its keys again takes 2 of the 2 members who keep rotation authority.
+
+No witnesses are added or dropped, so the machines that receipt its events stay as they were.
+Joining signs this rotation as 9-the-board and commits you to the members and thresholds above. Run `multisig join «the board's rotation proposal» <out-file>` when they are what you expect.
+
+[bob] heti> multisig join «the board's rotation proposal» «Bob's rotation signature»
+Acting as 9-the-board.
+You signed this rotation as 9-the-board, which commits you to the members and thresholds it sets.
+The identifier whose keys you signed for:
+«whois the board's identifier»
+«the board's identifier»
+Wrote 1460 bytes to «Bob's rotation signature».
+Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
+
+[alice] heti> multisig assemble 9-the-board «the board's rotation proposal» «Bob's rotation signature»
+Acting as 9-the-board.
+9-the-board has moved to key event 4: its members' signatures met the threshold its configuration set.
+
+[bob] heti> multisig assemble 9-the-board «Bob's rotation signature» «the board's rotation proposal»
+Acting as 9-the-board.
+9-the-board has moved to key event 4: its members' signatures met the threshold its configuration set.

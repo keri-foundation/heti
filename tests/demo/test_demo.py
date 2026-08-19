@@ -154,6 +154,13 @@ async def test_the_transcript_shows_the_whole_story(performance):
     # And the fourth kind of row: a credential act the group is committing to, read
     # from its key state because an interaction event carries no roster of its own.
     assert "its members' signatures on a credential act  1 of 2" in shown
+    assert "its members' signatures on a key change  1 of 2" in shown
+    # The group taking back what it issued, and the group's keys changing — the ceremony's
+    # shape holding across an establishment event as well as TEL ones.
+    assert "A multisig revocation, proposed by" in shown
+    # And the refusal that teaches why `refresh` exists: rotating changes what your OWN
+    # lockbox knows, and everybody else still holds the key they last fetched.
+    assert "The members haven't rotated their own identifiers yet" in shown
     # The multisig act: the word itself (@2u7yextt), the guardrail that relocates a single
     # signer's verb to the ceremony, and the claim the act does not make.
     assert "multisig" in shown
@@ -283,3 +290,18 @@ def test_closing_is_safe_for_a_party_whose_lockbox_never_opened(tmp_path):
     assert demo.parties["alice"].session.lockbox is None
 
     demo.close()
+
+
+def test_the_first_name_a_value_is_given_is_the_one_that_sticks():
+    """A group identifier IS the SAID of its inception event (`@7eqlgph8`), so a sweep over a
+    group's key history re-offers a value that already has a better name — and last-wins turned
+    "the board's identifier" into "the board's key event 0" everywhere it appeared.
+
+    First-wins, because the earliest name is given where the value was *learned*, which is where
+    the demo knows what it is. A sweep is a safety net and should never talk over one.
+    """
+    scrubbing = Scrub()
+    scrubbing.name("EAAA", "the board's identifier")
+    scrubbing.name("EAAA", "the board's key event 0")
+
+    assert scrubbing("EAAA\n") == "«the board's identifier»\n"
