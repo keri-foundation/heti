@@ -1465,6 +1465,7 @@ _ACTS = {
     produce_pending.WITNESS_RECEIPTS: "witness receipts",
     produce_pending.MULTISIG_INCEPTION: "its members' signatures",
     produce_pending.MULTISIG_ROTATION: "its members' signatures on a key change",
+    produce_pending.MULTISIG_ANCHOR: "its members' signatures on a credential act",
 }
 """What each kind of act is called on screen, by the library's own word for it.
 

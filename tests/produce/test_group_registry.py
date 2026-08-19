@@ -43,7 +43,7 @@ from heti.anchored import produce
 from heti.anchored.produce import errors
 
 from .test_grouping import ceremony, first, members, pool, second, third  # noqa: F401
-from heti.anchored.produce.pending import MULTISIG_ROTATION
+from heti.anchored.produce.pending import MULTISIG_ANCHOR, MULTISIG_ROTATION
 from .test_registries import ATTRS, SCHEMA_RAW
 
 A_DIGEST = "EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z"
@@ -888,3 +888,28 @@ async def test_the_queue_survives_a_group_tel_act_in_flight(pool, first, second)
 
     assert all(row.act != MULTISIG_ROTATION for row in rows), \
         "an interaction event is not a rotation, and reading `kt` off one raises"
+
+
+async def test_a_group_tel_act_in_flight_gets_its_own_row(pool, first, second):
+    """A registry, issuance or revocation the group has not finished signing is *in flight*,
+    and the queue's whole job is to show what is.
+
+    It is not a rotation and cannot borrow that row: an interaction event carries no key list
+    and no threshold of its own, so how many signatures are needed and who still owes one come
+    from the group's KEY STATE rather than from the event. That difference is why this is a
+    fourth kind rather than a widened third — which `pending.py`'s own docstring anticipated.
+
+    Tick ~32za.
+    """
+    alice, bob, witnesses = await members(pool, first, second)
+    proposal, signature = await ceremony(alice, bob, witnesses)
+    ga = await alice.assemble_group(proposal=proposal, signatures=[signature], alias="grp")
+    await bob.assemble_group(proposal=signature, signatures=[proposal], alias="grp")
+
+    await ga.assemble_group(proposal=ga.propose_registry(), signatures=[], timeout=8.0)
+
+    (row,) = [waiting for waiting in first.pending() if waiting.aid == ga.aid]
+    assert row.act == MULTISIG_ANCHOR
+    assert (row.held, row.needed) == (1, 2), "one member has signed, two are needed"
+    assert row.missing == (bob.aid,), "and the queue names who still owes one"
+    assert row.waiting_on_me is False, "deriving the act is what signed it (@7eqlgph8)"

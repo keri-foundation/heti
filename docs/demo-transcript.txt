@@ -509,8 +509,8 @@ The identifier this configuration derives:
 «the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged
-  2.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged
+  1.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged
+  2.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -546,8 +546,8 @@ The identifier this configuration derives:
 «the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
-  2.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged
+  1.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged
+  2.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -713,6 +713,15 @@ The credential you signed for:
 «the board's credential»
 Wrote 2034 bytes to «Bob's issuance signature».
 Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
+
+What is in flight is not only inception. A credential act waits the same way, and
+the queue reads it out of the group's key state rather than out of the event —
+an interaction event carries no roster of its own to read.
+
+[alice] heti> pending
+Waiting on somebody else:
+  9-the-board  «pill the board's identifier»  its members' signatures on a credential act  1 of 2
+      owed by 9-bob-as-member  «pill bob's identifier»
 
 [alice] heti> multisig assemble 9-the-board «the board's issuance proposal» «Bob's issuance signature»
 Acting as 9-the-board.

@@ -33,8 +33,8 @@ from keri.core import serdering
 from . import witnessing
 from .facets import OwnFacet
 
-__all__ = ["DELEGATION_APPROVAL", "MULTISIG_INCEPTION", "MULTISIG_ROTATION", "Pending",
-           "WITNESS_RECEIPTS", "waiting"]
+__all__ = ["DELEGATION_APPROVAL", "MULTISIG_ANCHOR", "MULTISIG_INCEPTION",
+           "MULTISIG_ROTATION", "Pending", "WITNESS_RECEIPTS", "waiting"]
 
 DELEGATION_APPROVAL = "delegation-approval"
 """An establishment event a delegator has not yet sealed. Somebody else's move, usually."""
@@ -47,6 +47,19 @@ MULTISIG_ROTATION = "multisig-rotation"
 
 Somebody else's move, for the same reason an inception is: deriving the event is what signs
 it, so a party holding one has already contributed (@7eqlgph8).
+"""
+
+MULTISIG_ANCHOR = "multisig-anchor"
+"""A TEL act a group is committing to — a registry, an issuance or a revocation — whose members
+have not finished signing the interaction event that anchors it.
+
+A fourth kind rather than a widened rotation, because the two are built from different places. A
+rotation is an establishment event and carries its own key list and threshold; an interaction
+event carries neither, so how many signatures are needed and who still owes one have to come from
+the group's key state as it stands.
+
+Somebody else's move, for the reason every group row is: deriving the act is what signs it, so a
+party holding one has already contributed (@7eqlgph8).
 """
 
 MULTISIG_INCEPTION = "multisig-inception"
@@ -136,6 +149,7 @@ def waiting(*, lockbox) -> tuple[Pending, ...]:
         rows.extend(_approval(lockbox, facet))
         rows.extend(_receipts(lockbox, facet))
         rows.extend(_rotation(lockbox, aid))
+        rows.extend(_anchoring(lockbox, aid))
     return tuple(sorted(rows, key=lambda row: (row.aid, row.sn, row.act)))
 
 
@@ -267,6 +281,53 @@ events: it goes through  by key everywhere else, and one import for two constant
 the only place it did otherwise."""
 
 
+def _escrowed(lockbox, aid: str):
+    """The partially-signed event this identifier is stuck on, or ``None``.
+
+    Detection is keripy's own. An event that has not met its signing threshold waits in
+    ``db.pses`` at one past the accepted sequence number, which is where ``getEscrowedEvent``
+    looks for it (``app/grouping.py:780``). A facet that is not a group never has one, so the
+    empty answer costs no test of its own.
+    """
+    waiting_at = lockbox._hby.kevers[aid].sner.num + 1
+    said = lockbox._hby.db.pses.getLast(keys=aid, on=waiting_at)
+    if said is None:
+        return None
+    return (
+        waiting_at,
+        said,
+        lockbox._hby.db.evts.get(keys=(aid, said.encode("utf-8"))),
+        {siger.index for siger in lockbox._hby.db.sigs.get(keys=(aid, said))},
+    )
+
+
+def _anchoring(lockbox, aid: str) -> tuple[Pending, ...]:
+    """The row for a TEL act the group is anchoring and has not finished signing.
+
+    Everything a rotation reads off the event has to come from key state here, because an
+    interaction event carries no key list and no threshold — which is exactly why reading it as
+    a rotation raised `KeyError` and took a REPL session down with it (~32za).
+    """
+    found = _escrowed(lockbox, aid)
+    if found is None:
+        return ()
+    waiting_at, said, body, signed = found
+    if body.ked["t"] in _ESTABLISHMENT:
+        return ()
+    kever = lockbox._hby.kevers[aid]
+    return (Pending(
+        aid=aid,
+        alias=lockbox._alias_of(aid),
+        act=MULTISIG_ANCHOR,
+        sn=waiting_at,
+        said=said,
+        waiting_on_me=False,
+        held=len(signed),
+        needed=_fewest(kever.tholder.sith),
+        missing=_unsigned(lockbox, [verfer.qb64 for verfer in kever.verfers], signed),
+    ),)
+
+
 def _rotation(lockbox, aid: str) -> tuple[Pending, ...]:
     """The row for an establishment event this identifier's members have not finished signing.
 
@@ -275,33 +336,17 @@ def _rotation(lockbox, aid: str) -> tuple[Pending, ...]:
     satisfied — so every row above it stays silent, and the queue went quiet at exactly the moment
     a person most needs it: the ceremony that changes who can act as their identifier.
 
-    Detection is keripy's own. An event that has not met its signing threshold waits in ``db.pses``
-    at one past the accepted sequence number, which is where ``getEscrowedEvent`` looks for it
-    (``app/grouping.py:780``). A facet that is not a group never has one, so the empty answer costs
-    no test of its own.
+    Which event is waiting is :func:`_escrowed`'s question. Not everything partially signed at
+    that sequence number is an establishment event — a group anchors a TEL act with an INTERACTION
+    event, which carries neither ``kt`` nor ``k``, and reading them off one raised `KeyError` and
+    took a whole REPL session down with it. Those belong to :func:`_anchoring`.
     """
-    kever = lockbox._hby.kevers[aid]
-    waiting_at = kever.sner.num + 1
-    said = lockbox._hby.db.pses.getLast(keys=aid, on=waiting_at)
-    if said is None:
+    found = _escrowed(lockbox, aid)
+    if found is None:
         return ()
-
-    body = lockbox._hby.db.evts.get(keys=(aid, said.encode("utf-8")))
+    waiting_at, said, body, signed = found
     if body.ked["t"] not in _ESTABLISHMENT:
-        # Not everything partially signed at this sequence number is an establishment event. A
-        # group anchors a TEL act with an INTERACTION event (`OwnFacet.anchor` calls
-        # `hab.interact`), so a registry, issuance or revocation ceremony in flight leaves an
-        # `ixn` right here — and an `ixn` carries neither `kt` nor `k`, which is what every
-        # field below is built from. Reading them off one raised `KeyError` and, because
-        # `run_line` catches `BakoboError` and nothing else, took a whole REPL session down at
-        # the moment a person most wanted the queue.
-        #
-        # Returning nothing is the CORRECT answer for *this* row and an incomplete answer for
-        # the queue: a group TEL act in flight is genuinely waiting on somebody and deserves a
-        # row of its own, built from the group's key state rather than from the event. That is
-        # tick ~32za, and it is a gap rather than a crash.
         return ()
-    signed = {siger.index for siger in lockbox._hby.db.sigs.get(keys=(aid, said))}
     return (Pending(
         aid=aid,
         alias=lockbox._alias_of(aid),

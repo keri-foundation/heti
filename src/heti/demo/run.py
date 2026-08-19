@@ -552,6 +552,12 @@ class _Demo:
         self.scrub.name(attested.said_acdc, "the board's credential", drawn=True)
         await self.typed("bob", f"multisig review {issuance}")
         await self.typed("bob", f"multisig join {issuance} {issuance_signed}")
+        self.says(
+            "What is in flight is not only inception. A credential act waits the same way, and\n"
+            "the queue reads it out of the group's key state rather than out of the event —\n"
+            "an interaction event carries no roster of its own to read."
+        )
+        await self.typed("alice", "pending")
         await self.typed(
             "alice", f"multisig assemble 9-the-board {issuance} {issuance_signed}",
         )
