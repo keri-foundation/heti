@@ -2194,7 +2194,7 @@ TEL rite's *signed* event really is an interaction event under the group's own A
 events ride behind it, bound by its seal and by nothing else."""
 
 
-# --- the same ceremony over an IPEX grant: handing a credential out (design §7.4, @7hdrt8ng) ---
+# --- the same ceremony over an IPEX grant: handing a credential out (@7hdrt8ng) ---
 #
 # The fifth instantiation, and the only one whose output is an artifact for somebody OUTSIDE the
 # group. Everything above commits an event and asks a store what landed; a grant commits nothing at
@@ -2249,10 +2249,18 @@ class GroupGrant:
     recipient: str
     """Who it is being handed to, as the exchange message addresses them."""
 
-    said: str
-    """The credential the ``a`` section names."""
+    said_acdc: str
+    """The credential the ``a`` section names. Spelled as :class:`GroupIssuance` spells it, so a
+    screen that renders a credential renders this one with no per-kind branch."""
 
-    carried: tuple[str, ...]
+    schema: str
+    regid: str
+    attributes: dict = dataclasses.field(default_factory=dict)
+    """Read off the carried credential rather than off the message, because the message names it
+    and does not describe it. What they are FOR is the consent surface: a member is being asked to
+    put the group's name to handing this to that party, and cannot judge it from a SAID."""
+
+    carried: tuple[str, ...] = ()
     """What the nested substreams actually are, in the order they ride.
 
     Kept beside ``said`` for :class:`_TelAct`'s reason: both halves are on the wire, the proposer
@@ -2260,16 +2268,16 @@ class GroupGrant:
     rather than a coin-toss over which to believe.
     """
 
-    message: str
-    signed: tuple[str, ...]
+    message: str = ""
+    signed: tuple[str, ...] = ()
     """The members whose endorsements this copy carries, in roster order — the grant's own
     equivalent of :attr:`GroupRotation.consented`, and a fact about the bytes in hand."""
 
-    is_mine: bool
+    is_mine: bool = False
     """Whether this party holds the group at all. An outsider holds no member hab for it."""
 
-    acdc: bytes
-    tel: bytes
+    acdc: bytes = b""
+    tel: bytes = b""
     """The credential and its registry chain as the grant carries them, genus-pinned — what a
     screen renders and what the recipient will judge."""
 
@@ -2293,10 +2301,15 @@ def _described_grant(facet, envelope, payload, body) -> GroupGrant:
     gid = body.ked["i"]
     nests = tuple(nest["serder"] if isinstance(nest, Mapping) else nest.serder
                   for nest in envelope.nests)
+    credential = nests[0].sad if nests else {}
+    block = credential.get("a")
     return GroupGrant(
         gid=gid,
         recipient=payload.get("i") or "",
-        said=payload.get("acdc") or "",
+        said_acdc=payload.get("acdc") or "",
+        schema=credential.get("s") or "",
+        regid=credential.get("rd") or "",
+        attributes=dict(block) if isinstance(block, Mapping) else {},
         carried=tuple(nested.said for nested in nests),
         message=payload.get("m") or "",
         signed=_endorsers(facet._lockbox, gid, envelope),
@@ -2344,9 +2357,9 @@ def _demand_carried(described: GroupGrant) -> None:
     the cargo to it, and a member endorsing a mismatch would be vouching for a credential nobody
     showed it.
     """
-    if not described.carried or described.carried[0] != described.said:
+    if not described.carried or described.carried[0] != described.said_acdc:
         raise errors.MALFORMED_GRANT(
-            cause=f"the grant names {described.said} and carries "
+            cause=f"the grant names {described.said_acdc} and carries "
                   f"{described.carried[0] if described.carried else 'nothing'}",
         )
 
@@ -2360,11 +2373,11 @@ def _demand_conveyable(lockbox, described: GroupGrant) -> None:
     more. One condition rather than several, because what a person can act on is the same in every
     case: this is not a credential this group can hand over now.
     """
-    regid = _regid_of(described)
+    regid = described.regid
     rip = lockbox._reger.evts.get(keys=regid)
     if (rip is None or rip.sad["i"] != described.gid
-            or _committed_state(lockbox, regid, described.said) != _issued()):
-        raise errors.NOT_ISSUED(regid=regid, said=described.said)
+            or _committed_state(lockbox, regid, described.said_acdc) != _issued()):
+        raise errors.NOT_ISSUED(regid=regid, said=described.said_acdc)
 
 
 def _committed_state(lockbox, regid: str, said: str) -> str | None:
@@ -2388,20 +2401,6 @@ def _committed_state(lockbox, regid: str, said: str) -> str | None:
             state = event.sad.get("ts")
         on += 1
     return state
-
-
-def _regid_of(described: GroupGrant) -> str:
-    """The registry the carried credential names.
-
-    Safe to parse unconditionally because :func:`_demand_carried` has already established that
-    there is a credential there and that it is the one the message names.
-    """
-    return serdering.SerderACDC(raw=_bare(described.acdc)).sad.get("rd") or ""
-
-
-def _bare(pinned: bytes) -> bytes:
-    """A genus-pinned serialization without its pin, for the parses that take a bare one."""
-    return pinned[len(_genus()):] if pinned.startswith(_genus()) else pinned
 
 
 def _derived_grant(facet, described: GroupGrant, body):

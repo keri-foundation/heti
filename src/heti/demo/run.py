@@ -594,10 +594,64 @@ class _Demo:
         self.says(
             "The same credential is on both screens, and neither terminal was told what the\n"
             "other did: each of them signed the same event, and that is the whole of how they\n"
-            "arrived at one credential. What this does NOT show is somebody outside checking\n"
-            "it. A jointly issued credential cannot be shown to anybody outside the group yet,\n"
-            "because handing one over has to be signed BY the group, and signing as a group is\n"
-            "not built. That gap is recorded rather than papered over here."
+            "arrived at one credential. What is left is showing it to somebody outside, which\n"
+            "is the next act."
+        )
+
+    async def hands_it_over(self) -> None:
+        """The board hands its credential to Carol, and Carol checks it.
+
+        The act the whole multisig story was building towards, and the one that could not be
+        written until signing as a group existed: before it, a credential a group issued could
+        only ever be seen by its own members. Carol was never part of any of the ceremony, and
+        her lockbox has to fetch the board's key history for itself before it can judge anything.
+
+        It comes before `takes_back` because that revokes this very credential, and a handover
+        of something already revoked would be a different story.
+        """
+        self.act("Handing it to somebody outside, and their checking it")
+        self.says(
+            "Handing a credential over is a fifth act with the same four steps. It has to be:\n"
+            "a grant carries the group's endorsement on the message itself, so one member's\n"
+            "signature is not the group's and Carol's lockbox would refuse it."
+        )
+        handover = self.home / "the-boards-grant.cesr"
+        handover_signed = self.home / "bobs-grant-signature.cesr"
+        for_carol = self.home / "carols-copy.cesr"
+        for path, what in ((handover, "the board's grant proposal"),
+                           (handover_signed, "Bob's grant signature"),
+                           (for_carol, "the file Carol is sent")):
+            self.scrub.name(str(path), what)
+        board = self.reads("alice", "9-the-board")
+        self.scrub.name(board.oobis[0], "the board's address")
+        self.says(
+            "Carol resolves the board first. She has never dealt with it — it is an identifier\n"
+            "that did not exist when this story started — and until she has fetched its key\n"
+            "history for herself there is nothing for her to check a signature against."
+        )
+        await self.typed("carol", f"resolve {board.oobis[0]} --alias 9-the-board")
+        await self.typed(
+            "alice", f"multisig grant {{board_said}} --to {{carol_alias}} {handover}",
+        )
+        await self.typed("bob", f"multisig review {handover}")
+        await self.typed("bob", f"multisig join {handover} {handover_signed}")
+        await self.typed(
+            "alice",
+            f"multisig assemble 9-the-board {handover} {handover_signed} --out {for_carol}",
+        )
+        self.says(
+            "And Carol takes it up. What she gets back names the BOARD as the party that\n"
+            "handed it to her, proven against the board's key state as it is now — which is\n"
+            "exactly the claim one member acting alone could never have made."
+        )
+        await self.typed("carol", f"admit {for_carol}")
+        await self.typed("carol", "credentials --held")
+        from heti.anchored import produce
+
+        self.findings["carol_holds_the_boards"] = tuple(
+            entry.said for entry in self.parties["carol"].session.active.credentials(
+                role=produce.HELD,
+            )
         )
 
     async def takes_back(self) -> None:
@@ -741,6 +795,7 @@ async def perform(*, home, witnesses: int = 2) -> Performance:
         await demo.look_around()
         await demo.refuses_to_guess()
         await demo.jointly()
+        await demo.hands_it_over()
         await demo.takes_back()
         await demo.changes_hands()
     finally:

@@ -915,7 +915,7 @@ def test_assemble_of_an_issuance_shows_the_credential_and_says_where_it_is_kept(
     assert "9-the-board issued a credential jointly" in out
     assert "grade: gold" in out
     assert "It is kept under 9-the-board" in out
-    assert "signing as a group is not built" in out, "the gap that is left is still named"
+    assert "`multisig grant`" in out, "and how it reaches the party it is about"
     (kept,) = board.credentials(role=produce.ISSUED)
     assert kept.said == board.review_group(proposal=issuance.read_bytes()).said_acdc
 
@@ -1049,3 +1049,152 @@ def test_a_rotation_with_nobody_leaving_reports_only_that_it_landed(box, board, 
     assert "9-the-board has moved to key event 1" in out
     assert "removed" not in out
     assert FORBIDDEN.search(out) is None
+
+
+# --- U16.6: the grant, whose product leaves the group ---
+
+
+@pytest.fixture
+def issued(board, registry, grade, issuance, session):
+    """A credential the group has actually issued, so there is something to hand over.
+
+    The proposal fixture stops one step short on purpose — most rows want the artifact rather than
+    the act — but a grant conveys what is RETAINED, so this one has to finish the ceremony.
+    """
+    assert run_line(f"multisig assemble 9-membership {issuance}", session(board)) == 0
+    (kept,) = board.credentials(role=produce.ISSUED)
+    return kept.said
+
+
+def test_grant_writes_a_proposal_and_says_who_it_would_go_to(board, issued, session, tmp_path):
+    """The proposing verb, shaped like its single-signer counterpart plus the file.
+
+    `grant <said> --to <alias> <file>` is what a person types alone; this takes the same words and
+    writes a proposal instead of a grant, because the group's endorsement has to be collected
+    before anybody can act on it.
+    """
+    path = tmp_path / "handover.cesr"
+
+    status, out, err = _run(
+        f"multisig grant {issued} --to 9-carol-as-clerk {path}", session(board),
+    )
+
+    assert (status, err) == (0, "")
+    assert path.exists()
+    assert "9-carol-as-clerk" in out
+    assert "multisig join" in out, "the next person's command is named"
+
+
+def test_review_of_a_grant_shows_the_credential_and_who_would_receive_it(board, issued, session,
+                                                                        tmp_path):
+    """The consent surface for a grant: what is being handed over, and to whom.
+
+    A member endorsing this is not attesting the credential — that already happened — but putting
+    the group's name to letting a particular party hold it. Both halves have to be on the screen,
+    because the recipient is the whole of what is new.
+    """
+    path = tmp_path / "handover.cesr"
+    assert run_line(f"multisig grant {issued} --to 9-carol-as-clerk {path}",
+                    session(board)) == 0
+
+    status, out, err = _run(f"multisig review {path}", session(board))
+
+    assert (status, err) == (0, "")
+    assert "grade: gold" in out, "what the credential says"
+    assert "9-carol-as-clerk" in out, "and who would end up holding it"
+    assert "multisig join" in out
+
+
+def test_assemble_of_a_grant_writes_the_artifact_the_other_party_needs(board, issued, session,
+                                                                      tmp_path):
+    """The one ceremony whose output leaves the group, so the one that needs somewhere to put it.
+
+    `--out` is meaningless for the other four kinds, which land in this lockbox's own store — a
+    grant lands nowhere at all until somebody sends it, so the screen's job is to say the file is
+    ready and that heti will not move it.
+    """
+    path, out_path = tmp_path / "handover.cesr", tmp_path / "for-carol.cesr"
+    assert run_line(f"multisig grant {issued} --to 9-carol-as-clerk {path}",
+                    session(board)) == 0
+
+    status, out, err = _run(
+        f"multisig assemble 9-anything {path} --out {out_path}", session(board),
+    )
+
+    assert (status, err) == (0, "")
+    assert out_path.exists() and out_path.stat().st_size > 0
+    assert "admit" in out, "what the other party types is named"
+
+
+def test_assembling_a_grant_without_somewhere_to_put_it_is_refused(board, issued, session,
+                                                                   tmp_path):
+    """A grant assembled into nowhere would be work a person cannot use, so it refuses first."""
+    path = tmp_path / "handover.cesr"
+    assert run_line(f"multisig grant {issued} --to 9-carol-as-clerk {path}",
+                    session(board)) == 0
+
+    status, out, err = _run(f"multisig assemble 9-anything {path}", session(board))
+
+    assert status == 2
+    assert MALFORMED in err
+    assert "--out" in err
+
+
+def test_out_is_refused_for_the_kinds_that_land_in_this_lockbox(board, registry, grade, issuance,
+                                                               session, tmp_path):
+    """The mirror: `--out` on an act that produces nothing to send says so rather than ignoring
+    the flag, because a silently dropped flag is a person believing a file was written."""
+    status, out, err = _run(
+        f"multisig assemble 9-membership {issuance} --out {tmp_path / 'nope.cesr'}",
+        session(board),
+    )
+
+    assert status == 2
+    assert MALFORMED in err
+
+
+def test_granting_a_credential_this_identifier_does_not_hold_is_refused(board, registry, grade,
+                                                                        session, tmp_path):
+    """The bytes have to come from what the group retains, so a SAID it never kept refuses."""
+    status, out, err = _run(
+        f"multisig grant EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z --to 9-carol-as-clerk "
+        f"{tmp_path / 'nope.cesr'}",
+        session(board),
+    )
+
+    assert status == 2
+    assert "e.state.missing.credential.f" in err
+
+
+def test_grant_says_the_shape_it_takes(board, session, tmp_path):
+    """Two words and a flag, and the refusal names all three rather than only counting them."""
+    status, out, err = _run(f"multisig grant {tmp_path / 'only.cesr'}", session(board))
+
+    assert status == 2
+    assert MALFORMED in err
+    assert "--to <alias>" in err
+
+
+def test_grant_without_a_recipient_says_a_grant_is_handed_to_somebody(board, issued, session,
+                                                                     tmp_path):
+    """`--to` is not decoration: a grant addresses one party, and there is nobody to guess."""
+    status, out, err = _run(
+        f"multisig grant {issued} {tmp_path / 'nowhere.cesr'}", session(board),
+    )
+
+    assert status == 2
+    assert MALFORMED in err
+    assert "--to" in err
+
+
+def test_grant_is_refused_for_an_identifier_this_party_holds_alone(box, parties, session,
+                                                                  tmp_path):
+    """`multisig grant` is the ceremony form, so a single signer is sent back to `grant`."""
+    status, out, err = _run(
+        f"multisig grant EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z --to 9-carol-as-clerk "
+        f"{tmp_path / 'nope.cesr'}",
+        session(parties[0]),
+    )
+
+    assert status == 2
+    assert "grant" in err

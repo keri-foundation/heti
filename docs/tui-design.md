@@ -147,7 +147,7 @@ Nouns and verbs, resolved by prefix, aliases matched with query normalization
 | — | `mint [--delegator …]`, `approve <request-file>`, `accept <approval-file>`, `rotate`, `abandon`, `rename`, `use`, `grant <said> --to <alias>`, `registry create`, `publish` |
 | 12. what waits | `pending` — everything in flight, grouped by whose move it is (`@3k0l2kdk`). The REPL says the count on the way into a lockbox, because a queue nobody looks at is the `kli` failure this replaces; silent when empty |
 | 13. multisig | `multisig propose <alias> <file> [--member … --threshold … --next-threshold … --witness … --toad … --delegator …]`, `multisig review <file>`, `multisig join <in-file> <out-file>`, `multisig assemble <alias> <in-file> <signature-file>…`. Four verbs, no lead among them, and no resume verb: assembling again with whatever signatures are in hand *is* resuming (`@7eqlgph8`) |
-| — | `multisig rotate <alias> <file> [--member … --departing … --threshold … --next-threshold … --cut … --add … --toad …]`, `multisig registry create <file> [--alias …]`, `multisig issue <schema> <file> [--registry … --to …]`, `multisig revoke <said> <file> [--registry …]`. The four verbs above serve **every** kind, because the library's do — a person hands `review` a file without knowing what is in it — so only the proposing half grows a command per act. Each takes what its single-signer counterpart takes plus the file, file last: `rotate` names its target because `rotate <alias>` does, and the other three act as the identifier `use` chose because their single-signer forms do |
+| — | `multisig rotate <alias> <file> [--member … --departing … --threshold … --next-threshold … --cut … --add … --toad …]`, `multisig registry create <file> [--alias …]`, `multisig issue <schema> <file> [--registry … --to …]`, `multisig revoke <said> <file> [--registry …]`, `multisig grant <said> --to <alias> <file>` (assembled with `--out <file>`, the one act whose product leaves the lockbox). The four verbs above serve **every** kind, because the library's do — a person hands `review` a file without knowing what is in it — so only the proposing half grows a command per act. Each takes what its single-signer counterpart takes plus the file, file last: `rotate` names its target because `rotate <alias>` does, and the other three act as the identifier `use` chose because their single-signer forms do |
 
 **The UI says multisig** (*adjudicated* 2026-08-17, `@2u7yextt`), directly, and a person is
 expected to learn the term. Not "jointly controlled", not "shared" — joint issuance is likely
@@ -165,9 +165,13 @@ beyond a minimal `init --profile <file>` (iurls/durls-style). Multisig identifie
 list until 2026-08-17 and are now built: the four verbs above, over the library's
 `propose_group`/`review_group`/`join_group`/`assemble_group`, and since 2026-08-18 over every
 act a group can perform — rotation and departure, registry inception, issuance and revocation.
-What is *not* built is signing as a multisig identifier once it exists (tick `2qbd`), which is
-what stops a jointly issued credential from being handed to anybody outside the group (tick
-`46gf`), and abandoning one (tick `754j`).
+Since 2026-08-20 a group can also **hand a credential out**: `multisig grant` is the fifth rite,
+and the only one whose product is an artifact for somebody *outside* — so `multisig assemble`
+grows an `--out <file>` there, refused by name for the four kinds that land in this lockbox
+(`7hdrt8ng`, closing ticks `2qbd` and `46gf`). What is *not* built is abandoning a multisig
+identifier (tick `754j`), and closing the narrower residue `2qbd` leaves: a single call to
+`GroupFacet.sign` returns a partial signature whose type does not say so. Signing as a group
+works — `G17` has both members sign one payload and a keystore-free consumer accept the pair.
 
 ## 6. Library growth this forces (the interleaved verticals)
 

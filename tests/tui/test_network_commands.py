@@ -605,6 +605,30 @@ async def test_a_tel_ceremony_short_of_signatures_says_what_it_is_waiting_for(
     said_acdc = board.review_group(
         proposal=open(str(tmp_path / "issuance.cesr"), "rb").read(),
     ).said_acdc
+    # The fifth act, and the one `as_the_group` cannot carry: a grant's product is the only one
+    # that leaves this lockbox, so assembling it takes `--out` and the other four refuse that
+    # flag by name. Before the revocation, because a group cannot hand over what it has taken
+    # back — and this is the only place the incomplete half of the grant screen is reachable,
+    # since one lockbox can never produce a second member's endorsement (tick `6vtg`).
+    handover, endorsed = str(tmp_path / "grant.cesr"), str(tmp_path / "grant-in.cesr")
+    early, ready = str(tmp_path / "early.cesr"), str(tmp_path / "ready.cesr")
+    assert (await _typed(
+        f"multisig grant {said_acdc} --to 9-tomas-as-cfo {handover}", sitting(box, board),
+    ))[0] == 0
+    status, waiting, err = await _typed(
+        f"multisig assemble 9-the-board {handover} --out {early}", sitting(box, board),
+    )
+    assert (status, err) == (0, ""), waiting
+    assert "cannot be sent yet" in waiting
+    assert (await _typed(f"multisig join {handover} {endorsed}",
+                         sitting(stranger, theirboard)))[0] == 0
+    status, settled, err = await _typed(
+        f"multisig assemble 9-the-board {handover} {endorsed} --out {ready}",
+        sitting(box, board),
+    )
+    assert (status, err) == (0, ""), settled
+    assert "the file is ready to send" in settled
+
     waiting, settled = await as_the_group(
         "revocation", f"multisig revoke {said_acdc} {{file}}", "9-the-board",
     )

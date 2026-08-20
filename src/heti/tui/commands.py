@@ -110,7 +110,9 @@ _SURFACE: tuple[tuple[str, str], ...] = (
     ("multisig assemble <alias> <in-file> <signature-file>...", "Fold the members' signatures "
                                                                "in, and say what is still "
                                                                "owed. Assembling again is how "
-                                                               "you resume."),
+                                                               "you resume; --out <file> for a "
+                                                               "grant, which is the one act "
+                                                               "whose result leaves here."),
     ("multisig rotate <alias> <file>", "Propose changing who holds a multisig identifier: "
                                       "--member <alias-or-identifier> (once per remaining "
                                       "member), --departing <alias-or-identifier> for somebody "
@@ -123,6 +125,11 @@ _SURFACE: tuple[tuple[str, str], ...] = (
                                       "--to <alias>, --force writes over."),
     ("multisig revoke <said> <file>", "Propose taking back a credential the group issued; "
                                      "--registry <r>, --force writes over."),
+    ("multisig grant <said> --to <alias> <file>", "Propose handing a credential the group "
+                                                 "issued to somebody outside it; --force "
+                                                 "writes over. Assembling one needs --out "
+                                                 "<file>, because a grant is the only act "
+                                                 "here whose result leaves this lockbox."),
     ("pending", "List what is in flight here, and whether the next move is yours."),
     ("backup <path>", "Write this lockbox to one encrypted file; --secret keys it with "
                       "something other than your passcode, --force writes over."),
@@ -1583,8 +1590,7 @@ def multisig_command(arguments: list[str], session: Session) -> int:
             # Every act named and nothing else: an echoed argument is capped at 80 characters
             # by the error registry, and a list that ran over would be ellipsized mid-word —
             # which is how this was first written, and how it was caught.
-            cause="the acts are propose, review, join, assemble, rotate, registry, issue, "
-                  "revoke"
+            cause="propose, review, join, assemble, rotate, registry, issue, revoke, grant"
         )
     return _MULTISIG[arguments[0]](arguments[1:], session)
 
@@ -1736,7 +1742,8 @@ def _multisig_assemble(arguments: list[str], session: Session) -> int:
     identifier is complete is asked of the store and never of heti's own arithmetic; what the
     files carry is a separate question, and the screen says which is which.
     """
-    words, _ = _flagged(arguments, "multisig assemble")
+    words, flags = _flagged(arguments, "multisig assemble", singles=("out",),
+                            switches=("force",))
     if len(words) < 2:
         raise errors.COMMAND_MALFORMED(
             cause="the shape is `multisig assemble <alias> <in-file> <signature-file>...`, "
@@ -1747,14 +1754,38 @@ def _multisig_assemble(arguments: list[str], session: Session) -> int:
     acting = session.acting()
     proposal = _read_bytes(source)
     signatures = [_read_bytes(each) for each in rest]
+    described = session.active.review_group(proposal=proposal)
+    _demand_destination(described, flags.get("out"))
     outcome = _finish(session.active.assemble_group(
         proposal=proposal, signatures=signatures, alias=alias,
     ))
-    described = session.active.review_group(proposal=proposal)
     console = session.console
     console.out.write(f"Acting as {acting}.\n")
+    if flags.get("out") is not None:
+        written = _write_bytes(flags["out"], outcome.grant, force=flags["force"])
+        console.out.write(f"Wrote {written} bytes to {safe(flags['out'])}.\n")
     _ASSEMBLED[type(described)](box, session, described, outcome, alias, signatures)
     return 0
+
+
+def _demand_destination(described, out: str | None) -> None:
+    """`--out` belongs to exactly the one kind whose product leaves this lockbox.
+
+    Four of the five ceremonies land in the store — an identifier, a registry, a credential, a
+    revocation — and have nothing to write anywhere. A grant lands nowhere at all until somebody
+    sends it, so it has to be written or the work is unreachable. Both directions refuse rather
+    than shrug: a silently ignored flag is a person believing a file exists, and a grant assembled
+    into nowhere is a person believing the ceremony is finished.
+    """
+    wanted = type(described) is produce_grouping.GroupGrant
+    if wanted and out is None:
+        raise errors.COMMAND_MALFORMED(
+            cause="add `--out <file>`: a grant is the one act whose result leaves here"
+        )
+    if out is not None and not wanted:
+        raise errors.COMMAND_MALFORMED(
+            cause="`--out` is for a grant; this act is recorded in this lockbox"
+        )
 
 
 def _assembled_inception(box, session, described, group, alias, signatures) -> None:
@@ -2001,6 +2032,95 @@ def _multisig_revoke(arguments: list[str], session: Session) -> int:
     return 0
 
 
+def _multisig_grant(arguments: list[str], session: Session) -> int:
+    """Propose handing a credential this group issued to somebody outside it.
+
+    `grant`'s screen with one word changed, for `multisig issue`'s reason: what is written is a
+    proposal rather than a grant, because a grant carries the group's endorsement ON THE MESSAGE
+    and one member's is not the group's. The single-signer verb takes exactly these words.
+    """
+    words, flags = _flagged(arguments, "multisig grant", singles=("to",), switches=("force",))
+    if len(words) != 2:
+        raise errors.COMMAND_MALFORMED(
+            cause="the shape is `multisig grant <said> --to <alias> <file>`"
+        )
+    query, path = words
+    if flags.get("to") is None:
+        raise errors.COMMAND_MALFORMED(
+            cause="a grant is handed to somebody, and `--to <alias>` is who"
+        )
+    box = _open_lockbox(session)
+    acting = session.acting()
+    facet = _multisig_only(session.active, acting, verb="handing a credential over",
+                           alone="grant")
+    recipient = _locate(box, flags["to"])
+    _free(path, force=flags["force"])
+    proposal = facet.propose_grant(recipient=recipient.aid, said=query)
+    described = facet.review_group(proposal=proposal)
+    written = _write_bytes(path, proposal, force=flags["force"])
+
+    console = session.console
+    console.out.write(
+        f"Acting as {acting}.\n"
+        + _grant_screen(box, described, acting, console.style)
+        + f"Wrote {written} bytes to {path}.\n"
+        + _circulate(acting)
+    )
+    return 0
+
+
+def _grant_screen(box, described, acting: str, style: Style) -> str:
+    """One proposed handover, whole: the credential, and the party who would end up holding it.
+
+    The recipient is the whole of what is new here — the credential was attested when it was
+    issued, and what this asks is whether the group's name goes on letting THAT party hold it —
+    so it leads, and the credential follows for a member who wants to read what they are handing
+    over rather than remember it.
+    """
+    named = _identifier_named(box, described.gid)
+    lines = [
+        f"A multisig grant, under {named}.",
+        f"Signing it puts {named}'s name to handing the credential below to "
+        f"{_party(box, described.recipient, style)} — jointly, so it is your word as much as "
+        f"anybody's. Reading this commits you to nothing; joining is what signs.",
+        "",
+    ]
+    lines += _credential_lines(box, described, style, label="The credential this would hand over:")
+    lines.append("")
+    endorsed = len(described.signed)
+    lines.append(
+        f"{endorsed} of {named}'s members {'has' if endorsed == 1 else 'have'} endorsed this "
+        f"copy. heti moves nothing between parties: once enough of you have, somebody sends the "
+        f"assembled file and the other party takes it up with `admit`."
+    )
+    return "\n".join(lines) + "\n"
+
+
+def _assembled_grant(box, session, described, conveyed, alias, signatures) -> None:
+    """A grant that either is ready to send now or is still owed endorsements.
+
+    The one reporter whose "did it land" question is not asked of a store, because a grant lands
+    nowhere at all: the library asks the consume half whether a recipient would accept the
+    signatures in hand, which is the same check the recipient runs.
+    """
+    console = session.console
+    named = _identifier_named(box, described.gid)
+    if not conveyed.complete:
+        console.out.write(
+            f"That grant cannot be sent yet: it carries {len(conveyed.signed)} of {named}'s "
+            f"members' endorsements, and a recipient would refuse it.\n"
+            "Assembling again with more signature files is how you resume; there is no "
+            "separate command for it.\n"
+        )
+        return
+    console.out.write(
+        f"{named} is handing that credential to "
+        f"{_party(box, described.recipient, console.style)}, and the file is ready to send.\n"
+        "heti does not move it for you: send it however you already reach them, and they take "
+        "it up with `admit`.\n"
+    )
+
+
 def _assembled_rotation(box, session, described, group, alias, signatures) -> None:
     """A key change that either is in the identifier's history now or is still owed signatures.
 
@@ -2072,8 +2192,9 @@ def _assembled_issuance(box, session, described, issuance, alias, signatures) ->
         + f"It is kept under {named}, so `credentials --issued` lists it while you are acting "
           f"as the multisig — here, and at every other member's terminal, because each of you "
           f"keeps your own copy of it under the multisig rather than under yourself.\n"
-          "What there is still no verb for is handing it to the party it is about: that has to "
-          "be signed BY the group, and signing as a group is not built (tick `46gf`).\n"
+          "Handing it to the party it is about is `multisig grant`, which is these same four "
+          "steps again — a grant carries the group's endorsement on the message, so one "
+          "member's is not the group's.\n"
         + _unnamed(described, alias)
     )
 
@@ -2899,6 +3020,7 @@ _MULTISIG: dict[str, Callable[[list[str], Session], int]] = {
     "registry": _multisig_registry,
     "issue": _multisig_issue,
     "revoke": _multisig_revoke,
+    "grant": _multisig_grant,
 }
 """The ceremony's acts, by the word a person types after ``multisig``.
 
@@ -2917,6 +3039,7 @@ _SCREENS: dict[type, Callable] = {
     produce_grouping.GroupRegistry: _registry_screen,
     produce_grouping.GroupIssuance: _issuance_screen,
     produce_grouping.GroupRevocation: _revocation_screen,
+    produce_grouping.GroupGrant: _grant_screen,
 }
 """Which screen renders which artifact, by the read model the library hands back.
 
@@ -2940,6 +3063,7 @@ _NOT_YOURS: dict[type, str] = {
     produce_grouping.GroupRegistry: _TEL_NOT_YOURS,
     produce_grouping.GroupIssuance: _TEL_NOT_YOURS,
     produce_grouping.GroupRevocation: _TEL_NOT_YOURS,
+    produce_grouping.GroupGrant: _TEL_NOT_YOURS,
 }
 """What a reader the artifact does not name is told, per kind.
 
@@ -2966,6 +3090,9 @@ _JOINING: dict[type, str] = {
     produce_grouping.GroupRevocation:
         "Joining signs this revocation as {acting}. Run `multisig join {path} <out-file>` when "
         "the credential above is the one you mean to take back.\n",
+    produce_grouping.GroupGrant:
+        "Joining signs this grant as {acting}. Run `multisig join {path} <out-file>` when the "
+        "party above is the one you mean to let hold it.\n",
 }
 """The one command that signs, per kind — named only where it would be accepted."""
 
@@ -3001,6 +3128,12 @@ _SIGNED: dict[type, tuple[str, str, str]] = {
         "longer stands behind that credential.",
         "",
     ),
+    produce_grouping.GroupGrant: (
+        "The credential you signed to hand over:",
+        "You signed this grant as {acting}, which puts the group's name to letting another "
+        "party hold that credential.",
+        "",
+    ),
 }
 """What a signature went on, per kind: the label over the identifier, the sentence, and the one
 line that only an inception has — a group that did not exist before now appears among your own.
@@ -3012,6 +3145,7 @@ _SUBJECTS: dict[type, str] = {
     produce_grouping.GroupRegistry: "regid",
     produce_grouping.GroupIssuance: "said_acdc",
     produce_grouping.GroupRevocation: "said_acdc",
+    produce_grouping.GroupGrant: "said_acdc",
 }
 """Which value each kind of act is ABOUT — the one a person would copy off the screen."""
 
@@ -3027,6 +3161,7 @@ _ASSEMBLED: dict[type, Callable] = {
     produce_grouping.GroupRegistry: _assembled_registry,
     produce_grouping.GroupIssuance: _assembled_issuance,
     produce_grouping.GroupRevocation: _assembled_revocation,
+    produce_grouping.GroupGrant: _assembled_grant,
 }
 """What folding signatures in produced, per kind. Each reporter answers the same two questions —
 did it land, and what is owed if not — over the value the library handed back for that kind."""

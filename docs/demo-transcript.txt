@@ -737,7 +737,7 @@ What it says:
   grade: silver
   since: «when»
 It is kept under 9-the-board, so `credentials --issued` lists it while you are acting as the multisig — here, and at every other member's terminal, because each of you keeps your own copy of it under the multisig rather than under yourself.
-What there is still no verb for is handing it to the party it is about: that has to be signed BY the group, and signing as a group is not built (tick `46gf`).
+Handing it to the party it is about is `multisig grant`, which is these same four steps again — a grant carries the group's endorsement on the message, so one member's is not the group's.
 The name you gave is not used for this kind of act: an issuance is recorded in the registry it names, so there was nothing here to name.
 
 [bob] heti> multisig assemble 9-the-board «Bob's issuance signature» «the board's issuance proposal»
@@ -754,7 +754,7 @@ What it says:
   grade: silver
   since: «when»
 It is kept under 9-the-board, so `credentials --issued` lists it while you are acting as the multisig — here, and at every other member's terminal, because each of you keeps your own copy of it under the multisig rather than under yourself.
-What there is still no verb for is handing it to the party it is about: that has to be signed BY the group, and signing as a group is not built (tick `46gf`).
+Handing it to the party it is about is `multisig grant`, which is these same four steps again — a grant carries the group's endorsement on the message, so one member's is not the group's.
 The name you gave is not used for this kind of act: an issuance is recorded in the registry it names, so there was nothing here to name.
 
 The credential is kept under the board rather than under Alice, so it is there to
@@ -768,10 +768,97 @@ Club Membership  «pill the board's credential»  issued
 
 The same credential is on both screens, and neither terminal was told what the
 other did: each of them signed the same event, and that is the whole of how they
-arrived at one credential. What this does NOT show is somebody outside checking
-it. A jointly issued credential cannot be shown to anybody outside the group yet,
-because handing one over has to be signed BY the group, and signing as a group is
-not built. That gap is recorded rather than papered over here.
+arrived at one credential. What is left is showing it to somebody outside, which
+is the next act.
+
+════════════════════════════════════════════════════════════════════════
+  Handing it to somebody outside, and their checking it
+════════════════════════════════════════════════════════════════════════
+
+Handing a credential over is a fifth act with the same four steps. It has to be:
+a grant carries the group's endorsement on the message itself, so one member's
+signature is not the group's and Carol's lockbox would refuse it.
+
+Carol resolves the board first. She has never dealt with it — it is an identifier
+that did not exist when this story started — and until she has fetched its key
+history for herself there is nothing for her to check a signature against.
+
+[carol] heti> resolve «the board's address» --alias 9-the-board
+9-the-board — somebody else's identifier, not yet confirmed.
+«whois the board's identifier»
+Its full identifier, on a line of its own:
+«the board's identifier»
+Reachable at:
+«the board's address»
+http://127.0.0.1:«port»/oobi/«the board's identifier»/witness/«witness 1»
+An alias carries no security claim; compare the full value, never a piece of it.
+Resolving proves nothing about who is behind an identifier, so this entry starts unconfirmed; `confirm` records that a human checked.
+
+[alice] heti> multisig grant «the board's credential» --to 9-carol-as-auditor «the board's grant proposal»
+Acting as 9-the-board.
+A multisig grant, under 9-the-board.
+Signing it puts 9-the-board's name to handing the credential below to 9-carol-as-auditor  «pill carol's identifier» — jointly, so it is your word as much as anybody's. Reading this commits you to nothing; joining is what signs.
+
+The credential this would hand over:
+«whois the board's credential»
+«the board's credential»
+
+Under Club Membership — the schema this lockbox holds as «the schema».
+Issued by 9-the-board  «pill the board's identifier», in its registry 9-the-boards-registry  «pill the board's registry».
+Issued to 9-carol-as-auditor  «pill carol's identifier».
+What it says:
+  grade: silver
+  since: «when»
+
+1 of 9-the-board's members has endorsed this copy. heti moves nothing between parties: once enough of you have, somebody sends the assembled file and the other party takes it up with `admit`.
+Wrote 1930 bytes to «the board's grant proposal».
+Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble 9-the-board <file> <signature-file>...`.
+
+[bob] heti> multisig review «the board's grant proposal»
+A multisig grant, under 9-the-board.
+Signing it puts 9-the-board's name to handing the credential below to 9-carol-as-auditor  «pill carol's identifier» — jointly, so it is your word as much as anybody's. Reading this commits you to nothing; joining is what signs.
+
+The credential this would hand over:
+«whois the board's credential»
+«the board's credential»
+
+Under Club Membership — the schema this lockbox holds as «the schema».
+Issued by 9-the-board  «pill the board's identifier», in its registry 9-the-boards-registry  «pill the board's registry».
+Issued to 9-carol-as-auditor  «pill carol's identifier».
+What it says:
+  grade: silver
+  since: «when»
+
+1 of 9-the-board's members has endorsed this copy. heti moves nothing between parties: once enough of you have, somebody sends the assembled file and the other party takes it up with `admit`.
+Joining signs this grant as 9-the-board. Run `multisig join «the board's grant proposal» <out-file>` when the party above is the one you mean to let hold it.
+
+[bob] heti> multisig join «the board's grant proposal» «Bob's grant signature»
+Acting as 9-the-board.
+You signed this grant as 9-the-board, which puts the group's name to letting another party hold that credential.
+The credential you signed to hand over:
+«whois the board's credential»
+«the board's credential»
+Wrote 1930 bytes to «Bob's grant signature».
+Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
+
+[alice] heti> multisig assemble 9-the-board «the board's grant proposal» «Bob's grant signature» --out «the file Carol is sent»
+Acting as 9-the-board.
+Wrote 2018 bytes to «the file Carol is sent».
+9-the-board is handing that credential to 9-carol-as-auditor  «pill carol's identifier», and the file is ready to send.
+heti does not move it for you: send it however you already reach them, and they take it up with `admit`.
+
+And Carol takes it up. What she gets back names the BOARD as the party that
+handed it to her, proven against the board's key state as it is now — which is
+exactly the claim one member acting alone could never have made.
+
+[carol] heti> admit «the file Carol is sent»
+9-carol-as-auditor admitted a credential, and it verified.
+Presented by 9-the-board  «pill the board's identifier», proven against their key state as it is now.
+9-carol-as-auditor is its issuee, so it is kept here; `credentials --held` lists it.
+
+[carol] heti> credentials --held
+The credentials 9-carol-as-auditor holds:
+Club Membership  «pill the board's credential»  held
 
 ════════════════════════════════════════════════════════════════════════
   Taking it back, together

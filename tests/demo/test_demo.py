@@ -76,13 +76,25 @@ async def test_both_members_end_up_holding_the_same_jointly_issued_credential(pe
 
     Two people at two terminals, each driving their own lockbox, each folding the other's
     signature — and the credential that comes out has one SAID, read out of both lockboxes
-    rather than out of the transcript. What it does NOT show is a third party verifying it:
-    a jointly-issued credential cannot leave the members' lockboxes at all today, because
-    `grant` refuses for a multisig identifier (tick `46gf`).
+    rather than out of the transcript. What it does not show on its own is a third party
+    verifying it; that is the row above, and it took a fifth ceremony to reach.
     """
     alice_copy, bob_copy = performance.findings["jointly_issued"]
     assert alice_copy is not None
     assert alice_copy == bob_copy
+
+
+async def test_carol_ends_up_holding_the_credential_the_board_granted(performance):
+    """The payoff of the whole multisig story, read out of Carol's lockbox rather than a screen.
+
+    Somebody who was never part of the ceremony, whose lockbox fetched the board's key history
+    for itself, holding a credential a group issued and handed over jointly. Before tick `2qbd`
+    this was unreachable: a grant carries its signature on the message, so the group could attest
+    a credential and then never convey it to anybody at all (tick `46gf`).
+    """
+    assert performance.findings["carol_holds_the_boards"] == (
+        performance.findings["jointly_issued"][0],
+    )
 
 
 async def test_both_members_keep_the_jointly_issued_credential_under_the_group(performance):
@@ -177,12 +189,18 @@ async def test_the_transcript_shows_the_whole_story(performance):
     assert "multisig" in shown
     assert "The act that starts that is `multisig issue`" in shown
     assert "A multisig issuance, proposed by" in shown
-    assert "cannot be shown to anybody outside the group yet" in shown
+    # Tick `46gf` closed: the multisig story now reaches somebody outside the group, and the
+    # claim it makes is the one only a ceremony can make — the BOARD is the presenter.
+    assert "Presented by" in shown
     # Tick `24mh`, both halves: the group's own listing of what it issued, and the group
     # re-checking that credential after taking it back. Neither screen could exist while a
     # joint issuance was retained nowhere.
     assert "The credentials 9-the-board issued:" in shown
     assert "Club Membership — a credential 9-the-board issued." in shown
+    # And the fifth ceremony, whose product is the only one that leaves the lockbox: the
+    # board hands its credential to somebody who was never part of any of it.
+    assert "A multisig grant, under 9-the-board" in shown
+    assert "the file is ready to send" in shown
 
 
 async def test_the_transcript_never_claims_a_gathered_history_shows_consent(performance):
