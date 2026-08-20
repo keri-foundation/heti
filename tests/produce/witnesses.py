@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass, field
 
 from hio.base import doing
-from keri.app import configing, habbing, indirecting
+from keri.app import configing, habbing, indirecting, storing
 from keri.core import signing
 from keri.help import helping
 
@@ -188,6 +188,7 @@ class Pool:
     relays: dict = field(default_factory=dict)
     aids: list = field(default_factory=list)
     _closers: list = field(default_factory=list)
+    _mailboxes: list = field(default_factory=list)
     _doist: object = None
     _pump: object = None
 
@@ -207,7 +208,12 @@ class Pool:
                 salt=signing.Salter(raw=name.encode().ljust(16, b"-")).qb64,
             )
             self._closers.append(environment)
-            doers.extend(indirecting.setupWitness(alias=name, hby=environment,
+            # setupWitness builds its own Mailboxer when none is given, keeps it behind a
+            # ForwardHandler and a Respondant, and never hands it back — so nothing the pool can
+            # reach would ever clear its temp directory. Owning it here is what `mbx=` is for.
+            mailbox = storing.Mailboxer(name=name, base=environment.base, temp=True)
+            self._mailboxes.append(mailbox)
+            doers.extend(indirecting.setupWitness(alias=name, hby=environment, mbx=mailbox,
                                                   tcpPort=free_port(), httpPort=ports[name]))
             self.aids.append(environment.habByName(name).pre)
             self.relays[environment.habByName(name).pre] = relays[name]
@@ -234,6 +240,8 @@ class Pool:
             await relay.stop()
         for environment in self._closers:
             environment.close(clear=True)
+        for mailbox in self._mailboxes:
+            mailbox.close(clear=True)
 
     # --- what a test says to it ---
 
