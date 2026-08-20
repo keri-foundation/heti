@@ -38,6 +38,11 @@ dev = [
     # Earns its place on witness-set arithmetic only (docs/produce-tdd.md §4): the relation
     # between the witness list, toad, cuts and adds, where an off-by-one hides.
     "hypothesis>=6",
+    # The suite is bound by elapsed time, not by the CPU: the pool's scheduler advances through
+    # `await asyncio.sleep(tock)` at 31ms a turn, so a test that drives a group inception or waits
+    # out a receipting deadline spends nearly all of its seconds asleep. Measured 2026-08-20:
+    # 26m39s in one process, 4m27s across six, same 2528 tests and the same 100% gate.
+    "pytest-xdist>=3",
 ]
 
 [build-system]
@@ -53,7 +58,11 @@ packages = ["src/heti"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--cov=heti --cov-branch --cov-report=term-missing --cov-fail-under=100"
+# `-n auto` scales to whatever runs it, which is the point: it is a laptop, an 8-core box and a
+# CI runner. Pass `-n0` for a single test during a TDD loop, where worker startup costs more than
+# the test does. A test that reads shared global state rather than its own fixtures will fail here
+# and should — /tmp is a namespace every worker shares.
+addopts = "-n auto --cov=heti --cov-branch --cov-report=term-missing --cov-fail-under=100"
 asyncio_mode = "auto"
 
 [tool.coverage.run]
