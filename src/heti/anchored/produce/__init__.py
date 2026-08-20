@@ -15,7 +15,8 @@ from .archive import CONTACT, WITNESS, Backup, Reresolution, Restoration
 from .courier import CREDENTIAL, DELEGATE, MULTISIG, Courier, Delivery
 from .credentials import HELD, ISSUED, CredentialEntry
 from .facets import Facet, OtherFacet, OwnFacet
-from .grouping import GroupFacet, GroupMember, GroupProposal, GroupRotation
+from .grouping import (GroupFacet, GroupGrant, GroupMember, GroupProposal,
+                       GroupRotation, JointGrant)
 from .ipex import AdmitResult
 from .lockbox import Lockbox
 from .pending import Pending
@@ -25,7 +26,8 @@ from .verifying import AcdcVerdict, Observation
 
 __all__ = ["AcdcVerdict", "AdmitResult", "Backup", "CONTACT", "CREDENTIAL", "Courier",
            "CredentialEntry", "DELEGATE", "Delivery", "Facet",
-           "GroupFacet", "GroupMember", "GroupProposal", "GroupRotation", "HELD", "ISSUED",
+           "GroupFacet", "GroupGrant", "GroupMember", "GroupProposal", "GroupRotation",
+           "HELD", "ISSUED", "JointGrant",
            "Issuance", "Lockbox", "MULTISIG", "Observation", "OtherFacet", "OwnFacet", "Pending",
            "Registry", "Reresolution", "Restoration", "Revocation", "SchemaEntry", "SchemaField",
            "WITNESS"]

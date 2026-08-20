@@ -100,10 +100,10 @@ from keri.peer.exchanging import serializeParsedSubstream
 from . import designation, errors
 from .facets import OwnFacet, _demand_live
 
-__all__ = ["GroupFacet", "GroupIssuance", "GroupMember", "GroupProposal", "GroupRegistry",
-           "GroupRevocation", "GroupRotation", "assemble", "join", "own_facet", "propose",
-           "propose_issuance", "propose_registry", "propose_revocation", "propose_rotation",
-           "review"]
+__all__ = ["GroupFacet", "GroupGrant", "GroupIssuance", "GroupMember", "GroupProposal",
+           "GroupRegistry", "GroupRevocation", "GroupRotation", "JointGrant", "assemble", "join",
+           "own_facet", "propose", "propose_grant", "propose_issuance", "propose_registry",
+           "propose_revocation", "propose_rotation", "review"]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -155,6 +155,16 @@ class Rite:
     embed: str
     """The payload key the event rides under, which is also its ilk — ``icp``, ``rot``."""
 
+    opened: typing.Callable
+    """``(envelope)`` → the thing this rite's other hooks reason about, out of the artifact.
+
+    The second hook the grant rite forced, and it exists because :func:`_open` cannot go on
+    assuming what it always assumed. Four rites embed a signed KEL event as their first nested
+    substream, so this recovers it with its attachments and parses it. A grant embeds the
+    **credential** there, and the thing being signed is the exchange message itself — so it
+    answers with the envelope's own serder and nothing is messagized at all.
+    """
+
     described: typing.Callable
     """``(facet, envelope, payload, body)`` → the read model a screen renders. Reads only."""
 
@@ -171,8 +181,11 @@ class Rite:
     in everything heti proposes today; a cooperative departure is what makes them differ.
     """
 
-    landed: typing.Callable
+    landed: typing.Callable | None = None
     """``(lockbox, described)`` → whether the event is now in the key history.
+
+    ``None`` for the grant, which has no key history to land in and answers the question a
+    recipient would ask instead, inside :func:`_assembled_grant` where the answer is used.
 
     Not a pure predicate for a rotation, and named rather than hidden: keripy writes the proposed
     roster onto the hab before the event is accepted (``habbing.py:3851``), so the moment heti
@@ -185,7 +198,27 @@ class Rite:
     issuer's KEL for the seal (`registring.py:139`).
     """
 
-    yielded: typing.Callable
+    assembled: typing.Callable | None = None
+    """``(rite, facet, described, body, signatures, alias, timeout)`` → what assembling answers.
+
+    The rite travels as an argument because these are plain functions in a field rather than
+    methods, and :func:`_assembled_event` reaches three of its siblings.
+
+    The hook that widened the ceremony rather than extending it, and it is here because the four
+    event rites and the grant differ in the *shape* of assembling and not merely in its parts.
+    An event rite folds peers' copies into the store, asks the store whether the event landed,
+    settles witnesses and drains escrows — all four share :func:`_assembled_event`, which is that
+    code unchanged. A grant has no store, no escrow and no witnesses: assembling it is merging
+    attachments onto one message and asking the consume half whether a recipient would accept the
+    result. Squeezing that through a flow built for events would have meant threading an
+    accumulator through :attr:`landed` and :attr:`yielded` for every rite, to serve a question
+    one of them asks.
+
+    :attr:`derived`, :attr:`landed` and :attr:`yielded` stay, because :func:`join` and
+    :func:`_assembled_event` both still want them.
+    """
+
+    yielded: typing.Callable | None = None
     """``(lockbox, described, alias)`` → what :func:`assemble` hands back.
 
     The one field the TEL tranche added. A group inception and a rotation both leave a
@@ -461,6 +494,41 @@ class GroupFacet(OwnFacet):
         deliberately; it is not something a ceremony needs.
         """
         return propose_registry(facet=self, nonce=nonce, stamp=stamp, alias=alias)
+
+    def propose_grant(self, *, recipient: str, said: str, message: str = "") -> bytes:
+        """Propose handing a credential this group issued to somebody outside it.
+
+        :meth:`OwnFacet.grant`'s ceremony form. The pair exist because the credential does not
+        change when its issuer is a group — only the act of conveying it does, since a grant is an
+        ``exn`` nothing anchors and the group's endorsement therefore has to travel on the message
+        itself (@7hdrt8ng).
+
+        Synchronous, because proposing is building and endorsing: heti carries no transport, so
+        conveying the bytes is the caller's (@8vhr5458).
+        """
+        return propose_grant(facet=self, recipient=recipient, said=said, message=message)
+
+    def grant(self, *, recipient, issuance=None, acdc=None, tel=None, message: str = "") -> bytes:
+        """Refused, and relocated to the ceremony that performs it.
+
+        A grant carries the group's endorsement on the message itself, so a lone one would carry
+        one member's signature where the identifier's threshold takes more — an artifact typed as
+        a grant that no recipient could accept (tick `2qbd`). Refused rather than dispatched, for
+        the reason @9fnfvyhh gives one layer up: letting a verb quietly become a ceremony would
+        hide that other people are now needed.
+
+        **``sign``, ``admit`` and ``spurn`` are deliberately NOT refused beside it**, and the
+        asymmetry is evidence rather than oversight. A refusal was written for all four and the
+        suite refuted it: `G17` has both members sign one payload with their own group facets and
+        a keystore-free consumer accept the pair against the group's declared threshold, while one
+        alone is refused — so signing as a group *works*, and the departure rows rest on it too.
+        What tick `2qbd` actually names is narrower than "signing is unbuilt": a SINGLE call
+        returns a partial signature whose type does not say so. Closing that means changing what
+        a published method returns, which is a wire-shaped decision of its own; @7hdrt8ng narrowed
+        this commission to the grant, and breaking a working capability is not what narrowing
+        means. The residue stays on the tick.
+        """
+        raise errors.MUST_BE_PROPOSED(aid=self._aid, verb="grant", ceremony="propose_grant")
 
 
 def own_facet(*, lockbox, aid: str):
@@ -849,9 +917,8 @@ def review(*, facet, proposal):
 
 
 def _described(facet, proposal):
-    """A proposal as data, the event it was read off, and the rite that knows how to read it."""
-    envelope, payload, event, rite = _open(proposal)
-    body = serdering.SerderKERI(raw=event)
+    """A proposal as data, the thing it was read off, and the rite that knows how to read it."""
+    envelope, payload, body, rite = _open(proposal)
     return rite.described(facet, envelope, payload, body), body, rite
 
 
@@ -919,30 +986,58 @@ def _described_rotation(facet, envelope, payload, body) -> GroupRotation:
 
 
 def _open(proposal):
-    """The exchange message, the event it embeds, and the rite that reads them — or a refusal.
+    """The exchange message, what it commits this member to signing, and the rite that reads them.
 
     Fail closed on anything unrecognised. :data:`RITES` is a lookup rather than a test, so failing
     closed needs no branch of its own: a route heti does not read has no entry, and the ``KeyError``
     lands here beside every other unreadable proposal.
 
-    At the v2 framing the payload carries the child's SAID and the event itself rides as one nested
-    CESR substream, so the embedded event is recovered with its attachments intact — measured
-    2026-08-17 for an inception and again for a rotation, ``messagize`` over the parsed nest
-    reproduces the sender's bytes exactly in both.
+    What the middle value *is* became a per-rite question when the grant arrived, so it comes from
+    :attr:`Rite.opened` rather than from a line here — see that field. The recovery every event
+    rite uses is unchanged and stays inside this ``try``, which is what keeps a malformed nest a
+    :data:`~heti.anchored.produce.errors.MALFORMED_PROPOSAL` rather than a traceback.
     """
     if not isinstance(proposal, (bytes, bytearray)):
         raise TypeError(f"a proposal must be bytes, not {type(proposal).__name__}")
     try:
-        body = bytes(proposal)[len(_genus()):]
+        raw = bytes(proposal)[len(_genus()):]
         envelope = parsing.Parser(version=Version).parse(
-            ims=bytearray(body), framed=True, processive=False,
+            ims=bytearray(raw), framed=True, processive=False,
         )[0]
         rite = RITES[envelope.serder.ked["r"]]
-        nested = envelope.nests[0]
-        event = bytes(eventing.messagize(serder=nested.serder, sigers=nested.sigers, framed=True))
-        return envelope, envelope.serder.ked["a"], event, rite
+        return envelope, envelope.serder.ked["a"], rite.opened(envelope), rite
     except Exception as failure:
         raise errors.MALFORMED_PROPOSAL(cause=type(failure).__name__) from failure
+
+
+def _opened_event(envelope):
+    """The signed KEL event an event rite embeds, recovered with its attachments and parsed.
+
+    At the v2 framing the payload carries the child's SAID and the event itself rides as one nested
+    CESR substream, so ``messagize`` over the parsed nest reproduces the sender's bytes exactly —
+    measured 2026-08-17 for an inception and again for a rotation.
+    """
+    return serdering.SerderKERI(raw=_messagized(envelope))
+
+
+def _messagized(envelope) -> bytes:
+    """The embedded event with its attachments, as bytes a store can absorb.
+
+    Shared with :func:`_fold` rather than derived twice, because ``Serder.raw`` is the message and
+    not the attachments — so a parsed event cannot be handed to the store and folding needs these
+    bytes, signatures and all.
+    """
+    nested = envelope.nests[0]
+    return bytes(eventing.messagize(serder=nested.serder, sigers=nested.sigers, framed=True))
+
+
+def _opened_grant(envelope):
+    """A grant rite signs the exchange message itself, so there is nothing nested to recover.
+
+    The first nested substream here is the **credential**, not an event — which is precisely why
+    :attr:`Rite.opened` had to exist rather than :func:`_open` going on assuming otherwise.
+    """
+    return envelope.serder
 
 
 def _moved(lockbox, aid: str, pinned: str) -> bool | None:
@@ -1233,12 +1328,24 @@ def _envelope_rotation(hab, roster, rotators, sn):
 # --- assemble ---
 
 
-async def assemble(*, facet, proposal, signatures, alias=None, timeout=None) -> GroupFacet:
-    """Fold the members' signatures into the event, then finish what is heti's to finish."""
-    lockbox = facet._lockbox
-    lockbox._open_or_raise()
+async def assemble(*, facet, proposal, signatures, alias=None, timeout=None):
+    """Take the members' signatures up, then finish what is heti's to finish.
+
+    Two shapes rather than one, dispatched through :attr:`Rite.assembled`. Four rites fold copies
+    into the store and ask it what landed; a grant merges attachments onto one message and asks
+    the consume half whether a recipient would accept the result. What is shared is everything
+    before the fork: reading the artifact, and the refusals that decide whether this member will
+    have anything to do with it.
+    """
+    facet._lockbox._open_or_raise()
     described, body, rite = _described(facet, proposal)
     rite.demanded(facet, described, body)
+    return await rite.assembled(rite, facet, described, body, signatures, alias, timeout)
+
+
+async def _assembled_event(rite, facet, described, body, signatures, alias, timeout) -> GroupFacet:
+    """Fold the members' signatures into the event, then finish what is heti's to finish."""
+    lockbox = facet._lockbox
     rite.derived(facet, described, body)
     for signature in signatures:
         _fold(lockbox, described, signature)
@@ -1283,14 +1390,13 @@ def _fold(lockbox, described, signature) -> None:
     already on file adds nothing to the tally. A ceremony that folds into a **TEL** is where this
     will have to become a hook.
     """
-    _, _, event, _ = _open(signature)
-    named = serdering.SerderKERI(raw=event).pre
-    if named != described.gid:
-        raise errors.WRONG_GROUP(gid=described.gid, named=named)
+    envelope, _, body, _ = _open(signature)
+    if body.pre != described.gid:
+        raise errors.WRONG_GROUP(gid=described.gid, named=body.pre)
     from .lockbox import _absorb_replies
 
     with lockbox._locks.environment:
-        _absorb_replies(lockbox._hby.db, _genus() + event)
+        _absorb_replies(lockbox._hby.db, _genus() + _messagized(envelope))
 
 
 def _landed_inception(lockbox, described: GroupProposal) -> bool:
@@ -1322,12 +1428,14 @@ def _yielded_group(lockbox, described, alias):
 
 RITES = {
     INCEPTION: Rite(
-        route=INCEPTION, embed="icp", described=_described_inception,
+        route=INCEPTION, embed="icp", opened=_opened_event, assembled=_assembled_event,
+        described=_described_inception,
         demanded=_demand_inception_joinable, derived=_local_group,
         enveloped=_envelope_inception, landed=_landed_inception, yielded=_yielded_group,
     ),
     ROTATION: Rite(
-        route=ROTATION, embed="rot", described=_described_rotation,
+        route=ROTATION, embed="rot", opened=_opened_event, assembled=_assembled_event,
+        described=_described_rotation,
         demanded=_demand_rotatable, derived=_local_rotation,
         enveloped=_envelope_rotation, landed=_landed_rotation, yielded=_yielded_group,
     ),
@@ -2063,17 +2171,20 @@ def _after(head) -> int:
 
 RITES.update({
     REGISTRY: Rite(
-        route=REGISTRY, embed="ixn", described=_described_registry,
+        route=REGISTRY, embed="ixn", opened=_opened_event, assembled=_assembled_event,
+        described=_described_registry,
         demanded=_demand_registry, derived=_derived_registry,
         enveloped=_envelope_tel, landed=_landed_tel, yielded=_yielded_registry,
     ),
     ISSUANCE: Rite(
-        route=ISSUANCE, embed="ixn", described=_described_issuance,
+        route=ISSUANCE, embed="ixn", opened=_opened_event, assembled=_assembled_event,
+        described=_described_issuance,
         demanded=_demand_issuance, derived=_derived_issuance,
         enveloped=_envelope_tel, landed=_landed_tel, yielded=_yielded_issuance,
     ),
     REVOCATION: Rite(
-        route=REVOCATION, embed="ixn", described=_described_revocation,
+        route=REVOCATION, embed="ixn", opened=_opened_event, assembled=_assembled_event,
+        described=_described_revocation,
         demanded=_demand_revocation, derived=_derived_revocation,
         enveloped=_envelope_tel, landed=_landed_tel, yielded=_yielded_revocation,
     ),
@@ -2081,3 +2192,359 @@ RITES.update({
 """``embed`` is ``ixn`` for all three, and that is the honest answer rather than a placeholder: a
 TEL rite's *signed* event really is an interaction event under the group's own AID. The registry
 events ride behind it, bound by its seal and by nothing else."""
+
+
+# --- the same ceremony over an IPEX grant: handing a credential out (design §7.4, @7hdrt8ng) ---
+#
+# The fifth instantiation, and the only one whose output is an artifact for somebody OUTSIDE the
+# group. Everything above commits an event and asks a store what landed; a grant commits nothing at
+# all. It is an `exn` that exists only in flight between two parties, so the only thing that can
+# bind it to the group is a signature carried on the message — which is why this rite collects
+# ATTACHMENTS and why it is not, in any respect, how a group issues an ACDC. On that path nobody
+# signs the credential or the registry events; the authority is the anchor in the group's KEL.
+
+
+GRANT = "/ipex/grant"
+"""keripy's own IPEX route, not a `/multisig/…` one, because the artifact IS the grant.
+
+A single signer's grant carries this route too, so `review_group` will describe one — which is
+right rather than an accident: a person handed bytes should not have to know what is in them, and
+the refusals say what can be done about what they turn out to be."""
+
+
+@dataclasses.dataclass(frozen=True)
+class JointGrant:
+    """A grant as far as its members have taken it: the bytes, and whether they are sendable yet.
+
+    The sibling of :class:`~heti.anchored.produce.registries.Issuance` for a ceremony whose product
+    leaves the group. ``complete`` is a *read* and never a stored verdict (@368skmjs's first
+    ruling, one artifact along): it is recomputed by asking the consume half, at the moment it is
+    asked for, about the bytes in hand.
+    """
+
+    grant: bytes
+    """The grant, genus-pinned, with every endorsement collected so far merged onto one message.
+
+    Sendable exactly when ``complete``. Handed back either way, because the ceremony is resumed by
+    assembling again with these bytes plus whatever else has arrived (@7eqlgph8).
+    """
+
+    complete: bool
+    """Whether a recipient would accept it — asked with ``resolve._check_signature`` against the
+    group's current key state, which is literally the check ``admit`` runs at the far end. So heti
+    never calls a grant finished except by the test the person receiving it applies."""
+
+    signed: tuple[str, ...]
+    """Which members' endorsements are on it, in roster order. Read off the ARTIFACT rather than a
+    store, because for a detached signature there is no store and never will be."""
+
+
+@dataclasses.dataclass(frozen=True)
+class GroupGrant:
+    """What handing this credential to this party, as the group, would commit this member to."""
+
+    gid: str
+    """The sender: the group whose endorsement this grant would carry."""
+
+    recipient: str
+    """Who it is being handed to, as the exchange message addresses them."""
+
+    said: str
+    """The credential the ``a`` section names."""
+
+    carried: tuple[str, ...]
+    """What the nested substreams actually are, in the order they ride.
+
+    Kept beside ``said`` for :class:`_TelAct`'s reason: both halves are on the wire, the proposer
+    chose both, and keeping them apart is what makes a disagreement a refusal a screen can show
+    rather than a coin-toss over which to believe.
+    """
+
+    message: str
+    signed: tuple[str, ...]
+    """The members whose endorsements this copy carries, in roster order — the grant's own
+    equivalent of :attr:`GroupRotation.consented`, and a fact about the bytes in hand."""
+
+    is_mine: bool
+    """Whether this party holds the group at all. An outsider holds no member hab for it."""
+
+    acdc: bytes
+    tel: bytes
+    """The credential and its registry chain as the grant carries them, genus-pinned — what a
+    screen renders and what the recipient will judge."""
+
+    nests: tuple = ()
+    """The nested substreams as bytes, so a joiner can re-emit them under its own endorsement
+    without rebuilding anything the proposer chose."""
+
+
+@dataclasses.dataclass(frozen=True)
+class _Endorsed:
+    """What deriving a grant produces: the adopted message, this member's signature, the cargo."""
+
+    hab: typing.Any
+    exn: typing.Any
+    sigers: tuple
+    nests: tuple
+
+
+def _described_grant(facet, envelope, payload, body) -> GroupGrant:
+    """A grant as data. Reads only, and refuses nothing (@9m5urzxh)."""
+    gid = body.ked["i"]
+    nests = tuple(nest["serder"] if isinstance(nest, Mapping) else nest.serder
+                  for nest in envelope.nests)
+    return GroupGrant(
+        gid=gid,
+        recipient=payload.get("i") or "",
+        said=payload.get("acdc") or "",
+        carried=tuple(nested.said for nested in nests),
+        message=payload.get("m") or "",
+        signed=_endorsers(facet._lockbox, gid, envelope),
+        is_mine=gid in facet._lockbox._hby.habs,
+        acdc=_pinned(nests[0].raw) if nests else _genus(),
+        tel=_genus() + b"".join(bytes(nested.raw) for nested in nests[1:]),
+        nests=tuple(ipexing._normalizeNestedStream(bytes(nested.raw)) for nested in nests),
+    )
+
+
+def _endorsers(lockbox, gid: str, envelope) -> tuple[str, ...]:
+    """Which members signed THIS copy, by reading the indices their signatures occupy.
+
+    Empty where this party does not hold the group, because the roster a signature index means
+    something against is the group's own, and an outsider holds none. Absence is never a refusal —
+    a member who signed may simply not have reached this party yet.
+    """
+    if gid not in lockbox._hby.habs:
+        return ()
+    roster = tuple(lockbox._hby.habs[gid].smids)
+    signed = {siger.index for prefixer, _, _, sigers in envelope.tsgs
+              if prefixer.qb64 == gid for siger in sigers}
+    return tuple(aid for at, aid in enumerate(roster) if at in signed)
+
+
+def _demand_grant(facet, described: GroupGrant, body) -> None:
+    """What has to be true before this member endorses handing a credential out.
+
+    Two checks beyond the roster, and both are here because a grant has no seal. For a TEL act the
+    anchor's seal pins what was carried, so a joiner returning a matching anchor over different
+    events is impossible by construction (`_demand_sealed`). Nothing plays that role here: the
+    proposer chose the message AND the substreams behind it, so a member that signed whatever it
+    was handed could be endorsing the group's conveyance of bytes it was never shown.
+    """
+    _demand_group_member(facet, described)
+    _demand_carried(described)
+    _demand_conveyable(facet._lockbox, described)
+
+
+def _demand_carried(described: GroupGrant) -> None:
+    """The nested substreams have to be the artifacts the ``a`` section named.
+
+    The recipient's own structural check, run before signing rather than after sending — the outer
+    signature covers the exchange body alone, so the SAIDs in that body are the only thing binding
+    the cargo to it, and a member endorsing a mismatch would be vouching for a credential nobody
+    showed it.
+    """
+    if not described.carried or described.carried[0] != described.said:
+        raise errors.MALFORMED_GRANT(
+            cause=f"the grant names {described.said} and carries "
+                  f"{described.carried[0] if described.carried else 'nothing'}",
+        )
+
+
+def _demand_conveyable(lockbox, described: GroupGrant) -> None:
+    """The group has to be able to present this credential honestly, which means it issued it.
+
+    ``admit`` binds a presenter to the issuee or the issuer, so a group conveying a third party's
+    credential is refused at the far end anyway — and a credential the group has since REVOKED is
+    the case that matters, because the artifact was honest when it was proposed and is not any
+    more. One condition rather than several, because what a person can act on is the same in every
+    case: this is not a credential this group can hand over now.
+    """
+    regid = _regid_of(described)
+    rip = lockbox._reger.evts.get(keys=regid)
+    if (rip is None or rip.sad["i"] != described.gid
+            or _committed_state(lockbox, regid, described.said) != _issued()):
+        raise errors.NOT_ISSUED(regid=regid, said=described.said)
+
+
+def _committed_state(lockbox, regid: str, said: str) -> str | None:
+    """The transaction state this registry's settled chain leaves one credential in.
+
+    **Walked, not read off the head**, and the difference is not academic: one registry commits
+    MANY credentials on ONE chain, so its head names only the most recent act. Asking the head
+    whether a credential is issued therefore answers about the wrong credential the moment a
+    second one is issued — measured 2026-08-19, where a group that had issued two could propose
+    granting only the later of them. ``None`` where the chain never mentions it at all.
+
+    The single-signature ``Registry.revoke`` and :func:`_demand_revocable` read the head this
+    same way and have the same fault (~7qus); that is recorded rather than fixed here, because
+    it is shipped behaviour with its own rows and does not belong in a grant commission.
+    """
+    reger = lockbox._reger
+    state, on = None, 0
+    while (accepted := reger.tels.get(keys=regid, on=on)) is not None:
+        event = reger.evts.get(keys=accepted.qb64)
+        if event.ilk == Ilks.upd and event.sad.get("td") == said:
+            state = event.sad.get("ts")
+        on += 1
+    return state
+
+
+def _regid_of(described: GroupGrant) -> str:
+    """The registry the carried credential names.
+
+    Safe to parse unconditionally because :func:`_demand_carried` has already established that
+    there is a credential there and that it is the one the message names.
+    """
+    return serdering.SerderACDC(raw=_bare(described.acdc)).sad.get("rd") or ""
+
+
+def _bare(pinned: bytes) -> bytes:
+    """A genus-pinned serialization without its pin, for the parses that take a bare one."""
+    return pinned[len(_genus()):] if pinned.startswith(_genus()) else pinned
+
+
+def _derived_grant(facet, described: GroupGrant, body):
+    """This member's own endorsement, over the bytes the artifact carries and no others.
+
+    Adopted rather than rebuilt, and unlike :func:`_derived_issuance` there is no seal that makes
+    adopting safe. What makes it safe here is that there is nothing to bridge: the bytes this
+    member signs are the bytes ``review`` showed them, so the consent and the commitment are the
+    same object. Rebuilding is not merely unnecessary but impossible — ``exchange`` stamps a
+    ``dt``, so a joiner deriving its own grant would sign a message the proposer never wrote.
+
+    Idempotent for :func:`_anchored`'s reason reached differently: Ed25519 signing is
+    deterministic, so a second call over the same bytes produces the same signature rather than a
+    second one, which is what makes assembling re-runnable byte for byte.
+    """
+    hab = facet._lockbox._hab(described.gid)
+    return _Endorsed(hab=hab, exn=body, sigers=tuple(hab.sign(ser=body.raw, indexed=True)),
+                     nests=described.nests)
+
+
+def _envelope_grant(endorsed: _Endorsed, roster, rotators, sn):
+    """The adopted message with this member's endorsement merged onto it.
+
+    Not ``ipexing._sign``, which would sign the message again from scratch — the signature is
+    already in hand, and what this does is put it on the wire. The merge itself is keripy's own
+    ``messagize``, the very call ``_sign`` makes, so heti hand-rolls no CESR: measured 2026-08-19
+    that concatenating two members' attachments does not parse, while one signature group carrying
+    both round-trips with the body byte-identical and the nested substreams intact.
+    """
+    del roster, rotators, sn
+    signed = _merged(endorsed.hab, endorsed.exn, endorsed.sigers, endorsed.nests)
+    body = serdering.SerderKERI(raw=signed)
+    return body, signed[body.size:]
+
+
+def _merged(hab, exn, sigers, nests) -> bytes:
+    """One message carrying every endorsement in hand, in the shape a recipient reads."""
+    return bytes(eventing.messagize(
+        serder=exn,
+        tsgs=[(hab.kever.prefixer, Number(sn=hab.kever.lastEst.s),
+               coring.Diger(qb64=hab.kever.lastEst.d), list(sigers))],
+        nests=list(nests), framed=False, gvrsn=Version,
+    ))
+
+
+async def _assembled_grant(rite, facet, described: GroupGrant, body, signatures, alias, timeout):
+    """Merge the members' endorsements onto one message, and ask whether it can be sent.
+
+    No store, no escrow and no witnesses, which is why this is a hook rather than a branch inside
+    the event flow. Falling short is the normal outcome of a multi-step ceremony rather than a
+    failure (@8vhr5458), so the bytes come back either way and ``complete`` says plainly whether
+    anybody would accept them.
+    """
+    del alias, timeout
+    lockbox = facet._lockbox
+    endorsed = rite.derived(facet, described, body)
+    collected = dict.fromkeys(endorsed.sigers, None)
+    for signature in signatures:
+        for siger in _endorsements(facet, described, signature):
+            collected.setdefault(siger, None)
+
+    sigers = sorted(collected, key=lambda siger: siger.index)
+    grant = _pinned(_merged(endorsed.hab, endorsed.exn, sigers, described.nests))
+    roster = tuple(lockbox._hby.habs[described.gid].smids)
+    return JointGrant(
+        grant=grant,
+        complete=_satisfied(lockbox, described.gid, endorsed.exn, sigers),
+        signed=tuple(aid for at, aid in enumerate(roster)
+                     if at in {siger.index for siger in sigers}),
+    )
+
+
+def _endorsements(facet, described: GroupGrant, signature) -> tuple:
+    """One peer's copy, read for the endorsements it carries and nothing else.
+
+    The grant's answer to :func:`_fold`, and it takes rather than absorbs: there is no store for a
+    detached signature to go into. What it does share with folding is the refusal — a copy about
+    another group is not a copy of this act, and merging it would put a stranger's endorsement on
+    this message.
+    """
+    peer, _, peers_body, _ = _open(signature)
+    named = peers_body.ked["i"]
+    if named != described.gid:
+        raise errors.WRONG_GROUP(gid=described.gid, named=named)
+    return tuple(siger for prefixer, _, _, sigers in peer.tsgs
+                 if prefixer.qb64 == described.gid for siger in sigers)
+
+
+def _satisfied(lockbox, gid: str, exn, sigers) -> bool:
+    """Whether a recipient would accept this signature set — their check, not one of heti's own.
+
+    ``resolve._check_signature`` is what ``ipex.admit`` runs at the far end (through
+    ``_demand_currently_signed``), so running it here means heti never calls a grant finished
+    except by the test the person receiving it applies. Its refusal is a coded error rather than a
+    boolean, and this is the one place that answer is a question rather than a verdict.
+    """
+    from heti.anchored.consume.resolve import _check_signature, read_key_state
+
+    try:
+        _check_signature(read_key_state(lockbox._hby.kevers[gid].state()), bytes(exn.raw),
+                         [siger.qb64 for siger in sigers])
+    except errors.BakoboError:
+        return False
+    return True
+
+
+def propose_grant(*, facet, recipient, said, message) -> bytes:
+    """Build this member's copy of a joint grant, endorse it, and return the bytes."""
+    lockbox = facet._lockbox
+    lockbox._open_or_raise()
+    facet._demand_approved()
+    if not isinstance(recipient, str):
+        raise TypeError(f"recipient is an AID, a str, not {type(recipient).__name__}")
+    if not isinstance(said, str):
+        raise TypeError(f"a credential is named by its SAID, a str, not {type(said).__name__}")
+    if not isinstance(message, str):
+        raise TypeError(f"message must be a str, not {type(message).__name__}")
+
+    from . import credentials, ipex
+
+    kept = [entry for entry in credentials.kept(lockbox=lockbox, aid=facet.aid,
+                                                role=credentials.ISSUED)
+            if entry.said == said]
+    if not kept:
+        # The bytes have to come from somewhere, and retention is where a group keeps what it
+        # issued (@8qjtuw68) — which is why that had to land before this could be built at all.
+        raise errors.NOT_RETAINED(aid=facet.aid, said=said)
+    entry = kept[0]
+    artifact = ipex.grant(facet=facet, recipient=recipient, issuance=None,
+                          acdc=entry.acdc, tel=entry.tel, message=message)
+    described, body, rite = _described(facet, artifact)
+    _demand_conveyable(lockbox, described)
+    del body, rite
+    return artifact
+
+
+RITES[GRANT] = Rite(
+    route=GRANT, embed="acm", opened=_opened_grant, assembled=_assembled_grant,
+    described=_described_grant, demanded=_demand_grant, derived=_derived_grant,
+    enveloped=_envelope_grant,
+)
+"""``embed`` is ``acm`` and ``landed`` and ``yielded`` are absent, and both are the honest answer.
+
+The first nested substream of a grant is the credential rather than an event, and there is no key
+history for the act to land in — so the question every other rite asks of a store is asked here of
+the consume half, at the moment ``_assembled_grant`` uses the answer."""

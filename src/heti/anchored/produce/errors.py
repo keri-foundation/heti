@@ -948,3 +948,24 @@ NOT_MINE_TO_SEND = ErrorCode(
     hint="Send it as the facet that produced it. Carrying somebody else's endorsement would put "
          "their name on an act you performed.",
 )
+
+# --- signing as a group: what relocates to a ceremony, and what simply is not built (@7hdrt8ng) ---
+#
+# One code, and the scope of it is evidence rather than taste. A refusal was written for `sign`,
+# `admit` and `spurn` as well, on the reading that signing as a group is unbuilt — and the suite
+# refuted it: `G17` has both members sign one payload and a keystore-free consumer accept the pair
+# against the group's declared threshold. Signing as a group works. What tick `2qbd` names is that
+# a SINGLE call returns a partial signature whose type does not say so, which is a decision about
+# a published return type rather than a capability to withhold. So only `grant` refuses here, and
+# it refuses by RELOCATING, because a ceremony that performs it now exists.
+
+MUST_BE_PROPOSED = ErrorCode(
+    "e.state.conflict.identifier.joint.f",
+    "This identifier is a multisig, so that act has to be proposed rather than performed alone.",
+    detail="{aid} commits only when enough of its members sign, so a lone {verb} would produce "
+           "something no verifier could accept. Use {ceremony} instead, which circulates the act "
+           "for those signatures.",
+    args=("aid", "verb", "ceremony"),
+    hint="The capability exists one verb along. This is not an act heti cannot perform as this "
+         "identifier — it is one that other people have to agree to.",
+)
