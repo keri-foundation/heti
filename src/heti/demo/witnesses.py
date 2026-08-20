@@ -25,7 +25,7 @@ import threading
 from dataclasses import dataclass, field
 
 from hio.base import doing
-from keri.app import configing, habbing, indirecting
+from keri.app import configing, habbing, indirecting, storing
 from keri.core import signing
 from keri.help import helping
 
@@ -77,6 +77,7 @@ class Witnesses:
     aids: list[str] = field(default_factory=list)
     urls: dict[str, str] = field(default_factory=dict)
     _closers: list = field(default_factory=list)
+    _mailboxes: list = field(default_factory=list)
     _doist: object = None
     _pump: object = None
 
@@ -96,7 +97,11 @@ class Witnesses:
                 salt=signing.Salter(raw=name.encode().ljust(16, b"-")).qb64,
             )
             self._closers.append(environment)
-            self._doers(alias=name, environment=environment, port=port)
+            # setupWitness builds its own Mailboxer when it is not given one and never hands it
+            # back, so nothing here could ever clear it. Owning it is what `mbx=` is for.
+            mailbox = storing.Mailboxer(name=name, base=environment.base, temp=True)
+            self._mailboxes.append(mailbox)
+            self._doers(alias=name, environment=environment, mailbox=mailbox, port=port)
             aid = environment.habByName(name).pre
             self.aids.append(aid)
             self.urls[aid] = url
@@ -108,9 +113,9 @@ class Witnesses:
 
     _pending: list = field(default_factory=list)
 
-    def _doers(self, *, alias: str, environment, port: int) -> None:
+    def _doers(self, *, alias: str, environment, mailbox, port: int) -> None:
         self._pending.extend(indirecting.setupWitness(
-            alias=alias, hby=environment, tcpPort=free_port(), httpPort=port,
+            alias=alias, hby=environment, mbx=mailbox, tcpPort=free_port(), httpPort=port,
         ))
 
     async def _serve(self) -> None:
@@ -132,3 +137,5 @@ class Witnesses:
         self._doist.exit()
         for environment in self._closers:
             environment.close(clear=True)
+        for mailbox in self._mailboxes:
+            mailbox.close(clear=True)
