@@ -8,9 +8,14 @@ what the demo exercises is exactly what the terminal can reach.
 It ships, and it needs no dependency the library does not already carry: real witnesses come
 from keripy, which is a base dependency, and the screens need the ``tui`` extra that ``heti``
 itself fails closed without.
+
+It runs in one of two modes, and :class:`~heti.demo.delivery.Delivery` is the whole of the
+difference (`this.i` @9ycr83cd): the oracle run CI compares against `docs/demo-transcript.txt`,
+and the performance a person watches at a terminal.
 """
 
+from .delivery import Delivery
 from .run import perform
 from .scrub import scrub
 
-__all__ = ["perform", "scrub"]
+__all__ = ["Delivery", "perform", "scrub"]

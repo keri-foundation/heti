@@ -15,9 +15,11 @@ like it.
 
 A value's **pill** is scrubbed with it. The pill is a rendering *derived* from the value, so
 replacing the value alone would leave four glyphs behind that differ every run; and it has to be
-replaced first, because the pill's own cells contain characters of the value. **Both rungs are
-named**, since entviz 0.18.3 they no longer draw the same glyphs (`this.i` @j8j0tlw0) — and a
-transcript renders uncolored, so naming only the painted form would scrub nothing at all.
+replaced first, because the pill's own cells contain characters of the value. **Every form a
+pill can take is named** — since entviz 0.18.3 the two rungs no longer draw the same glyphs
+(`this.i` @j8j0tlw0), and since @9ycr83cd a run somebody is watching takes colour from their
+terminal, which chops the value into cells with escape sequences between them. A form that is
+not named is not replaced, and a value that is not replaced makes `residue` fire.
 """
 
 from __future__ import annotations
@@ -73,13 +75,15 @@ class Scrub:
             placeholder, drawn = self._named[value]
             if drawn:
                 # Before the value itself: a pill's cells are drawn FROM the value, so
-                # replacing the value first would leave the pill unmatchable. `Pill.plain`
-                # is the PAINTED rung's text, so the uncolored form is named beside it —
-                # the two stopped agreeing at entviz 0.18.3, and a transcript is uncolored.
+                # replacing the value first would leave the pill unmatchable. Three forms,
+                # because a pill has three: painted at either rung — the colored one is what a
+                # watched run writes (@9ycr83cd) — and `Pill.plain`, which is the painted
+                # rung's text and stopped agreeing with the uncolored rung at entviz 0.18.3.
                 for drawing, kind in ((render_whois(value), "whois"),
                                       (render_pill(value), "pill")):
-                    for form in (drawing.plain, paint(drawing, Style(enabled=False))):
-                        text = text.replace(form, f"«{kind} {placeholder}»")
+                    for rung in (Style(enabled=False), Style(enabled=True)):
+                        text = text.replace(paint(drawing, rung), f"«{kind} {placeholder}»")
+                    text = text.replace(drawing.plain, f"«{kind} {placeholder}»")
             text = text.replace(value, f"«{placeholder}»")
         text = _WHEN.sub("«when»", text)
         return _PORT.sub("«port»", text)

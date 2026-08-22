@@ -56,7 +56,7 @@ def run(argv: Sequence[str], console: Console) -> int:
 
 
 def _demo(argv: list[str], console: Console) -> int:
-    """``heti demo``: run the scripted three-party session and print its transcript.
+    """``heti demo``: run the scripted three-party session, in one of its two modes.
 
     The one argument heti takes besides ``--help``, and the narrowest possible relaxation of a
     posture that refused everything: `demo` is a word, not a general command surface, and the
@@ -66,18 +66,48 @@ def _demo(argv: list[str], console: Console) -> int:
     they go to a temporary directory that is left behind on purpose, since a demo whose evidence
     deletes itself cannot be inspected. Both are printed.
 
+    ``--watch`` is the performance (@9ycr83cd): each line reaches the screen as it happens, in
+    whatever colour this terminal takes, and the story pauses between acts so a person can go and
+    poke at what exists so far. Without it the run is the oracle's — buffered, uncoloured, and
+    printed at the end — because that is the run the golden transcript is compared against, and a
+    demo nobody runs in CI is the rot @5st68zfc was written against.
+
+    ``--keep-witnesses`` holds the witnesses serving after the last act, so the lockboxes left
+    behind have something to talk to (@8d6t375k). It needs ``--watch``: an oracle run must never
+    keep, and the delivery refuses to be built that way at all.
+
     Imported lazily for the same reason the REPL is: a base install carries no ``[tui]``, and
     ``heti --help`` must still answer.
     """
-    if argv and argv[0] not in ("--home",):
+    home = None
+    watching = keeping = False
+    rest = list(argv)
+    while rest:
+        argument = rest.pop(0)
+        if argument == "--home":
+            if not rest:
+                refusal = errors.COMMAND_MALFORMED(cause="`--home` takes a path after it")
+                console.err.write(errors.render_error(refusal, console.style))
+                return 2
+            home = rest.pop(0)
+        elif argument == "--watch":
+            watching = True
+        elif argument == "--keep-witnesses":
+            keeping = True
+        else:
+            # The refused argument comes first, because a cause is shown to a bounded length
+            # and the word a person needs to see is the one they typed.
+            refusal = errors.COMMAND_MALFORMED(
+                cause=f"{argument} is not one of `heti demo`'s arguments, which are "
+                      f"--home, --watch and --keep-witnesses"
+            )
+            console.err.write(errors.render_error(refusal, console.style))
+            return 2
+    if keeping and not watching:
         refusal = errors.COMMAND_MALFORMED(
-            cause=f"the shape is `heti demo [--home <path>]`, and {argv[0]} is not one of its "
-                  f"arguments"
+            cause="`--keep-witnesses` takes `--watch` with it, because an oracle run must "
+                  "never keep a witness"
         )
-        console.err.write(errors.render_error(refusal, console.style))
-        return 2
-    if argv and len(argv) != 2:
-        refusal = errors.COMMAND_MALFORMED(cause="`--home` takes a path after it")
         console.err.write(errors.render_error(refusal, console.style))
         return 2
 
@@ -90,9 +120,15 @@ def _demo(argv: list[str], console: Console) -> int:
     import asyncio
     import tempfile
 
-    home = argv[1] if argv else tempfile.mkdtemp(prefix="heti-demo-")
-    performance = asyncio.run(demo.perform(home=home))
-    console.out.write(performance.transcript)
+    home = home or tempfile.mkdtemp(prefix="heti-demo-")
+    # An oracle run is invoked exactly as it always was, with nothing said about delivery: the
+    # default IS the oracle's, and what the flags do is add an argument.
+    mode = ({"delivery": demo.Delivery.watching(console, keep_witnesses=keeping)}
+            if watching else {})
+    performance = asyncio.run(demo.perform(home=home, **mode))
+    if not watching:
+        # A watched run has already shown every line of this, as it happened.
+        console.out.write(performance.transcript)
     console.out.write(f"\nThe three lockboxes are at {home}, left behind so you can open one:\n"
                       f"  heti  then  open {home}/alice\n")
     if performance.surprises:

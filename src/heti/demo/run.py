@@ -22,7 +22,6 @@ like: the REPL thread and a witness are different schedulers there too.
 from __future__ import annotations
 
 import asyncio
-import io
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +30,7 @@ from heti.tui.commands import run_line
 from heti.tui.console import Console
 from heti.tui.session import Session
 
+from .delivery import Delivery
 from .scrub import Scrub, residue
 from .witnesses import Witnesses
 
@@ -120,10 +120,17 @@ class Performance:
     agree with a run in which half the acts failed."""
 
 
-def _console(stream, party_answers: deque, party_secrets: deque) -> Console:
-    """A console over the shared transcript, answering from one party's own queues."""
+def _console(stream, party_answers: deque, party_secrets: deque, *,
+             color: bool = False) -> Console:
+    """A console over the shared transcript, answering from one party's own queues.
+
+    ``color`` is the *delivery's*, which is the outer console's (@9ycr83cd): a demo watched at a
+    terminal takes colour like every other screen, and a demo being compared against the golden
+    takes none. Pinning it off here is what made a run at a terminal colourless whatever the
+    terminal said.
+    """
     return Console(
-        out=stream, err=stream, color=False,
+        out=stream, err=stream, color=color,
         ask=lambda prompt: _answered(stream, prompt, party_answers),
         ask_secret=lambda prompt: _answered(stream, prompt, party_secrets, secret=True),
     )
@@ -145,9 +152,10 @@ def _answered(stream, prompt: str, queue: deque, *, secret: bool = False) -> str
 class _Demo:
     """The run, with the state the acts thread through it."""
 
-    def __init__(self, home: Path) -> None:
+    def __init__(self, home: Path, delivery: Delivery | None = None) -> None:
         self.home = home
-        self.stream = io.StringIO()
+        self.delivery = delivery or Delivery.oracle()
+        self.stream = self.delivery.transcript()
         self.scrub = Scrub()
         self.parties: dict[str, Party] = {}
         self.pool: Witnesses | None = None
@@ -187,7 +195,8 @@ class _Demo:
     def joins(self, who: str) -> Party:
         answers, secrets = deque(), deque()
         party = Party(who=who, answers=answers, secrets=secrets,
-                      session=Session(console=_console(self.stream, answers, secrets)))
+                      session=Session(console=_console(self.stream, answers, secrets,
+                                                       color=self.delivery.color)))
         self.parties[who] = party
         return party
 
@@ -763,6 +772,34 @@ class _Demo:
             "bob", f"multisig assemble 9-the-board {rotation_signed} {rotation}",
         )
 
+    def story(self):
+        """The acts, in order — the one place the shape of the whole thing is written down.
+
+        A list rather than a run of ``await`` lines, because the boundary *between* two acts is
+        where a person watching gets to stop, poke at what exists so far, and start it again
+        (@8d6t375k). Written here it costs one loop; written into the acts it would cost a pause
+        in every one of them, and an act that knew about the mode is exactly what @9ycr83cd
+        rules against.
+        """
+        return (
+            self.open_lockboxes,
+            self.learn_witnesses,
+            self.mint,
+            self.introduce,
+            self.learn_schema,
+            self.issue,
+            self.hand_over,
+            self.present,
+            self.revokes,
+            self.declines,
+            self.look_around,
+            self.refuses_to_guess,
+            self.jointly,
+            self.hands_it_over,
+            self.takes_back,
+            self.changes_hands,
+        )
+
     def close(self) -> None:
         """Every lockbox shut, whatever happened — the REPL's own guarantee."""
         for party in self.parties.values():
@@ -770,36 +807,34 @@ class _Demo:
                 party.session.lockbox.close()
 
 
-async def perform(*, home, witnesses: int = 2) -> Performance:
+async def perform(*, home, witnesses: int = 2, delivery: Delivery | None = None) -> Performance:
     """Run the whole demo under `home`, and hand back the transcript and the facts.
 
     Returns rather than prints, so the same run serves all three of the demo's jobs: something
     to watch, something that ships, and something a test can assert against
     (`this.i` @5st68zfc). The caller decides what to do with the transcript.
+
+    ``delivery`` is the only thing that says which of the two modes this is (@9ycr83cd), and its
+    default is the oracle's: what CI runs, and what `docs/demo-transcript.txt` is generated from.
+    A watched run streams every line as it happens, pauses between the acts below, and can be
+    told to stop at one of those boundaries so an experiment happens inside the story rather than
+    only after it.
     """
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
-    demo = _Demo(home)
+    delivery = delivery or Delivery.oracle()
+    demo = _Demo(home, delivery)
     demo.pool = await Witnesses(count=witnesses).start()
     try:
-        await demo.open_lockboxes()
-        await demo.learn_witnesses()
-        await demo.mint()
-        await demo.introduce()
-        await demo.learn_schema()
-        await demo.issue()
-        await demo.hand_over()
-        await demo.present()
-        await demo.revokes()
-        await demo.declines()
-        await demo.look_around()
-        await demo.refuses_to_guess()
-        await demo.jointly()
-        await demo.hands_it_over()
-        await demo.takes_back()
-        await demo.changes_hands()
+        for which, act in enumerate(demo.story()):
+            if which and not await delivery.boundary():
+                demo.says("— stopped here, at your request. Everything so far is left "
+                          "behind, exactly as it stands.")
+                break
+            await act()
     finally:
         demo.close()
+        await delivery.hold(demo.pool, demo.home)
         await demo.pool.stop()
     transcript = demo.stream.getvalue()
     scrubbed = demo.scrub(transcript)

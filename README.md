@@ -69,6 +69,13 @@ the same process. They introduce themselves by resolving each other's addresses,
 credential is issued, granted, admitted, presented to a third party and checked. Every line in it
 is a line you could type yourself; nothing reaches around the screens into the library.
 
+That run is buffered and uncoloured, because it is also the end-to-end oracle CI compares against
+a golden transcript. To *watch* it instead, add `--watch`: the lines arrive as they happen, in
+colour if your terminal takes it, and the story pauses between acts so you can read one before the
+next begins. Answer `q` at a pause to stop there. Add `--keep-witnesses` to a watched run and the
+witnesses go on serving after the last act, so the lockboxes left behind at `--home` still have
+somewhere to publish and can be experimented with.
+
 It leaves the three lockboxes behind on purpose, so you can open one and look:
 `heti`, then `open <home>/alice`.
 

@@ -34,3 +34,23 @@ async def test_the_demos_witnesses_leave_nothing_of_theirs_on_disk():
 
     assert opened, "no temp directories were opened, so this proves nothing"
     assert [root for root in opened if os.path.exists(root)] == []
+
+
+async def test_what_the_witnesses_say_for_themselves_never_reaches_the_story(capsys):
+    """Tick `4wg3`: keripy's own witness setup prints `Witness wit0 : B…` from a Doer of its
+    own, so those lines never pass the scrub and never reach the golden.
+
+    Harmless while the transcript was buffered and printed at the end. The moment the demo
+    streams to a live console they land in the middle of the story carrying raw values the rest
+    of the transcript is careful to place — so the pool takes them, and a person watching sees
+    only what the story wrote.
+    """
+    running = await Witnesses(count=1).start()
+    try:
+        overheard = running.overheard
+    finally:
+        await running.stop()
+
+    assert "Witness wit0" in overheard
+    assert running.aids[0] in overheard, "the raw value, which is exactly what must not appear"
+    assert "Witness" not in capsys.readouterr().out

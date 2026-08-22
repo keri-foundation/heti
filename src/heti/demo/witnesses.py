@@ -20,6 +20,8 @@ takes :func:`free_port` from here rather than keeping a second copy of it.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import io
 import socket
 import threading
 from dataclasses import dataclass, field
@@ -80,6 +82,25 @@ class Witnesses:
     _mailboxes: list = field(default_factory=list)
     _doist: object = None
     _pump: object = None
+    _noise: io.StringIO = field(default_factory=io.StringIO)
+    """Whatever the witnesses say for themselves, which is not part of the story.
+
+    keripy announces each witness from a Doer of its own — ``print("Witness", name, ":", pre)``
+    in ``indirecting.WitnessStart.start`` — so those lines are written straight to stdout,
+    outside the transcript machinery, and never pass the scrub (tick `4wg3`). That was harmless
+    while the transcript was buffered and printed after the run: the lines landed before it and
+    nothing compared them. The moment a run streams to a live console they land in the *middle*
+    of the story carrying raw identifiers the rest of the transcript is careful to place.
+
+    So the pool takes them. Unconditionally, in both modes, because they never reached the
+    transcript in either — one path that keeps keripy's stdout out of heti's is worth more than
+    a mode that has to remember to.
+    """
+
+    @property
+    def overheard(self) -> str:
+        """What the witnesses printed, for whoever wants to look at it."""
+        return self._noise.getvalue()
 
     async def start(self) -> Witnesses:
         """Stand them up and wait for their HTTP servers to bind."""
@@ -106,7 +127,8 @@ class Witnesses:
             self.aids.append(aid)
             self.urls[aid] = url
         self._doist = doing.Doist(tock=0.03125, doers=self._pending)
-        self._doist.enter()
+        with contextlib.redirect_stdout(self._noise):
+            self._doist.enter()
         self._pump = asyncio.create_task(self._serve())
         await asyncio.sleep(0.2)
         return self
@@ -119,8 +141,16 @@ class Witnesses:
         ))
 
     async def _serve(self) -> None:
+        """Turn the scheduler, with whatever the witnesses print going into `_noise`.
+
+        Around the ``recur`` rather than around the whole run: ``redirect_stdout`` swaps a
+        global, and the window it is swapped for should be exactly the code that is not heti's.
+        Nothing of heti's writes through ``sys.stdout`` by name — a console holds the stream it
+        was built over — so the swap cannot reach a screen even during that window.
+        """
         while True:
-            self._doist.recur()
+            with contextlib.redirect_stdout(self._noise):
+                self._doist.recur()
             await asyncio.sleep(self._doist.tock)
 
     def oobi(self, aid: str) -> str:
