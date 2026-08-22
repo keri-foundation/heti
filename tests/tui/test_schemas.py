@@ -179,8 +179,6 @@ def test_schema_shows_a_known_one_whole(box, console_factory, assert_plain_parit
     assert assert_plain_parity(render) == (
         "Membership — a schema this lockbox knows.\n"
         f"{uncolored_whois(SCHEMA_SAID)}\n"
-        "Its full SAID, on a line of its own:\n"
-        f"{SCHEMA_SAID}\n"
         "What a club says about the people in it.\n"
         "Issuing under it asks for:\n"
         "  grade\n"
@@ -194,7 +192,7 @@ def test_a_schema_is_found_by_the_front_of_its_said(box, console_factory):
     status, out, err = _run(f"schema {SCHEMA_SAID[:8]}", _session(console_factory, box))
 
     assert (status, err) == (0, "")
-    assert f"\n{SCHEMA_SAID}\n" in out, "the whole SAID, on a line of its own"
+    assert f"\n{uncolored_whois(SCHEMA_SAID)}\n" in out, "the whole SAID, on its whois line"
 
 
 def test_a_prefix_two_schemas_answer_to_is_never_guessed_between(box, console_factory):
@@ -220,8 +218,6 @@ def test_schema_shows_a_pointed_at_one_and_says_what_is_missing(box, console_fac
     assert assert_plain_parity(render) == (
         f"{A_SAID} — a schema this lockbox has only been pointed at.\n"
         f"{uncolored_whois(A_SAID)}\n"
-        "Its full SAID, on a line of its own:\n"
-        f"{A_SAID}\n"
         "Where to fetch it:\n"
         f"http://host:7723/oobi/{A_SAID}\n"
         f"Nobody has fetched it, so I can't say what issuing under it would ask for; "

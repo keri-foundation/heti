@@ -370,7 +370,6 @@ def test_review_renders_the_whole_configuration(parties, session, tmp_path,
         "\n"
         "The identifier this configuration derives:\n"
         f"{_whois(gid)}\n"
-        f"{gid}\n"
         "\n"
         "Its members, in the order this configuration fixes — the same members in another "
         "order are another identifier:\n"
@@ -609,7 +608,7 @@ def test_an_incomplete_assembly_is_the_normal_way_through_rather_than_a_failure(
         "rather than a failure.\n"
         "The identifier it will be, once enough of its members have signed:\n"
     )
-    assert f"\n{gid}\n" in plain, "the identifier, on a line of its own"
+    assert f"\n{_whois(gid)}\n" in plain, "the identifier, on its whois line"
     assert ("Its configuration takes 2 of its 2 members, and 1 of them signed in what you "
             "handed me:\n") in plain, "what it asks for and what is in hand, both said"
     rows = [line for line in plain.splitlines() if line.startswith(("  1.", "  2."))]

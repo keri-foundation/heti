@@ -98,15 +98,17 @@ The rendering stack, in order of authority:
   columns after — because a column is padded to the widest cell it holds, and a pill in the
   last column would make `Pill.width` decorative. Listings measure with `Pill.width`, never
   `len`, and never assume one width across value types.
-- **Full value on demand.** `whois <alias|prefix>` prints the untruncated identifier on its
-  own line, unwrapped, so terminal selection captures it — the single expand affordance.
-  The pill design supplies a second form for exactly this, the *whois line*, which opens
-  with the same four-glyph prefix as the pill so the two tie together by eye. `whois` prints
-  **both** the whois line and a bare value line (*adjudicated* 2026-08-16, two-way door): the
-  whois line's glyph prefix is caught by a whole-line drag, and a base64url value contains
-  `-` and `_`, which terminals disagree about as word boundaries — so double-click is not a
-  dependable copy path either. Without the bare line there would be no reliable way to copy
-  the value, which is the affordance this screen exists for. The cost is one row.
+- **Full value on demand.** `whois <alias|prefix>` prints the untruncated identifier,
+  unwrapped, so terminal selection captures it — the single expand affordance. The pill
+  design supplies a form for exactly this, the *whois line*, which opens with the same
+  four-glyph prefix as the pill so the two tie together by eye, then a space, then every
+  cell of the value. That line is the whole of it: **the value is shown once**
+  (*decided* 2026-08-22, `this.i` @52lcyt3r, superseding the two-line form adjudicated
+  2026-08-16). A second, bare copy was carried for a while on the argument that a
+  whole-line drag catches the glyph prefix; nobody copies that way — a double-click or a
+  drag across the text is what people use, and the space stops both at the value — and the
+  base64url word-boundary hazard the same argument named (`-` and `_`, which terminals
+  disagree about) hits a bare line exactly as hard, so the extra row never fixed it.
 - **Colour discloses nothing the text withholds.** A cell's 24-bit token and its colour are
   the same number in two notations, and quantizing to 256 loses information rather than
   adding it — so cells are shown whole or not at all. The prefix and separators are

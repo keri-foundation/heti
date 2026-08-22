@@ -1112,7 +1112,7 @@ def credentials_command(arguments: list[str], session: Session) -> int:
 def credential_command(arguments: list[str], session: Session) -> int:
     """One credential whole, and where it stands as of a moment ago.
 
-    The expand affordance, for credentials: the full SAID on a line of its own, the parties
+    The expand affordance, for credentials: the full SAID on its whois line, the parties
     by alias and pill, and what the credential says about its subject. The standing is
     re-verified here and now — a revoked credential is reported as revoked rather than as a
     failure of the command, because the question the screen asked was answered.
@@ -1177,8 +1177,10 @@ def witness_command(arguments: list[str], session: Session) -> int:
     An address and a designation are different things, and this is only the first: heti
     accepts an endpoint because the witness signed for it, and designating that witness is
     a separate, permanent act performed by `mint` or `rotate` (@6rhk39t8). So the screen
-    ends at the identifier, printed whole on its own line the way `whois` prints one, and
-    says where to name it next.
+    ends at the identifier, printed whole under a label, and says where to name it next.
+    A witness learned from a URL has no row anywhere for the eye to tie back to, so unlike
+    the `whois` screens (@52lcyt3r) this one carries the value itself rather than a whois
+    line.
     """
     url = _one_argument(arguments, "witness <url>")
     box = _open_lockbox(session)
@@ -2307,8 +2309,9 @@ def _proposal_screen(box, described, acting: str, style: Style) -> str:
         lines.append("  " + line)
         if not _member_named(member):
             # The one value on the row a person may need to copy — to resolve a member they
-            # have not been introduced to — so it gets the bare line every other expansion
-            # gives an identifier, rather than padding the name column out to 44 characters.
+            # have not been introduced to — so it gets a line under the row rather than
+            # padding the name column out to 44 characters. Nothing else on the screen
+            # carries it, so this is the value's only appearance, not a second one.
             lines.append(f"      {member.aid}")
     lines += [
         "",
@@ -2717,13 +2720,13 @@ def _registry_words(box, described, style: Style) -> str:
 
 
 def _identifier_lines(label: str, aid: str, style: Style) -> list[str]:
-    """A party's identifier as `whois` shows one: the whois line, then the bare value.
+    """A party's identifier as `whois` shows one: a label, then entviz's whois line.
 
-    Two lines and not one, for the reason the expand affordance exists at all — the whois
-    line's glyph prefix rides along on a line selection, and a base64url value contains ``-``
-    and ``_``, which terminals disagree about as word boundaries (docs/tui-design.md §4).
+    One line and not two (@52lcyt3r). The whois line already carries the value whole, and a
+    space separates it from the glyph prefix — so the gestures anybody actually copies with,
+    a double-click or a drag across the text, take the value and leave the prefix.
     """
-    return [style.label(label), paint(render_whois(aid), style), aid]
+    return [style.label(label), paint(render_whois(aid), style)]
 
 
 def _member_named(member) -> str:
@@ -3499,10 +3502,9 @@ def _schema_answering(box, query: str):
 def _schema_screen(entry, style: Style) -> str:
     """One schema, whole: what it is, where it can be fetched, and what it would ask for.
 
-    The SAID gets the two lines an identifier gets on the `whois` screen and for the same
-    reason (Q-2K8P): entviz's whois line, so the eye ties this screen to the row it came
-    from, and then the bare value on a line of its own, which is the one form a terminal
-    selection copies cleanly.
+    The SAID gets the one line an identifier gets on the `whois` screen and for the same
+    reason (@52lcyt3r): entviz's whois line, which ties this screen to the row it came from
+    by eye and carries the value whole, so nothing is gained by printing it again.
 
     What a schema declares is only readable once its bytes are here, so a pointed-at one
     says that rather than showing an empty list — an absent answer and an answer of nothing
@@ -3511,8 +3513,6 @@ def _schema_screen(entry, style: Style) -> str:
     lines = [
         f"{_schema_name(entry)} — {_schema_kind(entry)}.",
         paint(render_whois(entry.said), style),
-        style.label("Its full SAID, on a line of its own:"),
-        entry.said,
     ]
     described, where = safe(entry.description or ""), safe_all(entry.oobis)
     asked = safe_all(entry.attributes)
@@ -3597,9 +3597,8 @@ def _standing(facet, said: str) -> str:
 def _credential_screen(box, facet, entry, name: str, style: Style) -> str:
     """One credential, whole: what is kept, who it is between, and where it stands.
 
-    The SAID gets the same two lines a schema's does and for the same reason — entviz's
-    whois line so the eye ties this screen to the row it came from, then the bare value,
-    which is the one form a terminal selection copies cleanly.
+    The SAID gets the same single line a schema's does and for the same reason (@52lcyt3r) —
+    entviz's whois line ties this screen to the row it came from and carries the value whole.
 
     What the credential says is surfaced and never interpreted (@3pszqp): the fields it
     declares, in its own order, as text. An issuance time is shown only where the credential
@@ -3609,8 +3608,6 @@ def _credential_screen(box, facet, entry, name: str, style: Style) -> str:
         f"{_schema_name(box.schema(said=entry.schema))} — a credential {name} "
         f"{'holds' if entry.role == produce.HELD else 'issued'}.",
         paint(render_whois(entry.said), style),
-        style.label("Its full SAID, on a line of its own:"),
-        entry.said,
         f"Issued by {_party(box, entry.issuer, style)}",
     ]
     if entry.issuee is None:
@@ -3652,22 +3649,20 @@ def _kind(facet) -> str:
 def _whois_screen(facet, style: Style) -> str:
     """One entry, whole: the screen ``whois`` prints and ``resolve`` reuses.
 
-    Two lines carry the identifier, deliberately (Q-2K8P). The first is entviz's whois
-    line — every cell in its own color, opening with the same four glyphs as the pill in
-    a listing, so the eye ties the expansion to the row it came from. The second is the
-    value and nothing else: the whois line's prefix would ride along on a line selection,
-    and a double-click cannot be relied on either, because a base64url value contains
-    ``-`` and ``_`` and terminals disagree about whether those end a word. A row is a
-    cheap price for a line a person can drag across and paste (docs/tui-design.md §4).
+    One line carries the identifier (@52lcyt3r): entviz's whois line — every cell in its own
+    color, opening with the same four glyphs as the pill in a listing, so the eye ties the
+    expansion to the row it came from — and after them a space and then the value entire.
+    A second, bare copy stood here until 2026-08-22 on the argument that a whole-line drag
+    would catch the glyph prefix; nobody copies that way, and the base64url word-boundary
+    hazard the same argument named hits a bare line exactly as hard, so it fixed nothing.
 
-    Each OOBI sits on a line of its own for the same reason. The closing sentence is the
-    corpus posture's standing caution, on every expansion rather than in a manual.
+    Each OOBI still gets a line to itself, having nothing to sit beside. The closing
+    sentence is the corpus posture's standing caution, on every expansion rather than in a
+    manual.
     """
     lines = [
         f"{_name(facet)} — {_kind(facet)}.",
         paint(render_whois(facet.aid), style),
-        style.label("Its full identifier, on a line of its own:"),
-        facet.aid,
     ]
     where = safe_all(facet.oobis)
     if where:

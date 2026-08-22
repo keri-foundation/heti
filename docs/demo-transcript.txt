@@ -74,8 +74,6 @@ not say so would be teaching the wrong lesson.
 [alice] heti> mint --alias 9-alice-as-secretary --witness «witness 0» --witness «witness 1» --toad 2
 9-alice-as-secretary — your own identifier.
 «whois alice's identifier»
-Its full identifier, on a line of its own:
-«alice's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 1»
@@ -87,8 +85,6 @@ Acting as 9-alice-as-secretary.
 [bob] heti> mint --alias 9-bob-as-member --witness «witness 0» --witness «witness 1» --toad 2
 9-bob-as-member — your own identifier.
 «whois bob's identifier»
-Its full identifier, on a line of its own:
-«bob's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 1»
@@ -100,8 +96,6 @@ Acting as 9-bob-as-member.
 [carol] heti> mint --alias 9-carol-as-auditor --witness «witness 0» --witness «witness 1» --toad 2
 9-carol-as-auditor — your own identifier.
 «whois carol's identifier»
-Its full identifier, on a line of its own:
-«carol's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 1»
@@ -120,8 +114,6 @@ one party cannot name another in any command at all.
 [alice] heti> resolve http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0» --alias 9-bob-as-member
 9-bob-as-member — somebody else's identifier, not yet confirmed.
 «whois bob's identifier»
-Its full identifier, on a line of its own:
-«bob's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 1»
@@ -131,8 +123,6 @@ Resolving proves nothing about who is behind an identifier, so this entry starts
 [alice] heti> resolve http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0» --alias 9-carol-as-auditor
 9-carol-as-auditor — somebody else's identifier, not yet confirmed.
 «whois carol's identifier»
-Its full identifier, on a line of its own:
-«carol's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 1»
@@ -142,8 +132,6 @@ Resolving proves nothing about who is behind an identifier, so this entry starts
 [bob] heti> resolve http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0» --alias 9-alice-as-secretary
 9-alice-as-secretary — somebody else's identifier, not yet confirmed.
 «whois alice's identifier»
-Its full identifier, on a line of its own:
-«alice's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 1»
@@ -153,8 +141,6 @@ Resolving proves nothing about who is behind an identifier, so this entry starts
 [bob] heti> resolve http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0» --alias 9-carol-as-auditor
 9-carol-as-auditor — somebody else's identifier, not yet confirmed.
 «whois carol's identifier»
-Its full identifier, on a line of its own:
-«carol's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 1»
@@ -164,8 +150,6 @@ Resolving proves nothing about who is behind an identifier, so this entry starts
 [carol] heti> resolve http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0» --alias 9-alice-as-secretary
 9-alice-as-secretary — somebody else's identifier, not yet confirmed.
 «whois alice's identifier»
-Its full identifier, on a line of its own:
-«alice's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 1»
@@ -175,8 +159,6 @@ Resolving proves nothing about who is behind an identifier, so this entry starts
 [carol] heti> resolve http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0» --alias 9-bob-as-member
 9-bob-as-member — somebody else's identifier, not yet confirmed.
 «whois bob's identifier»
-Its full identifier, on a line of its own:
-«bob's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 1»
@@ -193,8 +175,6 @@ chose to run: `learn`. No other command ever fetches a schema behind your back.
 [alice] heti> learn «the schema file»
 Club Membership — a schema this lockbox knows.
 «whois the schema»
-Its full SAID, on a line of its own:
-«the schema»
 What a club says about one of its members.
 Issuing under it asks for:
   grade
@@ -205,8 +185,6 @@ Issuing under it asks for:
 [alice] heti> schema «the schema»
 Club Membership — a schema this lockbox knows.
 «whois the schema»
-Its full SAID, on a line of its own:
-«the schema»
 What a club says about one of its members.
 Issuing under it asks for:
   grade
@@ -223,8 +201,6 @@ refused, which is the protocol being right and the story being wrong.
 [bob] heti> learn «the schema file»
 Club Membership — a schema this lockbox knows.
 «whois the schema»
-Its full SAID, on a line of its own:
-«the schema»
 What a club says about one of its members.
 Issuing under it asks for:
   grade
@@ -235,8 +211,6 @@ Issuing under it asks for:
 [carol] heti> learn «the schema file»
 Club Membership — a schema this lockbox knows.
 «whois the schema»
-Its full SAID, on a line of its own:
-«the schema»
 What a club says about one of its members.
 Issuing under it asks for:
   grade
@@ -285,8 +259,6 @@ Issue this? (blank abandons) yes
 9-alice-as-secretary issued a credential under Club Membership, and keeps a copy of it.
 Club Membership — a credential 9-alice-as-secretary issued.
 «whois the gold credential»
-Its full SAID, on a line of its own:
-«the gold credential»
 Issued by 9-alice-as-secretary  «pill alice's identifier»
 Issued to 9-bob-as-member  «pill bob's identifier»
 What it says:
@@ -320,8 +292,6 @@ Club Membership  «pill the gold credential»  held
 [bob] heti> credential «the gold credential»
 Club Membership — a credential 9-bob-as-member holds.
 «whois the gold credential»
-Its full SAID, on a line of its own:
-«the gold credential»
 Issued by 9-alice-as-secretary  «pill alice's identifier»
 Issued to 9-bob-as-member  «pill bob's identifier»
 What it says:
@@ -371,8 +341,6 @@ Alice's own copy reads the revocation, because revoking grew the chain she retai
 [alice] heti> credential «the gold credential»
 Club Membership — a credential 9-alice-as-secretary issued.
 «whois the gold credential»
-Its full SAID, on a line of its own:
-«the gold credential»
 Issued by 9-alice-as-secretary  «pill alice's identifier»
 Issued to 9-bob-as-member  «pill bob's identifier»
 What it says:
@@ -387,8 +355,6 @@ Bob's does not, because nothing reached him:
 [bob] heti> credential «the gold credential»
 Club Membership — a credential 9-bob-as-member holds.
 «whois the gold credential»
-Its full SAID, on a line of its own:
-«the gold credential»
 Issued by 9-alice-as-secretary  «pill alice's identifier»
 Issued to 9-bob-as-member  «pill bob's identifier»
 What it says:
@@ -482,8 +448,6 @@ Issue this? (blank abandons) yes
 9-alice-as-secretary issued a credential under Club Membership, and keeps a copy of it.
 Club Membership — a credential 9-alice-as-secretary issued.
 «whois the bronze credential»
-Its full SAID, on a line of its own:
-«the bronze credential»
 Issued by 9-alice-as-secretary  «pill alice's identifier»
 Issued to 9-bob-as-member  «pill bob's identifier»
 What it says:
@@ -506,11 +470,10 @@ Its keys would be held by 2 parties, 9-alice-as-secretary among them. Reading th
 
 The identifier this configuration derives:
 «whois the board's identifier»
-«the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged
-  2.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged
+  1.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged
+  2.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -543,11 +506,10 @@ Its keys would be held by 2 parties, 9-bob-as-member among them. Reading this co
 
 The identifier this configuration derives:
 «whois the board's identifier»
-«the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged
-  2.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
+  1.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
+  2.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -563,7 +525,6 @@ Acting as 9-bob-as-member.
 You signed this configuration as 9-bob-as-member, which commits you to the identifier it derives.
 The identifier you signed for:
 «whois the board's identifier»
-«the board's identifier»
 Wrote 1504 bytes to «Bob's signature».
 Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
 It appears among your own identifiers from now on; `rename` gives it a name of your own here.
@@ -577,14 +538,12 @@ Acting as 9-alice-as-secretary.
 9-the-board is complete: its members' signatures met the threshold its configuration set, and it can act now.
 The identifier it is:
 «whois the board's identifier»
-«the board's identifier»
 
 [bob] heti> multisig assemble 9-the-board «Bob's signature» «the board's proposal»
 Acting as 9-bob-as-member.
 9-the-board is complete: its members' signatures met the threshold its configuration set, and it can act now.
 The identifier it is:
 «whois the board's identifier»
-«the board's identifier»
 
 Alice now acts as the board. Issuing on her own is refused — not because she may
 not, but because she cannot: the identifier commits only when enough of its
@@ -610,7 +569,6 @@ Opening it gives 9-the-board somewhere to record what it issues, and somewhere a
 
 The registry this would open:
 «whois the board's registry»
-«the board's registry»
 
 The nonce it pins: «the registry's nonce»
 The moment it pins: «when»
@@ -626,7 +584,6 @@ Opening it gives 9-the-board somewhere to record what it issues, and somewhere a
 
 The registry this would open:
 «whois the board's registry»
-«the board's registry»
 
 The nonce it pins: «the registry's nonce»
 The moment it pins: «when»
@@ -640,7 +597,6 @@ Acting as 9-the-board.
 You signed this registry as 9-the-board, which commits the identifier it is under to opening it.
 The registry you signed for:
 «whois the board's registry»
-«the board's registry»
 Wrote 1382 bytes to «Bob's registry signature».
 Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
 
@@ -674,7 +630,6 @@ Signing it puts 9-the-board's name to the credential below — jointly, so it is
 
 The credential this would issue:
 «whois the board's credential»
-«the board's credential»
 
 Under Club Membership — the schema this lockbox holds as «the schema».
 Issued by 9-the-board  «pill the board's identifier», in its registry 9-the-boards-registry  «pill the board's registry».
@@ -693,7 +648,6 @@ Signing it puts 9-the-board's name to the credential below — jointly, so it is
 
 The credential this would issue:
 «whois the board's credential»
-«the board's credential»
 
 Under Club Membership — the schema this lockbox holds as «the schema».
 Issued by 9-the-board  «pill the board's identifier», in its registry 9-the-boards-registry  «pill the board's registry».
@@ -710,7 +664,6 @@ Acting as 9-the-board.
 You signed this issuance as 9-the-board, which puts the group's name to the credential it carries.
 The credential you signed for:
 «whois the board's credential»
-«the board's credential»
 Wrote 2034 bytes to «Bob's issuance signature».
 Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
 
@@ -728,7 +681,6 @@ Acting as 9-the-board.
 9-the-board issued a credential jointly, and the registry records it from now on.
 The credential it issued:
 «whois the board's credential»
-«the board's credential»
 
 Under Club Membership — the schema this lockbox holds as «the schema».
 Issued by 9-the-board  «pill the board's identifier», in its registry 9-the-boards-registry  «pill the board's registry».
@@ -745,7 +697,6 @@ Acting as 9-the-board.
 9-the-board issued a credential jointly, and the registry records it from now on.
 The credential it issued:
 «whois the board's credential»
-«the board's credential»
 
 Under Club Membership — the schema this lockbox holds as «the schema».
 Issued by 9-the-board  «pill the board's identifier», in its registry 9-the-boards-registry  «pill the board's registry».
@@ -786,8 +737,6 @@ history for herself there is nothing for her to check a signature against.
 [carol] heti> resolve «the board's address» --alias 9-the-board
 9-the-board — somebody else's identifier, not yet confirmed.
 «whois the board's identifier»
-Its full identifier, on a line of its own:
-«the board's identifier»
 Reachable at:
 «the board's address»
 http://127.0.0.1:«port»/oobi/«the board's identifier»/witness/«witness 1»
@@ -801,7 +750,6 @@ Signing it puts 9-the-board's name to handing the credential below to 9-carol-as
 
 The credential this would hand over:
 «whois the board's credential»
-«the board's credential»
 
 Under Club Membership — the schema this lockbox holds as «the schema».
 Issued by 9-the-board  «pill the board's identifier», in its registry 9-the-boards-registry  «pill the board's registry».
@@ -820,7 +768,6 @@ Signing it puts 9-the-board's name to handing the credential below to 9-carol-as
 
 The credential this would hand over:
 «whois the board's credential»
-«the board's credential»
 
 Under Club Membership — the schema this lockbox holds as «the schema».
 Issued by 9-the-board  «pill the board's identifier», in its registry 9-the-boards-registry  «pill the board's registry».
@@ -837,7 +784,6 @@ Acting as 9-the-board.
 You signed this grant as 9-the-board, which puts the group's name to letting another party hold that credential.
 The credential you signed to hand over:
 «whois the board's credential»
-«the board's credential»
 Wrote 1930 bytes to «Bob's grant signature».
 Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
 
@@ -875,7 +821,6 @@ Signing it is 9-the-board saying in public that it no longer stands behind the c
 
 The credential this would revoke:
 «whois the board's credential»
-«the board's credential»
 
 It is recorded in the registry 9-the-boards-registry  «pill the board's registry».
 The holder is not told by this. Anybody who gathers the registry reads it as revoked from then on, and their own copy re-checks as issued until somebody conveys the grown chain to them — heti moves nothing between parties.
@@ -890,7 +835,6 @@ Signing it is 9-the-board saying in public that it no longer stands behind the c
 
 The credential this would revoke:
 «whois the board's credential»
-«the board's credential»
 
 It is recorded in the registry 9-the-boards-registry  «pill the board's registry».
 The holder is not told by this. Anybody who gathers the registry reads it as revoked from then on, and their own copy re-checks as issued until somebody conveys the grown chain to them — heti moves nothing between parties.
@@ -903,7 +847,6 @@ Acting as 9-the-board.
 You signed this revocation as 9-the-board, which is the group saying in public that it no longer stands behind that credential.
 The credential you signed to take back:
 «whois the board's credential»
-«the board's credential»
 Wrote 1534 bytes to «Bob's revocation signature».
 Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
 
@@ -928,8 +871,6 @@ here and now — which is the only reason the answer can have changed.
 [alice] heti> credential «the board's credential»
 Club Membership — a credential 9-the-board issued.
 «whois the board's credential»
-Its full SAID, on a line of its own:
-«the board's credential»
 Issued by 9-the-board  «pill the board's identifier»
 Issued to 9-carol-as-auditor  «pill carol's identifier»
 What it says:
@@ -983,13 +924,12 @@ It changes who holds 9-the-board and what it takes to act as it. Reading this co
 
 The identifier this rotation changes:
 «whois the board's identifier»
-«the board's identifier»
 
 It is key event 4 in that identifier's key history, and it follows the event «the board's key event 3».
 
 Its members after this rotation, in the order this event fixes — the same members in another order are another event:
-  1.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged  stays
-  2.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged  stays
+  1.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged  stays
+  2.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged  stays
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys again takes 2 of the 2 members who keep rotation authority.
@@ -1012,13 +952,12 @@ It changes who holds 9-the-board and what it takes to act as it. Reading this co
 
 The identifier this rotation changes:
 «whois the board's identifier»
-«the board's identifier»
 
 It is key event 4 in that identifier's key history, and it follows the event «the board's key event 3».
 
 Its members after this rotation, in the order this event fixes — the same members in another order are another event:
-  1.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged  stays
-  2.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged  stays
+  1.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged  stays
+  2.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged  stays
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys again takes 2 of the 2 members who keep rotation authority.
@@ -1031,7 +970,6 @@ Acting as 9-the-board.
 You signed this rotation as 9-the-board, which commits you to the members and thresholds it sets.
 The identifier whose keys you signed for:
 «whois the board's identifier»
-«the board's identifier»
 Wrote 1460 bytes to «Bob's rotation signature».
 Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
 

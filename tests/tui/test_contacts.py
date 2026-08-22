@@ -81,28 +81,27 @@ async def test_whois_of_an_own_facet_shows_the_whole_entry(home, passcode, conso
         assert plain == (
             "9-me-as-buyer — your own identifier.\n"
             f"{uncolored_whois(facet.aid)}\n"
-            "Its full identifier, on a line of its own:\n"
-            f"{facet.aid}\n"
             "No OOBIs are on record for it.\n"
             "An alias carries no security claim; compare the full value, never a piece "
             "of it.\n"
         )
 
 
-async def test_whois_keeps_a_line_that_is_nothing_but_the_value(home, passcode,
-                                                                console_factory):
-    """Q-2K8P. The whois line opens with four block glyphs and a space, so a line
-    selection over it captures the prefix too, and a double-click stops at the first ``-``
-    or ``_`` a base64url value contains — neither gesture yields the value. The bare line
-    below it is what a selection can be dragged across, which is the affordance
-    docs/tui-design.md §4 asks of this screen.
+async def test_whois_carries_the_value_once_and_on_the_whois_line(home, passcode,
+                                                                  console_factory):
+    """@52lcyt3r. The screen's whole reason for existing is the untruncated value, and the
+    whois line carries it — four block glyphs, a space, then every cell of it. A second,
+    bare copy stood below this line until 2026-08-22 on the argument that a whole-line drag
+    would take the prefix with it; the gestures people copy with are a double-click and a
+    drag across the text, and the space stops both at the value. So the count is what this
+    asserts: named once, not twice.
     """
     with produce.Lockbox.create(path=home, passcode=passcode) as box:
         facet = await box.mint(alias="9-me-as-buyer", **NONE)
         status, out, _ = _run("whois 9-me-as-buyer", _session(console_factory, box))
         assert status == 0
-        assert f"\n{facet.aid}\n" in out, "one line whose whole content is the value"
-        assert out.count(facet.aid) == 2, "the recognition line, and the line to copy"
+        assert f"\n{uncolored_whois(facet.aid)}\n" in out, "the value whole, on the whois line"
+        assert out.count(facet.aid) == 1, "the whois line, and nowhere else"
 
 
 def test_whois_of_a_contact_states_the_unconfirmed_doubt(home, passcode, console_factory):
@@ -111,7 +110,7 @@ def test_whois_of_a_contact_states_the_unconfirmed_doubt(home, passcode, console
         status, out, _ = _run("whois 9-them-as-seller", _session(console_factory, box))
         assert status == 0
         assert "9-them-as-seller — somebody else's identifier, not yet confirmed.\n" in out
-        assert f"\n{AN_AID}\n" in out, "the full AID, on a line of its own"
+        assert f"\n{uncolored_whois(AN_AID)}\n" in out, "the full AID, on its whois line"
 
 
 def test_whois_of_a_confirmed_contact_says_so(home, passcode, console_factory):

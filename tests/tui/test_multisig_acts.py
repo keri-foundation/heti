@@ -470,7 +470,6 @@ def test_review_of_a_departure_renders_the_whole_roster_change(box, board, parti
         "\n"
         "The identifier this rotation changes:\n"
         f"{_whois(board.aid)}\n"
-        f"{board.aid}\n"
         "\n"
         f"It is key event 1 in that identifier's key history, and it follows the event "
         f"{prior}.\n"

@@ -222,7 +222,7 @@ async def test_credential_shows_one_whole_with_its_standing_rechecked(box, club,
                                                                        issuance,
                                                                        console_factory,
                                                                        assert_plain_parity):
-    """U11.2. The full SAID on a line of its own, the parties as alias plus pill, what the
+    """U11.2. The full SAID on its whois line, the parties as alias plus pill, what the
     credential says — and a standing that was computed a moment ago rather than remembered."""
     await _admitted(club, member, issuance)
     said = _said(issuance)
@@ -235,8 +235,6 @@ async def test_credential_shows_one_whole_with_its_standing_rechecked(box, club,
     assert await asyncio.to_thread(assert_plain_parity, render) == (
         "Membership — a credential marta holds.\n"
         f"{uncolored_whois(said)}\n"
-        "Its full SAID, on a line of its own:\n"
-        f"{said}\n"
         f"Issued by the-club  {_pill(club.aid)}\n"
         f"Issued to marta  {_pill(member.aid)}\n"
         "What it says:\n"
@@ -260,7 +258,7 @@ async def test_a_credential_is_found_by_the_front_of_its_said(box, club, issuanc
                                     _session(console_factory, box, club))
 
     assert (status, err) == (0, "")
-    assert f"\n{said}\n" in out, "the whole SAID, on a line of its own"
+    assert f"\n{uncolored_whois(said)}\n" in out, "the whole SAID, on its whois line"
 
 
 async def test_a_prefix_two_credentials_answer_to_is_never_guessed_between(box, club, registry,

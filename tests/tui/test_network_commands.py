@@ -28,7 +28,7 @@ from heti.anchored import produce
 from heti.tui.commands import run_line
 from heti.tui.session import Session
 
-from .conftest import uncolored_pill
+from .conftest import uncolored_pill, uncolored_whois
 
 
 @pytest.fixture
@@ -87,8 +87,8 @@ async def test_resolve_adds_the_contact_and_shows_it_unconfirmed(box, stranger, 
 
     assert (status, err) == (0, "")
     assert out.startswith("the other party — somebody else's identifier, not yet confirmed.\n")
-    assert f"\n{theirs.aid}\n" in out, "the full AID, on a line of its own"
-    assert f"\n{oobi}\n" in out, "each OOBI on a line of its own"
+    assert f"\n{uncolored_whois(theirs.aid)}\n" in out, "the full AID, on its whois line"
+    assert f"\n{oobi}\n" in out, "each OOBI on a line to itself"
     assert "starts unconfirmed; `confirm` records that a human checked." in out
     contact = box.facet(alias="the other party")
     assert contact.aid == theirs.aid
@@ -201,7 +201,7 @@ async def test_mint_designates_the_witnesses_the_session_learned(box, pool,
     assert mine.key_state.witnesses == tuple(pool.aids)
     assert mine.key_state.witness_threshold == 2
     assert out.startswith("9-me-as-buyer — your own identifier.\n")
-    assert f"\n{mine.aid}\n" in out, "the full identifier, on a line of its own"
+    assert f"\n{uncolored_whois(mine.aid)}\n" in out, "the full identifier, on its whois line"
     assert "Reachable at:" in out, "witnessed, so it has OOBIs to show"
 
 

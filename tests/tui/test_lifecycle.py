@@ -179,8 +179,8 @@ def test_mint_shows_the_whole_entry_it_created(home, passcode, console_factory,
     """Unlike every V1a screen this one is not a read: each rendering mints a different
     identifier, so the identifier and the pill drawn from it are normalized out of both
     renderings before they are compared. The property under test is unaffected — the
-    substitution is the same on each side — and that the value lands on a line of its own
-    is asserted below.
+    substitution is the same on each side — and the screen names the value exactly once,
+    on the whois line, which is what the golden below asserts (@52lcyt3r).
 
     The normalization runs after the escapes are stripped, because a painted whois line
     breaks the value into spans and no substitution could find it there."""
@@ -208,8 +208,6 @@ def test_mint_shows_the_whole_entry_it_created(home, passcode, console_factory,
         assert plain == (
             "9-me-as-buyer — your own identifier.\n"
             "<whois line>\n"
-            "Its full identifier, on a line of its own:\n"
-            "<identifier>\n"
             "No OOBIs are on record for it.\n"
             "An alias carries no security claim; compare the full value, never a piece "
             "of it.\n"
