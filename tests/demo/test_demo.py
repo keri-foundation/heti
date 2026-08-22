@@ -21,6 +21,7 @@ the entry point's argument handling — is tested without standing a witness up 
 
 import pathlib
 import re
+from types import SimpleNamespace
 
 import pytest
 
@@ -113,10 +114,10 @@ async def test_both_members_keep_the_jointly_issued_credential_under_the_group(p
 
 _ROW = re.compile(r"^(  )\d+\.(  .*)$")
 """A numbered row in one of the ceremony's member tables — the one thing in this transcript that
-cannot be made stable, and the reason `_comparable` exists."""
+cannot be made stable, and the reason `comparable` exists."""
 
 
-def _comparable(text: str) -> str:
+def comparable(text: str) -> str:
     """The transcript with member-table rows put in a fixed order, so two runs can be compared.
 
     A multisig roster is sorted by the members' identifiers, which are fresh key material every
@@ -128,6 +129,10 @@ def _comparable(text: str) -> str:
 
     What this stops checking is which member is row 1. What it keeps checking is every word of
     every row, every other line of every screen, and the fact that the rows are there at all.
+
+    Public rather than private because `tests/demo/regold.py` compares its two runs with it. A
+    regenerator that normalised the transcript its own way could drift from this one and write a
+    golden the suite then rejects, which is the defect tick `2prv` records.
     """
     lines = []
     block: list[str] = []
@@ -146,7 +151,7 @@ def _comparable(text: str) -> str:
 async def test_the_transcript_matches_the_one_that_ships(performance):
     """If this fails, read the diff before regenerating the file. A changed screen is the thing
     this is here to notice."""
-    assert _comparable(performance.scrubbed) == _comparable(GOLDEN.read_text())
+    assert comparable(performance.scrubbed) == comparable(GOLDEN.read_text())
 
 
 async def test_the_transcript_shows_the_whole_story(performance):
@@ -212,6 +217,127 @@ async def test_the_transcript_never_claims_a_gathered_history_shows_consent(perf
                            re.IGNORECASE)
     found = forbidden.search(performance.scrubbed)
     assert found is None, found and found.group(0)
+
+
+# --- regenerating the golden, which is the one thing the suite cannot do for itself ---
+#
+# Tick `2prv`: the file above is generated, so somebody has to generate it, and every session
+# that re-derived the procedure got it wrong in one of two ways — trusting a single run, or
+# comparing raw bytes across two. `tests/demo/regold.py` is that procedure, and these rows are
+# its refusals. They are cheap because the decision is a function of two finished runs: the
+# expensive part (performing the demo) is the caller's job, not the decision's.
+
+
+def _ran(scrubbed, *, surprises=(), residue=()):
+    """What `regold` needs of a `Performance`, without standing a witness up to get one."""
+    return SimpleNamespace(scrubbed=scrubbed, surprises=surprises, residue=residue)
+
+
+_ROSTER = "The board's members, in the order this configuration fixes:\n"
+"""Followed below by rows of the shape `_ROW` matches, which is what makes the pair of
+transcripts differ in an order rather than a value."""
+
+
+def test_the_golden_is_not_rewritten_when_the_two_runs_disagree(tmp_path):
+    """The refusal the whole tool exists for. One run agreeing with itself proves nothing about
+    reproducibility, and a golden written from an unreproducible run breaks the suite for
+    whoever touches the demo next."""
+    from .regold import regold
+
+    golden = tmp_path / "demo-transcript.txt"
+    golden.write_text("the screen that ships\n")
+    told = []
+
+    code = regold(_ran("one screen\n"), _ran("another screen\n"), golden, say=told.append)
+
+    assert code == 1
+    assert golden.read_text() == "the screen that ships\n"
+    spoken = "\n".join(told)
+    assert "disagree" in spoken
+    assert "-one screen" in spoken and "+another screen" in spoken
+
+
+def test_two_runs_that_differ_only_in_roster_order_agree(tmp_path):
+    """And the file is left exactly as it was, rather than churned to whichever order this
+    run happened to draw. This is why the tool imports the suite's `comparable` instead of
+    carrying its own: a regenerator that compared raw bytes would refuse here forever."""
+    from .regold import regold
+
+    golden = tmp_path / "demo-transcript.txt"
+    golden.write_text(f"{_ROSTER}  1.  alice\n  2.  bob\n")
+    told = []
+
+    code = regold(
+        _ran(f"{_ROSTER}  1.  bob\n  2.  alice\n"),
+        _ran(f"{_ROSTER}  1.  alice\n  2.  bob\n"),
+        golden,
+        say=told.append,
+    )
+
+    assert code == 0
+    assert golden.read_text() == f"{_ROSTER}  1.  alice\n  2.  bob\n"
+    assert "agree" in "\n".join(told)
+
+
+def test_a_run_that_surprised_the_story_never_becomes_the_golden(tmp_path):
+    """Two runs can agree perfectly about a transcript in which something was refused that the
+    story meant to succeed. Agreement is reproducibility, not correctness."""
+    from .regold import regold
+
+    golden = tmp_path / "demo-transcript.txt"
+    golden.write_text("the screen that ships\n")
+    told = []
+
+    code = regold(
+        _ran("a new screen\n", surprises=("[alice] frobnicate",)),
+        _ran("a new screen\n"),
+        golden,
+        say=told.append,
+    )
+
+    assert code == 1
+    assert golden.read_text() == "the screen that ships\n"
+    assert "[alice] frobnicate" in "\n".join(told)
+
+
+def test_a_run_the_scrub_did_not_finish_never_becomes_the_golden(tmp_path):
+    """Residue means a value that is fresh every run got through, so the transcript is not
+    comparable at all — including with itself tomorrow."""
+    from .regold import regold
+
+    golden = tmp_path / "demo-transcript.txt"
+    golden.write_text("the screen that ships\n")
+    told = []
+
+    code = regold(
+        _ran("a new screen\n"),
+        _ran("a new screen\n", residue=("EAAA",)),
+        golden,
+        say=told.append,
+    )
+
+    assert code == 1
+    assert golden.read_text() == "the screen that ships\n"
+    assert "EAAA" in "\n".join(told)
+
+
+def test_the_golden_is_rewritten_when_the_screens_really_changed(tmp_path):
+    from .regold import regold
+
+    golden = tmp_path / "demo-transcript.txt"
+    golden.write_text("the old screen\n")
+
+    assert regold(_ran("a new screen\n"), _ran("a new screen\n"), golden, say=lambda _: None) == 0
+    assert golden.read_text() == "a new screen\n"
+
+
+def test_a_golden_that_does_not_exist_yet_is_written(tmp_path):
+    from .regold import regold
+
+    golden = tmp_path / "demo-transcript.txt"
+
+    assert regold(_ran("a screen\n"), _ran("a screen\n"), golden, say=lambda _: None) == 0
+    assert golden.read_text() == "a screen\n"
 
 
 # --- the scrub, on its own ---
