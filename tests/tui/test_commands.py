@@ -22,6 +22,8 @@ from heti.tui.console import Console
 from heti.tui.pill import render_pill
 from heti.tui.session import Session
 
+from .conftest import uncolored_pill
+
 NONE = dict(witnesses=(), toad=0)
 WRONG = "kjihgfedcba9876543210"
 AN_AID = "E" + "M" * 43
@@ -36,7 +38,7 @@ def _pill(value):
     Asserted against entviz rather than against a literal: the pill is its rendering, and a
     literal here would be heti holding an opinion about a drawing it does not own.
     """
-    return entviz_pill(value).plain
+    return uncolored_pill(value)
 
 
 def _session(console_factory, **kwargs):

@@ -28,6 +28,8 @@ from heti.tui.commands import run_line
 from heti.tui.console import Console
 from heti.tui.session import Session
 
+from .conftest import uncolored_whois
+
 NONE = dict(witnesses=(), toad=0)
 A_WITNESS = "B" + "M" * 43
 """A non-transferable AID, shaped the way a witness's is, that nothing has an address for."""
@@ -194,8 +196,11 @@ def test_mint_shows_the_whole_entry_it_created(home, passcode, console_factory,
             return session.console.out.getvalue()
 
         def normalize(text):
+            # Runs over BOTH rungs, which no longer draw the same glyphs, so each form is
+            # substituted out by name (`this.i` @j8j0tlw0).
             for made in minted:
                 text = text.replace(entviz_whois(made).plain, "<whois line>")
+                text = text.replace(uncolored_whois(made), "<whois line>")
                 text = text.replace(made, "<identifier>")
             return text
 

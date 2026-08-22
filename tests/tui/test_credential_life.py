@@ -28,6 +28,8 @@ from heti.anchored import produce
 from heti.tui.commands import run_line
 from heti.tui.session import Session
 
+from .conftest import uncolored_pill
+
 from .test_untrusted import HOSTILE, OBEYED
 
 MALFORMED = "e.input.format.command.f"
@@ -256,9 +258,11 @@ def test_the_registry_create_screen_reads_the_same_without_colour(
         pattern from `mint`'s own parity row, by exact value rather than by pattern.
 
         After the escapes are stripped, because a painted pill breaks the value into spans
-        and no substitution could find it there."""
+        and no substitution could find it there. Both rung forms are named, since the two
+        stopped drawing the same glyphs at entviz 0.18.3 (`this.i` @j8j0tlw0)."""
         for regid, aid in made:
             text = text.replace(entviz_pill(regid).plain, "<pill>")
+            text = text.replace(uncolored_pill(regid), "<pill>")
             text = text.replace(regid, "<registry>").replace(aid, "<identifier>")
         return text
 

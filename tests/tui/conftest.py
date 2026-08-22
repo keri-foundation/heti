@@ -2,9 +2,17 @@
 
 The seam is the injected ``Console``: every screen is a pure function of (command, lockbox
 state), captured over ``StringIO`` without any subprocess. ``assert_plain_parity`` is the
-one property every golden screen carries — stripping the escape sequences from the colored
-rendering yields the uncolored rendering exactly, which is what "color never carries a
-meaning alone" promises (docs/tui-design.md §4).
+one property every golden screen carries, and it is what "color never carries a meaning
+alone" promises (docs/tui-design.md §4): the uncolored rendering says everything the
+colored one does.
+
+Until entviz 0.18.3 that could be asserted as *stripping the escapes yields the uncolored
+rendering exactly*. It cannot now, and the reason is that the promise is kept harder rather
+than more weakly — entviz's uncolored rung substitutes braille glyphs carrying what color
+would otherwise have said, so the two rungs differ **inside a pill** by design (`this.i`
+@j8j0tlw0, entviz `docs/terminal-pill.md` §4.3). The property below is the honest form:
+same width, no escapes, and every position where the two disagree is a pill glyph standing
+in for a pill glyph.
 """
 
 import io
@@ -39,9 +47,51 @@ def strip_ansi(text: str) -> str:
     return _ANSI.sub("", text)
 
 
+_BRAILLE = range(0x2800, 0x2900)
+"""entviz draws the uncolored rung's prefix and separators from this block."""
+
+
+def uncolored_pill(value: str) -> str:
+    """What an uncolored screen prints for ``value``'s pill.
+
+    **Not** ``Pill.plain``, which is the *painted* rung's text. The two agreed until entviz
+    0.18.3 and using one for the other was a coincidence that read like a contract
+    (`this.i` @j8j0tlw0). Screens still take their expectation from entviz rather than from
+    a literal or from heti's own ``paint()`` — the pill is entviz's rendering, and asserting
+    it against heti's wrapper would only prove heti agrees with itself.
+
+    Imported lazily for the same reason ``heti.tui.pill`` does it: a base install carries no
+    entviz, and the module-scope import would break collection rather than one test.
+    """
+    from entviz.terminal import ansi, pill
+
+    return ansi(pill(value), color="none")
+
+
+def uncolored_whois(value: str) -> str:
+    """The whois line as an uncolored screen prints it. See :func:`uncolored_pill`."""
+    from entviz.terminal import ansi, whois
+
+    return ansi(whois(value), color="none")
+
+
+def _substitutes(painted: str, uncolored: str) -> bool:
+    """Whether one differing position is entviz swapping a pill glyph for a pill glyph.
+
+    Deliberately narrow. The painted side must be one of entviz's block glyphs, which is
+    the only thing its 256 rung ever draws a bar or a separator with, so a screen that
+    diverges anywhere else — a word, a column, a marker that only appears in color — still
+    fails. Checking positions rather than deleting a character class also keeps the case
+    where a zero-fill bar paints as a space and substitutes as braille blank.
+    """
+    from entviz.terminal import EIGHTHS
+
+    return painted in EIGHTHS and (uncolored in EIGHTHS or ord(uncolored) in _BRAILLE)
+
+
 @pytest.fixture
 def assert_plain_parity():
-    """Assert the ANSI-strip property over one screen: render(color) for both colors.
+    """Assert the rung-parity property over one screen: render(color) for both colors.
 
     ``normalize`` is for the few screens that cannot be rendered twice identically — a mint
     creates a different identifier each time — and runs *after* the escapes are stripped,
@@ -51,8 +101,14 @@ def assert_plain_parity():
 
     def _assert(render, normalize=lambda text: text):
         colored, plain = normalize(strip_ansi(render(True))), normalize(render(False))
-        assert colored == plain
         assert strip_ansi(plain) == plain  # the plain form carries no escapes at all
+        assert len(colored) == len(plain), "the rungs must print the same width"
+        divergent = [(painted, uncolored)
+                     for painted, uncolored in zip(colored, plain)
+                     if painted != uncolored]
+        assert all(_substitutes(painted, uncolored)
+                   for painted, uncolored in divergent), (
+            f"the rungs disagree outside a pill: {divergent!r}")
         return plain
 
     return _assert

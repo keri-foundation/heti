@@ -21,9 +21,12 @@ dependencies = [
 
 [project.optional-dependencies]
 # The interactive surface only: the base install stays library-only (docs/tui-design.md §2).
-# entviz.terminal (the pill) first exists in 0.18.1 — the module is absent from 0.18.0, so
-# the floor is a correctness constraint rather than a preference.
-tui = ["prompt_toolkit>=3", "rich>=13", "entviz>=0.18.1"]
+# entviz.terminal (the pill) first exists in 0.18.1 — the module is absent from 0.18.0. The
+# floor then moved to 0.18.3, where the uncolored rung stopped being the painted rung's text
+# with the escapes removed: it now substitutes braille glyphs that carry what color would
+# otherwise have said (entviz docs/terminal-pill.md §4.3). The screens below assert against
+# that rung, so this is a correctness constraint rather than a preference.
+tui = ["prompt_toolkit>=3", "rich>=13", "entviz>=0.18.3"]
 
 [project.scripts]
 # Registered unconditionally; heti.tui.app imports the REPL lazily and fails closed with the

@@ -264,14 +264,14 @@ wheels = [
 
 [[package]]
 name = "entviz"
-version = "0.18.1"
+version = "0.18.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "lxml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ec/72/fc1f1872bced3bc8c5741c5dfa495cae0468c75e12a78d09e5ef53aa809f/entviz-0.18.1.tar.gz", hash = "sha256:2159a02569308aaba0773f01b64e8a2507780ea54b5b7735ab66452486d99d4e", size = 91358, upload-time = "2026-08-16T03:07:54.095Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/30/b9/f86fcb46c856f72dc4130b4deea1434c2a95d925e2a42d4b969551558d89/entviz-0.18.3.tar.gz", hash = "sha256:ba57830bf113c5ea92f6bf8afa34f6a31bc348d09340cf109f5e51c3fde39a2b", size = 93316, upload-time = "2026-08-22T19:06:26.408Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/40/ee/9881ef16c01251b642caed9283a407191a081b5e472bf5e3ba7ab942a297/entviz-0.18.1-py3-none-any.whl", hash = "sha256:b3ef4d642b0bda595e77228e1441c4a01abd83625823cfa8de46e8404f762b00", size = 96813, upload-time = "2026-08-16T03:07:52.865Z" },
+    { url = "https://files.pythonhosted.org/packages/46/9f/645395d5232275ccc69c3ebae6c64b56c4a09bde04c84541f4eafb680288/entviz-0.18.3-py3-none-any.whl", hash = "sha256:d78a8ff75e1035a2968c2845a5e242530f2d0b29ed2bdde37e432c78e5ab094f", size = 98846, upload-time = "2026-08-22T19:06:25.035Z" },
 ]
 
 [[package]]
@@ -342,7 +342,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "bakobo-errors", git = "https://github.com/bakobo/errors?rev=2bbeb0085fb23979eb3253ad56b02314bec45b68" },
-    { name = "entviz", marker = "extra == 'tui'", specifier = ">=0.18.1" },
+    { name = "entviz", marker = "extra == 'tui'", specifier = ">=0.18.3" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "keri", git = "https://github.com/bakobo/keripy?rev=5d402378c9e6a6c077197cb09db8f1c352215936" },
     { name = "prompt-toolkit", marker = "extra == 'tui'", specifier = ">=3" },

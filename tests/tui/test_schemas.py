@@ -16,14 +16,14 @@ is a synchronous function, the same way ``test_contacts.py`` splits them.
 import asyncio
 
 import pytest
-from entviz.terminal import pill as entviz_pill
-from entviz.terminal import whois as entviz_whois
 from keri.core import scheming
 from produce.witnesses import CANNED, DROP, Relay
 
 from heti.anchored import produce
 from heti.tui.commands import run_line
 from heti.tui.session import Session
+
+from .conftest import uncolored_pill, uncolored_whois
 
 SCHEMA_RAW = scheming.Schemer(sed={
     "$id": "",
@@ -110,9 +110,9 @@ def test_schemas_lists_what_is_known_and_what_is_only_pointed_at(box, console_fa
         return session.console.out.getvalue()
 
     assert assert_plain_parity(render) == (
-        f"{A_SAID}  {entviz_pill(A_SAID).plain}  pointed at\n"
+        f"{A_SAID}  {uncolored_pill(A_SAID)}  pointed at\n"
         f"Membership{' ' * (len(A_SAID) - len('Membership'))}  "
-        f"{entviz_pill(SCHEMA_SAID).plain}  known\n"
+        f"{uncolored_pill(SCHEMA_SAID)}  known\n"
     )
 
 
@@ -132,7 +132,7 @@ def test_schemas_known_shows_only_the_ones_whose_bytes_are_here(box, console_fac
     status, out, err = _run("schemas --known", _session(console_factory, box))
 
     assert (status, err) == (0, "")
-    assert out == f"Membership  {entviz_pill(SCHEMA_SAID).plain}  known\n"
+    assert out == f"Membership  {uncolored_pill(SCHEMA_SAID)}  known\n"
 
 
 def test_schemas_pointed_shows_only_the_ones_nobody_has_fetched(box, console_factory):
@@ -142,7 +142,7 @@ def test_schemas_pointed_shows_only_the_ones_nobody_has_fetched(box, console_fac
     status, out, err = _run("schemas --pointed", _session(console_factory, box))
 
     assert (status, err) == (0, "")
-    assert out == f"{A_SAID}  {entviz_pill(A_SAID).plain}  pointed at\n"
+    assert out == f"{A_SAID}  {uncolored_pill(A_SAID)}  pointed at\n"
 
 
 def test_each_filter_says_what_it_found_none_of(box, console_factory):
@@ -178,7 +178,7 @@ def test_schema_shows_a_known_one_whole(box, console_factory, assert_plain_parit
 
     assert assert_plain_parity(render) == (
         "Membership — a schema this lockbox knows.\n"
-        f"{entviz_whois(SCHEMA_SAID).plain}\n"
+        f"{uncolored_whois(SCHEMA_SAID)}\n"
         "Its full SAID, on a line of its own:\n"
         f"{SCHEMA_SAID}\n"
         "What a club says about the people in it.\n"
@@ -219,7 +219,7 @@ def test_schema_shows_a_pointed_at_one_and_says_what_is_missing(box, console_fac
 
     assert assert_plain_parity(render) == (
         f"{A_SAID} — a schema this lockbox has only been pointed at.\n"
-        f"{entviz_whois(A_SAID).plain}\n"
+        f"{uncolored_whois(A_SAID)}\n"
         "Its full SAID, on a line of its own:\n"
         f"{A_SAID}\n"
         "Where to fetch it:\n"
@@ -352,7 +352,7 @@ def test_learn_refuses_an_address_that_is_not_one_i_can_fetch(box, console_facto
 
 def test_find_matches_a_schema_by_its_title_and_by_its_said(box, console_factory):
     box.learn_schema(raw=SCHEMA_RAW)
-    row = f"Membership  {entviz_pill(SCHEMA_SAID).plain}  schema\n"
+    row = f"Membership  {uncolored_pill(SCHEMA_SAID)}  schema\n"
 
     for query in ("membership", SCHEMA_SAID[:6]):
         status, out, err = _run(f"find {query}", _session(console_factory, box))

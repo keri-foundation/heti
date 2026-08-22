@@ -15,7 +15,9 @@ like it.
 
 A value's **pill** is scrubbed with it. The pill is a rendering *derived* from the value, so
 replacing the value alone would leave four glyphs behind that differ every run; and it has to be
-replaced first, because the pill's own cells contain characters of the value.
+replaced first, because the pill's own cells contain characters of the value. **Both rungs are
+named**, since entviz 0.18.3 they no longer draw the same glyphs (`this.i` @j8j0tlw0) — and a
+transcript renders uncolored, so naming only the painted form would scrub nothing at all.
 """
 
 from __future__ import annotations
@@ -62,7 +64,8 @@ class Scrub:
 
     def __call__(self, text: str) -> str:
         """The transcript, with everything this run happened to produce taken out of it."""
-        from heti.tui.pill import render_pill, render_whois
+        from heti.tui.pill import paint, render_pill, render_whois
+        from heti.tui.style import Style
 
         # Longest first, so a value that contains another — a SAID inside an OOBI URL — is
         # replaced as itself rather than being broken in half by the shorter one.
@@ -70,9 +73,13 @@ class Scrub:
             placeholder, drawn = self._named[value]
             if drawn:
                 # Before the value itself: a pill's cells are drawn FROM the value, so
-                # replacing the value first would leave the pill unmatchable.
-                text = text.replace(render_whois(value).plain, f"«whois {placeholder}»")
-                text = text.replace(render_pill(value).plain, f"«pill {placeholder}»")
+                # replacing the value first would leave the pill unmatchable. `Pill.plain`
+                # is the PAINTED rung's text, so the uncolored form is named beside it —
+                # the two stopped agreeing at entviz 0.18.3, and a transcript is uncolored.
+                for drawing, kind in ((render_whois(value), "whois"),
+                                      (render_pill(value), "pill")):
+                    for form in (drawing.plain, paint(drawing, Style(enabled=False))):
+                        text = text.replace(form, f"«{kind} {placeholder}»")
             text = text.replace(value, f"«{placeholder}»")
         text = _WHEN.sub("«when»", text)
         return _PORT.sub("«port»", text)
@@ -84,10 +91,19 @@ SAID heti prints in full. Used to *detect* an unscrubbed value, never to replace
 exactly the over-broad pattern the module refuses to substitute with, and the difference is that
 a false positive here fails a test rather than silently editing a transcript."""
 
-_GLYPHS = frozenset("▁▂▃▄▅▆▇█")
-"""The block characters entviz draws a pill with. A pill whose value was never named leaves
-these behind, and they differ every run — so their presence after a scrub is the same defect as
-a surviving value, in the one form the length rule above cannot see."""
+_GLYPHS = frozenset("▁▂▃▄▅▆▇█") | frozenset(map(chr, range(0x2800, 0x2900)))
+"""The characters entviz draws a pill with. A pill whose value was never named leaves these
+behind, and they differ every run — so their presence after a scrub is the same defect as a
+surviving value, in the one form the length rule above cannot see.
+
+**Both rungs, not just the blocks.** A transcript renders uncolored, and since entviz 0.18.3 the
+uncolored rung substitutes braille carrying what colour would otherwise have said (`this.i`
+@j8j0tlw0). A set holding only the block characters would have gone quietly blind on the one
+artifact this check exists to guard — the same silent-divergence defect the docstring below says
+this was written after hitting once already, arriving a second time by a different door.
+
+Space is deliberately absent from both ranges: entviz draws a zero-fill bar as one, and a set
+containing it would report every transcript ever written as residue."""
 
 
 def residue(text: str) -> tuple[str, ...]:
@@ -103,7 +119,7 @@ def residue(text: str) -> tuple[str, ...]:
     """
     found = list(dict.fromkeys(_SURVIVOR.findall(text)))
     if any(character in _GLYPHS for character in text):
-        found.append("an unnamed value's pill (block glyphs survived the scrub)")
+        found.append("an unnamed value's pill (pill glyphs survived the scrub)")
     return tuple(found)
 
 

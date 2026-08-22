@@ -17,8 +17,6 @@ import asyncio
 import io
 
 import pytest
-from entviz.terminal import pill as entviz_pill
-from entviz.terminal import whois as entviz_whois
 from keri.acdc import messaging
 from keri.core import scheming, serdering
 
@@ -28,6 +26,8 @@ from heti.anchored.produce.credentials import _GENUS as GENUS
 from heti.tui.commands import run_line
 from heti.tui.console import Console
 from heti.tui.session import Session
+
+from .conftest import uncolored_pill, uncolored_whois
 
 NONE = dict(witnesses=(), toad=0)
 
@@ -113,7 +113,7 @@ async def _typed(line, session):
 
 
 def _pill(value):
-    return entviz_pill(value).plain
+    return uncolored_pill(value)
 
 
 # --- U11.1: `credentials` — one identifier's own, in the two roles ---
@@ -234,7 +234,7 @@ async def test_credential_shows_one_whole_with_its_standing_rechecked(box, club,
 
     assert await asyncio.to_thread(assert_plain_parity, render) == (
         "Membership — a credential marta holds.\n"
-        f"{entviz_whois(said).plain}\n"
+        f"{uncolored_whois(said)}\n"
         "Its full SAID, on a line of its own:\n"
         f"{said}\n"
         f"Issued by the-club  {_pill(club.aid)}\n"

@@ -85,10 +85,16 @@ def test_painting_delegates_to_entviz_at_the_rung_the_console_chose():
     assert paint(drawn, Style(False)) == ansi(drawn, color="none")
 
 
-def test_the_uncolored_rung_is_the_plain_form_exactly():
+def test_the_uncolored_rung_substitutes_rather_than_stripping():
+    """``Pill.plain`` is the *painted* rung's text. Since entviz 0.18.3 the uncolored rung
+    swaps in braille that carries what color would otherwise have said, so the two are
+    deliberately different — and the uncolored one is the richer of the two (`this.i`
+    @j8j0tlw0, terminal-pill.md §4.3). What still holds is that it carries no escapes."""
     drawn = render_pill(AN_AID)
-    assert paint(drawn, Style(False)) == drawn.plain
-    assert "\x1b" not in paint(drawn, Style(False))
+    uncolored = paint(drawn, Style(False))
+    assert uncolored != drawn.plain
+    assert "\x1b" not in uncolored
+    assert any(0x2800 <= ord(character) < 0x2900 for character in uncolored)
 
 
 def test_both_rungs_print_the_same_width():

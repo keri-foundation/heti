@@ -15,15 +15,14 @@ calling thread and a test that already holds a loop could never call it directly
 
 import io
 
-from entviz.terminal import pill as entviz_pill
-from entviz.terminal import whois as entviz_whois
-
 from heti.anchored import produce
 from heti.anchored.produce.facets import OtherFacet
 from heti.anchored.produce.lockbox import _absorb_replies
 from heti.tui.commands import run_line
 from heti.tui.console import Console
 from heti.tui.session import Session
+
+from .conftest import uncolored_pill, uncolored_whois
 
 NONE = dict(witnesses=(), toad=0)
 AN_AID = "E" + "M" * 43
@@ -81,7 +80,7 @@ async def test_whois_of_an_own_facet_shows_the_whole_entry(home, passcode, conso
         plain = assert_plain_parity(render)
         assert plain == (
             "9-me-as-buyer — your own identifier.\n"
-            f"{entviz_whois(facet.aid).plain}\n"
+            f"{uncolored_whois(facet.aid)}\n"
             "Its full identifier, on a line of its own:\n"
             f"{facet.aid}\n"
             "No OOBIs are on record for it.\n"
@@ -213,8 +212,8 @@ async def test_find_lists_matches_as_an_aligned_table(home, passcode, console_fa
 
         plain = assert_plain_parity(render)
         assert plain == (
-            f"9-pat-as-buyer   {entviz_pill(mine.aid).plain}  own\n"
-            f"9-pat-as-seller  {entviz_pill(AN_AID).plain}  other\n"
+            f"9-pat-as-buyer   {uncolored_pill(mine.aid)}  own\n"
+            f"9-pat-as-seller  {uncolored_pill(AN_AID)}  other\n"
         )
 
 

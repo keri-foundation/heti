@@ -22,12 +22,13 @@ thread and a witness are different schedulers.
 import asyncio
 
 import pytest
-from entviz.terminal import pill as entviz_pill
 from produce.witnesses import DROP, PASS, Pool
 
 from heti.anchored import produce
 from heti.tui.commands import run_line
 from heti.tui.session import Session
+
+from .conftest import uncolored_pill
 
 
 @pytest.fixture
@@ -158,7 +159,7 @@ async def test_contacts_includes_a_reachable_own_identifier_marked_as_own(box, p
     status, out, err = await _typed("contacts", session)
 
     assert (status, err) == (0, "")
-    assert out == f"9-me-as-buyer  {entviz_pill(mine.aid).plain}  own\n"
+    assert out == f"9-me-as-buyer  {uncolored_pill(mine.aid)}  own\n"
 
 
 # --- V1b: learning where a witness lives, designating it, and finishing the receipts ---
