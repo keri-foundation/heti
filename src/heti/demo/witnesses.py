@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import io
+import secrets
 import socket
 import threading
 from dataclasses import dataclass, field
@@ -76,14 +77,29 @@ class Witnesses:
     """
 
     count: int = 2
+
+    seed: bytes = field(default_factory=lambda: secrets.token_bytes(14))
+    """This pool's own key material, from which each witness's salt is derived.
+
+    Fresh per pool, and that is correctness rather than hygiene. The salt used to be derived
+    from the witness's *name* alone — ``wit0`` padded out to sixteen bytes — so every pool in
+    every process stood the same witness identity up on a different port. That was invisible
+    while the only caller was a demo standing up one pool per run, and it stopped being
+    invisible the moment a person could stand one up from a session: two sessions side by side
+    were one identity at two addresses, and a lockbox that resolved both kept only the endpoint
+    it learned last (found 2026-08-22, running `temp-witness` twice).
+
+    Fourteen bytes here and two for the index below, which is exactly the sixteen a
+    :class:`~keri.core.signing.Salter` takes — distinct *between* pools because the seed is,
+    and distinct *within* one because the index is. Injectable, so a caller that genuinely
+    wants the same witnesses twice can ask for them; nothing in heti does.
+    """
+
     aids: list[str] = field(default_factory=list)
     urls: dict[str, str] = field(default_factory=dict)
-    _closers: list = field(default_factory=list)
-    _mailboxes: list = field(default_factory=list)
-    _doist: object = None
-    _pump: object = None
-    _noise: io.StringIO = field(default_factory=io.StringIO)
-    """Whatever the witnesses say for themselves, which is not part of the story.
+
+    chatter: object = field(default_factory=io.StringIO)
+    """Where whatever the witnesses say for themselves goes, which is not part of the story.
 
     keripy announces each witness from a Doer of its own — ``print("Witness", name, ":", pre)``
     in ``indirecting.WitnessStart.start`` — so those lines are written straight to stdout,
@@ -95,12 +111,23 @@ class Witnesses:
     So the pool takes them. Unconditionally, in both modes, because they never reached the
     transcript in either — one path that keeps keripy's stdout out of heti's is worth more than
     a mode that has to remember to.
+
+    A named seam rather than a private field, since 2026-08-22. ``heti.tui.throwaway`` passes a
+    sink of its own here, which routes by thread so that the ``redirect_stdout`` below — a swap
+    of a global, seen by every thread — cannot swallow a prompt a person is waiting at. Anything
+    that answers ``write``, ``flush`` and ``getvalue`` will do; the default keeps the lines in a
+    buffer, which is what :attr:`overheard` reads.
     """
+
+    _closers: list = field(default_factory=list)
+    _mailboxes: list = field(default_factory=list)
+    _doist: object = None
+    _pump: object = None
 
     @property
     def overheard(self) -> str:
         """What the witnesses printed, for whoever wants to look at it."""
-        return self._noise.getvalue()
+        return self.chatter.getvalue()
 
     async def start(self) -> Witnesses:
         """Stand them up and wait for their HTTP servers to bind."""
@@ -115,7 +142,7 @@ class Witnesses:
             configuration.put({name: {"dt": helping.nowIso8601(), "curls": [url]}})
             environment = habbing.Habery(
                 name=name, base="", temp=True, cf=configuration,
-                salt=signing.Salter(raw=name.encode().ljust(16, b"-")).qb64,
+                salt=signing.Salter(raw=self.seed + which.to_bytes(2, "big")).qb64,
             )
             self._closers.append(environment)
             # setupWitness builds its own Mailboxer when it is not given one and never hands it
@@ -127,7 +154,7 @@ class Witnesses:
             self.aids.append(aid)
             self.urls[aid] = url
         self._doist = doing.Doist(tock=0.03125, doers=self._pending)
-        with contextlib.redirect_stdout(self._noise):
+        with contextlib.redirect_stdout(self.chatter):
             self._doist.enter()
         self._pump = asyncio.create_task(self._serve())
         await asyncio.sleep(0.2)
@@ -141,7 +168,7 @@ class Witnesses:
         ))
 
     async def _serve(self) -> None:
-        """Turn the scheduler, with whatever the witnesses print going into `_noise`.
+        """Turn the scheduler, with whatever the witnesses print going into `chatter`.
 
         Around the ``recur`` rather than around the whole run: ``redirect_stdout`` swaps a
         global, and the window it is swapped for should be exactly the code that is not heti's.
@@ -149,7 +176,7 @@ class Witnesses:
         was built over — so the swap cannot reach a screen even during that window.
         """
         while True:
-            with contextlib.redirect_stdout(self._noise):
+            with contextlib.redirect_stdout(self.chatter):
                 self._doist.recur()
             await asyncio.sleep(self._doist.tock)
 

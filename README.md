@@ -58,6 +58,25 @@ Everything it does is a call into the library, and nothing it does is only reach
 an agent that never opens a terminal has the same powers. **→ [`docs/tui-design.md`](docs/tui-design.md)**
 explains the design, including why identifiers are shown the way they are.
 
+#### A witness to point at, for a first experiment
+
+An identifier worth anything is witnessed, and `mint` refuses to designate a witness it has no
+address for — so a first session has nothing to point at unless you are already running one.
+`temp-witness` stands one up for you, inside the session:
+
+```
+heti> temp-witness
+heti> witness <the address it printed>
+heti> create ./my-lockbox
+heti> mint --alias mine --witness <the identifier that printed> --toad 1
+```
+
+The witnesses are keripy's own — real HTTP, real receipts, real escrow — and **they die when
+the session ends**. It is not a deployment, and designating a witness is permanent: an
+identifier minted against this one is bound for the rest of its life to something that will
+not exist tomorrow. Use it to see how the pieces fit, not to make an identifier you mean to
+keep. For that, run a witness that outlives the session and learn it with `witness <url>`.
+
 ### Seeing it work, in about five seconds
 
 ```sh
