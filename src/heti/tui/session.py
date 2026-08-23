@@ -20,6 +20,7 @@ from heti.tui.safe import safe
 
 if TYPE_CHECKING:  # pragma: no cover - imports for annotations only
     from heti.anchored.produce import Lockbox, OwnFacet
+    from heti.tui.throwaway import Witness
 
 __all__ = ["Session"]
 
@@ -32,6 +33,17 @@ class Session:
     lockbox: Lockbox | None = None
     active: OwnFacet | None = None
     done: bool = False
+
+    witness: Witness | None = None
+    """A throwaway witness this session stood up, if it stood one up (`this.i` @0xdmh6tv).
+
+    Not a third piece of UI state, and the rule above is untouched: what is open and in which
+    capacity one is acting are still the whole of what a screen reads. This is a **resource
+    with a lifetime**, held here because the session is the only thing in the interface whose
+    life matches the promise the command makes — that these witnesses die when this sitting
+    does. It is what keeps a second `temp-witness` from stranding a first, and it is never
+    consulted by a screen that is not about the witness itself.
+    """
 
     def acting(self) -> str:
         """What to call the acting capacity on screen: its alias, or its full AID.

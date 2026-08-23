@@ -47,6 +47,34 @@ The REPL holds exactly two kinds of state, both UI-layer:
   lookup ranging over identifiers would itself be the cross-facet correlation retention is
   forbidden to perform.
 
+A session may also **hold a resource whose lifetime is the sitting**, which is a different
+thing from state and does not widen the two above. Since 2026-08-22 there is one: the
+throwaway witness `temp-witness` stands up (`this.i` @0xdmh6tv). No screen reads it except the
+one about the witness itself, and it is held on the session because the session is the only
+thing in the interface whose life matches the promise the command makes — that these witnesses
+die when this sitting does.
+
+That promise is kept by binding the witness to the **process** (`atexit`) rather than to the
+REPL loop's own teardown. The loop's `finally` closes the lockbox and would be the tidier
+place, but it is one of three ways a sitting can end — a piped script and an embedder driving
+`run_line` are the others, and they share no teardown — so the wider binding is the one that
+cannot be missed. A witness that outlived the process would be the failure this is written
+against; a session that never reached a teardown of its own is not a case it has to survive.
+
+**The witness runs on a thread of its own, and that is forced.** `commands._finish` bridges to
+the library's async verbs with `asyncio.run` on the calling thread, so a loop lasts exactly as
+long as one typed line and a pool made inside a command dies with it. The demo inverts this by
+owning the loop for the length of the run and pushing each act onto a thread; a session cannot,
+because the person owns the foreground. So the session keeps the foreground and the witness
+gets a loop nothing else drives — two schedulers, which is the shape the real world has anyway.
+One consequence is worth writing down: keripy announces each witness with `print`, and the pool
+keeps that off the screen with `redirect_stdout`, which swaps `sys.stdout` for *every* thread.
+`console.py`'s open prompt is `input(prompt)`, which resolves `sys.stdout` when it is called, so
+the sink the pool writes into routes by thread (`heti.tui.throwaway._Chatter`): the witness's
+own thread is buffered, and everything else passes through to the screen. Without that, a
+ceremony prompt written inside one of those windows would vanish and a person would sit at a
+question nothing had shown them — which happened to the demo's hold prompt on 2026-08-22.
+
 Exit statuses and error posture follow the Bakobo error standard: every failure renders a
 stable symbolic code, complete sentences, and an explicit retryability line. heti's own
 refusals (`AMBIGUOUS_ALIAS`, `OOBI_UNANSWERED`, `ACDC_REVOKED`, …) keep their codes, and the
@@ -147,6 +175,7 @@ Nouns and verbs, resolved by prefix, aliases matched with query normalization
 | 10. secrets | `secret set|get|ls|rm` (needs the core tier) |
 | 11. backup | `backup <archive> [--secret] [--force]` / `restore <archive> <path>` — one AES-256 zip; restore reports which addresses may have gone stale and names the command that refreshes each |
 | — | `mint [--delegator …]`, `approve <request-file>`, `accept <approval-file>`, `rotate`, `abandon`, `rename`, `use`, `grant <said> --to <alias>`, `registry create`, `publish` |
+| — | `temp-witness` — stand a real keripy witness up inside this session, for somebody who has none to point at (`@0xdmh6tv`). `mint` refuses a designated witness with no known endpoint, so without one a first identifier cannot exist at all. It is **not a deployment** and the screen says so on every printing: the witness dies when the session does, and designating it is permanent, so anything minted against it is bound for good to something that will not exist tomorrow. Typing it twice hands back the one already serving |
 | 12. what waits | `pending` — everything in flight, grouped by whose move it is (`@3k0l2kdk`). The REPL says the count on the way into a lockbox, because a queue nobody looks at is the `kli` failure this replaces; silent when empty |
 | 13. multisig | `multisig propose <alias> <file> [--member … --threshold … --next-threshold … --witness … --toad … --delegator …]`, `multisig review <file>`, `multisig join <in-file> <out-file>`, `multisig assemble <alias> <in-file> <signature-file>…`. Four verbs, no lead among them, and no resume verb: assembling again with whatever signatures are in hand *is* resuming (`@7eqlgph8`) |
 | — | `multisig rotate <alias> <file> [--member … --departing … --threshold … --next-threshold … --cut … --add … --toad …]`, `multisig registry create <file> [--alias …]`, `multisig issue <schema> <file> [--registry … --to …]`, `multisig revoke <said> <file> [--registry …]`, `multisig grant <said> --to <alias> <file>` (assembled with `--out <file>`, the one act whose product leaves the lockbox). The four verbs above serve **every** kind, because the library's do — a person hands `review` a file without knowing what is in it — so only the proposing half grows a command per act. Each takes what its single-signer counterpart takes plus the file, file last: `rotate` names its target because `rotate <alias>` does, and the other three act as the identifier `use` chose because their single-signer forms do |

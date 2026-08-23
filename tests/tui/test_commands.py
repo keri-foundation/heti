@@ -120,6 +120,7 @@ def test_help_lists_every_command(console_factory, assert_plain_parity):
         "  credentials [--held|--issued]                            List the credentials the identifier you are acting as keeps.\n"
         "  credential <said-or-prefix>                              Show one credential whole, and check where it stands right now.\n"
         "  forget <said>                                            Stop keeping a credential here; I ask you to type a word. Forgetting is not revoking.\n"
+        "  temp-witness                                             Stand up a witness of your own that serves only until this session ends, so a first identifier has something to point at.\n"
         "  witness <url>                                            Learn where a witness lives, so you can designate it by name.\n"
         "  mint [flags]                                             Create an identifier of your own: --alias <text>, --witness <alias-or-identifier> (once per witness), --toad <n>, --delegator <alias-or-identifier>, --do-not-delegate.\n"
         "  publish <alias>                                          Finish the witness receipts an identifier's latest key event is owed.\n"

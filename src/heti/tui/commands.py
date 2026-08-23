@@ -37,7 +37,7 @@ from heti.tui.register import reword
 from heti.tui.safe import safe, safe_all
 from heti.tui.session import Session
 from heti.tui.style import Style
-from heti.tui import wizard
+from heti.tui import throwaway, wizard
 
 __all__ = ["COMMANDS", "completions", "help_text", "run_line"]
 
@@ -84,6 +84,8 @@ _SURFACE: tuple[tuple[str, str], ...] = (
                                     "right now."),
     ("forget <said>", "Stop keeping a credential here; I ask you to type a word. Forgetting "
                       "is not revoking."),
+    ("temp-witness", "Stand up a witness of your own that serves only until this session "
+                     "ends, so a first identifier has something to point at."),
     ("witness <url>", "Learn where a witness lives, so you can designate it by name."),
     ("mint [flags]", "Create an identifier of your own: --alias <text>, --witness "
                      "<alias-or-identifier> (once per witness), --toad <n>, --delegator "
@@ -1207,6 +1209,49 @@ def forget_command(arguments: list[str], session: Session) -> int:
 # `witness` and `mint` are acts of the LOCKBOX — learning an address, creating a facet —
 # and neither is performed in a capacity, so neither echoes one; the V1a convention above,
 # unchanged. `rotate` and `abandon` are acts of the identifier they name, and echo it.
+
+
+def temp_witness_command(arguments: list[str], session: Session) -> int:
+    """Stand a real witness up for the length of this session, and say what it is not.
+
+    The command exists because `mint` refuses a designated witness with no known endpoint
+    (@6rhk39t8), so before it there was nothing in a fresh session to point a first identifier
+    at, and the capability to stand one up was present but reachable only by running the whole
+    demo (@0xdmh6tv). The witnesses are keripy's own — real HTTP, real receipts, real escrow —
+    and they run inside this process on a thread of their own (:mod:`heti.tui.throwaway`).
+
+    **The screen's job is honesty.** This is not a deployment and must not read as one: a
+    designation is permanent, so what a person is being handed is an address plus the fact
+    that anything minted against it is bound for good to something that will not exist
+    tomorrow. Both are said every time, including on a repeat, because the warning is what
+    makes the address safe to use rather than a decoration on the first printing of it.
+
+    No lockbox is needed and none is asked for: standing a witness up is not an act performed
+    in any capacity, and a person who has not created a lockbox yet is exactly who this is
+    for. Typing it twice hands back the one already serving rather than standing up a second —
+    a session that stranded a witness per typed line would leak ports and identifiers, and
+    somebody retyping a command wants the address again rather than a refusal.
+    """
+    _no_arguments(arguments, "temp-witness")
+    if session.witness is None:
+        opening = ("A temporary witness is serving. It lives inside this session and dies "
+                   "when this session ends.")
+        session.witness = throwaway.Witness().start()
+    else:
+        opening = "The temporary witness this session stood up is already serving."
+    style = session.console.style
+    session.console.out.write(
+        f"{opening}\n"
+        f"{style.label('Its address, on a line of its own:')}\n"
+        f"{session.witness.oobi}\n"
+        "This is not a deployment. Designating a witness is a permanent act, so an "
+        "identifier minted against this one is bound for the rest of its life to something "
+        "that will not exist tomorrow, and only a rotation this witness receipts while it is "
+        "still alive can move it.\n"
+        "Learn where it lives with `witness <that address>`, then name what that prints to "
+        "`mint --witness <identifier> --toad 1`.\n"
+    )
+    return 0
 
 
 def witness_command(arguments: list[str], session: Session) -> int:
@@ -3239,6 +3284,7 @@ COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "remember": remember_command,
     "confirm": confirm_command,
     "refresh": refresh_command,
+    "temp-witness": temp_witness_command,
     "witness": witness_command,
     "mint": mint_command,
     "publish": publish_command,

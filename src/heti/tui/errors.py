@@ -41,6 +41,7 @@ __all__ = [
     "NO_LOCKBOX_OPEN",
     "NO_REGISTRY",
     "NO_SUCH_REGISTRY",
+    "THROWAWAY_WITNESS_UNAVAILABLE",
     "TUI_MISSING",
     "UNCHARACTERIZED",
     "UNKNOWN_COMMAND",
@@ -235,6 +236,21 @@ WITNESS_IS_A_URL = ErrorCode(
     args=("given",),
     hint="Run `witness <url>` first: it learns where that witness lives and prints the "
          "identifier to name here.",
+)
+
+THROWAWAY_WITNESS_UNAVAILABLE = ErrorCode(
+    # `env` rather than `self`: what did not deliver is keripy's witness machinery, which heti
+    # depends on and does not implement — the same reading that puts the missing `tui` extra
+    # under `env` above. Retryable, and not as a courtesy: what fails here is binding a port
+    # and standing servers up on it, which can fail once and work the next time.
+    "e.env.witness.throwaway.r",
+    "I could not stand a temporary witness up, so there is nothing here to point an "
+    "identifier at.",
+    detail="Standing a temporary witness up did not work: {cause}.",
+    args=("cause",),
+    hint="Run `temp-witness` again — binding a port can fail once and work a moment later. "
+         "If it keeps failing, run a witness that outlives this session and learn where it "
+         "lives with `witness <url>` instead.",
 )
 
 # --- naming a schema, which a person does by the front of its SAID ---
