@@ -54,6 +54,8 @@ _SURFACE: tuple[tuple[str, str], ...] = (
     ("kel <alias> [--full]", "List an identifier's key events, one line each."),
     ("rename <alias-or-identifier> <new-alias>", "Change your local alias; the identifier it names is untouched."),
     ("resolve <url> [--alias <text>]", "Resolve somebody's OOBI into your contacts."),
+    ("remember <identifier> <alias>", "Write down an identifier that carries its own key, "
+                                      "under a name you choose; nothing is fetched."),
     ("confirm <alias>", "Record that you checked who is behind a contact, over a trusted channel."),
     ("refresh <alias>", "Fetch a contact's key history again and take up what it establishes."),
     ("schemas [--known|--pointed]", "List the schemas this lockbox holds, and the ones it "
@@ -381,7 +383,7 @@ def status_command(arguments: list[str], session: Session) -> int:
     query = _query(arguments, "status <alias>")
     box = _open_lockbox(session)
     facet = _locate(box, query)
-    state = facet.key_state
+    state = _established(facet)
     style = session.console.style
     lines = [
         f"{_name(facet)} — {_kind(facet)}.",
@@ -486,6 +488,37 @@ def resolve_command(arguments: list[str], session: Session) -> int:
     return 0
 
 
+def remember_command(arguments: list[str], session: Session) -> int:
+    """Write an identifier down under a name, with nothing fetched and nothing resolved.
+
+    The other door into the address book. `resolve` is for an identifier whose keys can
+    move, where the key history is the thing worth having; this is for one that carries
+    its own key, where the value somebody read out to you over the phone is already the
+    whole of it (`this.i` @93zcwvcs).
+
+    Two words and no flags, the shape `rename` already uses: the name is the point of the
+    act rather than an option on it. What it buys is a name to type — a witness written
+    down here is one `mint --witness` and `rotate --add` will answer to.
+    """
+    if len(arguments) != 2:
+        raise errors.COMMAND_MALFORMED(
+            cause="the shape is `remember <identifier> <alias>` — quote an alias that has "
+                  "spaces in it"
+        )
+    given, alias = arguments
+    box = _open_lockbox(session)
+    facet = box.remember(aid=given, alias=alias)
+    console = session.console
+    console.out.write(_whois_screen(facet, console.style))
+    console.out.write(
+        "Nothing was fetched: an identifier that carries its own key has no history to "
+        "learn.\n"
+        f"You can name it as {_name(facet)} from now on, wherever an identifier is asked "
+        f"for.\n"
+    )
+    return 0
+
+
 def confirm_command(arguments: list[str], session: Session) -> int:
     """The ceremony that clears COIA's `0-` doubt (docs/tui-design.md §4, condition 2).
 
@@ -531,6 +564,11 @@ def refresh_command(arguments: list[str], session: Session) -> int:
             why="its key history is written here by your own acts, so there is nothing "
                 "to fetch",
         )
+    if not facet.oobis:
+        # Refused before the key state is read, because an entry written down rather than
+        # resolved has neither: reading the sequence number first would fail on the wrong
+        # fact, and this is the one the person can do something about (@93zcwvcs).
+        raise produce_errors.NO_OOBI(aid=facet.aid)
     before = facet.key_state.sn
     after = _finish(facet.refresh()).sn
     moved = (f"sequence number {before} → {after}" if after != before
@@ -3198,6 +3236,7 @@ COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "schema": schema_command,
     "learn": learn_command,
     "resolve": resolve_command,
+    "remember": remember_command,
     "confirm": confirm_command,
     "refresh": refresh_command,
     "witness": witness_command,
@@ -3437,6 +3476,25 @@ def _answering(box, query: str):
     if len(matches) > 1:
         raise produce_errors.AMBIGUOUS_ALIAS(count=len(matches), alias=query)
     return matches[0]
+
+
+def _established(facet):
+    """One entry's key state, or the refusal that this lockbox has never learned any.
+
+    An address-book entry can exist with nothing behind it since @93zcwvcs — an identifier
+    that carries its own key is worth writing down before anybody has fetched anything —
+    so a screen that reads key state has to answer for the case where there is none. The
+    store holding no event for it is the same fact `resolve` and `refresh` already report:
+    nothing reached this far, and better evidence is the remedy.
+
+    Somebody else's entry only. One's own identifier with no event on record has a better
+    reason than this one and the library states it — a multisig identifier short of its
+    members' signatures says exactly that — and answering "fetch more evidence" over the
+    top of it would send the person somewhere they can do nothing.
+    """
+    if isinstance(facet, produce.OtherFacet) and not facet.events():
+        raise produce_errors.MISSING_KEL(aid=facet.aid)
+    return facet.key_state
 
 
 def _mine(box, query: str):

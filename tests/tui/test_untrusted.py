@@ -311,6 +311,9 @@ EXEMPT = frozenset({
     ("commands.py", "find_command", "alias"),
     ("commands.py", "find_command", "title"),
     ("commands.py", "contacts_command", "oobis"),
+    # Whether an entry has any address at all, which decides a refusal rather than printing
+    # anything: one written down rather than resolved has nowhere to be fetched from.
+    ("commands.py", "refresh_command", "oobis"),
     # Which registry to issue in, matched against what was typed after `--registry`. The
     # same reason as the aliases above: filtering here would match altered text, so a
     # registry whose alias carried a stripped character could never be named at all. What

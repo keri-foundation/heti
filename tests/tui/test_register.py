@@ -58,6 +58,12 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
     produce_errors.OOBI_UNANSWERED: "resolve/refresh/witness: the address did not answer",
     produce_errors.ALREADY_MINE: "resolve: the OOBI names one of your own identifiers",
     produce_errors.PENDING_CORROBORATION: "resolve/refresh: too few witnesses answered",
+    produce_errors.NO_OOBI: "refresh: the entry was written down and never resolved, so there "
+                            "is no address to fetch from",
+    # `remember <identifier> <alias>`
+    produce_errors.MALFORMED_CONTACT: "remember: the value typed is not an identifier",
+    produce_errors.TRANSFERABLE_CONTACT: "remember: that identifier's keys can move, so there "
+                                         "is a key history to resolve",
     produce_errors.MISSING_KEL: "resolve/refresh/delegation accept: no key history reached",
     produce_errors.DUPLICITY: "resolve/refresh: the key history forks",
     # `schemas`, `schema <said-or-prefix>`, `learn <file-or-url-or-said>`

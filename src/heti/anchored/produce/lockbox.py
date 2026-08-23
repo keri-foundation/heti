@@ -377,6 +377,43 @@ class Lockbox:
             self._contacts.set(pre=named, field=ALIAS_FIELD, val=alias)
         return OtherFacet(lockbox=self, aid=named)
 
+    def remember(self, *, aid: str, alias: str) -> OtherFacet:
+        """Write an identifier that carries its own key into the address book, under an alias.
+
+        **Synchronous, because there is nothing to resolve.** A non-transferable AID *is* its own
+        public key, so there is no key state to learn and nothing an OOBI could establish that the
+        identifier does not already carry; writing one down is sound with no resolution at all,
+        and an endpoint becomes a separate optional fact about it rather than a precondition for
+        knowing it (@93zcwvcs). The signature says so: a caller who has to await this would
+        rightly wonder whom heti was asking.
+
+        **Nothing here keys off "is a witness."** Non-transferability is a property of AIDs and a
+        person's own throwaway identifier has it too, so this is the general door and a witness
+        reaches an alias through it like anything else. What it makes possible is the designation
+        one: a witness becomes nameable to ``mint`` and ``rotate`` by the entry this writes.
+
+        A **transferable** AID is refused (``e.input.format.contact.trans.f``). Its key state is
+        exactly what a bare prefix cannot carry, so an entry made from the identifier alone would
+        name something heti knows nothing about and could not check a signature from —
+        :meth:`add_other` is the door for those, and resolution is what makes them knowable.
+
+        ``confirmed`` stays false and stays a human act. An AID that carries its own key proves
+        what it signs and still says nothing about who is behind it, and the gap between proved
+        and guessed is where a man in the middle lives (@6rhk39t8, @9ezdh7cn).
+        """
+        self._open_or_raise()
+        if not isinstance(alias, str):
+            raise TypeError(f"alias must be a str, not {type(alias).__name__}")
+        _demand_own_key(aid)
+        # No `ALREADY_MINE` check, and its absence is not an oversight: every facet this lockbox
+        # can mint is transferable, so one's own identifier is already refused a line above — and
+        # a guard nothing can reach is a branch no test could ever cover.
+        #
+        # One AID is one entry whatever door it came through, so writing down an identifier this
+        # lockbox already holds an entry for renames it rather than filing it twice.
+        self._contacts.set(pre=aid, field=ALIAS_FIELD, val=alias)
+        return OtherFacet(lockbox=self, aid=aid)
+
     async def _resolve_other(self, *, aid: str, oobi: str | None = None, timeout: float = 10.0):
         """Resolve one contact: bootstrap from an OOBI, then corroborate across its own witnesses.
 
@@ -389,6 +426,12 @@ class Lockbox:
         """
         self._open_or_raise()
         where = oobi if oobi is not None else self._contacts.get(aid, OOBI_FIELD)
+        if where is None:
+            # An entry can exist with no address behind it since @93zcwvcs — an identifier that
+            # carries its own key is worth writing down before anybody has fetched anything — so
+            # the refresh every other entry answers has nowhere to ask here, and says so rather
+            # than reaching for a URL that is not there.
+            raise errors.NO_OOBI(aid=aid)
         content = await _fetch(where, timeout)
 
         with self._locks.environment:
@@ -1208,6 +1251,28 @@ def _eid_in(oobi: str) -> str | None:
     """
     parts = [part for part in urllib.parse.urlparse(oobi).path.split("/") if part]
     return parts[3] if len(parts) > 3 else None
+
+
+def _demand_own_key(aid) -> None:
+    """An identifier that carries its own key, or the reason this one cannot be written down.
+
+    Both refusals are read off the value itself — keripy's ``Prefixer`` parses the derivation
+    code, and the code says whether the keys can move — so nothing here consults the network, a
+    keystore or a KEL, and a caller pays nothing for a mistake. The shape check is
+    ``designation._judged``'s, for the same measured reason: ``Prefixer`` reads the length its
+    code declares and ignores whatever follows, so trailing rubbish is accepted there and would
+    otherwise file an entry under an identifier nobody named.
+    """
+    if not isinstance(aid, str):
+        raise TypeError(f"an identifier is a str, not {type(aid).__name__}")
+    try:
+        prefixer = coring.Prefixer(qb64=aid)
+    except (kering.KeriError, ValueError) as failure:
+        raise errors.MALFORMED_CONTACT(given=aid) from failure
+    if prefixer.qb64 != aid:
+        raise errors.MALFORMED_CONTACT(given=aid)
+    if prefixer.transferable:
+        raise errors.TRANSFERABLE_CONTACT(aid=aid)
 
 
 def _demand_url(oobi) -> str:

@@ -136,7 +136,7 @@ Nouns and verbs, resolved by prefix, aliases matched with query normalization
 | Feature | Commands |
 |---|---|
 | 1. list AIDs/aliases | `identifiers` — the user's own identifiers |
-| 2. OOBIs / contacts | `resolve <url> [--alias …]`, `contacts` — every identifier whose OOBI resolution has occurred, one's own included and marked; `refresh <alias>`, `confirm <alias>` (ceremony) |
+| 2. OOBIs / contacts | `resolve <url> [--alias …]`, `contacts` — every identifier whose OOBI resolution has occurred, one's own included and marked; `refresh <alias>`, `confirm <alias>` (ceremony); `remember <identifier> <alias>` — the other door in, for an identifier that carries its own key and therefore has nothing to resolve (`@93zcwvcs`). It is what makes a witness nameable to `mint --witness` and `rotate --add`, and it is general rather than witness-shaped: a person's own throwaway identifier reaches an alias the same way. An identifier whose keys can move is refused, because its key state is exactly what a bare value cannot carry |
 | 3. search | `find <text>` — normalized, over aliases, identifier prefixes, and schemas by SAID prefix or title; a kind column keeps the mixed table legible, since a value on the clipboard does not say what it names. Ambiguity lists, never guesses |
 | 4. KEL | `kel <alias>` (event-by-event; needs the core read API), `status <alias>` |
 | 5. credentials by role | `credentials [--held|--issued]`, `credential <said>`, `forget <said>`. Held and issued are the roles retention keeps; spurned and merely-presented are deferred by intent (`368skmjs`), and revoked is not a role but a standing, re-checked when you ask |

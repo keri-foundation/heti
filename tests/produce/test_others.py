@@ -16,6 +16,7 @@ parties meeting.
 """
 
 import pytest
+from keri.core import signing
 
 from heti.anchored import produce
 from heti.anchored.produce import errors
@@ -23,6 +24,17 @@ from heti.anchored.produce import errors
 from .witnesses import CANNED, DROP, PASS, Pool
 
 NONE = dict(witnesses=(), toad=0)
+
+
+def own_key_aid(seed: bytes = b"an own-key aid--") -> str:
+    """An identifier that carries its own key, derived by keripy rather than written by hand.
+
+    A non-transferable AID *is* the public key: the prefix is the key material with a ``B`` code
+    in front of it, which is why there is no key state to learn about one (`this.i` @93zcwvcs).
+    Deriving it here rather than spelling out a plausible-looking string keeps the input to these
+    rows the same shape a real witness would present.
+    """
+    return signing.Salter(raw=seed).signers(count=1, transferable=False)[0].verfer.qb64
 
 
 @pytest.fixture
@@ -382,3 +394,112 @@ async def test_my_own_facet_carries_no_bootstrap_oobi(box):
     """The base property, from the other side: nobody introduced me to myself."""
     mine = await box.mint(**NONE)
     assert mine.oobis == ()
+
+
+# --- O19–O25: writing down an identifier that carries its own key (@93zcwvcs) ---
+#
+# The address book's third door. `add_other` resolves an OOBI and `learn_witness` records an
+# address; this one resolves nothing, because for a non-transferable AID there is nothing an
+# OOBI could establish that the identifier does not already carry. Nothing here keys off "is a
+# witness": non-transferability is a property of AIDs, and a person's own throwaway identifier
+# has it too.
+
+
+def test_an_identifier_that_carries_its_own_key_is_written_down_with_nothing_resolved(box):
+    """O19. No network, no key state to learn — an alias over an AID and that is the whole act."""
+    aid = own_key_aid()
+
+    entry = box.remember(aid=aid, alias="wan")
+
+    assert isinstance(entry, produce.OtherFacet)
+    assert entry.aid == aid
+    assert entry.alias == "wan"
+    assert entry.oobis == (), "nothing was resolved, so there is no address on record"
+    assert box.facet(alias="wan").aid == aid, "the address book answers to the alias"
+    assert [facet.aid for facet in box.facets()] == [aid]
+
+
+def test_writing_one_down_says_nothing_about_who_is_behind_it(box):
+    """O20. An AID that carries its own key proves what it signs and no more (@93zcwvcs).
+
+    So the entry arrives unconfirmed exactly as a resolved one does, and nothing in this verb
+    can set that flag — the gap between proved and guessed is where a man in the middle lives.
+    """
+    entry = box.remember(aid=own_key_aid(), alias="wan")
+    assert entry.confirmed is False
+
+
+async def test_a_transferable_identifier_cannot_be_written_down_with_nothing_resolved(
+        box, stranger, raises_code):
+    """O21. The refusal this door exists to make: key state is what a bare prefix cannot carry.
+
+    A transferable AID's authority lives in a key history, so filing one on the strength of the
+    identifier alone would put an entry in the address book that heti knows nothing about and
+    could not check a signature from. Refused before anything is written, and permanently:
+    resolving its OOBI is the act that makes it knowable, not trying this again.
+    """
+    theirs = await stranger.mint(**NONE)
+
+    with raises_code(errors.TRANSFERABLE_CONTACT) as caught:
+        box.remember(aid=theirs.aid, alias="them")
+
+    assert theirs.aid in str(caught.value)
+    assert not caught.value.retryable
+    assert box.facets() == (), "the entry was written despite the refusal"
+
+
+@pytest.mark.parametrize("given", ["not an identifier", "", own_key_aid() + "trailing"])
+def test_something_that_is_not_an_identifier_is_refused_by_name(box, given, raises_code):
+    """O22. Decidable from the request alone, which is what puts it under `e.input.`.
+
+    The trailing case is the one a shape check has to be written for: keripy's ``Prefixer`` reads
+    the length its code declares and ignores whatever follows, so rubbish on the end is accepted
+    there and would otherwise file an entry under an identifier nobody named.
+    """
+    with raises_code(errors.MALFORMED_CONTACT) as caught:
+        box.remember(aid=given, alias="whoever")
+    assert not caught.value.retryable
+    assert box.facets() == ()
+
+
+@pytest.mark.parametrize("call", [
+    dict(aid=b"BAAA", alias="wan"),
+    dict(aid=own_key_aid(), alias=7),
+])
+def test_the_wrong_types_are_a_programmer_error(box, call):
+    """O23. The same contract `add_other` and `mint` keep for an alias, and the same door."""
+    with pytest.raises(TypeError):
+        box.remember(**call)
+
+
+def test_writing_down_an_identifier_already_on_record_renames_it(box):
+    """O24. One AID is one entry whatever route it arrived by — `add_other`'s O10, this door."""
+    aid = own_key_aid()
+    box.remember(aid=aid, alias="wan")
+
+    again = box.remember(aid=aid, alias="wan-the-witness")
+
+    assert again.aid == aid
+    assert [facet.aid for facet in box.facets()] == [aid]
+    assert box.facet(aid=aid).alias == "wan-the-witness"
+
+
+async def test_refreshing_an_entry_nobody_resolved_has_nowhere_to_ask(box, raises_code):
+    """O25. Fail closed at the far end of the same decision.
+
+    An entry can now exist with no address behind it, so the refresh that every other entry
+    answers has nothing to fetch here — and says so, rather than reaching for a URL that is not
+    there.
+    """
+    entry = box.remember(aid=own_key_aid(), alias="wan")
+
+    with raises_code(errors.NO_OOBI) as caught:
+        await entry.refresh()
+    assert entry.aid in str(caught.value)
+
+
+def test_writing_one_down_on_a_closed_lockbox_raises(box, raises_code):
+    """O26. The whole surface shuts, mutators and reads alike."""
+    box.close()
+    with raises_code(errors.LOCKBOX_CLOSED):
+        box.remember(aid=own_key_aid(), alias="wan")

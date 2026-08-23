@@ -273,6 +273,22 @@ async def test_learning_a_witness_returns_the_aid_it_turned_out_to_be_for(box, p
     assert learned == pool.aids[0]
 
 
+async def test_a_witness_written_down_by_name_is_designated_by_what_the_book_answers(box, pool):
+    """@93zcwvcs: the address book holds a witness with nothing to resolve, and mint honours it.
+
+    An address and a name are separate facts about the same identifier — the OOBI teaches the
+    first and nothing has to be fetched for the second — so the entry is written down after the
+    address is known, and the designation reaches a real witness either way.
+    """
+    learned = await box.learn_witness(oobi=pool.oobi(pool.aids[0]))
+    box.remember(aid=learned, alias="wan")
+
+    facet = await box.mint(witnesses=(box.facet(alias="wan").aid,), toad=1)
+
+    assert facet.key_state.witnesses == (pool.aids[0],)
+    assert witnessing.receipts(box._hab(facet.aid)) >= 1
+
+
 async def test_an_oobi_that_does_not_answer_is_retryable(box, pool):
     """O5's shape, reached from the witness side: nothing was written, so trying again is honest."""
     pool.set(pool.aids[0], DROP)

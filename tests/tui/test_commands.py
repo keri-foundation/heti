@@ -104,6 +104,7 @@ def test_help_lists_every_command(console_factory, assert_plain_parity):
         "  kel <alias> [--full]                                     List an identifier's key events, one line each.\n"
         "  rename <alias-or-identifier> <new-alias>                 Change your local alias; the identifier it names is untouched.\n"
         "  resolve <url> [--alias <text>]                           Resolve somebody's OOBI into your contacts.\n"
+        "  remember <identifier> <alias>                            Write down an identifier that carries its own key, under a name you choose; nothing is fetched.\n"
         "  confirm <alias>                                          Record that you checked who is behind a contact, over a trusted channel.\n"
         "  refresh <alias>                                          Fetch a contact's key history again and take up what it establishes.\n"
         "  schemas [--known|--pointed]                              List the schemas this lockbox holds, and the ones it has only been pointed at.\n"

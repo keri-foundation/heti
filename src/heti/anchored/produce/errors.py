@@ -219,6 +219,48 @@ ALREADY_MINE = ErrorCode(
     hint="If you meant to reach your own facet, `facet(aid=...)` already has it.",
 )
 
+# --- writing one down with nothing resolved (@93zcwvcs) ---
+#
+# The address book's third door, and the two things it can refuse. Both are decidable by reading
+# the identifier itself — a derivation code says whether the keys can move — which is the
+# standard's own boundary for `e.input.`, and is why neither of these ever touches the network.
+# They share the parent `e.input.format.contact.` for the reason the witness leaves share theirs:
+# a caller that only wants "something is wrong with the identifier I gave you" can match it.
+#
+# Deliberately NOT under `e.input.format.witness.`. Non-transferability is a property of AIDs
+# rather than of witnesses — a person's own throwaway identifier has it too — so a leaf reserved
+# for witnesses would be the mistake @93zcwvcs was recorded to prevent.
+
+MALFORMED_CONTACT = ErrorCode(
+    "e.input.format.contact.aid.f",
+    "That isn't a well-formed identifier, so there is nothing for me to write down.",
+    detail="{given} isn't a well-formed AID, so nothing has been written down.",
+    args=("given",),
+    hint="An address-book entry is made from an identifier. A URL is `add_other`'s to resolve.",
+)
+
+TRANSFERABLE_CONTACT = ErrorCode(
+    "e.input.format.contact.trans.f",
+    "That identifier can rotate its keys, so the identifier alone tells me nothing about it.",
+    detail="{aid} is transferable: its authority lives in a key history rather than in the "
+           "identifier itself, so an entry made from the identifier alone would be one I could "
+           "not check a signature against.",
+    args=("aid",),
+    hint="Resolve its OOBI instead — that is what establishes a transferable identifier's key "
+         "state. Writing one down with nothing resolved is for an identifier that carries its "
+         "own key, where there is no key state to learn (@93zcwvcs).",
+)
+
+NO_OOBI = ErrorCode(
+    "e.state.missing.oobi.f",
+    "I hold no address for that identifier, so there is nothing to fetch.",
+    detail="I hold no OOBI for {aid}, which was written down rather than resolved. An identifier "
+           "is not an address.",
+    args=("aid",),
+    hint="Resolve an OOBI somebody hands you for it. Retrying without one would ask the same "
+         "nowhere twice, and nothing about the entry changes in the meantime.",
+)
+
 MALFORMED_SEAL = ErrorCode(
     "e.input.format.seal.f",
     "That is not a seal shape I can anchor, so I stopped before writing anything.",

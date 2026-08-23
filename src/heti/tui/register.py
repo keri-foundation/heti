@@ -169,6 +169,23 @@ REGISTER: dict[str, Wording] = {
         hint="Say the number with `--toad <n>`. If you were cutting witnesses, the number you "
              "had before is carried forward, so lower it in the same command.",
     ),
+    # --- writing an identifier down, where there is nothing to fetch ---
+
+    "e.input.format.contact.aid.f": Wording(
+        title="That isn't an identifier I can read, so there is nothing to write down.",
+        detail="{given} isn't a well-formed identifier, and nothing was written down.",
+        hint="Copy the whole value the other party showed you, never a piece of it. An address "
+             "goes to `resolve <url>` instead.",
+    ),
+    "e.input.format.contact.trans.f": Wording(
+        title="That identifier can change its keys, so writing it down on its own would tell "
+              "me nothing about it.",
+        detail="{aid} can change its keys, so what makes it trustworthy is its history rather "
+               "than the value itself, and I have none of that history here.",
+        hint="Run `resolve <url>` with an address for it instead. Writing an identifier down on "
+             "its own is for one whose keys can never move, such as a witness.",
+    ),
+
     "e.state.missing.endpoint.f": Wording(
         title="I don't know where to reach one of the witnesses you named, so I won't record it.",
         detail="I have no address for the witness {aid}. Knowing which witness it is says "
@@ -234,6 +251,12 @@ REGISTER: dict[str, Wording] = {
              "listed as out of reach, run `witness <url>` for that witness first — only a "
              "witness can publish its own address, so a newly added one may be unknown to "
              "everybody else.",
+    ),
+    "e.state.missing.oobi.f": Wording(
+        title="I have no address for that identifier, so there is nothing to fetch.",
+        detail="{aid} was written down rather than resolved, and I hold no address for it.",
+        hint="Run `resolve <url>` once somebody gives you an address for it. Until then there "
+             "is nowhere to ask, and asking again would reach the same nowhere.",
     ),
     "e.state.missing.kel.r": Wording(
         title="I don't hold enough of that identifier's key history to answer, so fetching "

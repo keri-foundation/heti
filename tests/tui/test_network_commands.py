@@ -246,6 +246,40 @@ async def test_publish_finishes_a_mint_that_fell_short_of_its_toad(impatient, po
     )
 
 
+async def test_a_witness_written_down_by_name_is_the_one_mint_designates(box, pool,
+                                                                         console_factory):
+    """The consequence @93zcwvcs names, end to end and against real witnesses.
+
+    `witness <url>` learns an address, `remember` writes the identifier down under a name with
+    nothing resolved, and `mint --witness wan` then designates *that* identifier — proved by the
+    witness's own database holding a receipt for the event, rather than by heti reporting on
+    itself. The second witness is named in full in the same line, so the two spellings are shown
+    reaching one designation.
+    """
+    session = Session(console=console_factory())
+    session.lockbox = box
+    named, in_full = pool.aids
+    for aid in pool.aids:
+        assert (await _typed(f'witness "{pool.oobi(aid)}"', session))[0] == 0
+    assert (await _typed(f"remember {named} wan", session))[0] == 0
+
+    status, _, err = await _typed(
+        f"mint --alias 9-me-as-buyer --witness wan --witness {in_full} --toad 2", session,
+    )
+
+    assert (status, err) == (0, "")
+    mine = box.facet(alias="9-me-as-buyer")
+    assert mine.key_state.witnesses == (named, in_full)
+    assert mine.key_state.witness_threshold == 2
+
+    # Both witnesses receipted, which is what says the alias designated a real one: a set of
+    # two at a threshold of two cannot be met by anybody heti merely believes it named.
+    finishing = Session(console=console_factory())
+    finishing.lockbox = box
+    _, out, _ = await _typed("publish 9-me-as-buyer", finishing)
+    assert "Publishing reached 2 of them, so the event is fully witnessed.\n" in out
+
+
 async def test_refresh_with_nothing_new_says_unchanged(box, stranger, pool,
                                                        console_factory):
     _, oobi = await introduce(stranger, pool)

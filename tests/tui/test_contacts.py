@@ -575,3 +575,103 @@ def test_resolve_translates_a_url_the_library_calls_a_contract_breach(home, pass
         assert "e.input.format.command.f" in err
         assert "/oobi/<aid>/<role>" in err
         assert box.facets() == ()
+
+
+# --- remember: the entry with nothing to resolve (@93zcwvcs) ---
+#
+# `resolve` is one door into the address book and this is the other. For an identifier that
+# carries its own key there is no key state to learn, so the whole act is an alias over a value
+# somebody read out to you — which is what finally makes a witness nameable to `mint --witness`.
+
+OWN_KEY_AID = "B" + "M" * 43
+"""An identifier that carries its own key: the `B` code says the prefix IS the public key."""
+
+
+def test_remember_without_a_lockbox_is_refused(console_factory):
+    status, _, err = _run(f"remember {OWN_KEY_AID} wan", _session(console_factory))
+    assert status == 2
+    assert "e.state.missing.session.lockbox.f" in err
+
+
+def test_remember_wants_an_identifier_and_a_name_for_it(console_factory):
+    for line in ("remember", f"remember {OWN_KEY_AID}", f"remember {OWN_KEY_AID} a b"):
+        status, _, err = _run(line, _session(console_factory))
+        assert status == 2, line
+        assert "remember <identifier> <alias>" in err
+
+
+def test_remember_writes_the_entry_down_and_shows_it_whole(home, passcode, console_factory,
+                                                           assert_plain_parity):
+    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+        def render(color):
+            session = _session(console_factory, box, color=color)
+            assert run_line(f"remember {OWN_KEY_AID} wan", session) == 0
+            return session.console.out.getvalue()
+
+        plain = assert_plain_parity(render)
+        assert plain == (
+            "wan — somebody else's identifier, not yet confirmed.\n"
+            f"{uncolored_whois(OWN_KEY_AID)}\n"
+            "No OOBIs are on record for it.\n"
+            "An alias carries no security claim; compare the full value, never a piece "
+            "of it.\n"
+            "Nothing was fetched: an identifier that carries its own key has no history "
+            "to learn.\n"
+            "You can name it as wan from now on, wherever an identifier is asked for.\n"
+        )
+        assert box.facet(alias="wan").aid == OWN_KEY_AID
+
+
+def test_remember_refuses_an_identifier_whose_keys_can_move(home, passcode, console_factory):
+    """The negative case, at the surface a person types on: a transferable identifier's
+    authority lives in a key history, which is exactly what a bare value cannot carry."""
+    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+        status, _, err = _run(f"remember {AN_AID} them", _session(console_factory, box))
+        assert status == 2
+        assert "e.input.format.contact.trans.f" in err
+        assert box.facets() == ()
+
+
+def test_remember_refuses_something_that_is_not_an_identifier(home, passcode, console_factory):
+    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+        status, _, err = _run("remember not-an-identifier wan", _session(console_factory, box))
+        assert status == 2
+        assert "e.input.format.contact.aid.f" in err
+        assert box.facets() == ()
+
+
+def test_status_of_an_entry_nobody_resolved_says_there_is_no_history_yet(home, passcode,
+                                                                        console_factory):
+    """An entry can now exist with nothing behind it, so a screen that reads key state has to
+    answer for the case where there is none — and the fact is the one `resolve` reports."""
+    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+        box.remember(aid=OWN_KEY_AID, alias="wan")
+        status, _, err = _run("status wan", _session(console_factory, box))
+        assert status == 2
+        assert "e.state.missing.kel.r" in err
+
+
+def test_refresh_of_an_entry_nobody_resolved_has_nowhere_to_ask(home, passcode, console_factory):
+    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+        box.remember(aid=OWN_KEY_AID, alias="wan")
+        status, _, err = _run("refresh wan", _session(console_factory, box))
+        assert status == 2
+        assert "e.state.missing.oobi.f" in err
+
+
+def test_a_remembered_entry_is_designated_by_alias_by_prefix_or_in_full(home, passcode):
+    """The consequence @93zcwvcs names: `mint --witness` and `rotate --add` read an entry the
+    same way every other command reads one, so all three spellings reach one designation.
+
+    Straight at `_designated`, because what is under test is the resolution and not the
+    inception — designating for real needs a witness with an address, which is
+    `test_network_commands.py`'s to prove.
+    """
+    from heti.tui.commands import _designated
+
+    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+        box.remember(aid=OWN_KEY_AID, alias="wan")
+
+        assert _designated(box, "wan") == OWN_KEY_AID
+        assert _designated(box, OWN_KEY_AID[:8]) == OWN_KEY_AID
+        assert _designated(box, OWN_KEY_AID) == OWN_KEY_AID
