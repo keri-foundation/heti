@@ -230,6 +230,28 @@ def test_every_file_under_the_home_travels(simple, passcode, archive, elsewhere)
     assert files(elsewhere) == files(simple)
 
 
+def test_a_file_the_library_knows_nothing_about_travels_verbatim(simple, passcode, archive,
+                                                                  elsewhere):
+    """The property @7trt3us8 leans on, stated where it is relied upon rather than inferred.
+
+    A lockbox keeps its own copy of the application's standing witness set, at the top of the
+    home, and **the archive carries it** — Daniel ruled 2026-08-22 that a lockbox rather than a
+    machine is the higher-priority config surface, so a restored lockbox mints under the set it
+    was created with rather than adopting whatever the restoring machine says that day.
+
+    Nothing in ``produce`` parses this file, and this row is careful not to imply otherwise: it
+    plants bytes that are not valid anything, and asserts they come back unchanged. The
+    quarantine that keeps it that way is ``tests/test_config_quarantine.py``.
+    """
+    opaque = pathlib.Path(simple) / "config.toml"
+    opaque.write_bytes(b"\xff\xfe not toml, not json, not the library's business \x00\n")
+
+    produce.Lockbox.back_up(path=simple, passcode=passcode, archive=archive)
+    produce.Lockbox.restore(archive=archive, path=elsewhere, secret=passcode)
+
+    assert (pathlib.Path(elsewhere) / "config.toml").read_bytes() == opaque.read_bytes()
+
+
 def test_a_restored_keystore_is_no_more_readable_than_the_one_it_came_from(simple, passcode,
                                                                           archive, elsewhere):
     """Restoring must not loosen anything. Python's own extraction does, so heti puts it back."""

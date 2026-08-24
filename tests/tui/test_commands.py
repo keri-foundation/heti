@@ -122,7 +122,7 @@ def test_help_lists_every_command(console_factory, assert_plain_parity):
         "  forget <said>                                            Stop keeping a credential here; I ask you to type a word. Forgetting is not revoking.\n"
         "  temp-witness                                             Stand up a witness of your own that serves only until this session ends, so a first identifier has something to point at.\n"
         "  witness <url>                                            Learn where a witness lives, so you can designate it by name.\n"
-        "  mint [flags]                                             Create an identifier of your own: --alias <text>, --witness <alias-or-identifier> (once per witness), --toad <n>, --delegator <alias-or-identifier>, --do-not-delegate.\n"
+        "  mint [flags]                                             Create an identifier of your own: --alias <text>, --witness <alias-or-identifier> (once per witness), --toad <n>, --no-witnesses to designate none on purpose, --delegator <alias-or-identifier>, --do-not-delegate. With none of the witness flags, this lockbox's own settings decide.\n"
         "  publish <alias>                                          Finish the witness receipts an identifier's latest key event is owed.\n"
         "  rotate <alias> [flags]                                   Rotate an identifier's keys: --cut <alias-or-identifier>, --add <alias-or-identifier>, --toad <n>. Saying nothing about witnesses keeps them as they were.\n"
         "  abandon <alias>                                          Give up an identifier's future for good; I ask you to type a word.\n"

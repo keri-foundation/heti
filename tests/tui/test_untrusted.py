@@ -329,6 +329,20 @@ EXEMPT = frozenset({
     # heti's own prose, in the register's own table and in the library's error catalog. What is
     # untrusted in a refusal is the values filled into it, and `reword` filters those.
     ("register.py", "reword", "title"),
+    # --- the standing witness set (`this.i` @7trt3us8) ---
+    # Whether the settings a lockbox was handed name any witness at all, which chooses between
+    # two sentences rather than printing anything. The sentence itself carries counts only.
+    ("commands.py", "create_command", "oobis"),
+    ("commands.py", "_set_worded", "oobis"),
+    # The addresses in that file, on their way to `learn_witness` — the library, not a screen.
+    # They are never shown: what `mint` prints about a standing set is how many there are and
+    # how many must receipt, so a filtered address would resolve somewhere else for nothing.
+    ("commands.py", "_posture", "oobis"),
+    # Where the lockbox's own copy is written and read. The same reason as `backup_command`
+    # above: these reach the filesystem, and a filtered path names a different place on disk.
+    # What `mint` puts on screen goes through `safe` at the point of showing.
+    ("commands.py", "create_command", "path"),
+    ("commands.py", "_posture", "path"),
 })
 """Every read of an untrusted field that is not a screen, with the reason it is not one."""
 

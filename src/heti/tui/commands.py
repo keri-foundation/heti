@@ -31,6 +31,7 @@ from heti.anchored.produce import grouping as produce_grouping
 from heti.anchored.produce import pending as produce_pending
 from heti.coia import matches_alias, normalize, normalize_query
 from heti.errors import BakoboError
+from heti.tui import config as configuring
 from heti.tui import errors
 from heti.tui.pill import paint, render_pill, render_whois
 from heti.tui.register import reword
@@ -88,8 +89,10 @@ _SURFACE: tuple[tuple[str, str], ...] = (
                      "ends, so a first identifier has something to point at."),
     ("witness <url>", "Learn where a witness lives, so you can designate it by name."),
     ("mint [flags]", "Create an identifier of your own: --alias <text>, --witness "
-                     "<alias-or-identifier> (once per witness), --toad <n>, --delegator "
-                     "<alias-or-identifier>, --do-not-delegate."),
+                     "<alias-or-identifier> (once per witness), --toad <n>, --no-witnesses "
+                     "to designate none on purpose, --delegator <alias-or-identifier>, "
+                     "--do-not-delegate. With none of the witness flags, this lockbox's own "
+                     "settings decide."),
     ("publish <alias>", "Finish the witness receipts an identifier's latest key event is owed."),
     ("rotate <alias> [flags]", "Rotate an identifier's keys: --cut <alias-or-identifier>, "
                               "--add <alias-or-identifier>, --toad <n>. Saying nothing about "
@@ -218,12 +221,66 @@ def open_command(arguments: list[str], session: Session) -> int:
 
 
 def create_command(arguments: list[str], session: Session) -> int:
+    """Make a lockbox, and hand it a copy of whatever witness set this machine stands for.
+
+    The one place the application's own configuration is read (`this.i` @7trt3us8). A copy
+    rather than a reference: from here on the lockbox's own copy is the only thing consulted,
+    so an edit to the application file changes what the *next* lockbox starts with and never
+    what this one mints under. That is a surprise waiting for whoever edits it, which is why
+    the screen says out loud that a copy was taken and where it went.
+
+    Read **before** the passcode is asked for. A file the person mistyped costs them the
+    refusal and nothing else: no secret typed, no lockbox on disk to clean up.
+    """
     path = _one_argument(arguments, "create <path>")
+    standing = configuring.read(session.config)
     passcode = session.console.ask_secret("Passcode: ")
     box = produce.Lockbox.create(path=path, passcode=passcode)
     _adopt(session, box)
-    session.console.out.write(f"Created a new lockbox at {safe(box.path)}.\n")
+    console = session.console
+    console.out.write(f"Created a new lockbox at {safe(box.path)}.\n")
+    if standing is not None:
+        copy = configuring.copy_into(box.path, standing)
+        console.out.write(
+            (f"I copied your heti settings into it: {_set_worded(standing)}.\n"
+             if standing.oobis else
+             "I copied your heti settings into it, and they name no witnesses.\n")
+            + f"This lockbox reads its own copy at {safe(copy)} from now on, so editing "
+              f"{safe(standing.source)} later changes what a new lockbox starts with and "
+              f"never this one.\n"
+        )
     return 0
+
+
+def _set_worded(standing) -> str:
+    """A witness set as a sentence fragment: how many, and how many have to answer."""
+    count = len(standing.oobis)
+    return (f"{count} witness{'' if count == 1 else 'es'}, and {standing.toad} of them must "
+            f"receipt every key event")
+
+
+def _posture(box, flags, stated):
+    """Which witnesses a mint designates, the threshold that goes with them, and where from.
+
+    The third value is the standing set **only when it was actually used**, because that is the
+    one case a screen has to explain: a posture nobody typed. A line that named witnesses, a
+    line that said none on purpose, and a lockbox with no settings in it all answer ``None``
+    here, and the screen says nothing extra — which is what keeps a lockbox made before any of
+    this existed behaving exactly as it did.
+
+    Resolution happens here and nowhere earlier. The settings name witnesses by address, so
+    this is where an address becomes an identifier that can be designated, and it is why
+    ``create`` never touches the network.
+    """
+    if flags["witness"]:
+        return tuple(_designated(box, given) for given in flags["witness"]), stated, None
+    if flags["no-witnesses"]:
+        return (), stated, None
+    standing = configuring.read(configuring.lockbox_file(box.path))
+    if standing is None or not standing.oobis:
+        return (), stated, None
+    designated = tuple(_finish(box.learn_witness(oobi=url)) for url in standing.oobis)
+    return designated, (standing.toad if stated is None else stated), standing
 
 
 def use_command(arguments: list[str], session: Session) -> int:
@@ -1287,31 +1344,46 @@ def witness_command(arguments: list[str], session: Session) -> int:
 def mint_command(arguments: list[str], session: Session) -> int:
     """Create an identifier of one's own, witnessed exactly as the line says.
 
-    heti has no witness posture of its own and computes no threshold (@0wrjurj0), and this
-    screen supplies neither: a line naming no witness mints an unwitnessed identifier, and
-    a line naming witnesses has to name a threshold too — the library's refusal, arriving
-    here through the person-facing door.
+    heti the LIBRARY has no witness posture of its own and computes no threshold (@0wrjurj0);
+    the application may and should default, and here it does — from **this lockbox's own copy**
+    of the settings, taken when it was created (@7trt3us8). Nothing else is ever consulted: the
+    machine's application config is a template for new lockboxes, not a fallback for this one.
 
-    A witness is named by an alias or an identifier this lockbox already knows, never by a
-    URL; a delegator must be somebody this lockbox holds an entry for, because keripy
-    answers a delegator that is not an AID with a ``ValidationError`` rather than anything
-    heti could render.
+    Three ways to state a posture, and no fourth. ``--witness`` names a set outright and wins
+    over everything; ``--no-witnesses`` says none on purpose; silence takes the lockbox's
+    standing set, or — where there is none, which is every lockbox made before this existed —
+    designates nobody, exactly as it always did. The two flags together are a contradiction and
+    are refused rather than ordered.
+
+    Resolution of the standing set is **lazy, and happens here**, so ``create`` stays offline:
+    the settings list witnesses by address, and an address becomes a designation only at the
+    moment somebody mints against it.
+
+    A witness named on the LINE is named by an alias or an identifier this lockbox already
+    knows, never by a URL; a delegator must be somebody this lockbox holds an entry for,
+    because keripy answers a delegator that is not an AID with a ``ValidationError`` rather
+    than anything heti could render.
     """
     # The line is read before the session is consulted, the way every V1a verb reads it:
     # a shape nobody could act on is refused whether or not a lockbox is open.
     words, flags = _flagged(arguments, "mint", singles=("alias", "toad", "delegator"),
-                            repeated=("witness",), switches=("do-not-delegate",))
+                            repeated=("witness",),
+                            switches=("do-not-delegate", "no-witnesses"))
     if words:
         raise errors.COMMAND_MALFORMED(
             cause=f"mint takes flags only, and {words[0]} is not one"
         )
+    if flags["no-witnesses"] and flags["witness"]:
+        raise errors.COMMAND_MALFORMED(
+            cause="`--no-witnesses` and `--witness` say opposite things on one line"
+        )
     stated = None if flags.get("toad") is None else _whole(flags["toad"])
     box = _open_lockbox(session)
-    designated = tuple(_designated(box, given) for given in flags["witness"])
+    designated, threshold, standing = _posture(box, flags, stated)
     delegator = (None if flags.get("delegator") is None
                  else _locate(box, flags["delegator"]).aid)
     try:
-        facet = _finish(box.mint(witnesses=designated, toad=stated,
+        facet = _finish(box.mint(witnesses=designated, toad=threshold,
                                  alias=flags.get("alias"), delegator=delegator,
                                  do_not_delegate=flags["do-not-delegate"]))
     except TypeError as failure:
@@ -1319,6 +1391,22 @@ def mint_command(arguments: list[str], session: Session) -> int:
 
     console = session.console
     console.out.write(_whois_screen(facet, console.style))
+    if standing is not None:
+        # Nothing on the line said which witnesses these are, so the screen has to. A posture
+        # that arrived from a file and was never named is the silent default @0wrjurj0 is
+        # about, and saying it once per mint is what keeps it a decision on the record.
+        console.out.write(
+            f"I designated what this lockbox's own settings name: {_set_worded(standing)}.\n"
+            f"Nothing on the line said so, and those settings are at "
+            f"{safe(configuring.lockbox_file(box.path))}. `--witness` designates a set of "
+            f"your own instead, and `--no-witnesses` mints with none.\n"
+        )
+    if flags["no-witnesses"]:
+        console.out.write(
+            "You said `--no-witnesses`, so this identifier designates none, and this "
+            "lockbox's standing set was not used. Nobody can reach it without being handed "
+            "its key history, and only a rotation can give it witnesses later.\n"
+        )
     if not facet.approved:
         # A delegated mint returning unapproved is the normal outcome of step one rather
         # than a failure (@8vhr5458), so the screen says what is missing and who has it.

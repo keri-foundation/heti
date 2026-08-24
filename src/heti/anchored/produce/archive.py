@@ -23,6 +23,15 @@ the home, whatever keripy has put there. heti does not own that layout and a lis
 matter would be a guess that goes stale the first time keripy grows a store; retention already
 proved the point by adding a third LMDB environment after the first two were written down.
 
+That is also how a lockbox's own **configuration** travels, and it is worth naming because
+something depends on it. A lockbox keeps its own copy of the standing witness set the application
+handed it when it was created, at the top of the home; Daniel ruled 2026-08-22 that a lockbox
+rather than a machine is the higher-priority config surface, so a restored lockbox mints under the
+set it was created with rather than adopting whatever the restoring machine says that day
+(@7trt3us8). Nothing here reads that file, or knows its name, or would behave differently if it
+held something else — it is one more file under the home, and copying it is the whole of what this
+module does with it. ``tests/test_config_quarantine.py`` is what keeps that true.
+
 **A manifest rides inside, so an archive can be judged before it is unpacked.** One JSON entry at a
 fixed name, encrypted with everything else: reading it proves the secret, names the format and its
 version, and carries what a restore has to confess. It says as little as it can — no identifiers of

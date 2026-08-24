@@ -30,6 +30,8 @@ __all__ = [
     "AMBIGUOUS_REGISTRY",
     "AMBIGUOUS_SCHEMA",
     "COMMAND_MALFORMED",
+    "CONFIG_MALFORMED",
+    "CONFIG_UNREADABLE",
     "CONFIRM_DECLINED",
     "FACET_NOT_MINE",
     "FACET_NOT_THEIRS",
@@ -84,6 +86,41 @@ UNKNOWN_COMMAND = ErrorCode(
     detail="I don't know the command {verb}.",
     args=("verb",),
     hint="Type `help` to see every command and what it does.",
+)
+
+# --- reading the settings a person wrote (`this.i` @7trt3us8) ---
+#
+# Both of these are a **typo**, and both read like one. The file is prose a human typed into an
+# editor, so what a refusal owes them is which file, what is wrong with it, and the shape it
+# should have had — never a parser's complaint on its own. Permanent, every time: nothing about
+# asking again fixes a misspelled key.
+
+CONFIG_UNREADABLE = ErrorCode(
+    "e.input.format.config.f",
+    "Your heti settings are not readable as TOML, so I did nothing with them.",
+    detail="I could not read {path} as TOML: {cause}.",
+    args=("path", "cause"),
+    hint="Open that file and fix the line it names. heti only ever reads this file — nothing "
+         "here has changed it, and there is nothing to undo.",
+)
+
+CONFIG_MALFORMED = ErrorCode(
+    # A child of the leaf above, on the same reading as `UNKNOWN_COMMAND` under
+    # `COMMAND_MALFORMED`: a settings file heti cannot act on IS-A settings file it could not
+    # read, decidable from the bytes alone.
+    #
+    # An unknown key is refused rather than skipped, and that is the whole reason this exists.
+    # `oobi` where `oobis` belongs parses perfectly and means a witness set with nobody in it —
+    # so a build that passed over it would mint the weak posture and no screen would ever say
+    # so, which is exactly what @0wrjurj0 forbids.
+    "e.input.format.config.witnesses.f",
+    "Your heti settings do not say which witnesses they mean, so I did nothing with them.",
+    detail="{path} {cause}.",
+    args=("path", "cause"),
+    hint="The shape is a `[witnesses]` table with `oobis = [\"<address>\", ...]` and "
+         "`toad = <n>`, where an address is what `witness <url>` takes and the toad is how "
+         "many of them must receipt a key event. A set carries its threshold, because a set "
+         "without one is not something heti will choose on your behalf.",
 )
 
 # --- the session's own state ---

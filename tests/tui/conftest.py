@@ -168,6 +168,22 @@ def console_factory(rendered):
     return _make
 
 
+@pytest.fixture(autouse=True)
+def no_developers_own_configuration(monkeypatch, tmp_path):
+    """Point every test in this suite at an empty configuration directory.
+
+    A standing witness set lives in an application config under ``~/.config/heti`` (`this.i`
+    @7trt3us8), and the REPL's composition root reads it. A suite that left that alone would
+    behave one way on a machine that has one and another way in CI, which has none — the same
+    machine-dependence ``test_standing_witnesses.py`` guards the demo against, one layer up.
+    Only ``XDG_CONFIG_HOME`` is moved, never ``HOME``: keripy resolves its own fallbacks from
+    home, and this fixture has no business being in that conversation.
+
+    The rows that are *about* the configuration set the variable again for themselves.
+    """
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "no-such-config"))
+
+
 @pytest.fixture
 def home(tmp_path):
     """A directory that does not yet hold a lockbox — the produce suite's own pattern."""

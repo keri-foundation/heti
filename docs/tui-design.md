@@ -47,6 +47,16 @@ The REPL holds exactly two kinds of state, both UI-layer:
   lookup ranging over identifiers would itself be the cross-facet correlation retention is
   forbidden to perform.
 
+A session also **carries one composition-root argument**, which is likewise not a third piece of
+state: where this machine keeps heti's own configuration, the file that names a standing witness
+set (`this.i` @7trt3us8). It is on the session because `create` is the one command that reads it
+and a command receives nothing but a line and a session. Its default is `None`, meaning *there is
+no application configuration* rather than *look in the usual place*, and that default is
+load-bearing: `heti demo` runs `create` three times and builds its own sessions, so a default that
+went looking would make the golden transcript depend on whoever ran it — regolding cleanly on a
+machine that has a config and failing in CI, which has none. `repl.loop` is the only place a real
+path is filled in.
+
 A session may also **hold a resource whose lifetime is the sitting**, which is a different
 thing from state and does not widen the two above. Since 2026-08-22 there is one: the
 throwaway witness `temp-witness` stands up (`this.i` @0xdmh6tv). No screen reads it except the
@@ -174,7 +184,8 @@ Nouns and verbs, resolved by prefix, aliases matched with query normalization
 | 9. revoke | `revoke <said>` |
 | 10. secrets | `secret set|get|ls|rm` (needs the core tier) |
 | 11. backup | `backup <archive> [--secret] [--force]` / `restore <archive> <path>` — one AES-256 zip; restore reports which addresses may have gone stale and names the command that refreshes each |
-| — | `mint [--delegator …]`, `approve <request-file>`, `accept <approval-file>`, `rotate`, `abandon`, `rename`, `use`, `grant <said> --to <alias>`, `registry create`, `publish` |
+| — | `mint [--witness … --toad … --no-witnesses] [--delegator …]`, `approve <request-file>`, `accept <approval-file>`, `rotate`, `abandon`, `rename`, `use`, `grant <said> --to <alias>`, `registry create`, `publish` |
+| 14. a standing witness set | An application config at `~/.config/heti/config.toml` (XDG), TOML, read with stdlib `tomllib` and **never written**. `create` copies it into the new lockbox and says on screen that it took a copy; from then on **the lockbox's own copy is the only thing consulted** — no runtime precedence, no fallback, and an edit to the application file changes what the *next* lockbox starts with rather than what an existing one mints under (`@7trt3us8`). `mint` defaults from that copy: `--witness` names a set outright and wins, `--no-witnesses` designates none on purpose, and silence takes the standing set — or, in a lockbox that has no copy, designates nobody exactly as before. Witnesses are listed by **address**, and resolution is lazy at `mint`, so `create` stays offline. The set carries its `toad`, because a set without a threshold is not a default anybody could use; `--toad` overrides per command. A backup carries the copy, so a restored lockbox mints under the set it was created with. heti the library never learns any of this exists (`@0wrjurj0`), which `tests/test_config_quarantine.py` enforces structurally |
 | — | `temp-witness` — stand a real keripy witness up inside this session, for somebody who has none to point at (`@0xdmh6tv`). `mint` refuses a designated witness with no known endpoint, so without one a first identifier cannot exist at all. It is **not a deployment** and the screen says so on every printing: the witness dies when the session does, and designating it is permanent, so anything minted against it is bound for good to something that will not exist tomorrow. Typing it twice hands back the one already serving |
 | 12. what waits | `pending` — everything in flight, grouped by whose move it is (`@3k0l2kdk`). The REPL says the count on the way into a lockbox, because a queue nobody looks at is the `kli` failure this replaces; silent when empty |
 | 13. multisig | `multisig propose <alias> <file> [--member … --threshold … --next-threshold … --witness … --toad … --delegator …]`, `multisig review <file>`, `multisig join <in-file> <out-file>`, `multisig assemble <alias> <in-file> <signature-file>…`. Four verbs, no lead among them, and no resume verb: assembling again with whatever signatures are in hand *is* resuming (`@7eqlgph8`) |

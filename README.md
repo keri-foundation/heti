@@ -77,6 +77,32 @@ identifier minted against this one is bound for the rest of its life to somethin
 not exist tomorrow. Use it to see how the pieces fit, not to make an identifier you mean to
 keep. For that, run a witness that outlives the session and learn it with `witness <url>`.
 
+#### Naming your witnesses once, instead of on every line
+
+Once you have witnesses you mean to keep, write them down and stop typing them. heti reads one
+file, `~/.config/heti/config.toml` (or `$XDG_CONFIG_HOME/heti/config.toml`):
+
+```toml
+[witnesses]
+oobis = [
+  "http://witness.example:5642/oobi/BGKVzj4ve0VSd8z_AmvhLg4lqcC_9WYX90k03q-R_Ydo/controller",
+  "http://witness.example:5643/oobi/BBilc4-L3tFUnfM_wJr4S4OJanAv_VmF_dJNN6vkf2Ha/controller",
+]
+toad = 2
+```
+
+`create` **copies that file into the new lockbox** and tells you it did. From then on the
+lockbox's own copy is the only one consulted: `mint` with no witness flags designates that set
+at that threshold, and editing the file above changes what your *next* lockbox starts with
+rather than what an existing one mints under. Per command, `--witness` names a set outright and
+`--toad` names a threshold; `--no-witnesses` mints deliberately without any, which stays
+something you say rather than something you omit. A backup carries the copy, so a restored
+lockbox mints under the set it was created with.
+
+heti only ever reads this file — it never writes one — so a lockbox's copy is your own text,
+comments and all. A lockbox created before you wrote it, or on a machine with no such file,
+behaves exactly as it always did.
+
 ### Seeing it work, in about five seconds
 
 ```sh

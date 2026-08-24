@@ -16,6 +16,7 @@ from prompt_toolkit import PromptSession
 from prompt_toolkit.completion import NestedCompleter
 from prompt_toolkit.history import InMemoryHistory
 
+from heti.tui import config
 from heti.tui.commands import _in_flight, completions, run_line
 from heti.tui.console import Console
 from heti.tui.session import Session
@@ -50,7 +51,12 @@ def loop(
     output and nothing else, and prompt_toolkit would paint prompt redraws and a
     not-a-terminal warning into it.
     """
-    session = Session(console=console) if session is None else session
+    # The composition root, and the ONLY place the machine's own configuration becomes a
+    # session's (`this.i` @7trt3us8). A `Session` defaults to no application configuration at
+    # all, so anything that builds its own — `heti demo`, above all — is pinned to none by
+    # construction rather than by remembering to say so.
+    session = (Session(console=console, config=config.application_file())
+               if session is None else session)
     if session.lockbox is not None:
         # What waits is said on the way in, because a queue nobody looks at is the `kli`
         # failure this replaces (@3k0l2kdk). A session arrives holding a lockbox when one was

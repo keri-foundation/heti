@@ -34,6 +34,23 @@ class Session:
     active: OwnFacet | None = None
     done: bool = False
 
+    config: str | None = None
+    """Where this sitting's APPLICATION configuration lives, or ``None`` for none at all.
+
+    Not a third piece of UI state either, and the rule above is untouched: what is open and in
+    which capacity one is acting are still the whole of what a screen reads. This is a
+    **composition-root argument** — where the standing witness set comes from (`this.i`
+    @7trt3us8) — held here because `create` is the one command that reads it and a command
+    receives nothing but a line and a session.
+
+    ``None`` means *there is no application configuration*, and never "look in the usual
+    place". That default is load-bearing rather than tidy. ``heti demo`` runs `create` three
+    times and builds its own sessions, so a default that went looking would make the golden
+    transcript depend on whoever ran it — regolding cleanly on a machine that has a config and
+    failing in CI, which has none. :func:`heti.tui.repl.loop` is the only place a real path is
+    filled in, which is what pins the demo by construction instead of by care.
+    """
+
     witness: Witness | None = None
     """A throwaway witness this session stood up, if it stood one up (`this.i` @0xdmh6tv).
 
