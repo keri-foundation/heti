@@ -40,7 +40,11 @@ def completer() -> NestedCompleter:
 def loop(
     console: Console, *, input=None, output=None, session: Session | None = None
 ) -> int:
-    """Read lines until ``quit`` or the end of input; always leave the lockbox closed.
+    """Read lines until ``quit`` or the end of input; always end the sitting on the way out.
+
+    Both paths below finish at :meth:`heti.tui.session.Session.close`, which is where whatever
+    the sitting holds — the lockbox, and a throwaway witness if one was stood up — comes down,
+    in an order it decides rather than whichever the interpreter reaches first.
 
     ``input`` and ``output`` are prompt_toolkit's own seams, threaded through so tests
     drive the loop with ``create_pipe_input`` and ``DummyOutput`` instead of a terminal.
@@ -81,8 +85,7 @@ def loop(
                 continue
             run_line(line, session)
     finally:
-        if session.lockbox is not None:
-            session.lockbox.close()
+        session.close()
     return 0
 
 
@@ -94,6 +97,5 @@ def _piped(session: Session) -> int:
             if session.done:
                 break
     finally:
-        if session.lockbox is not None:
-            session.lockbox.close()
+        session.close()
     return 0

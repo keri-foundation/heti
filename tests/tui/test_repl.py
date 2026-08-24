@@ -1,6 +1,7 @@
 """U7: the loop itself, driven through prompt_toolkit's own testing seams."""
 
 import asyncio
+from types import SimpleNamespace
 
 from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
@@ -53,6 +54,17 @@ def test_a_lockbox_still_open_at_the_end_is_closed(home, passcode, console_facto
     session.lockbox = produce.Lockbox.create(path=home, passcode=passcode)
     assert _loop_over("quit\n", console, session=session) == 0
     assert session.lockbox.closed is True
+
+
+def test_a_throwaway_witness_is_taken_down_where_the_lockbox_is(console_factory):
+    """The loop ends the sitting through `Session.close`, so everything it holds comes down
+    at the seam that already existed rather than at whatever `atexit` reaches."""
+    console = console_factory()
+    session = Session(console=console)
+    stopped = []
+    session.witness = SimpleNamespace(stop=lambda: stopped.append("stopped"))
+    assert _loop_over("quit\n", console, session=session) == 0
+    assert stopped == ["stopped"]
 
 
 # --- completion: the verbs, and the one command whose second word is also a verb ---
@@ -157,3 +169,14 @@ def test_a_piped_session_also_leaves_the_lockbox_closed(
     session.lockbox = produce.Lockbox.create(path=home, passcode=passcode)
     assert loop(console, session=session) == 0
     assert session.lockbox.closed is True
+
+
+def test_a_piped_session_also_takes_its_throwaway_witness_down(console_factory, monkeypatch):
+    """The piped path is a second teardown, and it owes the same promise."""
+    _pipe_stdin(monkeypatch, "quit\n")
+    console = console_factory()
+    session = Session(console=console)
+    stopped = []
+    session.witness = SimpleNamespace(stop=lambda: stopped.append("stopped"))
+    assert loop(console, session=session) == 0
+    assert stopped == ["stopped"]

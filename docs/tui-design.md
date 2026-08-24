@@ -127,8 +127,11 @@ The rendering stack, in order of authority:
   color-bar prefix, then the value's own cells in their own colors, with separators that
   summarize the cells they hide. No type word, no hue chip, no band letters. Colour has two
   rungs, `256` and `none` — truecolor is not supported — and the printable width is a
-  property of the value that the host reads rather than sets. Shipped in `entviz>=0.18.1`
-  (the module is absent from 0.18.0, so that floor is a correctness constraint). heti
+  property of the value that the host reads rather than sets. The module first exists in
+  0.18.1 (it is absent from 0.18.0), and the floor is now `entviz>=0.18.3`, where the
+  uncolored rung began substituting glyphs rather than stripping escapes — both moves are
+  correctness constraints rather than preferences, because the screens assert against the
+  substituting rung (`this.i` @j8j0tlw0). heti
   reaches it through one module, `heti.tui.pill`, and reaches it *lazily* — a base install
   carries no entviz, and `heti --help` must still answer, so the import happens inside a
   function and its absence becomes a refusal rather than a traceback.
@@ -153,8 +156,15 @@ The rendering stack, in order of authority:
   fingerprint-derived and *do* summarize elided cells; that is deliberate, lossy, and
   acceptable only because the pill is a recognition surface and never a verification one.
 - **Color never carries meaning alone** (every semantic is a word first); pad before paint;
-  `NO_COLOR` beats `FORCE_COLOR` beats `isatty`; no `--color` flag. Stripping ANSI from any
-  screen must yield the uncolored screen exactly (asserted in tests).
+  `NO_COLOR` beats `FORCE_COLOR` beats `isatty`; no `--color` flag. The two renderings are held
+  to *rung parity*, not to escape-stripping: the uncolored screen carries no escapes at all,
+  both rungs print the same width, and they agree at every position outside a pill. Inside a
+  pill they may differ, because entviz's uncolored rung **substitutes** braille carrying what
+  colour would otherwise have said rather than dropping escapes (*decided* 2026-08-22,
+  `this.i` @j8j0tlw0, superseding "stripping ANSI yields the uncolored screen exactly" — a
+  property that had been true and was never promised). `assert_plain_parity` in
+  `tests/tui/conftest.py` asserts that form over every golden screen, and each screen's
+  uncolored expectation is built with entviz's own `color="none"` rendering.
 - Aliases are attacker-influenced text when suggested by counterparties: normalize before
   echo, never render control characters, length-capped.
 
@@ -257,8 +267,8 @@ API; an agent framework consumes the core half only.
 
 Strict TDD, 100% branch coverage of new code, per AGENTS.md. The utina seams port directly:
 an injected `Console` (out/err streams, color flag, input feed) makes every screen a pure
-function of (command, lockbox state); golden-screen assertions with ANSI stripped equal the
-plain rendering; AST quarantine tests for the import boundaries; the entry-point oracle
+function of (command, lockbox state); golden screens are held to the rung parity of §4 rather
+than to ANSI-stripping; AST quarantine tests for the import boundaries; the entry-point oracle
 includes an install-and-invoke smoke (`heti --help` from a fresh venv), not just pytest.
 Live-witness flows reuse the `tests/produce` harness (publishing it via `heti.testing` is
 tick `2rpm`, and this TUI is the "first real consumer" that tick `3izs` gates on).
@@ -271,5 +281,5 @@ tick `2rpm`, and this TUI is the "first real consumer" that tick `3izs` gates on
   over library surface, so a future remote-lockbox client substitutes at the library seam,
   and treat the on-disk LMDB layout as an implementation detail no TUI feature may depend
   on. An export format question rides with V5 backup.
-- **Terminal entviz pill** — *landed 2026-08-16*, `entviz>=0.18.1`, designed at
+- **Terminal entviz pill** — *landed 2026-08-16*, `entviz>=0.18.3`, designed at
   `[private reference]`. Not a later pressure any more; see §4.

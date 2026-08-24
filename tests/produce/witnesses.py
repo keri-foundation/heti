@@ -257,12 +257,23 @@ class Pool:
         self.relays[aid].body = body
         self.relays[aid].fail_after = fail_after
 
-    def receipts_seen_by(self, aid: str) -> int:
-        """How many events this witness has actually receipted, from its own database."""
+    def receipts_seen_by(self, aid: str, *, controller: str) -> int:
+        """How many of ``controller``'s events this witness accepted, from its own database.
+
+        A witness receipts an event by accepting it into first-seen order, so replaying that
+        controller's first-seen log out of *this witness's* database counts what the witness
+        actually did. ``witnessing.receipts`` answers a different question — how many receipts the
+        controller gathered onto its own KEL — and only this one is evidence from outside heti.
+
+        Scoped to a controller. The earlier shape took the witness alone and counted every
+        first-seen event in its database, which included the witness's own inception, and it called
+        ``Baser.getFelItemAllPreIter``, which the pinned keripy no longer has: any caller got an
+        ``AttributeError`` rather than a count. ``clonePreIter`` is the replay keripy documents.
+        """
         environment = next(
             held for held in self._closers if aid in held.habs
         )
-        return sum(1 for _ in environment.db.getFelItemAllPreIter(key=b""))
+        return sum(1 for _ in environment.db.clonePreIter(pre=controller))
 
 
 async def settle(seconds: float = 0.4) -> None:

@@ -1,4 +1,4 @@
-"""The harness cleans up after itself.
+"""The harness cleans up after itself, and reports what a witness did.
 
 Every keripy database type is an hio ``Filer`` whose path is a directory — ``Baser``, ``Keeper``,
 ``Configer``, ``Reger``, ``Mailboxer`` — and each one opened with ``temp=True`` gets its own
@@ -14,6 +14,8 @@ for exactly this reason, so the pool passes one in and clears it itself.
 """
 
 import os
+
+from heti.anchored import produce
 
 from .witnesses import Pool
 
@@ -44,3 +46,32 @@ async def test_a_pool_strands_no_temp_directories_when_it_stops():
 
     assert opened, "the pool opened no temp directories, so this proves nothing"
     assert [root for root in opened if os.path.exists(root)] == []
+
+
+async def test_each_witness_reports_the_controller_events_it_accepted(home, passcode):
+    """``receipts_seen_by`` is the harness's view from *outside* heti.
+
+    ``witnessing.receipts`` counts the receipts a controller gathered onto its own KEL, which is
+    heti reporting on heti; a test that wants to say "that witness receipted that event" has to
+    ask the witness. Both arms are here because the count has to be scoped to one controller: the
+    unwitnessed facet is in the same lockbox and in neither witness's database, so a helper that
+    counted everything a witness first-saw — the shape this one used to have — would fail on it.
+    """
+    running = await Pool(count=2).start()
+    try:
+        with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+            witnesses = tuple([await box.learn_witness(oobi=running.oobi(aid))
+                               for aid in running.aids])
+            witnessed = await box.mint(witnesses=witnesses, toad=2)
+            alone = await box.mint(witnesses=(), toad=0)
+
+            for witness in witnesses:
+                assert running.receipts_seen_by(witness, controller=witnessed.aid) == 1
+                assert running.receipts_seen_by(witness, controller=alone.aid) == 0
+
+            await witnessed.rotate()
+
+            for witness in witnesses:
+                assert running.receipts_seen_by(witness, controller=witnessed.aid) == 2
+    finally:
+        await running.stop()

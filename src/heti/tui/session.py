@@ -62,6 +62,28 @@ class Session:
     consulted by a screen that is not about the witness itself.
     """
 
+    def close(self) -> None:
+        """End the sitting: take down everything it holds, in a defined order.
+
+        The order is the reverse of the order things were acquired in. A lockbox is open from
+        the start of a sitting and a throwaway witness is stood up inside one, so the witness
+        goes first — and it is also the only one of the two the outside world can reach, so
+        nothing new arrives while the rest is being closed. The lockbox close sits in a
+        ``finally`` because a witness that will not come down must never leave a person's keys
+        open behind it; the failure still surfaces rather than being swallowed.
+
+        :func:`heti.tui.repl.loop` and its piped twin both end here. ``Witness.stop`` stays
+        registered with ``atexit`` as well, which is not a duplicate of this: it is idempotent,
+        it unregisters itself, and it is the only thing covering an embedder that drives
+        ``run_line`` without ever reaching a teardown of its own.
+        """
+        try:
+            if self.witness is not None:
+                self.witness.stop()
+        finally:
+            if self.lockbox is not None:
+                self.lockbox.close()
+
     def acting(self) -> str:
         """What to call the acting capacity on screen: its alias, or its full AID.
 

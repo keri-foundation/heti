@@ -121,11 +121,10 @@ def _demo(argv: list[str], console: Console) -> int:
     import tempfile
 
     home = home or tempfile.mkdtemp(prefix="heti-demo-")
-    # An oracle run is invoked exactly as it always was, with nothing said about delivery: the
-    # default IS the oracle's, and what the flags do is add an argument.
-    mode = ({"delivery": demo.Delivery.watching(console, keep_witnesses=keeping)}
-            if watching else {})
-    performance = asyncio.run(demo.perform(home=home, **mode))
+    # ``delivery=None`` is how ``perform`` itself spells oracle mode, so the flags choose the
+    # argument's value and never the call's shape.
+    delivery = demo.Delivery.watching(console, keep_witnesses=keeping) if watching else None
+    performance = asyncio.run(demo.perform(home=home, delivery=delivery))
     if not watching:
         # A watched run has already shown every line of this, as it happened.
         console.out.write(performance.transcript)

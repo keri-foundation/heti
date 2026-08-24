@@ -144,11 +144,13 @@ class Witness:
     def start(self) -> Witness:
         """Stand it up and wait for it to bind, or refuse with something a person can read.
 
-        Registered with ``atexit`` on the way up, and that is the binding rather than a
-        belt-and-braces addition to one: what the command promises is that these witnesses
-        die with the session, and the process is the thing whose life a session's actually
-        is. It covers a piped run and an embedder driving ``run_line`` as well as the REPL
-        loop, none of which share a teardown.
+        Registered with ``atexit`` on the way up, as a **backstop** rather than as the
+        teardown. The teardown is :meth:`heti.tui.session.Session.close`, which both of the
+        REPL's loops end at and which decides the order this comes down in. What
+        ``atexit`` still covers is everything that never reaches a session teardown at all —
+        an embedder driving ``run_line`` itself, above all — and it costs nothing to keep:
+        :meth:`stop` unregisters it and is idempotent, so the explicit path and the process's
+        own can both happen, in either order.
         """
         self._through = sys.stdout
         self._thread = threading.Thread(target=self._life, name=_NAMED, daemon=True)

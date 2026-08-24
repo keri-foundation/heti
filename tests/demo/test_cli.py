@@ -31,15 +31,15 @@ def _substitute(monkeypatch, *, seen):
 
 
 def test_the_default_is_an_oracle_run(console_factory, monkeypatch, tmp_path):
-    """No delivery argument at all: the demo's own default is the oracle's, and CI's invocation
-    stays exactly the one it was."""
+    """``delivery=None``, which is how ``perform`` spells its own default: the flags put
+    a delivery in, and they never change the shape of the call."""
     seen = []
     _substitute(monkeypatch, seen=seen)
     console = console_factory()
 
     assert run(["demo", "--home", str(tmp_path)], console) == 0
 
-    assert seen == [{"home": str(tmp_path)}]
+    assert seen == [{"home": str(tmp_path), "delivery": None}]
     assert "a transcript" in console.out.getvalue(), "buffered, and printed at the end"
 
 
