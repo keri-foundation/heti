@@ -1402,19 +1402,42 @@ def _demand_schema(raw: bytes):
         raise errors.MALFORMED_SCHEMA(cause=str(failure)) from failure
 
 
+FETCH_CAP = 32 * 1024 * 1024
+"""The most heti will take from one answer (`this.i` @43yrwwmz).
+
+A flood guard rather than an opinion about payloads, which is what fixes its size. The largest
+legitimate answer heti fetches is a witness replaying an identifier's whole key history with its
+receipts; a KERI event runs to hundreds of bytes and receipts add a little per witness, so even an
+identifier with ten thousand events sits an order of magnitude inside this. What it stops is the
+answer that is arbitrarily large, which nothing downstream can help with, because every check heti
+makes runs on bytes that are already in memory."""
+
+
 async def _fetch(oobi: str, timeout: float) -> bytes:
     """GET an OOBI, translating every way it can fail to answer into one retryable code.
 
     Nothing has been written when this raises, which is what makes retrying honest rather than
     hopeful.
+
+    **The body is read in chunks and stopped at :data:`FETCH_CAP`.** Never a ``Content-Length``
+    check: that header is chosen by whoever sent the body, may lie, and is absent altogether on a
+    chunked response, so testing it protects nothing while looking as though it does. Reading and
+    stopping means heti never holds more than the bound whatever the far end sends — which is the
+    property worth having, since a URL is somebody else's choice and every check heti makes about
+    what bytes mean runs after they are in memory (@43yrwwmz).
     """
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            answer = await client.get(oobi)
-            answer.raise_for_status()
+            async with client.stream("GET", oobi) as answer:
+                answer.raise_for_status()
+                held = bytearray()
+                async for chunk in answer.aiter_bytes():
+                    held += chunk
+                    if len(held) > FETCH_CAP:
+                        raise errors.OVERSIZE(where=oobi, cap=str(FETCH_CAP))
     except httpx.HTTPError as failure:
         raise errors.OOBI_UNANSWERED(oobi=oobi, cause=type(failure).__name__) from failure
-    return answer.content
+    return bytes(held)
 
 
 def _absorb_replies(db, stream: bytes, *, local: bool = False) -> None:

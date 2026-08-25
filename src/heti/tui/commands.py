@@ -27,6 +27,7 @@ from collections.abc import Callable
 
 from heti.anchored import produce
 from heti.anchored.produce import errors as produce_errors
+from heti.anchored.produce import lockbox as boxing
 from heti.anchored.produce import grouping as produce_grouping
 from heti.anchored.produce import pending as produce_pending
 from heti import coia
@@ -3848,15 +3849,33 @@ def _write_bytes(path: str, payload: bytes, *, force: bool) -> int:
     return len(payload)
 
 
-def _read_bytes(path: str) -> bytes:
-    """One ceremony's bytes, as they were handed over. Whatever they are, the library judges."""
+READ_CAP = boxing.FETCH_CAP
+"""The most heti will read from one file (`this.i` @43yrwwmz).
+
+The same number the fetch door uses, and deliberately not a second one. A ceremony artifact is
+smaller than a key history in practice, so a tighter bound here would buy nothing and would be a
+distinction somebody later has to explain."""
+
+
+def _read_bytes(path: str, *, cap: int | None = None) -> bytes:
+    """One ceremony's bytes, as they were handed over. Whatever they are, the library judges.
+
+    Read in chunks and stopped at :data:`READ_CAP`, for the reason the fetch door has: a grant or
+    a proposal is written by a counterparty, and everything heti checks about what those bytes
+    mean runs after they are in memory (@43yrwwmz). A person who mistyped a path onto something
+    enormous gets the same refusal, which is the same service.
+    """
+    ceiling = READ_CAP if cap is None else cap
     try:
         with open(path, "rb") as source:
-            return source.read()
+            held = source.read(ceiling + 1)
     except OSError as failure:
         raise produce_errors.FILESYSTEM_REFUSED(
             path=path, cause=failure.strerror or str(failure),
         ) from failure
+    if len(held) > ceiling:
+        raise produce_errors.OVERSIZE(where=path, cap=str(ceiling))
+    return held
 
 
 def _next_delegation_steps(name: str) -> str:

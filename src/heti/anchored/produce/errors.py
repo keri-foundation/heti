@@ -280,6 +280,19 @@ TRAIT_FORBIDS = ErrorCode(
     hint="That was fixed when the facet was minted and cannot be rotated away from.",
 )
 
+OVERSIZE = ErrorCode(
+    # A guard against unbounded allocation rather than an opinion about payloads (@43yrwwmz),
+    # which is why the bound is generous and why the disposition is final: a server that sent
+    # too much will send too much again, and a file that big will not shrink.
+    "e.input.format.oversize.f",
+    "That answered with more than I will hold, so I stopped reading and learned nothing.",
+    detail="{where} sent more than {cap} bytes, which is the most I will take from one answer.",
+    args=("where", "cap"),
+    hint="This bound is a guard against a source that answers with an unbounded amount of "
+         "data; it sits well above any real key history. If you meant to point at something "
+         "this large, it is not something heti can read.",
+)
+
 OOBI_UNANSWERED = ErrorCode(
     "e.env.oobi.timeout.r",
     "The OOBI I was given did not answer, so I learned nothing from it.",
