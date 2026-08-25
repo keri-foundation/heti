@@ -31,7 +31,7 @@ from heti.anchored.produce import grouping as produce_grouping
 from heti.anchored.produce import pending as produce_pending
 from heti import coia
 from heti.coia import matches_alias, normalize, normalize_query
-from heti.errors import BakoboError
+from heti.errors import BakoboError, is_exactly
 from heti.tui import aliasing
 from heti.tui import config as configuring
 from heti.tui import errors
@@ -685,7 +685,18 @@ def refresh_command(arguments: list[str], session: Session) -> int:
         # fact, and this is the one the person can do something about (@93zcwvcs).
         raise produce_errors.NO_OOBI(aid=facet.aid)
     before = facet.key_state.sn
-    after = _finish(facet.refresh()).sn
+    try:
+        after = _finish(facet.refresh()).sn
+    except BakoboError as failure:
+        if is_exactly(failure.code, produce_errors.DUPLICITY.code):
+            # Duplicity is a finding about the CONTROLLER rather than a problem with the
+            # request — `OtherFacet.refresh` says so itself — and that settled position is what
+            # licenses writing a digit nothing can clear (@9nk9w47r). The refusal still goes
+            # through: what changes is that the finding is still on the entry tomorrow.
+            _observed(facet, session, coia.FLAG_COMPROMISED)
+        raise
+    if facet.key_state.abandoned:
+        _observed(facet, session, coia.FLAG_RETIRED)
     moved = (f"sequence number {before} → {after}" if after != before
              else f"sequence number unchanged at {after}")
     session.console.out.write(
@@ -1425,7 +1436,7 @@ def mint_command(arguments: list[str], session: Session) -> int:
     words, flags = _flagged(arguments, "mint", singles=("alias", "toad", "delegator",
                                                         "role", "scope"),
                             repeated=("witness",),
-                            switches=("do-not-delegate", "no-witnesses"))
+                            switches=("do-not-delegate", "no-witnesses", "test"))
     if words:
         raise errors.COMMAND_MALFORMED(
             cause=f"mint takes flags only, and {words[0]} is not one"
@@ -1453,8 +1464,18 @@ def mint_command(arguments: list[str], session: Session) -> int:
         raise errors.COMMAND_MALFORMED(cause=str(failure)) from failure
     if parts is not None:
         _name_from_parts(facet, session, **parts)
+    if flags["test"]:
+        _observed(facet, session, coia.FLAG_TEST)
 
     console.out.write(_whois_screen(facet, console.style))
+    if flags["test"] and not facet.naming.parted:
+        # A label heti did not compose has nowhere to carry a digit, and somebody who asked
+        # for one should hear that rather than notice later that it never appeared.
+        console.out.write(
+            "You said `--test`, and there is nowhere on that name to say so: heti writes "
+            "flags onto the aliases it composed, and this one is a label of your own. "
+            "`rename` with `--role` gives it parts, and the flag goes on with them.\n"
+        )
     if standing is not None:
         # Nothing on the line said which witnesses these are, so the screen has to. A posture
         # that arrived from a file and was never named is the silent default @0wrjurj0 is
@@ -1594,11 +1615,19 @@ def abandon_command(arguments: list[str], session: Session) -> int:
     if word != "abandoned":
         raise errors.ABANDON_DECLINED()
     ended = _finish(facet.abandon())
+    _observed(facet, session, coia.FLAG_RETIRED)
     console.out.write(
         f"Abandoned {name} at sequence number {ended.sn}.\n"
         "It can still sign, and every verifier now sees an identifier whose history "
         "ended there.\n"
     )
+    if _name(facet) != name:
+        # The alias says it too now, which is the point: heti reads the abandonment fresh off
+        # the key state every time, and nowhere the name travels to can do that (@9nk9w47r).
+        console.out.write(
+            f"It is called {_name(facet)} here from now on, so the name says so wherever "
+            f"you paste it.\n"
+        )
     return 0
 
 
@@ -3905,19 +3934,43 @@ def _reflag(facet, session: Session) -> None:
     )
 
 
-def _flags_for(facet) -> str:
+def _flags_for(facet, *, adding: str = "") -> str:
     """Which registry digits heti believes belong on this entry now.
 
-    The decided ones the store already holds, plus the unverified flag wherever a contact has not
-    been confirmed. Absence is never a guarantee, so this asserts nothing by leaving a digit off
-    — it records only what heti knows it has been told.
+    The ones the store already holds, whatever ``adding`` has just been observed, and the
+    unverified flag wherever a contact has not been confirmed. Absence is never a guarantee, so
+    this asserts nothing by leaving a digit off — it records only what heti knows it has been
+    told (@9nk9w47r).
+
+    Only the unverified flag is derived here, because it is the only one with a stored decision
+    behind it that can change in both directions. Test, retired and compromised are written at
+    the moment heti observes them and are never taken off again: two of the three are terminal in
+    the convention, and the third is a fact about how an identifier was made.
     """
-    carried = set(facet.naming.flags)
+    carried = set(facet.naming.flags) | set(adding)
     if isinstance(facet, produce.OtherFacet) and not facet.confirmed:
         carried.add(coia.FLAG_UNVERIFIED)
     else:
         carried.discard(coia.FLAG_UNVERIFIED)
     return coia.canonical_flags("".join(carried))
+
+
+def _observed(facet, session: Session, digit: str) -> None:
+    """Write a flag heti has just seen the grounds for onto the alias, if there is one to write.
+
+    A no-op for an entry heti did not compose, which is the standing rule: a label is the
+    person's own string and heti only ever reads the flags off one (@8t5uez4y). A no-op too when
+    the digit is already there, so an act repeated is not a write repeated.
+    """
+    named = facet.naming
+    if not named.parted or digit in named.flags:
+        return
+    flags = _flags_for(facet, adding=digit)
+    facet.rename(
+        alias=aliasing.rendered(named, language=_language_of(session), flags=flags),
+        who=named.who, role=named.role, scope=named.scope, reflexive=named.reflexive,
+        flags=flags,
+    )
 
 
 def _parts_for_rename(flags, named) -> dict:
