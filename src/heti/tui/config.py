@@ -63,7 +63,8 @@ from heti.anchored.produce import errors as produce_errors
 from heti.tui import errors
 
 __all__ = ["DEFAULT_LANGUAGE", "FILE", "FOLDER", "Settings", "application_file", "copy_into",
-           "language_of", "lockbox_file", "read"]
+           "language_of", "lockbox_file",
+           "min_witnesses_of", "read"]
 
 FILE = "config.toml"
 """What the file is called, in the application's directory and inside a lockbox alike.
@@ -87,6 +88,16 @@ The second table this build reads. An unknown one is still refused rather than s
 module docstring on misspelled keys."""
 
 LANGUAGE = "language"
+
+FITNESS = "fitness"
+"""What this lockbox's owner asks of an identifier's construction before relying on it
+(`this.i` @4dyjv053).
+
+The third and last table. Only the part that is taste lives here: whether a witness count and a
+threshold admit duplicity detection is arithmetic the protocol fixes, and heti checks that
+whatever anybody writes in a file."""
+
+MIN_WITNESSES = "min_witnesses"
 
 DEFAULT_LANGUAGE = "en"
 """What a lockbox writes aliases in when nobody has said otherwise.
@@ -121,6 +132,11 @@ class Settings:
     language: str = DEFAULT_LANGUAGE
     """Which language this lockbox composes aliases in. One setting per lockbox rather than one
     per entry: a person who writes their notes in one language writes all of them in it."""
+
+    min_witnesses: int | None = None
+    """How many witnesses this lockbox's owner wants an identifier to designate, or ``None``
+    where nobody has said. ``None`` is an absence of opinion rather than a zero: a lockbox with
+    no policy does not think an unwitnessed identifier is weak, it simply has not been asked."""
 
 
 def application_file(environ=None) -> str:
@@ -172,7 +188,8 @@ def read(path: str | None) -> Settings | None:
 
     oobis, toad = _witnesses(read_back, path)
     return Settings(source=path, raw=raw, oobis=oobis, toad=toad,
-                    language=_language(read_back, path))
+                    language=_language(read_back, path),
+                    min_witnesses=_fitness(read_back, path))
 
 
 def language_of(settings: Settings | None) -> str:
@@ -183,6 +200,43 @@ def language_of(settings: Settings | None) -> str:
     something. One place answers the question so no screen has to remember the default.
     """
     return DEFAULT_LANGUAGE if settings is None else settings.language
+
+
+def min_witnesses_of(settings: Settings | None) -> int | None:
+    """How many witnesses this lockbox asks for, for a lockbox that may have no settings at all.
+
+    ``None`` either way, and it means the same thing both times: nobody has stated a number, so
+    heti has no opinion about how many is enough.
+    """
+    return None if settings is None else settings.min_witnesses
+
+
+def _fitness(read_back: dict, path: str) -> int | None:
+    """The ``[fitness]`` table: what a person asks of an identifier before relying on it.
+
+    ``None`` where the table is absent, which is an absence of opinion and not a zero. What is
+    NOT here is the duplicity-detection threshold: that one is the protocol's arithmetic rather
+    than anybody's preference, so it is not a knob (@4dyjv053).
+    """
+    if FITNESS not in read_back:
+        return None
+    table = read_back[FITNESS]
+    if not isinstance(table, dict):
+        raise errors.CONFIG_MALFORMED(
+            path=path, cause=f"puts a value where the `[{FITNESS}]` table belongs",
+        )
+    _demand_only(table, {MIN_WITNESSES}, path, f"inside `[{FITNESS}]`")
+    if MIN_WITNESSES not in table:
+        raise errors.CONFIG_MALFORMED(
+            path=path, cause=f"has a `[{FITNESS}]` table that decides nothing",
+        )
+    wanted = table[MIN_WITNESSES]
+    if isinstance(wanted, bool) or not isinstance(wanted, int) or wanted < 0:
+        raise errors.CONFIG_MALFORMED(
+            path=path,
+            cause=f"gives `{MIN_WITNESSES}` something other than a count of witnesses",
+        )
+    return wanted
 
 
 def _language(read_back: dict, path: str) -> str:
@@ -227,7 +281,7 @@ def _witnesses(read_back: dict, path: str) -> tuple[tuple[str, ...], int | None]
     that matters here: what is wrong with it is a mistake rather than an attack, and the cost of
     guessing what they meant is a witness set they did not choose.
     """
-    _demand_only(read_back, {WITNESSES, ALIAS}, path, "at the top level")
+    _demand_only(read_back, {WITNESSES, ALIAS, FITNESS}, path, "at the top level")
     if WITNESSES not in read_back:
         return (), None
     table = read_back[WITNESSES]

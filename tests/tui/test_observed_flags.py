@@ -245,8 +245,12 @@ async def test_a_contact_that_rotated_to_nothing_is_marked_retired(box, tmp_path
     )
 
     class _Ended:
+        """As much key state as the screens and the fitness policy read between them."""
+
         sn = 1
         abandoned = True
+        witnesses = ()
+        witness_threshold = 0
 
     monkeypatch.setattr(type(contact), "key_state", property(lambda self: _Ended()))
 

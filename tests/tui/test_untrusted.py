@@ -358,6 +358,9 @@ EXEMPT = frozenset({
     # flags screen prints goes through `_name` like every other screen; this is the split that
     # decides which digits are there at all, and filtering it would change them.
     ("commands.py", "_carried", "alias"),
+    # Where this lockbox's own settings live, on the way to reading the fitness policy out of
+    # them. The same reason as `_language_of` above: a path names a place on disk.
+    ("commands.py", "_settings_of", "path"),
 })
 """Every read of an untrusted field that is not a screen, with the reason it is not one."""
 

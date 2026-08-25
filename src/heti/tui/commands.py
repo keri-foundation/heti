@@ -33,6 +33,7 @@ from heti import coia
 from heti.coia import matches_alias, normalize, normalize_query
 from heti.errors import BakoboError, is_exactly
 from heti.tui import aliasing
+from heti.tui import fitness as judging
 from heti.tui import config as configuring
 from heti.tui import errors
 from heti.tui.pill import paint, render_pill, render_whois
@@ -721,20 +722,25 @@ def flags_command(arguments: list[str], session: Session) -> int:
     Bare, it is the maintenance view: every entry carrying something, with whose move it is —
     the shape `pending` established, because a queue nobody can act on is a queue nobody reads.
     """
-    words, given = _flagged(arguments, "flags", singles=("set", "clear"))
+    words, given = _flagged(arguments, "flags", singles=("set", "clear"),
+                            switches=("accept",))
     if given.get("set") is not None and given.get("clear") is not None:
         raise errors.COMMAND_MALFORMED(
             cause="`--set` and `--clear` ask for opposite things on one line"
         )
     box = _open_lockbox(session)
     if not words:
-        if given.get("set") is not None or given.get("clear") is not None:
+        if (given.get("set") is not None or given.get("clear") is not None
+                or given["accept"]):
             raise errors.COMMAND_MALFORMED(
-                cause="`--set` and `--clear` change one entry, and none was named"
+                cause="`--set`, `--clear` and `--accept` change one entry, and none was named"
             )
         return _flag_listing(box, session)
 
     facet = _locate(box, " ".join(words))
+    if given["accept"]:
+        return _accepted(facet, session)
+    _reflag(facet, session)
     if given.get("set") is not None:
         return _flag_changed(facet, session, given["set"], adding=True)
     if given.get("clear") is not None:
@@ -763,6 +769,11 @@ def _flag_screen(facet, session: Session) -> int:
     lines = [f"{_name(facet)} — {_kind(facet)}."]
     for digit in carried:
         lines.append(f"  {digit}  {aliasing.described(digit)}")
+        if digit == coia.FLAG_UNFIT:
+            # A digit that says only "unfit" leaves somebody with nothing to fix, so the
+            # screen names the weaknesses behind it (@4dyjv053).
+            for weak in _unaccepted(facet, session):
+                lines.append(f"     {judging.described(weak)}")
         cleared = _CLEARED_BY.get(digit)
         if cleared is not None:
             lines.append(f"     Cleared by {cleared}.")
@@ -810,10 +821,39 @@ def _flag_changed(facet, session: Session, digit: str, *, adding: bool) -> int:
     return 0
 
 
+def _accepted(facet, session: Session) -> int:
+    """Record that somebody has decided to live with what is weak about this identifier.
+
+    §6.4 requires clearing to be an explicit act and never a side effect, which is why it has a
+    verb of its own. What is recorded is the weaknesses as they stand now: an acceptance covers
+    what was accepted, and whatever turns up later sets the flag again.
+    """
+    outstanding = _unaccepted(facet, session)
+    console = session.console
+    if not outstanding:
+        console.out.write(
+            f"Nothing about how {_name(facet)} is built is waiting to be accepted.\n"
+        )
+        return 0
+    already = judging.accepted_in(facet.accepted_weaknesses)
+    facet.accept_weaknesses(
+        record=judging.ACCEPTED_SEPARATOR.join(sorted(already | set(outstanding))),
+    )
+    _reflag(facet, session)
+    console.out.write(
+        "Accepted, so this stops being something heti asks you about:\n"
+        + "\n".join(f"  {judging.described(weak)}" for weak in outstanding)
+        + f"\nIt is called {_name(facet)} here from now on. Nothing about the identifier "
+          f"changed — what changed is that you have decided about it.\n"
+    )
+    return 0
+
+
 def _flag_listing(box, session: Session) -> int:
     """Every entry carrying something, and whose move each one is."""
     rows = []
     for facet in box.facets():
+        _reflag(facet, session)
         carried = _carried(facet)
         if carried:
             rows.append((_name(facet), _next_move(carried)))
@@ -826,7 +866,7 @@ def _flag_listing(box, session: Session) -> int:
 
 _NEXT_MOVE = {
     coia.FLAG_UNVERIFIED: "confirm, or leave it",
-    coia.FLAG_UNFIT: "strengthen it, or accept the weakness",
+    coia.FLAG_UNFIT: "strengthen it, or `flags <alias> --accept`",
 }
 """The two flags that are work waiting to be done, and what the work is.
 
@@ -4145,7 +4185,7 @@ def _reflag(facet, session: Session) -> None:
     named = facet.naming
     if not named.parted:
         return
-    flags = _flags_for(facet)
+    flags = _flags_for(facet, session)
     if flags == named.flags:
         return
     facet.rename(
@@ -4155,7 +4195,37 @@ def _reflag(facet, session: Session) -> None:
     )
 
 
-def _flags_for(facet, *, adding: str = "") -> str:
+def _settings_of(session: Session):
+    """This lockbox's own copy of the settings, read fresh (@7trt3us8)."""
+    box = _open_lockbox(session)
+    return configuring.read(configuring.lockbox_file(box.path))
+
+
+def _unaccepted(facet, session: Session) -> tuple[str, ...]:
+    """What is weak about this identifier that nobody has agreed to live with (@4dyjv053).
+
+    The re-set policy §6.4 requires, in one expression: the facts are re-derived every time, and
+    what the acceptance record removes is the ones somebody already decided about. A weakness
+    that turns up later was not covered by that decision and sets the flag again.
+
+    An entry whose key state heti has never learned is judged as nothing at all. A contact
+    written down rather than resolved has no witnesses to count, and a flag written on an
+    absence would be a warning about heti's own ignorance wearing the identifier's name.
+    """
+    try:
+        state = facet.key_state
+    except KeyError:
+        # keripy answers a prefix it holds no key events for by raising out of its own store,
+        # which is how an identifier written down rather than resolved arrives here (@93zcwvcs).
+        # A flag written on an absence would be a warning about heti's own ignorance wearing
+        # the identifier's name.
+        return ()
+    found = judging.weaknesses_of(state, _settings_of(session))
+    accepted = judging.accepted_in(facet.accepted_weaknesses)
+    return tuple(weak for weak in found if weak not in accepted)
+
+
+def _flags_for(facet, session: Session, *, adding: str = "") -> str:
     """Which registry digits heti believes belong on this entry now.
 
     The ones the store already holds, whatever ``adding`` has just been observed, and the
@@ -4173,6 +4243,13 @@ def _flags_for(facet, *, adding: str = "") -> str:
         carried.add(coia.FLAG_UNVERIFIED)
     else:
         carried.discard(coia.FLAG_UNVERIFIED)
+    # Derived rather than stored, because the underlying facts can change in both directions —
+    # a rotation adds witnesses, and a stricter policy takes the slack away. What is stored is
+    # the acceptance, which is the decision (@4dyjv053).
+    if _unaccepted(facet, session):
+        carried.add(coia.FLAG_UNFIT)
+    else:
+        carried.discard(coia.FLAG_UNFIT)
     return coia.canonical_flags("".join(carried))
 
 
@@ -4186,7 +4263,7 @@ def _observed(facet, session: Session, digit: str) -> None:
     named = facet.naming
     if not named.parted or digit in named.flags:
         return
-    flags = _flags_for(facet, adding=digit)
+    flags = _flags_for(facet, session, adding=digit)
     facet.rename(
         alias=aliasing.rendered(named, language=_language_of(session), flags=flags),
         who=named.who, role=named.role, scope=named.scope, reflexive=named.reflexive,
@@ -4229,7 +4306,7 @@ def _name_from_parts(facet, session: Session, *, role: str, scope: str, reflexiv
     name straight afterwards is telling the truth rather than a version of it that the next line
     corrects.
     """
-    flags = _flags_for(facet)
+    flags = _flags_for(facet, session)
     alias = aliasing.compose(
         language=_language_of(session), who=who, role=role, scope=scope,
         reflexive=reflexive, flags=flags,
