@@ -24,6 +24,21 @@ from heti.anchored.consume.resolve import read_key_state
 from heti.anchored.consume.types import KelEvent, KeyState
 
 from . import designation, errors, witnessing
+from .naming import Naming
+
+
+def _demand_text(value, called: str, *, allow_none: bool = False) -> None:
+    """One naming field, checked for type before anything semantic is asked of it.
+
+    A ``TypeError`` rather than a heti error code, which the repo's error standard would otherwise
+    require: none of these is reachable by anything a person types, so tripping one is a mistake in
+    a composition root, and a mistake in code wants a traceback.
+    """
+    if allow_none and value is None:
+        return
+    if not isinstance(value, str):
+        allowed = "a str or None" if allow_none else "a str"
+        raise TypeError(f"{called} must be {allowed}, not {type(value).__name__}")
 
 
 class Facet:
@@ -69,17 +84,110 @@ class Facet:
         """Everything a verifier acts on, as plain data — the same shape the consume half returns."""
         return read_key_state(self._kever().state())
 
-    def rename(self, *, alias: str | None) -> None:
-        """Change this facet's local nickname, or drop it. The AID is untouched.
+    @property
+    def naming(self) -> Naming:
+        """Everything this lockbox remembers about what the identifier is called.
+
+        The alias, the parts it was rendered from, whether its subject is the owner, and the
+        flags recorded against it — one read, because a caller that had to make several could
+        see them disagree (@8eunte04).
+        """
+        self._lockbox._open_or_raise()
+        return self._lockbox._naming_of(self._aid)
+
+    @property
+    def accepted_weaknesses(self) -> str:
+        """Which weaknesses in this identifier's construction somebody decided to live with.
+
+        Opaque text this layer never reads. COIA §6.4 requires an implementation to have a policy
+        governing when the unfit flag is re-set and supplies none, so both the policy and the
+        vocabulary it names weaknesses in are the display layer's (@4dyjv053).
+
+        Spelled out rather than called ``accepted``, because ``OwnFacet`` already has ``approved``
+        for a delegation a delegator signed off, and two past participles a letter apart meaning
+        unrelated things is a reading hazard this repo can do without.
+        """
+        self._lockbox._open_or_raise()
+        return self._lockbox._accepted_of(self._aid)
+
+    def accept_weaknesses(self, *, record: str) -> None:
+        """Replace the acceptance record whole.
+
+        Whole rather than appended, because an acceptance is a statement of what is currently
+        accepted rather than a log of what once was — and a policy that re-checks needs to be able
+        to say that something is no longer accepted.
+        """
+        self._lockbox._open_or_raise()
+        if not isinstance(record, str):
+            raise TypeError(f"record must be a str, not {type(record).__name__}")
+        self._lockbox._set_accepted(self._aid, record)
+
+    def rename(
+        self,
+        *,
+        alias: str | None,
+        who: str = "",
+        role: str = "",
+        scope: str = "",
+        reflexive: bool = False,
+        flags: str = "",
+    ) -> None:
+        """Change what this facet is called. The AID is untouched.
 
         An alias is the owner's private note to themselves and nothing about the identifier, so
         changing one is a local edit with no protocol consequence at all — which is precisely why
         it must never be used as a key (papers/oia.md).
+
+        **This is the one mutator, and it takes the rendering and the parts together** (@8eunte04).
+        Every field it governs is written on every call, so there is no way to leave a rendering
+        disagreeing with what it was rendered from — and a call that supplies only ``alias`` is not
+        half an update but a complete one saying this entry has no parts. That is the state every
+        alias in every lockbox made before this existed is in, and the state a person who insists
+        on a label of their own stays in; it is never refused (@8t5uez4y).
+
+        ``role`` is what makes an entry parted, because it is the part the convention cannot do
+        without. Supply it with either a ``who`` or ``reflexive``, and never both: a reflexive
+        entry's subject is the owner, so it carries no name — which pronoun stands for them belongs
+        to whatever language renders the alias, and storing one would freeze the language into the
+        store. Reflexivity is stated here rather than inferred anywhere, because the alternative is
+        reading the string to guess, and that is the method COIA's own registry rules out.
+
+        ``flags`` is opaque text, and it does not need parts: a partless alias may carry flags when
+        the person put them there.
         """
         self._lockbox._open_or_raise()
-        if alias is not None and not isinstance(alias, str):
-            raise TypeError(f"alias must be a str or None, not {type(alias).__name__}")
-        self._lockbox._set_alias(self._aid, alias)
+        _demand_text(alias, "alias", allow_none=True)
+        for value, called in ((who, "who"), (role, "role"), (scope, "scope"), (flags, "flags")):
+            _demand_text(value, called)
+        if not isinstance(reflexive, bool):
+            raise TypeError(f"reflexive must be a bool, not {type(reflexive).__name__}")
+
+        if role:
+            if who and reflexive:
+                raise TypeError(
+                    "an entry is reflexive or it names somebody, never both: reflexive says the "
+                    "subject is this lockbox's owner, so there is no who to record."
+                )
+            if not who and not reflexive:
+                raise TypeError(
+                    "a role needs a who, or reflexive=True where the subject is this lockbox's "
+                    "owner. Which one it is decides whether the entry may ever be flagged "
+                    "unverified, so it is stated rather than guessed from the alias."
+                )
+            if alias is None:
+                raise TypeError(
+                    "parts need an alias to be rendered into. Storing them with nothing rendered "
+                    "would be exactly the disagreement this call exists to prevent."
+                )
+        elif who or scope or reflexive:
+            raise TypeError(
+                "a who, a scope and reflexive all qualify a role, and this call names none. Pass "
+                "a role as well, or pass the alias alone, which says the entry has no parts."
+            )
+
+        self._lockbox._set_naming(self._aid, Naming(
+            alias=alias, who=who, role=role, scope=scope, reflexive=reflexive, flags=flags,
+        ))
 
     def kel(self) -> bytes:
         """This facet's key history as CESR: events, controller signatures, witness receipts.

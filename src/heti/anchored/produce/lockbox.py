@@ -39,6 +39,7 @@ from . import archive as archiving
 from . import credentials, designation, errors, grouping, pending, schemas, witnessing
 from .bridge import Bridge
 from .facets import OtherFacet, OwnFacet
+from .naming import Naming
 from .locking import Locks
 
 PASSCODE_FLOOR = 21
@@ -55,6 +56,30 @@ heti keeps no contact book of its own (@9ezdh7cn). keripy already has one — an
 enforced unique and an alias must not be: uniqueness is not an alias's to promise, and two facets
 carrying one nickname is a case the API is required to allow.
 """
+
+WHO_FIELD = "who"
+ROLE_FIELD = "role"
+SCOPE_FIELD = "scope"
+REFLEXIVE_FIELD = "reflexive"
+FLAGS_FIELD = "flags"
+"""What an alias was rendered from, and what qualifies it (@8t5uez4y, @8eunte04).
+
+Beside the alias rather than in a store of the display layer's own, because the library can already
+change an alias and a second store would drift from it silently. This plane stores the five values
+and reads none of them: what a rendering looks like and what a flag digit means belong to
+``heti.tui``, which is the only place that may import ``heti.coia``.
+"""
+
+REFLEXIVE_MARK = "yes"
+"""What ``reflexive`` holds when the subject of an entry is this lockbox's owner. Text, because
+keripy's field store takes no booleans — the same reason ``confirmed`` is a word."""
+
+ACCEPTED_FIELD = "accepted"
+"""Which weaknesses in an identifier's construction somebody has decided to live with.
+
+Opaque text, replaced whole. COIA §6.4 requires an implementation to have a policy for when the
+unfit flag is re-set and deliberately supplies none, so the policy — and the vocabulary it records
+weaknesses in — is the display layer's (@4dyjv053). What is stored here is its answer."""
 
 CONFIRMED_FIELD = "confirmed"
 """Whether a human vouched for who is behind a contact's AID. Never set by anything automatic."""
@@ -950,8 +975,58 @@ class Lockbox:
         )
         return self.facet(aid=aid).kel()
 
+    def _set_naming(self, aid: str, named: Naming) -> None:
+        """Write everything an entry is called, in one call to the store.
+
+        ``update`` rather than a field at a time: it serializes the whole contact record once and
+        signs it once, so the alias and the parts it was rendered from land together. That is as
+        close to atomic as this store gets, and it is what makes @8eunte04's "neither can be
+        updated without the other" a property of the storage rather than a convention the callers
+        keep.
+
+        Every field is written on every call, including the empty ones. A merge would let a rename
+        leave a part standing that the alias it just wrote no longer shows, which is the
+        disagreement this whole arrangement exists to prevent.
+        """
+        self._contacts.update(aid, {
+            ALIAS_FIELD: named.alias,
+            WHO_FIELD: named.who,
+            ROLE_FIELD: named.role,
+            SCOPE_FIELD: named.scope,
+            REFLEXIVE_FIELD: REFLEXIVE_MARK if named.reflexive else "",
+            FLAGS_FIELD: named.flags,
+        })
+
     def _set_alias(self, aid: str, alias: str | None) -> None:
-        self._contacts.set(pre=aid, field=ALIAS_FIELD, val=alias)
+        """Name something with a string alone, and no parts.
+
+        The door for the entries that are named rather than composed: a credential registry and a
+        group's assembled identifier are both given a label by whoever performed the act, and a
+        registry is not a party at all — its identifier is a SAID naming an artifact, so there is
+        no who, no role and no scope to render one from.
+
+        It clears any parts that were there, which is ``rename``'s rule and the same reason for it:
+        a rendering left standing beside parts that no longer produced it is the disagreement the
+        single mutator exists to prevent.
+        """
+        self._set_naming(aid, Naming(alias=alias))
+
+    def _naming_of(self, aid: str) -> Naming:
+        entry = self._contacts.get(aid) or {}
+        return Naming(
+            alias=entry.get(ALIAS_FIELD),
+            who=entry.get(WHO_FIELD) or "",
+            role=entry.get(ROLE_FIELD) or "",
+            scope=entry.get(SCOPE_FIELD) or "",
+            reflexive=entry.get(REFLEXIVE_FIELD) == REFLEXIVE_MARK,
+            flags=entry.get(FLAGS_FIELD) or "",
+        )
+
+    def _accepted_of(self, aid: str) -> str:
+        return (self._contacts.get(aid) or {}).get(ACCEPTED_FIELD) or ""
+
+    def _set_accepted(self, aid: str, record: str) -> None:
+        self._contacts.set(pre=aid, field=ACCEPTED_FIELD, val=record)
 
     def _is_confirmed(self, aid: str) -> bool:
         return (self._contacts.get(aid) or {}).get(CONFIRMED_FIELD) == CONFIRMED_MARK
@@ -980,7 +1055,9 @@ class Lockbox:
         return tuple(dict.fromkeys(found))
 
     def _alias_of(self, aid: str) -> str | None:
-        return (self._contacts.get(aid) or {}).get(ALIAS_FIELD)
+        """Just the rendered string, for the callers that only ever wanted that much — a
+        re-resolution report, a pending row, a group's member list, a registry's own name."""
+        return self._naming_of(aid).alias
 
     def _reachable_at(self, aid: str) -> tuple[str, ...]:
         """The addresses this lockbox holds for one AID, whether or not it is a facet.

@@ -58,10 +58,12 @@ import os
 import tomllib
 from dataclasses import dataclass
 
+from heti import coia
 from heti.anchored.produce import errors as produce_errors
 from heti.tui import errors
 
-__all__ = ["FILE", "FOLDER", "Settings", "application_file", "copy_into", "lockbox_file", "read"]
+__all__ = ["DEFAULT_LANGUAGE", "FILE", "FOLDER", "Settings", "application_file", "copy_into",
+           "language_of", "lockbox_file", "read"]
 
 FILE = "config.toml"
 """What the file is called, in the application's directory and inside a lockbox alike.
@@ -73,11 +75,25 @@ FOLDER = "heti"
 """heti's own directory under the configuration root, per the XDG base directory convention."""
 
 WITNESSES = "witnesses"
-"""The one table this build reads. A second table would be a second decision, and an unknown one
-is refused rather than skipped — see the module docstring on misspelled keys."""
+"""The witnesses a new lockbox designates by default, and how many must receipt."""
 
 OOBIS = "oobis"
 TOAD = "toad"
+
+ALIAS = "alias"
+"""How this lockbox writes the nicknames it composes (`this.i` @8t5uez4y).
+
+The second table this build reads. An unknown one is still refused rather than skipped — see the
+module docstring on misspelled keys."""
+
+LANGUAGE = "language"
+
+DEFAULT_LANGUAGE = "en"
+"""What a lockbox writes aliases in when nobody has said otherwise.
+
+A value rather than a silence, because every alias needs a language to be composed in, and English
+is the one heti ships a localization for. A person who wants another registers it and names it
+here."""
 
 
 @dataclass(frozen=True)
@@ -101,6 +117,10 @@ class Settings:
     """How many of them must receipt a key event, or ``None`` where no witness is named. A set
     with no threshold is not a default anybody could use, so the two arrive together or not at
     all."""
+
+    language: str = DEFAULT_LANGUAGE
+    """Which language this lockbox composes aliases in. One setting per lockbox rather than one
+    per entry: a person who writes their notes in one language writes all of them in it."""
 
 
 def application_file(environ=None) -> str:
@@ -151,7 +171,53 @@ def read(path: str | None) -> Settings | None:
         raise errors.CONFIG_UNREADABLE(path=path, cause=str(failure)) from failure
 
     oobis, toad = _witnesses(read_back, path)
-    return Settings(source=path, raw=raw, oobis=oobis, toad=toad)
+    return Settings(source=path, raw=raw, oobis=oobis, toad=toad,
+                    language=_language(read_back, path))
+
+
+def language_of(settings: Settings | None) -> str:
+    """Which language to compose in, for a lockbox that may have no configuration at all.
+
+    ``read`` answers ``None`` where there is no file, and that is not the same as having no
+    language: a lockbox made before any of this existed still has to write its aliases in
+    something. One place answers the question so no screen has to remember the default.
+    """
+    return DEFAULT_LANGUAGE if settings is None else settings.language
+
+
+def _language(read_back: dict, path: str) -> str:
+    """The ``[alias]`` table, checked against the localizations heti actually carries.
+
+    Checked here rather than at the first ``mint``, because §4.2 requires a generator to reject a
+    language it does not support and the useful moment to say so is when the person writes the
+    file. The refusal names the codes that would have worked, since picking one of them is their
+    next move.
+    """
+    if ALIAS not in read_back:
+        return DEFAULT_LANGUAGE
+    table = read_back[ALIAS]
+    if not isinstance(table, dict):
+        raise errors.CONFIG_MALFORMED(
+            path=path, cause=f"puts a value where the `[{ALIAS}]` table belongs",
+        )
+    _demand_only(table, {LANGUAGE}, path, f"inside `[{ALIAS}]`")
+    if LANGUAGE not in table:
+        raise errors.CONFIG_MALFORMED(
+            path=path, cause=f"has an `[{ALIAS}]` table that decides nothing",
+        )
+    chosen = table[LANGUAGE]
+    if isinstance(chosen, bool) or not isinstance(chosen, str):
+        raise errors.CONFIG_MALFORMED(
+            path=path, cause=f"gives `{LANGUAGE}` something other than a language code",
+        )
+    if chosen not in coia.LOCALIZATIONS:
+        known = ", ".join(sorted(coia.LOCALIZATIONS))
+        raise errors.CONFIG_MALFORMED(
+            path=path,
+            cause=f"asks for aliases in {chosen!r}, which heti has no localization for; it "
+                  f"has {known}",
+        )
+    return chosen
 
 
 def _witnesses(read_back: dict, path: str) -> tuple[tuple[str, ...], int | None]:
@@ -161,7 +227,7 @@ def _witnesses(read_back: dict, path: str) -> tuple[tuple[str, ...], int | None]
     that matters here: what is wrong with it is a mistake rather than an attack, and the cost of
     guessing what they meant is a witness set they did not choose.
     """
-    _demand_only(read_back, {WITNESSES}, path, "at the top level")
+    _demand_only(read_back, {WITNESSES, ALIAS}, path, "at the top level")
     if WITNESSES not in read_back:
         return (), None
     table = read_back[WITNESSES]
