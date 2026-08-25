@@ -343,6 +343,13 @@ EXEMPT = frozenset({
     # What `mint` puts on screen goes through `safe` at the point of showing.
     ("commands.py", "create_command", "path"),
     ("commands.py", "_posture", "path"),
+    # --- composing an alias (`this.i` @8t5uez4y, @8eunte04) ---
+    # The stored label of a partless entry, on its way back into the store with a flag group
+    # added or taken off. It is not being shown: what this returns is what the library will
+    # keep, and the screens filter at the point of printing, as they always have. Filtering
+    # here would be worse than useless — it would rewrite somebody's own label on every flag
+    # change, so a name with a character `safe` strips would erode a little each time.
+    ("aliasing.py", "rendered", "alias"),
 })
 """Every read of an untrusted field that is not a screen, with the reason it is not one."""
 

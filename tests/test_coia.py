@@ -291,6 +291,20 @@ def test_a_flag_group_holding_something_other_than_digits_is_refused() -> None:
         parse_alias("bob-as-ceo,9a")
 
 
+def test_a_flag_group_can_be_canonicalized_on_its_own() -> None:
+    """The half of ``parse_alias`` a caller wants when it is holding digits rather than a whole
+    alias. Public because two readers of one group have to agree on its spelling, and the rule is
+    not guessable: ``69`` and ``96`` are the same set of warnings and only one is the alias."""
+    from heti.coia import canonical_flags
+
+    assert canonical_flags("69") == "96"
+    assert canonical_flags("000") == "0"
+    assert canonical_flags("") == ""
+    assert canonical_flags("٩") == "9"
+    with pytest.raises(ValueError, match="digit"):
+        canonical_flags("9a")
+
+
 def test_the_registry_is_the_v2_vocabulary() -> None:
     """v2 renumbered: 9 was test and is now compromised, 2 was pairwise and is now
     reserved. Nothing else in heti may hardcode a digit."""

@@ -74,6 +74,7 @@ __all__ = [
     "UNICODE_VERSION",
     "VIRAMA",
     "Localization",
+    "canonical_flags",
     "create_alias",
     "localization_for",
     "matches",
@@ -466,6 +467,17 @@ def parse_alias(text: str) -> tuple[str, str, str]:
     registry = parts[1] if len(parts) > 1 else ""
     private = parts[2] if len(parts) > 2 else ""
     return normalize(body), _canonical_group(registry), _canonical_group(private)
+
+
+def canonical_flags(digits: str) -> str:
+    """One flag group in canonical form: deduplicated, folded to ASCII, sorted descending.
+
+    The half of :func:`parse_alias` a caller wants when it is holding digits rather than a whole
+    alias — setting a flag by hand, or comparing what an entry carries with what it should. Public
+    because two readers of one group must agree on its spelling, and the ordering rule is not
+    guessable: ``69`` and ``96`` are the same set, and only one of them is the alias.
+    """
+    return _canonical_group(digits)
 
 
 def _canonical_group(digits: str) -> str:

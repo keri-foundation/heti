@@ -26,6 +26,7 @@ from heti.tui.style import RED, Style
 
 __all__ = [
     "ABANDON_DECLINED",
+    "ALIAS_UNCOMPOSABLE",
     "AMBIGUOUS_CREDENTIAL",
     "AMBIGUOUS_REGISTRY",
     "AMBIGUOUS_SCHEMA",
@@ -36,6 +37,7 @@ __all__ = [
     "FACET_NOT_MINE",
     "FACET_NOT_THEIRS",
     "FILE_EXISTS",
+    "FLAG_REFUSED",
     "FORGET_DECLINED",
     "GROUP_SIGNING_UNBUILT",
     "NEEDS_THE_CEREMONY",
@@ -357,6 +359,34 @@ FILE_EXISTS = ErrorCode(
 )
 
 # --- the pill's fail-closed edge ([private reference] §1) ---
+
+# --- naming an identifier ---
+
+ALIAS_UNCOMPOSABLE = ErrorCode(
+    # Minted here rather than reworded from the convention's own ValueError, which is written
+    # for whoever is calling the library. Everything that trips this is something a person
+    # typed at a prompt: an empty role, a name that was all punctuation, a language the
+    # settings file names and heti has no localization for.
+    "e.input.format.alias.f",
+    "I could not make an alias out of that, so nothing was named.",
+    detail="The convention refused it: {cause}.",
+    args=("cause",),
+    hint="An alias needs a role at least — what this identifier is for, in a word or two — and "
+         "a subject unless it is your own. Punctuation and spaces are fine to type; they are "
+         "smoothed out on the way in, but something has to survive them.",
+)
+
+FLAG_REFUSED = ErrorCode(
+    # A sibling rather than a child: the parts are fine and the qualification is not, so the
+    # remedy is a different one to name and that is what a hint is for.
+    "e.input.format.alias.flag.f",
+    "That flag cannot go on that alias, so nothing was changed.",
+    detail="{cause}.",
+    args=("cause",),
+    hint="The flags are single digits, and heti knows 0 unverified, 1 pairwise, 4 unfit, "
+         "5 second-hand, 6 test, 7 do-not-use, 8 retired and 9 compromised. Run `flags "
+         "<alias>` to see what is on one now and what would clear it.",
+)
 
 UNCHARACTERIZED = ErrorCode(
     "e.input.format.identifier.f",
