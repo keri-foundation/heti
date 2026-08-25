@@ -222,6 +222,7 @@ def open_command(arguments: list[str], session: Session) -> int:
     # this replaces. `create` is deliberately not here — a lockbox made a moment ago has
     # nothing in flight, so the line could only ever be silent.
     _in_flight(session)
+    _worth_noticing(session)
     return 0
 
 
@@ -843,6 +844,50 @@ def _next_move(carried: str) -> str:
     return _NEXT_MOVE.get(carried[0], "nothing to do — it is a fact about the identifier")
 
 
+def _flagged_count(box) -> int:
+    """How many entries in this lockbox carry a flag."""
+    return sum(1 for facet in box.facets() if _carried(facet))
+
+
+def _worth_noticing(session: Session) -> None:
+    """One line on the way into a lockbox, and silence when nothing is flagged (@77q4tzd9).
+
+    The same terms as @3k0l2kdk's in-flight count, and for the same reason: somebody opening a
+    lockbox wants to know what is waiting for them, and a line that speaks when there is nothing
+    is a line they learn to skip. `create` does not carry it — a lockbox made a moment ago holds
+    nothing, so it could only ever be silent.
+    """
+    count = _flagged_count(session.lockbox)
+    if not count:
+        return
+    entries = "1 entry" if count == 1 else f"{count} entries"
+    session.console.out.write(
+        f"{entries} here {'carries' if count == 1 else 'carry'} a flag. Type `flags` to see "
+        f"what they mean and what would clear them.\n"
+    )
+
+
+def _warn_about_flags(facet, session: Session) -> None:
+    """Say what the other party's name is warning about, at the moment it matters (@77q4tzd9).
+
+    **This changes what the screen says and never what heti does**, which is the bound the node
+    puts on this level and the line the whole design runs closest to. A flag is a reminder to a
+    human; the day one decides an outcome is the day a nickname has become an input to evidence,
+    which @9z0gf872's quarantine exists to make structurally impossible.
+
+    Silent where there is nothing to say, because a warning that fires on everything is one
+    nobody reads.
+    """
+    carried = _carried(facet)
+    if not carried:
+        return
+    lines = [f"Note that {_name(facet)} carries a flag:"]
+    lines += [f"  {digit}  {aliasing.described(digit)}" for digit in carried]
+    lines.append("That is a reminder rather than a verdict, and it changed nothing about what "
+                 "just happened.")
+    session.console.out.write("\n".join(lines) + "\n")
+
+
 def refresh_command(arguments: list[str], session: Session) -> int:
     query = _query(arguments, "refresh <alias>")
     box = _open_lockbox(session)
@@ -1135,6 +1180,7 @@ def grant_command(arguments: list[str], session: Session) -> int:
         f"heti does not move it for you: send that file however you already reach them, "
         f"and they take it up with `admit`.\n"
     )
+    _warn_about_flags(recipient, session)
     return 0
 
 
