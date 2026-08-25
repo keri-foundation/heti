@@ -106,6 +106,7 @@ def test_help_lists_every_command(console_factory, assert_plain_parity):
         "  resolve <url> [--alias <text>]                           Resolve somebody's OOBI into your contacts.\n"
         "  remember <identifier> <alias>                            Write down an identifier that carries its own key, under a name you choose; nothing is fetched.\n"
         "  confirm <alias>                                          Record that you checked who is behind a contact, over a trusted channel.\n"
+        "  flags [<alias>] [--set <n>|--clear <n>]                  Show what the digits on a name mean and what would clear them; bare, list everything flagged.\n"
         "  refresh <alias>                                          Fetch a contact's key history again and take up what it establishes.\n"
         "  schemas [--known|--pointed]                              List the schemas this lockbox holds, and the ones it has only been pointed at.\n"
         "  schema <said-or-prefix>                                  Show one schema whole: what it says it is, and what issuing under it would ask for.\n"

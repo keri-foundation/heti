@@ -354,6 +354,10 @@ EXEMPT = frozenset({
     # aliases in. The same reason as `create_command` and `_posture` above: it names a place on
     # disk rather than anything a screen prints.
     ("commands.py", "_language_of", "path"),
+    # The stored name, read to find the flag digits on it rather than to show it. What the
+    # flags screen prints goes through `_name` like every other screen; this is the split that
+    # decides which digits are there at all, and filtering it would change them.
+    ("commands.py", "_carried", "alias"),
 })
 """Every read of an untrusted field that is not a screen, with the reason it is not one."""
 

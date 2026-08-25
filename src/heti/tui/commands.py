@@ -60,6 +60,9 @@ _SURFACE: tuple[tuple[str, str], ...] = (
     ("remember <identifier> <alias>", "Write down an identifier that carries its own key, "
                                       "under a name you choose; nothing is fetched."),
     ("confirm <alias>", "Record that you checked who is behind a contact, over a trusted channel."),
+    ("flags [<alias>] [--set <n>|--clear <n>]", "Show what the digits on a name mean and what "
+                                                "would clear them; bare, list everything "
+                                                "flagged."),
     ("refresh <alias>", "Fetch a contact's key history again and take up what it establishes."),
     ("schemas [--known|--pointed]", "List the schemas this lockbox holds, and the ones it "
                                     "has only been pointed at."),
@@ -667,6 +670,177 @@ def confirm_command(arguments: list[str], session: Session) -> int:
     _reflag(facet, session)
     console.out.write(f"Confirmed: {_name(facet)} is now marked as checked by you.\n")
     return 0
+
+
+# --- flags: what a digit is doing there, and the two ways to change one by hand -----------
+#
+# @77q4tzd9: heti volunteers at three levels, and this is the one a person comes to on purpose.
+# What it owes them is what the digit means in their own register, what would clear it named as
+# a command where there is one, and the sentence the convention insists on — that an absent flag
+# is not a clean bill of health.
+#
+# The two mutators are narrow. heti maintains five of the digits itself, so hand-editing one of
+# those would put a person's answer and heti's next observation in disagreement, and the answer
+# would lose. Each is refused by name, pointing at the act that really decides it.
+
+
+_CLEARED_BY = {
+    coia.FLAG_UNVERIFIED: "`confirm <alias>`, once you have compared the whole value with the "
+                          "other party over a channel you trust",
+    coia.FLAG_PAIRWISE: "nothing. An identifier minted for one relationship does not stop "
+                        "being one, and a wider disclosure makes it unfit or compromised "
+                        "rather than un-pairwise",
+    coia.FLAG_UNFIT: "accepting the weakness it names, which is a deliberate act and never a "
+                     "side effect",
+    coia.FLAG_SECOND_HAND: "establishing here yourself what its first creator established "
+                           "elsewhere — the same act that clears the unverified flag",
+    coia.FLAG_TEST: "nothing. A test identifier does not become a production one",
+    coia.FLAG_DO_NOT_USE: "`flags <alias> --clear 7`, whenever you decide otherwise",
+    coia.FLAG_RETIRED: "nothing. Retirement is the end of an identifier's life, and references "
+                       "made before it still resolve",
+    coia.FLAG_COMPROMISED: "nothing. The answer to a compromised identifier is to stop using "
+                           "it, never to check it again",
+}
+"""What would take each flag off, in the words a person can act on.
+
+Several of them are terminal in the convention and the honest answer is that nothing does.
+Saying so is worth more than leaving somebody to hunt for a verb that was never written."""
+
+_BY_HAND = frozenset({coia.FLAG_PAIRWISE, coia.FLAG_SECOND_HAND, coia.FLAG_DO_NOT_USE})
+"""The digits a person sets and clears themselves.
+
+Exactly the ones heti cannot observe (@9nk9w47r): it mints no per-relationship identifiers, no
+path writes an alias from somebody else's bytes, and whether to transact with a party is a
+relationship decision rather than a fact about the world."""
+
+
+def flags_command(arguments: list[str], session: Session) -> int:
+    """What is flagged, on one entry or across the lockbox, and the two ways to change one.
+
+    Bare, it is the maintenance view: every entry carrying something, with whose move it is —
+    the shape `pending` established, because a queue nobody can act on is a queue nobody reads.
+    """
+    words, given = _flagged(arguments, "flags", singles=("set", "clear"))
+    if given.get("set") is not None and given.get("clear") is not None:
+        raise errors.COMMAND_MALFORMED(
+            cause="`--set` and `--clear` ask for opposite things on one line"
+        )
+    box = _open_lockbox(session)
+    if not words:
+        if given.get("set") is not None or given.get("clear") is not None:
+            raise errors.COMMAND_MALFORMED(
+                cause="`--set` and `--clear` change one entry, and none was named"
+            )
+        return _flag_listing(box, session)
+
+    facet = _locate(box, " ".join(words))
+    if given.get("set") is not None:
+        return _flag_changed(facet, session, given["set"], adding=True)
+    if given.get("clear") is not None:
+        return _flag_changed(facet, session, given["clear"], adding=False)
+    return _flag_screen(facet, session)
+
+
+def _carried(facet) -> str:
+    """The registry digits on one entry's name, whoever put them there.
+
+    Read off the alias rather than the stored decisions, because a partless label carries
+    whatever the person typed and heti has no record of it — and because the two agree on
+    everything heti composed.
+    """
+    alias = facet.alias
+    if alias is None:
+        return ""
+    split = aliasing.flags_in(alias)
+    return "" if split is None else split[1]
+
+
+def _flag_screen(facet, session: Session) -> int:
+    """One entry, and what each digit on it is doing there."""
+    console = session.console
+    carried = _carried(facet)
+    lines = [f"{_name(facet)} — {_kind(facet)}."]
+    for digit in carried:
+        lines.append(f"  {digit}  {aliasing.described(digit)}")
+        cleared = _CLEARED_BY.get(digit)
+        if cleared is not None:
+            lines.append(f"     Cleared by {cleared}.")
+    if not carried:
+        lines.append("Nothing is flagged on it.")
+    lines.append(
+        "A flag that is absent asserts nothing: it records only that nobody set one, never "
+        "that there was nothing to set."
+    )
+    if not facet.naming.parted and carried:
+        lines.append(
+            "This is a name of your own rather than one heti composed, so heti reads the "
+            "flags on it and never adds or removes one by itself."
+        )
+    console.out.write("\n".join(lines) + "\n")
+    return 0
+
+
+def _flag_changed(facet, session: Session, digit: str, *, adding: bool) -> int:
+    """Set or clear one flag by hand, or refuse and name the act that really decides it."""
+    if len(digit) != 1 or not digit.isdigit():
+        raise errors.FLAG_REFUSED(cause=f"{digit!r} is not one of the flag digits")
+    if digit in coia.RESERVED_FLAGS:
+        raise errors.FLAG_REFUSED(
+            cause=f"{digit} is a digit the convention reserves and has not given a meaning",
+        )
+    if digit not in _BY_HAND:
+        # heti observes this one, so a hand edit would put the person's answer and heti's next
+        # observation in disagreement — and the answer would lose. The refusal carries what
+        # really decides it, because a refusal that only says no sends somebody looking.
+        raise errors.FLAG_NOT_YOURS(digit=digit, cleared=_CLEARED_BY[digit])
+    carried = set(_carried(facet))
+    carried.add(digit) if adding else carried.discard(digit)
+    flags = coia.canonical_flags("".join(carried))
+    named = facet.naming
+    facet.rename(
+        alias=aliasing.rendered(named, language=_language_of(session), flags=flags),
+        who=named.who, role=named.role, scope=named.scope, reflexive=named.reflexive,
+        flags=flags if named.parted else named.flags,
+    )
+    session.console.out.write(
+        f"{'Set' if adding else 'Cleared'} flag {digit}. It is called {_name(facet)} here "
+        f"from now on.\n"
+    )
+    return 0
+
+
+def _flag_listing(box, session: Session) -> int:
+    """Every entry carrying something, and whose move each one is."""
+    rows = []
+    for facet in box.facets():
+        carried = _carried(facet)
+        if carried:
+            rows.append((_name(facet), _next_move(carried)))
+    if not rows:
+        session.console.out.write("Nothing in this lockbox is flagged.\n")
+        return 0
+    _listing(session.console, rows)
+    return 0
+
+
+_NEXT_MOVE = {
+    coia.FLAG_UNVERIFIED: "confirm, or leave it",
+    coia.FLAG_UNFIT: "strengthen it, or accept the weakness",
+}
+"""The two flags that are work waiting to be done, and what the work is.
+
+Every other digit is a fact about an identifier rather than a chore — a test identifier stays
+one, retirement is the end of a life, and the answer to compromise is to stop using the thing.
+A maintenance view that invented a task for those would be a list nobody could ever finish."""
+
+
+def _next_move(carried: str) -> str:
+    """What the most serious flag on an entry asks somebody to do, in a few words.
+
+    The most serious, because the digits are sorted descending and a row has one column for
+    this — and because a person working through a list acts on the worst thing first.
+    """
+    return _NEXT_MOVE.get(carried[0], "nothing to do — it is a fact about the identifier")
 
 
 def refresh_command(arguments: list[str], session: Session) -> int:
@@ -3464,6 +3638,7 @@ COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "resolve": resolve_command,
     "remember": remember_command,
     "confirm": confirm_command,
+    "flags": flags_command,
     "refresh": refresh_command,
     "temp-witness": temp_witness_command,
     "witness": witness_command,

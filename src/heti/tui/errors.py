@@ -37,6 +37,7 @@ __all__ = [
     "FACET_NOT_MINE",
     "FACET_NOT_THEIRS",
     "FILE_EXISTS",
+    "FLAG_NOT_YOURS",
     "FLAG_REFUSED",
     "FORGET_DECLINED",
     "GROUP_SIGNING_UNBUILT",
@@ -386,6 +387,20 @@ FLAG_REFUSED = ErrorCode(
     hint="The flags are single digits, and heti knows 0 unverified, 1 pairwise, 4 unfit, "
          "5 second-hand, 6 test, 7 do-not-use, 8 retired and 9 compromised. Run `flags "
          "<alias>` to see what is on one now and what would clear it.",
+)
+
+FLAG_NOT_YOURS = ErrorCode(
+    # A sibling of FLAG_REFUSED rather than a child: the digit is real and allowed on this
+    # alias, and what is wrong is who is doing the editing. heti observes five of the eight,
+    # and a hand edit would sit there until the next observation overwrote it — so the refusal
+    # carries the act that actually decides the flag, which is what somebody wanted.
+    "e.state.conflict.alias.flag.f",
+    "heti keeps that flag up to date itself, so it is not one to edit by hand.",
+    detail="Flag {digit} is maintained by heti, and it is cleared by {cleared}.",
+    args=("digit", "cleared"),
+    hint="`flags <alias>` says what every digit on a name means and what would clear it. The "
+         "three that are yours to set are 1 pairwise, 5 second-hand and 7 do-not-use — the "
+         "ones heti has no way to observe for itself.",
 )
 
 UNCHARACTERIZED = ErrorCode(
