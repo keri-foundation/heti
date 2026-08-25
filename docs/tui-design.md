@@ -110,9 +110,11 @@ equality. Three standing conditions keep that sound:
 
 1. No screen ever invites an equality judgment on recognition cues — no side-by-side
    teaser comparison affordance exists anywhere.
-2. The ceremony that clears the `0-` (unverified) flag is a full-value comparison over an
-   out-of-band channel, never a glance at cues. (`OtherFacet.confirm()` is the only writer,
-   and only a human drives it.)
+2. The ceremony that clears the unverified flag (`,0` — COIA v2 puts the flags after a
+   comma) is a full-value comparison over an out-of-band channel, never a glance at cues.
+   `OtherFacet.confirm()` is the only writer and only a human drives it — either through the
+   `confirm` ceremony, or by answering the provenance question at the moment the entry is
+   made, which is the same decision taken at the moment the evidence is freshest (`@7zqsgz78`).
 3. Recognition cues are cell-aligned and domain-separated per the entviz spec, so shown
    characters always match what a full rendering would show.
 
@@ -122,6 +124,26 @@ The rendering stack, in order of authority:
   identifier; a prefix shown beside an alias is rejected by name (utina @clcoia). An
   un-aliased or unknown identifier renders as itself, in full — inventing a name is a worse
   lie than showing the bytes.
+- **heti composes the alias, and maintains the flags on it** (*decided* 2026-08-25, `this.i`
+  @8t5uez4y). It stores *who* an identifier is for, in what *role*, in what *scope*, and
+  renders the name from them, because none of the guidance below is possible over a string
+  somebody typed: reflexivity would have to be guessed by inspecting it, which COIA's own
+  registry rules out, and a rename would be uninterpretable, so no honest re-set policy for
+  the unverified flag could exist. **A partless alias remains and is never refused** — every
+  alias predating this is one, parts cannot be recovered by parsing, and a person who wants
+  their own label keeps it. heti reads flags off such a label where the person put them there
+  and never adds one.
+- **Five flags are maintained and three are the person's** (`@9nk9w47r`). Unverified follows
+  the confirmed decision; test, retired and compromised are written the moment heti observes
+  the grounds — a mint marked `--test`, an abandonment, a duplicity finding — and none of the
+  three is ever taken off again. Pairwise, second-hand and do-not-use are exactly what heti
+  cannot observe, so `flags <alias> --set` is where a person records one.
+- **A flag may change what a screen says and never what heti does** (`@77q4tzd9`). This is the
+  bound on the whole design and the line it runs closest to: the day a digit decides an
+  outcome is the day a nickname has become an input to evidence, which the AST quarantine
+  above exists to make structurally impossible. What heti volunteers instead is three levels —
+  `flags` on demand, a count on the way into a lockbox, and a note at an act that touches a
+  flagged entry.
 - **The pill second.** A one-line rendering supplied by entviz-py, designed at
   `[private reference]` (authoritative; build in flight): a four-glyph
   color-bar prefix, then the value's own cells in their own colors, with separators that
@@ -184,7 +206,7 @@ Nouns and verbs, resolved by prefix, aliases matched with query normalization
 | Feature | Commands |
 |---|---|
 | 1. list AIDs/aliases | `identifiers` — the user's own identifiers |
-| 2. OOBIs / contacts | `resolve <url> [--alias …]`, `contacts` — every identifier whose OOBI resolution has occurred, one's own included and marked; `refresh <alias>`, `confirm <alias>` (ceremony); `remember <identifier> <alias>` — the other door in, for an identifier that carries its own key and therefore has nothing to resolve (`@93zcwvcs`). It is what makes a witness nameable to `mint --witness` and `rotate --add`, and it is general rather than witness-shaped: a person's own throwaway identifier reaches an alias the same way. An identifier whose keys can move is refused, because its key state is exactly what a bare value cannot carry |
+| 2. OOBIs / contacts | `resolve <url> [--alias … \| --who … --role … --scope …] [--trusted]`, `contacts` — every identifier whose OOBI resolution has occurred, one's own included and marked; `refresh <alias>`, `confirm <alias>` (ceremony); `remember <identifier> <alias>` — the other door in, for an identifier that carries its own key and therefore has nothing to resolve (`@93zcwvcs`). It is what makes a witness nameable to `mint --witness` and `rotate --add`, and it is general rather than witness-shaped: a person's own throwaway identifier reaches an alias the same way. An identifier whose keys can move is refused, because its key state is exactly what a bare value cannot carry |
 | 3. search | `find <text>` — normalized, over aliases, identifier prefixes, and schemas by SAID prefix or title; a kind column keeps the mixed table legible, since a value on the clipboard does not say what it names. Ambiguity lists, never guesses |
 | 4. KEL | `kel <alias>` (event-by-event; needs the core read API), `status <alias>` |
 | 5. credentials by role | `credentials [--held|--issued]`, `credential <said>`, `forget <said>`. Held and issued are the roles retention keeps; spurned and merely-presented are deferred by intent (`368skmjs`), and revoked is not a role but a standing, re-checked when you ask |
@@ -197,6 +219,7 @@ Nouns and verbs, resolved by prefix, aliases matched with query normalization
 | — | `mint [--witness … --toad … --no-witnesses] [--delegator …]`, `approve <request-file>`, `accept <approval-file>`, `rotate`, `abandon`, `rename`, `use`, `grant <said> --to <alias>`, `registry create`, `publish` |
 | 14. a standing witness set | An application config at `~/.config/heti/config.toml` (XDG), TOML, read with stdlib `tomllib` and **never written**. `create` copies it into the new lockbox and says on screen that it took a copy; from then on **the lockbox's own copy is the only thing consulted** — no runtime precedence, no fallback, and an edit to the application file changes what the *next* lockbox starts with rather than what an existing one mints under (`@7trt3us8`). `mint` defaults from that copy: `--witness` names a set outright and wins, `--no-witnesses` designates none on purpose, and silence takes the standing set — or, in a lockbox that has no copy, designates nobody exactly as before. Witnesses are listed by **address**, and resolution is lazy at `mint`, so `create` stays offline. The set carries its `toad`, because a set without a threshold is not a default anybody could use; `--toad` overrides per command. A backup carries the copy, so a restored lockbox mints under the set it was created with. heti the library never learns any of this exists (`@0wrjurj0`), which `tests/test_config_quarantine.py` enforces structurally |
 | — | `temp-witness` — stand a real keripy witness up inside this session, for somebody who has none to point at (`@0xdmh6tv`). `mint` refuses a designated witness with no known endpoint, so without one a first identifier cannot exist at all. It is **not a deployment** and the screen says so on every printing: the witness dies when the session does, and designating it is permanent, so anything minted against it is bound for good to something that will not exist tomorrow. Typing it twice hands back the one already serving |
+| — | `flags [<alias>] [--set <n>\|--clear <n>]` — what the digits on a name mean, what would clear each one, and the two the person may change; bare, every entry carrying something with whose move it is (`@77q4tzd9`). A lockbox carries a copy of the language it composes aliases in, in the same `config.toml` the standing witness set uses (`@8t5uez4y`) |
 | 12. what waits | `pending` — everything in flight, grouped by whose move it is (`@3k0l2kdk`). The REPL says the count on the way into a lockbox, because a queue nobody looks at is the `kli` failure this replaces; silent when empty |
 | 13. multisig | `multisig propose <alias> <file> [--member … --threshold … --next-threshold … --witness … --toad … --delegator …]`, `multisig review <file>`, `multisig join <in-file> <out-file>`, `multisig assemble <alias> <in-file> <signature-file>…`. Four verbs, no lead among them, and no resume verb: assembling again with whatever signatures are in hand *is* resuming (`@7eqlgph8`) |
 | — | `multisig rotate <alias> <file> [--member … --departing … --threshold … --next-threshold … --cut … --add … --toad …]`, `multisig registry create <file> [--alias …]`, `multisig issue <schema> <file> [--registry … --to …]`, `multisig revoke <said> <file> [--registry …]`, `multisig grant <said> --to <alias> <file>` (assembled with `--out <file>`, the one act whose product leaves the lockbox). The four verbs above serve **every** kind, because the library's do — a person hands `review` a file without knowing what is in it — so only the proposing half grows a command per act. Each takes what its single-signer counterpart takes plus the file, file last: `rotate` names its target because `rotate <alias>` does, and the other three act as the identifier `use` chose because their single-signer forms do |
