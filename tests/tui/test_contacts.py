@@ -556,11 +556,18 @@ def test_resolve_without_a_lockbox_is_refused(console_factory):
 
 
 def test_resolve_wants_a_url_and_at_most_an_alias_flag(console_factory):
-    for line in ("resolve", "resolve a b", "resolve a --alias",
-                 "resolve a --wrong b", "resolve a b c d"):
+    """One URL and no loose words. A flag that is misspelled or given nothing is refused by the
+    flag reader, which says which flag rather than restating the whole shape — a better answer
+    than the usage line, and the reason those two lines are checked apart from these."""
+    for line in ("resolve", "resolve a b", "resolve a b c d"):
         status, _, err = _run(line, _session(console_factory))
         assert status == 2, line
         assert "resolve <url> [--alias <text>]" in err
+
+    for line, named in (("resolve a --alias", "--alias"), ("resolve a --wrong b", "--wrong")):
+        status, _, err = _run(line, _session(console_factory))
+        assert status == 2, line
+        assert named in err
 
 
 def test_resolve_translates_a_url_the_library_calls_a_contract_breach(home, passcode,
@@ -593,8 +600,11 @@ def test_remember_without_a_lockbox_is_refused(console_factory):
     assert "e.state.missing.session.lockbox.f" in err
 
 
-def test_remember_wants_an_identifier_and_a_name_for_it(console_factory):
-    for line in ("remember", f"remember {OWN_KEY_AID}", f"remember {OWN_KEY_AID} a b"):
+def test_remember_wants_an_identifier_and_at_most_a_name_for_it(console_factory):
+    """An identifier alone is now a shape: heti asks who it is rather than insisting the label
+    arrive on the same line (`this.i` @8t5uez4y). What is still refused is nothing at all, and
+    more words than a label."""
+    for line in ("remember", f"remember {OWN_KEY_AID} a b"):
         status, _, err = _run(line, _session(console_factory))
         assert status == 2, line
         assert "remember <identifier> <alias>" in err
@@ -618,6 +628,14 @@ def test_remember_writes_the_entry_down_and_shows_it_whole(home, passcode, conso
             "Nothing was fetched: an identifier that carries its own key has no history "
             "to learn.\n"
             "You can name it as wan from now on, wherever an identifier is asked for.\n"
+            # Where the value came from, asked at the moment the entry is made (@7zqsgz78).
+            # Nothing answers it here, and silence is the careful reading.
+            "Saying this came over a trusted channel means you are satisfied that this "
+            "really is the identifier you mean by wan — not only that it reached you "
+            "unaltered.\n"
+            "Left unconfirmed, which is what wan says wherever it travels. `confirm` "
+            "records it later, once you have compared the whole value over a channel you "
+            "trust.\n"
         )
         assert box.facet(alias="wan").aid == OWN_KEY_AID
 

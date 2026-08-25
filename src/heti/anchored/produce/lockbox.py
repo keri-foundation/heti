@@ -87,6 +87,13 @@ CONFIRMED_FIELD = "confirmed"
 CONFIRMED_MARK = "yes"
 """What that field holds when they have. Text, because keripy's field store takes no booleans."""
 
+GROUND_FIELD = "ground"
+"""What a confirmation rested on, in the words whoever made it used (@7zqsgz78).
+
+Absence of the unverified flag asserts nothing on its own, so what makes an unflagged entry worth
+anything on a screen is being able to say what somebody decided and why. Empty where nobody
+recorded one, which is what every confirmation made before this existed carries."""
+
 OOBI_FIELD = "oobi"
 """The URL a contact was bootstrapped from, kept so a refresh knows where to look again."""
 
@@ -402,7 +409,7 @@ class Lockbox:
             self._contacts.set(pre=named, field=ALIAS_FIELD, val=alias)
         return OtherFacet(lockbox=self, aid=named)
 
-    def remember(self, *, aid: str, alias: str) -> OtherFacet:
+    def remember(self, *, aid: str, alias: str | None = None) -> OtherFacet:
         """Write an identifier that carries its own key into the address book, under an alias.
 
         **Synchronous, because there is nothing to resolve.** A non-transferable AID *is* its own
@@ -427,8 +434,8 @@ class Lockbox:
         and guessed is where a man in the middle lives (@6rhk39t8, @9ezdh7cn).
         """
         self._open_or_raise()
-        if not isinstance(alias, str):
-            raise TypeError(f"alias must be a str, not {type(alias).__name__}")
+        if alias is not None and not isinstance(alias, str):
+            raise TypeError(f"alias must be a str or None, not {type(alias).__name__}")
         _demand_own_key(aid)
         # No `ALREADY_MINE` check, and its absence is not an oversight: every facet this lockbox
         # can mint is transferable, so one's own identifier is already refused a line above — and
@@ -1031,10 +1038,19 @@ class Lockbox:
     def _is_confirmed(self, aid: str) -> bool:
         return (self._contacts.get(aid) or {}).get(CONFIRMED_FIELD) == CONFIRMED_MARK
 
-    def _set_confirmed(self, aid: str, settled: bool) -> None:
+    def _set_confirmed(self, aid: str, settled: bool, *, ground: str = "") -> None:
         # keripy's field store takes text, so the flag is a word rather than a bool. Storing "yes"
         # rather than "true" keeps it obvious in a raw dump that this was somebody's answer.
-        self._contacts.set(pre=aid, field=CONFIRMED_FIELD, val=CONFIRMED_MARK if settled else "")
+        #
+        # One `update`, so the decision and what it rested on land together: a ground beside a
+        # decision that was never made would read as evidence for something nobody recorded.
+        self._contacts.update(aid, {
+            CONFIRMED_FIELD: CONFIRMED_MARK if settled else "",
+            GROUND_FIELD: ground if settled else "",
+        })
+
+    def _ground_of(self, aid: str) -> str:
+        return (self._contacts.get(aid) or {}).get(GROUND_FIELD) or ""
 
     def _oobis_for(self, aid: str) -> tuple[str, ...]:
         """The bootstrap URL, then one per witness the AID's own key state designates."""

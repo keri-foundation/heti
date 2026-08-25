@@ -245,7 +245,10 @@ def test_naming_somebody_else_takes_a_who(box, console_factory):
 
     assert status == 0
     named = box.facet(aid=aid).naming
-    assert named.alias == "wanda-as-witness"
+    assert named.alias == "wanda-as-witness,0", (
+        "a rename is not a decision about who is behind an identifier, so the doubt rides "
+        "along rather than being dropped by the escape hatch"
+    )
     assert (named.who, named.reflexive) == ("Wanda", False)
 
 

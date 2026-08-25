@@ -89,10 +89,56 @@ async def test_resolve_adds_the_contact_and_shows_it_unconfirmed(box, stranger, 
     assert out.startswith("the other party — somebody else's identifier, not yet confirmed.\n")
     assert f"\n{uncolored_whois(theirs.aid)}\n" in out, "the full AID, on its whois line"
     assert f"\n{oobi}\n" in out, "each OOBI on a line to itself"
-    assert "starts unconfirmed; `confirm` records that a human checked." in out
+    assert "It proves nothing about who is behind it." in out
+    # Where the value came from, asked at the moment the entry is made (@7zqsgz78).
+    # Nothing answers it here, so the careful reading stands and the screen says so.
+    assert "Left unconfirmed" in out
+    assert "`confirm` records it later" in out
     contact = box.facet(alias="the other party")
     assert contact.aid == theirs.aid
     assert contact.confirmed is False
+
+
+async def test_resolve_composes_an_alias_and_maintains_the_doubt_on_it(box, stranger, pool,
+                                                                        console_factory):
+    """`this.i` @8t5uez4y and @7zqsgz78 meeting at the door they were written for. heti holds
+    who this is and in what role, so it renders the alias — and nobody said the OOBI arrived
+    over a channel they already trusted, so the alias carries that wherever it goes."""
+    theirs, oobi = await introduce(stranger, pool)
+    session = Session(console=console_factory())
+    session.lockbox = box
+
+    status, out, err = await _typed(
+        f'resolve "{oobi}" --who Cecilia --role CEO --scope Acme', session,
+    )
+
+    assert (status, err) == (0, "")
+    contact = box.facet(alias="cecilia-as-ceo-at-acme,0")
+    assert contact.aid == theirs.aid
+    assert contact.confirmed is False
+    named = contact.naming
+    assert (named.who, named.role, named.scope) == ("Cecilia", "CEO", "Acme")
+    assert named.flags == "0"
+    assert "cecilia-as-ceo-at-acme,0" in out
+
+
+async def test_a_trusted_channel_named_on_the_line_leaves_no_doubt_behind(box, stranger, pool,
+                                                                          console_factory):
+    """The case @7qcm7m6u's falsified clause made unreachable: somebody who received the OOBI
+    over a channel they already knew was hers has done the comparing in advance."""
+    theirs, oobi = await introduce(stranger, pool)
+    session = Session(console=console_factory())
+    session.lockbox = box
+
+    status, _, err = await _typed(
+        f'resolve "{oobi}" --who Cecilia --role CEO --trusted', session,
+    )
+
+    assert (status, err) == (0, "")
+    contact = box.facet(alias="cecilia-as-ceo")
+    assert contact.confirmed is True
+    assert contact.naming.flags == ""
+    assert contact.confirmed_ground
 
 
 async def test_resolve_without_an_alias_names_the_entry_by_its_identifier(box, stranger,

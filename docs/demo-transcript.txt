@@ -118,7 +118,10 @@ Reachable at:
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
-Resolving proves nothing about who is behind an identifier, so this entry starts unconfirmed; `confirm` records that a human checked.
+Resolving proves that this identifier's key events hang together and that it designated those addresses. It proves nothing about who is behind it.
+Saying this came over a trusted channel means you are satisfied that this really is the identifier you mean by 9-bob-as-member — not only that it reached you unaltered.
+Type trusted if it came to you over a channel you already knew was theirs: 
+Left unconfirmed, which is what 9-bob-as-member says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
 
 [alice] heti> resolve http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0» --alias 9-carol-as-auditor
 9-carol-as-auditor — somebody else's identifier, not yet confirmed.
@@ -127,7 +130,10 @@ Reachable at:
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
-Resolving proves nothing about who is behind an identifier, so this entry starts unconfirmed; `confirm` records that a human checked.
+Resolving proves that this identifier's key events hang together and that it designated those addresses. It proves nothing about who is behind it.
+Saying this came over a trusted channel means you are satisfied that this really is the identifier you mean by 9-carol-as-auditor — not only that it reached you unaltered.
+Type trusted if it came to you over a channel you already knew was theirs: 
+Left unconfirmed, which is what 9-carol-as-auditor says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
 
 [bob] heti> resolve http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0» --alias 9-alice-as-secretary
 9-alice-as-secretary — somebody else's identifier, not yet confirmed.
@@ -136,7 +142,10 @@ Reachable at:
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
-Resolving proves nothing about who is behind an identifier, so this entry starts unconfirmed; `confirm` records that a human checked.
+Resolving proves that this identifier's key events hang together and that it designated those addresses. It proves nothing about who is behind it.
+Saying this came over a trusted channel means you are satisfied that this really is the identifier you mean by 9-alice-as-secretary — not only that it reached you unaltered.
+Type trusted if it came to you over a channel you already knew was theirs: 
+Left unconfirmed, which is what 9-alice-as-secretary says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
 
 [bob] heti> resolve http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0» --alias 9-carol-as-auditor
 9-carol-as-auditor — somebody else's identifier, not yet confirmed.
@@ -145,7 +154,10 @@ Reachable at:
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
-Resolving proves nothing about who is behind an identifier, so this entry starts unconfirmed; `confirm` records that a human checked.
+Resolving proves that this identifier's key events hang together and that it designated those addresses. It proves nothing about who is behind it.
+Saying this came over a trusted channel means you are satisfied that this really is the identifier you mean by 9-carol-as-auditor — not only that it reached you unaltered.
+Type trusted if it came to you over a channel you already knew was theirs: 
+Left unconfirmed, which is what 9-carol-as-auditor says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
 
 [carol] heti> resolve http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0» --alias 9-alice-as-secretary
 9-alice-as-secretary — somebody else's identifier, not yet confirmed.
@@ -154,7 +166,10 @@ Reachable at:
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
-Resolving proves nothing about who is behind an identifier, so this entry starts unconfirmed; `confirm` records that a human checked.
+Resolving proves that this identifier's key events hang together and that it designated those addresses. It proves nothing about who is behind it.
+Saying this came over a trusted channel means you are satisfied that this really is the identifier you mean by 9-alice-as-secretary — not only that it reached you unaltered.
+Type trusted if it came to you over a channel you already knew was theirs: 
+Left unconfirmed, which is what 9-alice-as-secretary says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
 
 [carol] heti> resolve http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0» --alias 9-bob-as-member
 9-bob-as-member — somebody else's identifier, not yet confirmed.
@@ -163,7 +178,10 @@ Reachable at:
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
-Resolving proves nothing about who is behind an identifier, so this entry starts unconfirmed; `confirm` records that a human checked.
+Resolving proves that this identifier's key events hang together and that it designated those addresses. It proves nothing about who is behind it.
+Saying this came over a trusted channel means you are satisfied that this really is the identifier you mean by 9-bob-as-member — not only that it reached you unaltered.
+Type trusted if it came to you over a channel you already knew was theirs: 
+Left unconfirmed, which is what 9-bob-as-member says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
 
 ════════════════════════════════════════════════════════════════════════
   A schema, because a credential has to be about something
@@ -472,8 +490,8 @@ The identifier this configuration derives:
 «whois the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged
-  2.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged
+  1.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged
+  2.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -508,8 +526,8 @@ The identifier this configuration derives:
 «whois the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
-  2.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged
+  1.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged
+  2.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -741,7 +759,10 @@ Reachable at:
 «the board's address»
 http://127.0.0.1:«port»/oobi/«the board's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
-Resolving proves nothing about who is behind an identifier, so this entry starts unconfirmed; `confirm` records that a human checked.
+Resolving proves that this identifier's key events hang together and that it designated those addresses. It proves nothing about who is behind it.
+Saying this came over a trusted channel means you are satisfied that this really is the identifier you mean by 9-the-board — not only that it reached you unaltered.
+Type trusted if it came to you over a channel you already knew was theirs: 
+Left unconfirmed, which is what 9-the-board says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
 
 [alice] heti> multisig grant «the board's credential» --to 9-carol-as-auditor «the board's grant proposal»
 Acting as 9-the-board.
@@ -928,8 +949,8 @@ The identifier this rotation changes:
 It is key event 4 in that identifier's key history, and it follows the event «the board's key event 3».
 
 Its members after this rotation, in the order this event fixes — the same members in another order are another event:
-  1.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged  stays
-  2.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged  stays
+  1.  9-bob-as-member       «pill bob's identifier»  a contact you have not confirmed  keys unchanged  stays
+  2.  9-alice-as-secretary  «pill alice's identifier»  you                               keys unchanged  stays
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys again takes 2 of the 2 members who keep rotation authority.
@@ -956,8 +977,8 @@ The identifier this rotation changes:
 It is key event 4 in that identifier's key history, and it follows the event «the board's key event 3».
 
 Its members after this rotation, in the order this event fixes — the same members in another order are another event:
-  1.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged  stays
-  2.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged  stays
+  1.  9-bob-as-member       «pill bob's identifier»  you                               keys unchanged  stays
+  2.  9-alice-as-secretary  «pill alice's identifier»  a contact you have not confirmed  keys unchanged  stays
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys again takes 2 of the 2 members who keep rotation authority.

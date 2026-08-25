@@ -221,7 +221,87 @@ async def test_an_acceptance_of_the_wrong_type_is_a_programming_error(mine) -> N
         mine.accept_weaknesses(record=7)
 
 
-# --- N6: it is one store, and it persists ---
+async def test_an_identifier_can_be_written_down_before_it_is_named(box) -> None:
+    """``remember`` used to insist on a name, on the argument that naming is the point of the
+    act. It still is — but the naming now happens after the entry exists, because what a person
+    is asked has grown from one string into three answers and a question about where the value
+    came from, and an entry that has to exist before those can be recorded is the same shape
+    ``mint`` has always had. An unnamed entry is what ``mint`` produces when nobody names one,
+    and it is not a worse thing here."""
+    from keri.core import signing
+
+    aid = signing.Salter(raw=b"an unnamed aid--").signers(
+        count=1, transferable=False)[0].verfer.qb64
+
+    contact = box.remember(aid=aid, alias=None)
+
+    assert contact.naming.alias is None
+    assert contact.aid == aid
+    contact.rename(alias="wanda-as-witness", who="Wanda", role="witness")
+    assert box.facet(alias="wanda-as-witness").aid == aid
+
+
+async def test_an_alias_of_the_wrong_type_is_still_a_programming_error(box) -> None:
+    from keri.core import signing
+
+    aid = signing.Salter(raw=b"a badly named-xy").signers(
+        count=1, transferable=False)[0].verfer.qb64
+
+    with pytest.raises(TypeError):
+        box.remember(aid=aid, alias=7)
+
+
+# --- N6: what a confirmation rested on ---
+
+
+async def test_a_contact_records_what_the_confirmation_rested_on(box) -> None:
+    """`this.i` @7zqsgz78. Absence of the unverified flag is not a guarantee of anything — the
+    convention says so in as many words — so what makes an absence worth anything is heti being
+    able to say what somebody decided and on what ground. One line of text, in the person's own
+    terms, beside the decision it belongs to."""
+    from keri.core import signing
+
+    aid = signing.Salter(raw=b"a contact aid---").signers(
+        count=1, transferable=False)[0].verfer.qb64
+    contact = box.remember(aid=aid, alias="whoever")
+
+    assert contact.confirmed is False
+    assert contact.confirmed_ground == ""
+
+    contact.confirm(ground="they read it to me on a call I placed")
+
+    assert contact.confirmed is True
+    assert contact.confirmed_ground == "they read it to me on a call I placed"
+
+
+async def test_a_confirmation_with_no_ground_named_is_still_a_confirmation(box) -> None:
+    """The ceremony that existed before this did not ask, and a lockbox that already holds one
+    of its confirmations is not retroactively wrong. An empty ground means nobody recorded one,
+    which a screen can say honestly."""
+    from keri.core import signing
+
+    aid = signing.Salter(raw=b"a contact aid--2").signers(
+        count=1, transferable=False)[0].verfer.qb64
+    contact = box.remember(aid=aid, alias="whoever")
+
+    contact.confirm()
+
+    assert contact.confirmed is True
+    assert contact.confirmed_ground == ""
+
+
+async def test_a_ground_of_the_wrong_type_is_a_programming_error(box) -> None:
+    from keri.core import signing
+
+    aid = signing.Salter(raw=b"a contact aid--3").signers(
+        count=1, transferable=False)[0].verfer.qb64
+    contact = box.remember(aid=aid, alias="whoever")
+
+    with pytest.raises(TypeError):
+        contact.confirm(ground=7)
+
+
+# --- N7: it is one store, and it persists ---
 
 
 async def test_naming_survives_closing_and_reopening_the_lockbox(home, passcode) -> None:

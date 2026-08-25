@@ -29,6 +29,7 @@ from heti.anchored import produce
 from heti.anchored.produce import errors as produce_errors
 from heti.anchored.produce import grouping as produce_grouping
 from heti.anchored.produce import pending as produce_pending
+from heti import coia
 from heti.coia import matches_alias, normalize, normalize_query
 from heti.errors import BakoboError
 from heti.tui import aliasing
@@ -557,26 +558,30 @@ def resolve_command(arguments: list[str], session: Session) -> int:
     The entry starts unconfirmed and the screen says so plainly: a resolution proves key
     state and an endpoint designation, and nothing about who holds the keys.
     """
-    alias = None
-    if len(arguments) == 3 and arguments[1] == "--alias":
-        arguments, alias = arguments[:1], arguments[2]
-    if len(arguments) != 1:
+    words, flags = _flagged(arguments, "resolve", singles=("alias", "who", "role", "scope"),
+                            switches=("trusted", "mine"))
+    if len(words) != 1:
         raise errors.COMMAND_MALFORMED(
             cause="the shape is `resolve <url> [--alias <text>]`"
         )
+    _demand_one_naming(flags, "resolve")
     box = _open_lockbox(session)
+    parts = _parts_for_contact(flags, session.console)
     try:
-        facet = _finish(box.add_other(oobi=arguments[0], alias=alias))
+        facet = _finish(box.add_other(oobi=words[0], alias=flags.get("alias")))
     except TypeError as failure:
         # The library refuses a non-OOBI URL through its contract door, a TypeError,
         # because its caller is a programmer. This dispatcher's caller is a person
         # typing, so the same refusal leaves through the person-facing door instead.
         raise errors.COMMAND_MALFORMED(cause=str(failure)) from failure
+    if parts is not None:
+        _name_from_parts(facet, session, **parts)
     session.console.out.write(_whois_screen(facet, session.console.style))
     session.console.out.write(
-        "Resolving proves nothing about who is behind an identifier, so this entry "
-        "starts unconfirmed; `confirm` records that a human checked.\n"
+        "Resolving proves that this identifier's key events hang together and that it "
+        "designated those addresses. It proves nothing about who is behind it.\n"
     )
+    _ask_provenance(facet, session, trusted=flags["trusted"])
     return 0
 
 
@@ -588,18 +593,34 @@ def remember_command(arguments: list[str], session: Session) -> int:
     its own key, where the value somebody read out to you over the phone is already the
     whole of it (`this.i` @93zcwvcs).
 
-    Two words and no flags, the shape `rename` already uses: the name is the point of the
-    act rather than an option on it. What it buys is a name to type — a witness written
-    down here is one `mint --witness` and `rotate --add` will answer to.
+    The name is the point of the act rather than an option on it, so a second word is one —
+    the label as typed, exactly as before. `--who` and `--role` compose one instead, and
+    either way what it buys is a name to type: a witness written down here is one
+    `mint --witness` and `rotate --add` will answer to.
+
+    This door asks where the value came from for the same reason `resolve` does, and with more
+    force. A resolution at least checks a signed endpoint designation; nothing is fetched here
+    at all, so how the identifier reached the person is the only evidence for it there will
+    ever be (@7zqsgz78).
     """
-    if len(arguments) != 2:
+    words, flags = _flagged(arguments, "remember", singles=("who", "role", "scope"),
+                            switches=("trusted", "mine"))
+    composing = _naming_given(flags)
+    if composing and len(words) != 1:
+        raise errors.COMMAND_MALFORMED(
+            cause="a label and `--role` say different things about one entry"
+        )
+    if not composing and len(words) not in (1, 2):
         raise errors.COMMAND_MALFORMED(
             cause="the shape is `remember <identifier> <alias>` — quote an alias that has "
                   "spaces in it"
         )
-    given, alias = arguments
     box = _open_lockbox(session)
-    facet = box.remember(aid=given, alias=alias)
+    label = words[1] if len(words) == 2 else None
+    parts = _parts_for_contact(flags | {"alias": label}, session.console)
+    facet = box.remember(aid=words[0], alias=label)
+    if parts is not None:
+        _name_from_parts(facet, session, **parts)
     console = session.console
     console.out.write(_whois_screen(facet, console.style))
     console.out.write(
@@ -608,6 +629,7 @@ def remember_command(arguments: list[str], session: Session) -> int:
         f"You can name it as {_name(facet)} from now on, wherever an identifier is asked "
         f"for.\n"
     )
+    _ask_provenance(facet, session, trusted=flags["trusted"])
     return 0
 
 
@@ -641,7 +663,8 @@ def confirm_command(arguments: list[str], session: Session) -> int:
         raise errors.CONFIRM_DECLINED() from failure
     if word != "confirmed":
         raise errors.CONFIRM_DECLINED()
-    facet.confirm()
+    facet.confirm(ground="you compared the whole value over a channel you trust")
+    _reflag(facet, session)
     console.out.write(f"Confirmed: {_name(facet)} is now marked as checked by you.\n")
     return 0
 
@@ -3767,6 +3790,136 @@ def _asked(console, question: str) -> str:
         return ""
 
 
+_WHO_ASKED = ("Who is this? A name you would recognize, or blank to leave the entry "
+              "unnamed: ")
+
+TRUSTED = "trusted"
+"""The word that records a value as having arrived over a channel already known to be theirs.
+
+A word rather than a keystroke, and the same shape `confirm`, `abandon` and `forget` already use.
+y/n is what people answer without reading, and an answer that clears doubt more cheaply than the
+ceremony it stands in for is how a ceremony gets hollowed out (@7zqsgz78)."""
+
+
+def _parts_for_contact(flags, console) -> dict | None:
+    """What to call somebody else's identifier, from the line or from the person.
+
+    Three questions rather than `mint`'s two, because the subject of this alias is not the person
+    answering. ``None`` where there is nothing to compose — a label was given as typed, or nobody
+    named anybody — and a blank subject ends it there, since a role with no subject describes
+    nothing.
+
+    `--mine` is refused rather than ignored. It says the subject is the person at the keyboard,
+    and both of these doors are for an identifier somebody else holds; a line that said it has
+    misunderstood which command it is on.
+    """
+    if flags["mine"]:
+        raise errors.COMMAND_MALFORMED(
+            cause="`--mine` names your own identifier, and this is somebody else's"
+        )
+    if flags.get("alias") is not None:
+        return None
+    if flags.get("role") is not None or flags.get("who") is not None:
+        if not flags.get("who"):
+            raise errors.COMMAND_MALFORMED(
+                cause="`--role` says what somebody is for, and no `--who` named them"
+            )
+        return dict(who=flags["who"], role=flags.get("role") or "",
+                    scope=flags.get("scope") or "", reflexive=False)
+    who = _asked(console, _WHO_ASKED)
+    if not who.strip():
+        return None
+    return dict(who=who, role=_asked(console, _ROLE_ASKED),
+                scope=_asked(console, _SCOPE_ASKED), reflexive=False)
+
+
+def _ask_provenance(facet, session: Session, *, trusted: bool) -> None:
+    """Where the value came from, asked at the moment the entry is made (@7zqsgz78).
+
+    The convention's unverified flag records that doubt about the alias assertion is unresolved,
+    and its own registry says a generator must set it only where it *cannot* establish that
+    assertion at creation. Somebody who received an identifier over a channel they already knew
+    was the other party's has established it, out of band, before heti ever saw the value — so
+    heti asks rather than assuming, which is the clause of @7qcm7m6u this corrects.
+
+    The question is about the whole assertion and not the link. Confirming who somebody is while
+    leaving their capacity open does not clear the flag, so the prompt names what is being
+    vouched for in the words the person themselves just typed.
+
+    Silence is the careful reading, every time: a blank line, a piped script that ended, a
+    terminal at Ctrl-D. Nobody is talked into a confirmation by a prompt they skipped.
+    """
+    console = session.console
+    if not trusted:
+        console.out.write(
+            f"Saying this came over a trusted channel means you are satisfied that "
+            f"{_vouched(facet)} — not only that it reached you unaltered.\n"
+        )
+        trusted = _asked(console, f"Type {TRUSTED} if it came to you over a channel you "
+                                  f"already knew was theirs: ") == TRUSTED
+    if trusted:
+        facet.confirm(ground="it arrived over a channel already known to be theirs")
+        console.out.write(
+            f"Recorded as trusted, so {_name(facet)} carries no doubt.\n"
+        )
+    else:
+        console.out.write(
+            f"Left unconfirmed, which is what {_name(facet)} says wherever it travels. "
+            f"`confirm` records it later, once you have compared the whole value over a "
+            f"channel you trust.\n"
+        )
+    _reflag(facet, session)
+
+
+def _vouched(facet) -> str:
+    """What an entry's alias asserts, said back in the person's own words.
+
+    Its parts where it has them, because that is the assertion the flag qualifies — the subject,
+    the capacity and the context, all three of which the convention holds a confirmation to. A
+    label heti did not compose has no parts to read out, so the identifier stands for itself.
+    """
+    named = facet.naming
+    if not named.parted:
+        return f"this really is the identifier you mean by {_name(facet)}"
+    where = f" at {safe(named.scope)}" if named.scope else ""
+    return (f"this identifier is {safe(named.who)}, acting as {safe(named.role)}{where}")
+
+
+def _reflag(facet, session: Session) -> None:
+    """Write the flags heti now believes apply, through the one mutator that takes them.
+
+    A no-op for an entry heti did not compose: a label is the person's own, and heti only ever
+    reads the flags off one (@8t5uez4y). For a composed alias this is where the digit appears or
+    goes away, which is what makes the warning travel with the name.
+    """
+    named = facet.naming
+    if not named.parted:
+        return
+    flags = _flags_for(facet)
+    if flags == named.flags:
+        return
+    facet.rename(
+        alias=aliasing.rendered(named, language=_language_of(session), flags=flags),
+        who=named.who, role=named.role, scope=named.scope, reflexive=named.reflexive,
+        flags=flags,
+    )
+
+
+def _flags_for(facet) -> str:
+    """Which registry digits heti believes belong on this entry now.
+
+    The decided ones the store already holds, plus the unverified flag wherever a contact has not
+    been confirmed. Absence is never a guarantee, so this asserts nothing by leaving a digit off
+    — it records only what heti knows it has been told.
+    """
+    carried = set(facet.naming.flags)
+    if isinstance(facet, produce.OtherFacet) and not facet.confirmed:
+        carried.add(coia.FLAG_UNVERIFIED)
+    else:
+        carried.discard(coia.FLAG_UNVERIFIED)
+    return coia.canonical_flags("".join(carried))
+
+
 def _parts_for_rename(flags, named) -> dict:
     """The parts an entry will have after this line, over the ones it has now.
 
@@ -3795,16 +3948,20 @@ def _name_from_parts(facet, session: Session, *, role: str, scope: str, reflexiv
                      who: str = "") -> None:
     """Compose an alias from the parts and store both, in the one call that takes them together.
 
-    The flags an entry already carries ride along, because this is a rename and not a change of
-    what anybody has decided about the identifier. A rename that silently dropped a warning
-    would be the escape hatch nobody meant to reach for.
+    The flags heti believes apply ride along, because this is a rename and not a change of what
+    anybody has decided about the identifier. A rename that silently dropped a warning would be
+    the escape hatch nobody meant to reach for — and a newly resolved contact carries the
+    unverified flag from the moment it has a name to carry it on, so the screen that prints the
+    name straight afterwards is telling the truth rather than a version of it that the next line
+    corrects.
     """
+    flags = _flags_for(facet)
     alias = aliasing.compose(
         language=_language_of(session), who=who, role=role, scope=scope,
-        reflexive=reflexive, flags=facet.naming.flags,
+        reflexive=reflexive, flags=flags,
     )
     facet.rename(alias=alias, who=who, role=role, scope=scope, reflexive=reflexive,
-                 flags=facet.naming.flags)
+                 flags=flags)
 
 
 def _language_of(session: Session) -> str:

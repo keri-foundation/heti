@@ -143,7 +143,16 @@ def _answered(stream, prompt: str, queue: deque, *, secret: bool = False) -> str
     were invisible would read as though the values appeared from nowhere. A secret is echoed as
     dots for the same reason a terminal does not echo it at all: what matters to a reader is
     that something was typed, not what.
+
+    A question the story has no answer for is shown and left blank, and then reads as end of
+    input — which is what a real console does when a piped script runs out, and what every
+    screen that asks something already handles. The alternative was a crash from inside the
+    queue, which would make the demo the one caller in heti that cannot survive a question it
+    did not expect.
     """
+    if not queue:
+        stream.write(f"{prompt}\n")
+        raise EOFError("the story has no answer for that question")
     given = queue.popleft()
     stream.write(f"{prompt}{'•' * len(given) if secret else given}\n")
     return given

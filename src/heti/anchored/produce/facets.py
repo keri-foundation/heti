@@ -723,14 +723,29 @@ class OtherFacet(Facet):
         self._lockbox._open_or_raise()
         return self._lockbox._is_confirmed(self._aid)
 
-    def confirm(self) -> None:
+    @property
+    def confirmed_ground(self) -> str:
+        """What the confirmation rested on, in the words whoever made it used, or empty.
+
+        Absence of doubt is not evidence of anything — COIA says so in as many words, and heti's
+        screens have to be able to say what an unflagged entry actually rests on. This is that
+        sentence. Empty where nobody recorded one, which is honest and is what every confirmation
+        made before this existed carries (@7zqsgz78).
+        """
+        self._lockbox._open_or_raise()
+        return self._lockbox._ground_of(self._aid)
+
+    def confirm(self, *, ground: str = "") -> None:
         """Record that a human has checked who is behind this identifier.
 
         Synchronous and local: the act being recorded happened somewhere heti cannot see — a phone
-        call, a meeting, a shared secret — and all heti does is remember that the owner said so.
+        call, a meeting, a shared secret — and all heti does is remember that the owner said so,
+        and what they said it rested on.
         """
         self._lockbox._open_or_raise()
-        self._lockbox._set_confirmed(self._aid, True)
+        if not isinstance(ground, str):
+            raise TypeError(f"ground must be a str, not {type(ground).__name__}")
+        self._lockbox._set_confirmed(self._aid, True, ground=ground)
 
     async def refresh(self, *, timeout: float = 10.0) -> KeyState:
         """Fetch this contact's key history again and take up whatever it now establishes.
