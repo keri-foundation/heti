@@ -31,6 +31,7 @@ from heti.anchored.produce import grouping as produce_grouping
 from heti.anchored.produce import pending as produce_pending
 from heti.coia import matches_alias, normalize, normalize_query
 from heti.errors import BakoboError
+from heti.tui import aliasing
 from heti.tui import config as configuring
 from heti.tui import errors
 from heti.tui.pill import paint, render_pill, render_whois
@@ -491,31 +492,63 @@ def kel_command(arguments: list[str], session: Session) -> int:
 
 
 def rename_command(arguments: list[str], session: Session) -> int:
-    """Change a local nickname. No confirmation dialog, deliberately: a rename is free,
+    """Change what an entry is called. No confirmation dialog, deliberately: a rename is free,
     local, and has no protocol consequence at all — friction belongs on acts that assert
-    something, and this one asserts nothing."""
-    if len(arguments) != 2:
+    something, and this one asserts nothing.
+
+    Two forms, and they say different things (`this.i` @8t5uez4y). A second word is a **label**:
+    this exact string, as typed, with no parts behind it — which is what a person asking for a
+    name of their own is asking for, and the state every alias predating this is already in.
+    Naming flags **compose**: heti holds who, in what role, in what scope, so changing one of
+    them is one word and the alias follows. An entry that has parts keeps the ones this line
+    does not mention, which is what makes a promotion `--role CFO` and nothing else.
+    """
+    words, flags = _flagged(arguments, "rename", singles=("who", "role", "scope"),
+                            switches=("mine",))
+    if not words:
         raise errors.COMMAND_MALFORMED(
             cause="the shape is `rename <alias-or-identifier> <new-alias>` — quote an "
                   "alias that has spaces in it"
         )
-    sought, wanted = arguments
+    composing = _naming_given(flags)
+    if composing and len(words) != 1:
+        raise errors.COMMAND_MALFORMED(
+            cause="a new label and `--role` say different things about one entry"
+        )
+    if not composing and len(words) != 2:
+        raise errors.COMMAND_MALFORMED(
+            cause="the shape is `rename <alias-or-identifier> <new-alias>` — quote an "
+                  "alias that has spaces in it"
+        )
     box = _open_lockbox(session)
-    facet = _locate(box, sought)
+    facet = _locate(box, words[0])
     before = _name(facet)
-    facet.rename(alias=wanted)
-    session.console.out.write(f"Renamed {before} to {safe(wanted)}.\n")
-    if not matches_alias(wanted):
-        # A hint and never an error: heti aliases are free strings, and COIA is the
-        # convention they may follow. Nothing is suggested when nothing survives
-        # normalization — an empty suggestion would help nobody.
-        suggestion = normalize(wanted)
-        if suggestion:
-            session.console.out.write(
-                f"Spelled the way COIA would, that alias is {safe(suggestion)} — a "
-                f"convention, not a requirement.\n"
-            )
+    if not composing:
+        facet.rename(alias=words[1])
+        session.console.out.write(f"Renamed {before} to {safe(words[1])}.\n")
+        _coia_hint(session, words[1])
+        return 0
+
+    _name_from_parts(facet, session, **_parts_for_rename(flags, facet.naming))
+    session.console.out.write(f"Renamed {before} to {_name(facet)}.\n")
     return 0
+
+
+def _coia_hint(session: Session, wanted: str) -> None:
+    """What the convention would have spelled a label, offered and never required.
+
+    A label is a person's own and heti does not tidy it. Saying what the convention would have
+    made of it is how somebody learns the shape without being made to follow it — and nothing is
+    said when nothing survives, because an empty suggestion helps nobody.
+    """
+    if matches_alias(wanted):
+        return
+    suggestion = normalize(wanted)
+    if suggestion:
+        session.console.out.write(
+            f"Spelled the way COIA would, that alias is {safe(suggestion)} — a "
+            f"convention, not a requirement.\n"
+        )
 
 
 def resolve_command(arguments: list[str], session: Session) -> int:
@@ -1366,13 +1399,15 @@ def mint_command(arguments: list[str], session: Session) -> int:
     """
     # The line is read before the session is consulted, the way every V1a verb reads it:
     # a shape nobody could act on is refused whether or not a lockbox is open.
-    words, flags = _flagged(arguments, "mint", singles=("alias", "toad", "delegator"),
+    words, flags = _flagged(arguments, "mint", singles=("alias", "toad", "delegator",
+                                                        "role", "scope"),
                             repeated=("witness",),
                             switches=("do-not-delegate", "no-witnesses"))
     if words:
         raise errors.COMMAND_MALFORMED(
             cause=f"mint takes flags only, and {words[0]} is not one"
         )
+    _demand_one_naming(flags, "mint")
     if flags["no-witnesses"] and flags["witness"]:
         raise errors.COMMAND_MALFORMED(
             cause="`--no-witnesses` and `--witness` say opposite things on one line"
@@ -1382,14 +1417,20 @@ def mint_command(arguments: list[str], session: Session) -> int:
     designated, threshold, standing = _posture(box, flags, stated)
     delegator = (None if flags.get("delegator") is None
                  else _locate(box, flags["delegator"]).aid)
+    console = session.console
+    # Asked before the identifier is derived, because deriving is permanent: a person who
+    # answers a question they did not expect and then changes their mind should not be left
+    # with an identifier they never meant to make.
+    parts = _parts_for_mint(flags, console)
     try:
         facet = _finish(box.mint(witnesses=designated, toad=threshold,
                                  alias=flags.get("alias"), delegator=delegator,
                                  do_not_delegate=flags["do-not-delegate"]))
     except TypeError as failure:
         raise errors.COMMAND_MALFORMED(cause=str(failure)) from failure
+    if parts is not None:
+        _name_from_parts(facet, session, **parts)
 
-    console = session.console
     console.out.write(_whois_screen(facet, console.style))
     if standing is not None:
         # Nothing on the line said which witnesses these are, so the screen has to. A posture
@@ -3645,6 +3686,136 @@ def _finish(coroutine):
     holds none, and holding one open between commands would be state the session model
     does not grant this layer (docs/tui-design.md §3)."""
     return asyncio.run(coroutine)
+
+
+# --- composing an alias out of what a person answered (`this.i` @8t5uez4y) ---------------
+#
+# heti holds who, in what role, in what scope, and renders the alias from them. These are the
+# pieces every naming command shares: which flags say "compose", what to ask when the line did
+# not say, and the one call that composes and stores together.
+#
+# Nothing here refuses a person a name of their own. `--alias` still means the exact string
+# that follows it, an identifier can still be minted with no name at all, and a prompt nobody
+# is there to answer leaves things exactly as they were before any of this existed.
+
+
+_ROLE_ASKED = ("What is this identifier for? A role — treasurer, buyer, personal — or blank "
+               "to leave it unnamed: ")
+_SCOPE_ASKED = ("In what context? An organization or a relationship, or blank if it is not "
+                "worth naming: ")
+
+
+def _naming_given(flags) -> bool:
+    """Whether a line asked for an alias to be composed rather than taken as typed."""
+    return any(flags.get(name) is not None for name in ("who", "role", "scope")) or flags["mine"]
+
+
+def _demand_one_naming(flags, verb: str) -> None:
+    """A line names an identifier one way or the other, and never both.
+
+    `--alias` is the string as typed and the parts are what heti composes from; a line carrying
+    both has not decided which it meant, and guessing between them would silently discard
+    whichever the person cared about.
+    """
+    if flags.get("alias") is not None and (flags.get("role") is not None
+                                           or flags.get("scope") is not None):
+        raise errors.COMMAND_MALFORMED(
+            cause=f"`--alias` takes the label as typed and `--role` composes one, so {verb} "
+                  f"cannot do both"
+        )
+    if flags.get("role") is None and flags.get("scope") is not None:
+        raise errors.COMMAND_MALFORMED(
+            cause="`--scope` says what context a role sits in, and no `--role` was named"
+        )
+
+
+def _parts_for_mint(flags, console) -> dict | None:
+    """What to name a new identifier of one's own, from the line or from the person.
+
+    ``None`` where there is nothing to compose: a label was given as typed, or nobody named a
+    role. Answers are gathered here and composed *after* the identifier exists, because minting
+    is permanent and naming is not — a name that will not compose should cost a refusal and
+    never the identifier.
+
+    Reflexive throughout, because ``mint`` makes an identifier of one's own and the subject of
+    its alias is therefore the person at the keyboard. COIA writes the pronoun for whichever
+    language the lockbox is set to, so there is no name to ask for and one question fewer.
+    """
+    if flags.get("alias") is not None:
+        return None
+    if flags.get("role") is not None:
+        return dict(role=flags["role"], scope=flags.get("scope") or "", reflexive=True)
+    role = _asked(console, _ROLE_ASKED)
+    if not role.strip():
+        # A blank line, or no line at all: a piped script, or a terminal at Ctrl-D. Either way
+        # nobody said what this is for, and an identifier with no name is what `mint` has always
+        # produced when nothing named it.
+        return None
+    return dict(role=role, scope=_asked(console, _SCOPE_ASKED), reflexive=True)
+
+
+def _asked(console, question: str) -> str:
+    """One answer, with running out of input read as a blank line.
+
+    A prompt only reaches a person when there is a person there. Piped input ends, a terminal
+    takes Ctrl-D, and neither is a failure — both mean this question went unanswered, which the
+    callers here already have an answer for.
+    """
+    try:
+        return console.ask(question)
+    except EOFError:
+        return ""
+
+
+def _parts_for_rename(flags, named) -> dict:
+    """The parts an entry will have after this line, over the ones it has now.
+
+    An entry that already has parts keeps the ones the line does not mention, which is what
+    makes a promotion one word. A partless one has nothing to keep, so the line has to say who
+    the subject is — heti will not read the old label to guess, which is the inference COIA
+    rules out and the reason the parts are stored in the first place.
+    """
+    subject_given = flags.get("who") is not None or flags["mine"]
+    if flags.get("who") is not None and flags["mine"]:
+        raise errors.COMMAND_MALFORMED(
+            cause="`--who` names somebody else and `--mine` says it is yours"
+        )
+    if not named.parted and not subject_given:
+        raise errors.COMMAND_MALFORMED(
+            cause="that entry has no parts yet, so say whose it is: `--mine` or `--who <name>`"
+        )
+    reflexive = named.reflexive if not subject_given else flags["mine"]
+    role = flags.get("role") if flags.get("role") is not None else named.role
+    scope = flags.get("scope") if flags.get("scope") is not None else named.scope
+    return dict(role=role, scope=scope, reflexive=reflexive,
+                who="" if reflexive else (flags.get("who") or named.who))
+
+
+def _name_from_parts(facet, session: Session, *, role: str, scope: str, reflexive: bool,
+                     who: str = "") -> None:
+    """Compose an alias from the parts and store both, in the one call that takes them together.
+
+    The flags an entry already carries ride along, because this is a rename and not a change of
+    what anybody has decided about the identifier. A rename that silently dropped a warning
+    would be the escape hatch nobody meant to reach for.
+    """
+    alias = aliasing.compose(
+        language=_language_of(session), who=who, role=role, scope=scope,
+        reflexive=reflexive, flags=facet.naming.flags,
+    )
+    facet.rename(alias=alias, who=who, role=role, scope=scope, reflexive=reflexive,
+                 flags=facet.naming.flags)
+
+
+def _language_of(session: Session) -> str:
+    """Which language this lockbox composes aliases in (@8t5uez4y).
+
+    Read from the lockbox's own copy of the settings every time rather than held on the session:
+    the copy is the only thing consulted after creation (@7trt3us8), and a value cached at open
+    would keep answering after somebody edited it.
+    """
+    box = _open_lockbox(session)
+    return configuring.language_of(configuring.read(configuring.lockbox_file(box.path)))
 
 
 def _name(facet) -> str:

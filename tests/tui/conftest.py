@@ -140,6 +140,21 @@ def no_screen_ever_claims_consent(rendered):
             )
 
 
+def _next(feed):
+    """The next scripted answer, or the refusal a real console gives at end of input.
+
+    ``input`` raises ``EOFError`` when there is nothing left to read, and so does
+    ``getpass``: a piped script that runs out of lines, or a terminal at Ctrl-D. A feed that
+    raised ``StopIteration`` instead would put this fixture's own exception into a command's
+    path, where nothing is written to catch it — so a screen that handles running out of
+    input gracefully would look broken here, and one that did not would look fine.
+    """
+    try:
+        return next(feed)
+    except StopIteration as exhausted:
+        raise EOFError("the scripted console has no more answers") from exhausted
+
+
 @pytest.fixture
 def console_factory(rendered):
     """Consoles over StringIO, with scripted answers for the two kinds of prompt."""
@@ -151,12 +166,12 @@ def console_factory(rendered):
         def ask(prompt):
             if prompts is not None:
                 prompts.append(prompt)
-            return next(answer_feed)
+            return _next(answer_feed)
 
         def ask_secret(prompt):
             if prompts is not None:
                 prompts.append(prompt)
-            return next(secret_feed)
+            return _next(secret_feed)
 
         console = Console(
             out=io.StringIO(), err=io.StringIO(), color=color,

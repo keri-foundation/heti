@@ -184,8 +184,7 @@ def _relabelled(label: str, flags: str) -> str:
         return body
     if "," in body:
         raise errors.FLAG_REFUSED(
-            cause="the name itself has a comma in it, so a flag group after one more "
-                  "could not be told apart from the name",
+            cause="the name has a comma in it, so a flag after one more is ambiguous",
         )
     out = f"{body},{coia.canonical_flags(flags)}"
     return out + (f",{coia.canonical_flags(private)}" if private else "")

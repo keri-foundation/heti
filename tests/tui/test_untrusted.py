@@ -350,6 +350,10 @@ EXEMPT = frozenset({
     # here would be worse than useless — it would rewrite somebody's own label on every flag
     # change, so a name with a character `safe` strips would erode a little each time.
     ("aliasing.py", "rendered", "alias"),
+    # Where the lockbox's own settings are, on the way to reading which language it composes
+    # aliases in. The same reason as `create_command` and `_posture` above: it names a place on
+    # disk rather than anything a screen prints.
+    ("commands.py", "_language_of", "path"),
 })
 """Every read of an untrusted field that is not a screen, with the reason it is not one."""
 
@@ -402,6 +406,12 @@ ASKS_ITS_OWN_WORDS = frozenset({
     # The review step before an issuance anchors. Its prompt is heti's own sentence; what it
     # SHOWS above the prompt — the schema's field names and the answers — goes through `safe`.
     ("commands.py", "_reviewed"),
+    # The two questions `mint` asks when nothing on the line named the identifier
+    # (`this.i` @8t5uez4y). Both are module constants a few lines above it, and this helper
+    # exists so that running out of input reads as a blank answer in one place rather than in
+    # each caller — so what it passes through is always heti's own prose, and the guard cannot
+    # see that from here because the question arrives as a parameter.
+    ("commands.py", "_asked"),
 })
 """Every place that asks a person a question in words heti wrote itself."""
 
