@@ -8,7 +8,7 @@ refusals and the handful this layer mints — is a ``BakoboError``, rendered by
 whether the command answered (0) or could not (2).
 
 Aliases are matched with COIA query normalization (``heti.coia.normalize_query``), so
-``use 9 Marta as Founder at Acme`` finds ``9-marta-as-founder-at-acme``; a party is named
+``use Marta Founder Acme`` finds ``marta-founder-acme,6``; a party is named
 by its alias or by its full identifier, never by a truncated one (docs/tui-design.md §4).
 
 Every field a screen shows that somebody outside this lockbox wrote — a schema's title and
@@ -437,7 +437,7 @@ def _answers(text: str | None, query: str, needle: str) -> bool:
     """Whether one piece of remembered text answers to what was typed.
 
     Literally first, so a search for what is on screen finds it, and then under COIA's
-    query normalization, so ``9 Marta as Founder`` finds ``9-marta-as-founder``. Nothing
+    query normalization, so ``Marta Founder`` finds ``marta-founder,6``. Nothing
     answers to an empty normalization, which is what a query of punctuation alone leaves.
     """
     return text is not None and (
@@ -2134,6 +2134,8 @@ def _multisig_propose(arguments: list[str], session: Session) -> int:
     function of the member *set* plus the policy rather than of who proposed first — which is
     why the screen says the order the configuration fixes rather than the order that was typed.
     """
+    # ~6viq: the group alias is a bare positional, so a group is the one identifier kind
+    # heti never composes a name for -- and so the one that can carry no flag it maintains.
     words, flags = _flagged(arguments, "multisig propose",
                             singles=("threshold", "next-threshold", "toad", "delegator"),
                             repeated=("member", "witness"), switches=("force",))

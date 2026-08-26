@@ -80,9 +80,9 @@ def test_an_identifier_minted_as_a_test_one_says_so_in_its_alias(box, console_fa
 
     named = only(box).naming
     assert status == 0
-    assert named.alias == "me-as-buyer,6"
+    assert named.alias == "me-buyer,6"
     assert named.flags == "6"
-    assert "me-as-buyer,6" in out
+    assert "me-buyer,6" in out
 
 
 def test_a_test_identifier_with_a_label_of_its_own_gets_no_digit(box, console_factory):
@@ -105,9 +105,9 @@ def test_the_test_flag_survives_a_rename_that_changes_the_role(box, console_fact
     session = _session(console_factory, box)
     _run("mint --no-witnesses --role buyer --test", session)
 
-    _run("rename me-as-buyer,6 --role seller", session)
+    _run("rename me-buyer,6 --role seller", session)
 
-    assert only(box).naming.alias == "me-as-seller,6"
+    assert only(box).naming.alias == "me-seller,6"
 
 
 # --- retirement ---------------------------------------------------------------------------
@@ -119,11 +119,11 @@ def test_abandoning_an_identifier_marks_its_alias_retired(box, console_factory):
     _run("mint --no-witnesses", session)
 
     session = _session(console_factory, box, answers=("abandoned",))
-    status, out, _ = _run("abandon me-as-buyer", session)
+    status, out, _ = _run("abandon me-buyer", session)
 
     assert status == 0
-    assert only(box).naming.alias == "me-as-buyer,8"
-    assert "me-as-buyer,8" in out
+    assert only(box).naming.alias == "me-buyer,8"
+    assert "me-buyer,8" in out
 
 
 def test_a_refusal_to_abandon_leaves_the_alias_alone(box, console_factory):
@@ -132,10 +132,10 @@ def test_a_refusal_to_abandon_leaves_the_alias_alone(box, console_factory):
     _run("mint --no-witnesses", session)
 
     session = _session(console_factory, box, answers=("no",))
-    status, _, _ = _run("abandon me-as-buyer", session)
+    status, _, _ = _run("abandon me-buyer", session)
 
     assert status == 2
-    assert only(box).naming.alias == "me-as-buyer"
+    assert only(box).naming.alias == "me-buyer"
 
 
 def test_a_label_of_ones_own_is_not_marked_retired(box, console_factory):
@@ -158,9 +158,9 @@ def test_several_flags_sort_the_way_the_convention_says(box, console_factory):
     _run("mint --no-witnesses --role buyer --test", session)
 
     session = _session(console_factory, box, answers=("abandoned",))
-    _run("abandon me-as-buyer,6", session)
+    _run("abandon me-buyer,6", session)
 
-    assert only(box).naming.alias == "me-as-buyer,86"
+    assert only(box).naming.alias == "me-buyer,86"
 
 
 # --- compromise, and a contact that ended ---------------------------------------------------
@@ -181,7 +181,7 @@ async def _absorbed(box, where, passcode, *, who, role):
         aid, stream = theirs.aid, theirs.kel()
     _absorb_replies(box._hby.db, stream)
     contact = OtherFacet(lockbox=box, aid=aid)
-    contact.rename(alias=f"{who.lower()}-as-{role}", who=who, role=role)
+    contact.rename(alias=f"{who.lower()}-{role}", who=who, role=role)
     contact.confirm(ground="arranged for this test")
     return contact
 
@@ -203,11 +203,11 @@ async def test_a_duplicity_finding_marks_the_contact_compromised(box, tmp_path, 
 
     monkeypatch.setattr(type(contact), "refresh", forked)
 
-    status, _, err = await _typed("refresh wanda-as-witness", _session(console_factory, box))
+    status, _, err = await _typed("refresh wanda-witness", _session(console_factory, box))
 
     assert status == 2, "the refusal is not swallowed"
     assert "e.state.conflict.duplicity.f" in err
-    assert box.facet(aid=contact.aid).naming.alias == "wanda-as-witness,9"
+    assert box.facet(aid=contact.aid).naming.alias == "wanda-witness,9"
 
 
 async def test_a_refresh_that_finds_nothing_wrong_changes_no_flag(box, tmp_path, passcode,
@@ -221,10 +221,10 @@ async def test_a_refresh_that_finds_nothing_wrong_changes_no_flag(box, tmp_path,
 
     monkeypatch.setattr(type(contact), "refresh", unchanged)
 
-    status, _, _ = await _typed("refresh wanda-as-witness", _session(console_factory, box))
+    status, _, _ = await _typed("refresh wanda-witness", _session(console_factory, box))
 
     assert status == 0
-    assert box.facet(aid=contact.aid).naming.alias == "wanda-as-witness"
+    assert box.facet(aid=contact.aid).naming.alias == "wanda-witness"
 
 
 async def test_a_contact_that_rotated_to_nothing_is_marked_retired(box, tmp_path, passcode,
@@ -254,10 +254,10 @@ async def test_a_contact_that_rotated_to_nothing_is_marked_retired(box, tmp_path
 
     monkeypatch.setattr(type(contact), "key_state", property(lambda self: _Ended()))
 
-    status, _, _ = await _typed("refresh wanda-as-witness", _session(console_factory, box))
+    status, _, _ = await _typed("refresh wanda-witness", _session(console_factory, box))
 
     assert status == 0
-    assert box.facet(aid=contact.aid).naming.alias == "wanda-as-witness,8"
+    assert box.facet(aid=contact.aid).naming.alias == "wanda-witness,8"
 
 
 async def test_a_refresh_that_fails_for_any_other_reason_writes_no_flag(box, tmp_path, passcode,
@@ -276,8 +276,8 @@ async def test_a_refresh_that_fails_for_any_other_reason_writes_no_flag(box, tmp
 
     monkeypatch.setattr(type(contact), "refresh", unreachable)
 
-    status, _, err = await _typed("refresh wanda-as-witness", _session(console_factory, box))
+    status, _, err = await _typed("refresh wanda-witness", _session(console_factory, box))
 
     assert status == 2
     assert "e.state.conflict.duplicity.f" not in err
-    assert box.facet(aid=contact.aid).naming.alias == "wanda-as-witness"
+    assert box.facet(aid=contact.aid).naming.alias == "wanda-witness"

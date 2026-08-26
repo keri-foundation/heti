@@ -4,10 +4,10 @@ An opaque identifier — an AID, a DID, a public key, a payment address — is u
 a label, so every wallet and key manager lets its user attach a comment and then offers
 no guidance about what to write. The Conventions for Opaque Identifier Aliases (COIA
 2.0, https://github.com/dhh1128/coia) supply the guidance: answer three questions about
-the subject — *who*, in what *role*, in what *scope* — expand them into a localized
-template, normalize the result into a single lowercase token joined by hyphens, and
-append any flags that warn about the identifier's semantics after a comma, so that
-``marta-as-founder-at-acme,6`` survives a URL, a log file, a chat message and being read
+the subject — *who*, in what *role*, in what *scope* — set the three answers side by side
+with no connector between them, normalize the result into a single lowercase token joined
+by hyphens, and append any flags that warn about the identifier's semantics after a comma,
+so that ``marta-founder-acme,6`` survives a URL, a log file, a chat message and being read
 aloud.
 
 **An alias is creator-local and carries no security claim.** It delivers the
@@ -17,7 +17,7 @@ outside the creator's context, and parsing someone else's alias for strong meani
 dangerous antipattern."
 
 So nothing downstream may infer authority, verification, or identity from an alias.
-``cecilia-as-ceo-at-acme,0`` records that its creator has *not* established the alias
+``cecilia-ceo-acme,0`` records that its creator has *not* established the alias
 assertion; the absence of that flag records only that they decided otherwise, and §6.3 is
 explicit that absence is never a guarantee. The flags are a reminder to a human, never an
 input to a decision — the evidence a decision rests on is committed elsewhere, and an
@@ -45,15 +45,12 @@ are arguments, supplied by whatever composition root knows them.
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Callable
-from dataclasses import dataclass
 
 __all__ = [
     "ALIAS_REGEX",
     "ARABIC",
     "ASSIGNED_FLAGS",
     "COIA_VERSION",
-    "ENGLISH",
     "FLAG_COMPROMISED",
     "FLAG_DO_NOT_USE",
     "FLAG_MEANINGS",
@@ -65,24 +62,24 @@ __all__ = [
     "FLAG_UNVERIFIED",
     "HYPHEN",
     "HYPHEN_ALTERNATIVES",
-    "LOCALIZATIONS",
     "ME",
     "PERMISSIVE_ALIAS_REGEX",
+    "PRONOUNS",
     "RESERVED_FLAGS",
     "SPLIT",
     "TATWEEL",
+    "TEMPLATE",
     "UNICODE_VERSION",
     "VIRAMA",
-    "Localization",
     "canonical_flags",
     "create_alias",
     "joiner_licensed",
-    "localization_for",
     "matches",
     "matches_alias",
     "normalize",
     "normalize_query",
     "parse_alias",
+    "pronoun_for",
     "search",
 ]
 
@@ -445,8 +442,7 @@ def normalize_query(query: str) -> str:
 
     §7's rule: a person looking up an alias is remembering a name and a role rather than a
     token, so they will type capitals, spaces and punctuation. Normalizing the query makes
-    ``Marta as Founder at Acme`` and ``MARTA-AS-FOUNDER-AT-ACME`` both find
-    ``marta-as-founder-at-acme``.
+    ``Marta Founder Acme`` and ``MARTA-FOUNDER-ACME`` both find ``marta-founder-acme``.
 
     It is a distinct name rather than a comment on ``normalize`` so that a lookup path
     which forgot the rule reads as obviously wrong.
@@ -523,64 +519,66 @@ def _canonical_group(digits: str) -> str:
 # --------------------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Localization:
-    """One language's templates, which is everything the convention localizes.
+TEMPLATE = "{who} {role} {scope}"
+"""The one template, and it is the same in every language (Appendix A.0).
 
-    English is the only localization this module ships (``ENGLISH``), because a
-    localization that no test exercises is a claim rather than a feature. Appendix A of
-    the spec tabulates a dozen more, and a caller who needs one registers it in
-    ``LOCALIZATIONS`` — so a new language is data rather than a code change.
-    """
+Fields are joined by single spaces, with ``{scope}`` and its space omitted when scope is
+empty; §5 then turns each space into a hyphen, so an alias body is three hyphen-separated
+fields. Published as a string for the same reason ``ALIAS_REGEX`` is — it states what the
+spec fixes, while the code below builds the phrase by joining rather than by substituting,
+which is how §4.2's "substituted values MUST NOT be interpreted as replacement patterns"
+is satisfied by construction instead of by care.
 
-    main_template: str | Callable[[str, str, str], str]
-    """Either a format string expanded with ``who``, ``role`` and ``scope``, where
-    ``scope`` arrives as the already-expanded phrase — the English form is
-    ``{who} as {role}{scope}`` — or a callable taking the three raw values and returning
-    the whole unexpanded alias.
+**No language contributes a connector, preposition, particle, article or case ending, and
+a generator that emits one does not conform.** COIA 1.x had a per-language appendix of
+them — en ``as``/``at``, de ``als``, ru ``как``, ko ``-(으)로서`` and the rest — and 2.0
+deletes the category, because a connector is the part of a template that has to know an
+organization's gender, or the case its preposition governs, or which allomorph a particle
+takes, and none of that is derivable from an open class of names."""
 
-    The callable form is what a language with allomorphy needs: Korean's connector agrees
-    with the sound the role ends on, and Russian's scope preposition with the consonant
-    cluster after it, and no constant template can say that."""
+PRONOUNS: dict[str, str] = {
+    "en": "me",
+    "es": "yo",
+    "de": "ich",
+    "fr": "moi",
+    "pt": "eu",
+    "it": "io",
+    "ru": "я",
+    "ja": "私",
+    "zh": "我",
+    "ko": "나",
+    "ar": "\u0623\u0646\u0627",  # ana
+    "he": "\u05d0\u05e0\u05d9",  # ani
+}
+"""The reflexive pronoun by ISO 639-1 code — the only per-language datum in COIA (A.1).
 
-    scope_template: str
-    """Expanded with ``org``, and carrying its own leading separator, because not every
-    language separates the scope phrase from the role with a space. Unused, and by
-    convention empty, when ``main_template`` is a callable."""
+It is consulted only when the caller passes :data:`ME` in place of ``who``; for every
+other alias the language code selects nothing at all, and two calls differing only in
+language produce identical output. Appendix A is normative for the Generator class, so
+this is the whole table rather than a sample of it: heti ships all twelve because the cost
+of a language collapsed from three templates with allomorphy in them to one word.
 
-    pronoun: str
-    """The word for "me", which fills ``who`` in a reflexive alias — one whose subject is
-    the person creating it (Appendix A.2)."""
-
-
-ENGLISH = Localization(
-    main_template="{who} as {role}{scope}",
-    scope_template=" at {org}",
-    pronoun="me",
-)
-"""The English templates from Appendix A."""
-
-LOCALIZATIONS: dict[str, Localization] = {"en": ENGLISH}
-"""Localizations by ISO 639-1 code. One entry, and adding another means adding tests for
-it: the repo gates on branch coverage, and a template nobody has ever expanded is exactly
-the kind of thing that is wrong in a way no one notices until a demo."""
+The two right-to-left entries are written as escapes with the letters in a comment. A bare
+Arabic or Hebrew literal reorders the surrounding Python on screen, so the line a reader
+sees is not the line that runs — which is exactly the confusion this module spends three
+character tables avoiding elsewhere."""
 
 
-def localization_for(lang: str) -> Localization:
-    """The registered localization for ``lang``, or a refusal naming the language.
+def pronoun_for(lang: str) -> str:
+    """The reflexive pronoun for ``lang``, or a refusal naming the language.
 
     §4.2 requires a generator to reject a language it does not support rather than falling
-    back to another, and falling back would be worse than failing here: an alias in the
-    wrong language reads as though its creator chose it, and the creator is the only
-    person it is for.
+    back to another, and the refusal is checked for every alias rather than only reflexive
+    ones — a language this module has no entry for is one it cannot honestly claim to
+    generate in, even where the answer would happen to be the same in all of them.
     """
-    if lang not in LOCALIZATIONS:
+    if lang not in PRONOUNS:
         raise ValueError(
-            f"No COIA localization is registered for {lang!r}. Register one in "
-            f"LOCALIZATIONS; a generator must reject a language rather than fall back "
-            f"to another."
+            f"COIA has no reflexive pronoun registered for {lang!r}, so heti does not "
+            f"support that language. Appendix A.1 tabulates the twelve it does: "
+            f"{', '.join(sorted(PRONOUNS))}."
         )
-    return LOCALIZATIONS[lang]
+    return PRONOUNS[lang]
 
 
 def create_alias(
@@ -593,14 +591,20 @@ def create_alias(
 ) -> str:
     """An alias for the identifier that refers to ``who``, acting as ``role``.
 
-    The creation steps of §4 in one call: choose the template by language, answer the
-    three questions, expand in a single simultaneous pass, normalize, and append the flag
-    groups.
+    The creation steps of §4 in one call: refuse a language this build does not carry,
+    answer the three questions, set the answers side by side in A.0's order, normalize,
+    and append the flag groups.
+
+    ``lang`` selects nothing at all unless the alias is reflexive, which is A.1's own
+    statement of what 2.0 left localized: two calls differing only in language produce
+    identical output for a named subject. It is still required, and still refused when
+    unknown, because the reflexive case needs it and a generator that fell back to another
+    language would put a word in the alias that its creator did not choose.
 
     ``who`` may be :data:`ME`, which is the reflexive case — the alias names the person
-    creating it — and takes the localized pronoun. ``scope`` may be empty, which is the
-    spec's concise default for a context not worth constraining, and leaves the scope
-    phrase out entirely rather than leaving an empty one behind.
+    creating it — and takes that language's pronoun. ``scope`` may be empty, which is the
+    spec's concise default for a context not worth constraining, and drops the third field
+    rather than leaving an empty one behind.
 
     Substitution is one pass and the values are never rescanned (§4.2): a ``who`` of
     ``{role}`` produces that literal text, and a ``who`` containing ``$&`` produces those
@@ -612,9 +616,9 @@ def create_alias(
     does — they are all programming errors in the composition root, and a programming
     error wants a traceback rather than a code a caller might try to handle.
     """
-    localization = localization_for(lang)
+    pronoun = pronoun_for(lang)
     reflexive = isinstance(who, _Reflexive)
-    subject = localization.pronoun if reflexive else who
+    subject = pronoun if reflexive else who
 
     registry = _canonical_group(flags.strip())
     private = _canonical_group(private_flags.strip())
@@ -644,11 +648,16 @@ def create_alias(
             "for somebody else's identifier."
         )
 
-    body = normalize(_expanded(localization, subject, role, scope))
-    if not body:
-        raise ValueError("The alias is empty once normalized, so there is nothing to name.")
-
-    alias = body
+    # §4.3's third precondition — the complete alias non-empty once normalized — is
+    # entailed by the two above rather than checked separately, and 2.0 is what made that
+    # true. A.0 fixes one template for every language, so the body is the fields joined,
+    # and normalization only ever decides a character on what precedes it (a combining
+    # mark survives after a letter, a joiner after a virama), so putting a field in a
+    # longer string can add characters and never remove them. A role that survives
+    # normalization alone therefore survives it in company. Under 1.x a language could
+    # register a callable template free to drop both fields, which is the branch this
+    # check existed for and the branch A.0 deleted.
+    alias = normalize(_apposed(subject, role, scope))
     if registry or private:
         alias += "," + registry
     if private:
@@ -656,12 +665,22 @@ def create_alias(
     return alias
 
 
-def _expanded(localization: Localization, who: str, role: str, scope: str) -> str:
-    """One template filled in, in a single simultaneous pass and with nothing rescanned."""
-    if callable(localization.main_template):
-        return localization.main_template(who, role, scope)
-    phrase = localization.scope_template.format(org=scope) if scope.strip() else ""
-    return localization.main_template.format(who=who, role=role, scope=phrase)
+def _apposed(who: str, role: str, scope: str) -> str:
+    """The three fields in A.0's order, joined by single spaces, scope omitted when empty.
+
+    Joined rather than substituted, which is how §4.2 is satisfied by construction: there
+    is no template for a value to be substituted *into*, so a ``who`` of ``{role}`` cannot
+    be rescanned and a ``who`` containing ``$&`` cannot be read as a replacement pattern.
+    Those were real defects in COIA 1.x implementations — the spec's own browser demo
+    interpreted ``$&`` — and 2.0's bare apposition removes the mechanism rather than
+    guarding it.
+
+    An all-whitespace scope is omitted here, and a scope of ``.`` is not: it is carried
+    into the join and normalization discards it, which reaches the same body by the route
+    §4.3 describes, where preconditions are judged on normalized values.
+    """
+    fields = [who, role, scope] if scope.strip() else [who, role]
+    return " ".join(fields)
 
 
 # --------------------------------------------------------------------------------------

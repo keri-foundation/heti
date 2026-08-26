@@ -358,7 +358,7 @@
     "",
     ""
    ],
-   "cecilia-as-ceo-at-acme"
+   "cecilia-ceo-acme"
   ],
   [
    "§4.1 reflexive en",
@@ -370,7 +370,7 @@
     "",
     ""
    ],
-   "me-as-ceo-at-acme"
+   "me-ceo-acme"
   ],
   [
    "§4.2 empty scope omits the phrase",
@@ -382,7 +382,7 @@
     "",
     ""
    ],
-   "beta-corp-as-domain-owner"
+   "beta-corp-domain-owner"
   ],
   [
    "§4.2 substitution is literal: braces",
@@ -394,7 +394,7 @@
     "",
     ""
    ],
-   "role-as-ceo-at-acme"
+   "role-ceo-acme"
   ],
   [
    "§4.2 substitution is literal: dollar-amp",
@@ -406,7 +406,7 @@
     "",
     ""
    ],
-   "a-b-as-ceo-at-acme"
+   "a-b-ceo-acme"
   ],
   [
    "§4.2 substitution is literal: dollar-quote",
@@ -418,7 +418,7 @@
     "",
     ""
    ],
-   "a-b-as-ceo-at-acme"
+   "a-b-ceo-acme"
   ],
   [
    "§6.1 single flag",
@@ -430,7 +430,7 @@
     "0",
     ""
    ],
-   "cecilia-as-ceo-at-acme,0"
+   "cecilia-ceo-acme,0"
   ],
   [
    "§6.1 descending sort",
@@ -442,7 +442,7 @@
     "69",
     ""
    ],
-   "bob-as-payee-at-bitcoin,96"
+   "bob-payee-bitcoin,96"
   ],
   [
    "§6.1 duplicates collapse",
@@ -454,7 +454,7 @@
     "000",
     ""
    ],
-   "bob-as-ceo,0"
+   "bob-ceo,0"
   ],
   [
    "§6.1 private group",
@@ -466,7 +466,7 @@
     "9",
     "37"
    ],
-   "bob-as-ceo,9,73"
+   "bob-ceo,9,73"
   ],
   [
    "§6.1 private only",
@@ -478,7 +478,7 @@
     "",
     "7"
    ],
-   "bob-as-ceo,,7"
+   "bob-ceo,,7"
   ],
   [
    "§6.2 Arabic-Indic digit folds",
@@ -490,7 +490,7 @@
     "٩",
     ""
    ],
-   "bob-as-ceo,9"
+   "bob-ceo,9"
   ],
   [
    "§6.1 numeric name is unambiguous",
@@ -502,7 +502,7 @@
     "9",
     ""
    ],
-   "plan-9-as-vendor,9"
+   "plan-9-vendor,9"
   ],
   [
    "§6.1 numeric name unflagged",
@@ -514,46 +514,10 @@
     "",
     ""
    ],
-   "plan-9-as-vendor"
+   "plan-9-vendor"
   ],
   [
-   "A.1 ko consonant-final role",
-   [
-    "ko",
-    "김철수",
-    "사장",
-    "삼성",
-    "",
-    ""
-   ],
-   "김철수-사장으로서-삼성에서"
-  ],
-  [
-   "A.1 ko vowel-final role",
-   [
-    "ko",
-    "김철수",
-    "의사",
-    "삼성",
-    "",
-    ""
-   ],
-   "김철수-의사로서-삼성에서"
-  ],
-  [
-   "A.1 ko rieul-final role",
-   [
-    "ko",
-    "김철수",
-    "서울",
-    "",
-    "",
-    ""
-   ],
-   "김철수-서울로서"
-  ],
-  [
-   "A.1 de apposition",
+   "A.1 de no connector",
    [
     "de",
     "Hans",
@@ -562,10 +526,10 @@
     "",
     ""
    ],
-   "hans-als-direktor-deutsche-bank"
+   "hans-direktor-deutsche-bank"
   ],
   [
-   "A.1 ru apposition",
+   "A.1 ru no connector",
    [
     "ru",
     "Иван",
@@ -574,10 +538,10 @@
     "",
     ""
    ],
-   "иван-как-директор-газпром"
+   "иван-директор-газпром"
   ],
   [
-   "A.1 it reflexive uses io",
+   "A.1 it reflexive pronoun io",
    [
     "it",
     null,
@@ -586,19 +550,7 @@
     "",
     ""
    ],
-   "io-come-amministratore-presso-acme"
-  ],
-  [
-   "A.1 ar construct form",
-   [
-    "ar",
-    "علي",
-    "شريك",
-    "",
-    "",
-    ""
-   ],
-   "علي-بصفة-شريك"
+   "io-amministratore-acme"
   ],
   [
    "A.1 ar reflexive",
@@ -610,7 +562,103 @@
     "",
     ""
    ],
-   "أنا-بصفة-محاسب"
+   "أنا-محاسب"
+  ],
+  [
+   "A.1 ko universal order (was scope-first)",
+   [
+    "ko",
+    "김철수",
+    "사장",
+    "삼성",
+    "",
+    ""
+   ],
+   "김철수-사장-삼성"
+  ],
+  [
+   "A.1 ko empty scope",
+   [
+    "ko",
+    "김철수",
+    "의사",
+    "",
+    "",
+    ""
+   ],
+   "김철수-의사"
+  ],
+  [
+   "A.1 ja universal order (was scope-role-who)",
+   [
+    "ja",
+    "田中太郎",
+    "経理担当者",
+    "三菱銀行",
+    "",
+    ""
+   ],
+   "田中太郎-経理担当者-三菱銀行"
+  ],
+  [
+   "A.1 ja empty scope",
+   [
+    "ja",
+    "トヨタ",
+    "購買者",
+    "",
+    "",
+    ""
+   ],
+   "トヨタ-購買者"
+  ],
+  [
+   "A.1 ja reflexive pronoun 私",
+   [
+    "ja",
+    null,
+    "購買者",
+    "サプライチェーン",
+    "",
+    ""
+   ],
+   "私-購買者-サプライチェーン"
+  ],
+  [
+   "A.1 ar no connector",
+   [
+    "ar",
+    "علي",
+    "شريك",
+    "أرامكو",
+    "",
+    ""
+   ],
+   "علي-شريك-أرامكو"
+  ],
+  [
+   "A.1 he no connector",
+   [
+    "he",
+    "אלי כהן",
+    "מנהל כספים",
+    "בנק הפועלים",
+    "",
+    ""
+   ],
+   "אלי-כהן-מנהל-כספים-בנק-הפועלים"
+  ],
+  [
+   "A.1 es no connector",
+   [
+    "es",
+    "Ana García",
+    "gerente",
+    "BBVA",
+    "",
+    ""
+   ],
+   "ana-garcía-gerente-bbva"
   ]
  ],
  "reject": [

@@ -41,34 +41,34 @@ def test_a_reflexive_alias_takes_the_pronoun_and_never_a_name() -> None:
     """One's own identifier, which is what `mint` makes. COIA marks it by the caller asking,
     so heti passes the sentinel rather than the word "me"."""
     assert aliasing.compose(language=EN, role="treasurer", scope="Acme", reflexive=True) == (
-        "me-as-treasurer-at-acme"
+        "me-treasurer-acme"
     )
 
 
 def test_somebody_elses_alias_takes_their_name() -> None:
     assert aliasing.compose(language=EN, who="Cecilia", role="CEO", scope="Acme") == (
-        "cecilia-as-ceo-at-acme"
+        "cecilia-ceo-acme"
     )
 
 
 def test_an_unconstrained_context_leaves_the_scope_phrase_out() -> None:
-    assert aliasing.compose(language=EN, who="Fred", role="cofounder") == "fred-as-cofounder"
+    assert aliasing.compose(language=EN, who="Fred", role="cofounder") == "fred-cofounder"
 
 
 def test_flags_arrive_after_a_comma_in_the_order_the_spec_fixes() -> None:
     """Descending, so the most serious digit reads first, and deduplicated — neither of which
     the caller has to know."""
     assert aliasing.compose(language=EN, who="Bob", role="payee", flags="69") == (
-        "bob-as-payee,96"
+        "bob-payee,96"
     )
-    assert aliasing.compose(language=EN, who="Bob", role="payee", flags="000") == "bob-as-payee,0"
+    assert aliasing.compose(language=EN, who="Bob", role="payee", flags="000") == "bob-payee,0"
 
 
 def test_what_a_person_typed_is_normalized_on_the_way_in() -> None:
     """The three answers are free text a person typed into a prompt, so they arrive with
     capitals and punctuation in them and the alias never does."""
     assert aliasing.compose(language=EN, who="O'Brien & Sons", role="V.P.",
-                            scope="Acme, Inc.") == "o-brien-sons-as-v-p-at-acme-inc"
+                            scope="Acme, Inc.") == "o-brien-sons-v-p-acme-inc"
 
 
 def test_a_role_that_survives_nothing_is_refused_in_words_a_person_can_act_on(
@@ -87,11 +87,14 @@ def test_a_subject_that_survives_nothing_is_refused_the_same_way(raises_code) ->
         aliasing.compose(language=EN, who="  ", role="CEO")
 
 
-def test_a_language_with_no_localization_is_refused_rather_than_falling_back(raises_code) -> None:
+def test_a_language_heti_does_not_carry_is_refused_rather_than_falling_back(raises_code) -> None:
     """Unreachable through the settings file, which checks this when it is read. Kept because
-    the rule is COIA's rather than the settings file's, and a second caller would not know."""
+    the rule is COIA's rather than the settings file's, and a second caller would not know.
+
+    ``kl`` rather than ``fr``: Appendix A.1 tabulates twelve languages and heti carries all
+    twelve, so the refusal now has to be provoked by a code the appendix does not list."""
     with raises_code(errors.ALIAS_UNCOMPOSABLE):
-        aliasing.compose(language="fr", who="Bob", role="CEO")
+        aliasing.compose(language="kl", who="Bob", role="CEO")
 
 
 # --- which flags may go where ------------------------------------------------------------
@@ -123,8 +126,8 @@ def test_the_unverified_flag_is_refused_on_ones_own_identifier(raises_code) -> N
 def test_every_other_flag_is_fine_on_ones_own_identifier() -> None:
     """Only the unverified one is ruled out. A person's own identifier can be a test one, can
     be retired, and can be discovered to be compromised."""
-    assert aliasing.compose(language=EN, role="CEO", reflexive=True, flags="6") == "me-as-ceo,6"
-    assert aliasing.compose(language=EN, role="CEO", reflexive=True, flags="98") == "me-as-ceo,98"
+    assert aliasing.compose(language=EN, role="CEO", reflexive=True, flags="6") == "me-ceo,6"
+    assert aliasing.compose(language=EN, role="CEO", reflexive=True, flags="98") == "me-ceo,98"
 
 
 # --- reading flags back off an alias -----------------------------------------------------
@@ -133,12 +136,12 @@ def test_every_other_flag_is_fine_on_ones_own_identifier() -> None:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("bob-as-ceo", ("bob-as-ceo", "", "")),
-        ("bob-as-ceo,0", ("bob-as-ceo", "0", "")),
-        ("bob-as-ceo,96", ("bob-as-ceo", "96", "")),
-        ("bob-as-ceo,69", ("bob-as-ceo", "96", "")),
-        ("bob-as-ceo,9,73", ("bob-as-ceo", "9", "73")),
-        ("bob-as-ceo,,7", ("bob-as-ceo", "", "7")),
+        ("bob-ceo", ("bob-ceo", "", "")),
+        ("bob-ceo,0", ("bob-ceo", "0", "")),
+        ("bob-ceo,96", ("bob-ceo", "96", "")),
+        ("bob-ceo,69", ("bob-ceo", "96", "")),
+        ("bob-ceo,9,73", ("bob-ceo", "9", "73")),
+        ("bob-ceo,,7", ("bob-ceo", "", "7")),
     ],
 )
 def test_an_alias_that_carries_flags_is_split_into_its_parts(text: str, expected: tuple) -> None:
@@ -150,8 +153,8 @@ def test_an_alias_that_carries_flags_is_split_into_its_parts(text: str, expected
     [
         "Acme, Inc.",
         "Bob, the one from accounting",
-        "bob-as-ceo,9a",
-        "bob-as-ceo,9,7,5",
+        "bob-ceo,9a",
+        "bob-ceo,9,7,5",
         "a,b,c,d",
     ],
 )
@@ -198,16 +201,16 @@ def test_a_flag_nobody_recognizes_is_described_as_exactly_that() -> None:
 def test_a_parted_entry_is_recomposed_from_its_parts() -> None:
     """Never patched. The parts are what heti has, so saying it again from them is the only
     operation that cannot go wrong on a string."""
-    named = Naming(alias="cecilia-as-ceo-at-acme", who="Cecilia", role="CEO", scope="Acme")
-    assert aliasing.rendered(named, language=EN, flags="0") == "cecilia-as-ceo-at-acme,0"
-    assert aliasing.rendered(named, language=EN, flags="") == "cecilia-as-ceo-at-acme"
+    named = Naming(alias="cecilia-ceo-acme", who="Cecilia", role="CEO", scope="Acme")
+    assert aliasing.rendered(named, language=EN, flags="0") == "cecilia-ceo-acme,0"
+    assert aliasing.rendered(named, language=EN, flags="") == "cecilia-ceo-acme"
 
 
 def test_a_reflexive_entry_is_recomposed_with_the_pronoun_of_the_current_language() -> None:
     """Which is why no pronoun is stored: the language is a lockbox setting a person may
     change, and the alias follows it."""
-    named = Naming(alias="me-as-ceo", role="CEO", reflexive=True)
-    assert aliasing.rendered(named, language=EN, flags="6") == "me-as-ceo,6"
+    named = Naming(alias="me-ceo", role="CEO", reflexive=True)
+    assert aliasing.rendered(named, language=EN, flags="6") == "me-ceo,6"
 
 
 def test_a_partless_entry_keeps_the_string_it_was_given() -> None:

@@ -1,7 +1,9 @@
 """COIA v2, checked against the specification's normative golden vectors.
 
 The vectors are vendored beside this file as ``coia-vectors-v2.json``, copied byte for
-byte from the v2 draft on 2026-08-25. Their own header says they were "authored from
+byte from the published specification on 2026-08-26 (dhh1128/coia at ``1e55e3d``, where
+the file has not moved since 2.0 was promoted to the root). Their own header says they
+were "authored from
 README.md prose, NOT from implementation output", which is what makes them an oracle
 rather than a mirror: they encode what the spec says, and would catch a reference
 implementation that had drifted from it. §3 of the spec makes them normative — where
@@ -15,10 +17,13 @@ transcription would add is a hundred-odd hand-copied Unicode strings, and the re
 implementation's own docstring warns against exactly that ("Download rather than copy/paste
 from a browser"). A checksum pins the file so an edit to it cannot pass unnoticed.
 
-The extension point is exercised rather than described. heti ships English alone
-(``LOCALIZATIONS``), so the German, Russian, Italian, Arabic and Korean vectors register a
-``Localization`` first — which is how a caller adds a language, and which puts non-Latin
-scripts, an RTL script, and one language whose connector inflects through the generator.
+Every language runs without a fixture. Appendix A is normative for the Generator class in
+2.0, and what it requires collapsed to one template plus a table of twelve pronouns, so
+heti carries all twelve and the vectors reach non-Latin scripts, both RTL scripts and the
+three languages whose reviewers wanted a different field order straight through the
+shipped code. The v2 draft edition of this file registered five languages from the test
+module because the shipped module had templates for none of them; there is nothing left
+for such a fixture to register.
 
 The last section is the alias quarantine: an alias is display-only, so nothing under
 ``heti.anchored`` or ``heti.ephemeral`` — the evidence-producing and evidence-consuming
@@ -40,7 +45,6 @@ from heti.coia import (
     ALIAS_REGEX,
     ASSIGNED_FLAGS,
     COIA_VERSION,
-    ENGLISH,
     FLAG_COMPROMISED,
     FLAG_DO_NOT_USE,
     FLAG_MEANINGS,
@@ -51,19 +55,18 @@ from heti.coia import (
     FLAG_UNFIT,
     FLAG_UNVERIFIED,
     HYPHEN_ALTERNATIVES,
-    LOCALIZATIONS,
     ME,
     PERMISSIVE_ALIAS_REGEX,
+    PRONOUNS,
     RESERVED_FLAGS,
     UNICODE_VERSION,
-    Localization,
     create_alias,
-    localization_for,
     matches,
     matches_alias,
     normalize,
     normalize_query,
     parse_alias,
+    pronoun_for,
     search,
 )
 
@@ -74,7 +77,7 @@ VECTORS_FILE = pathlib.Path(__file__).resolve().parent / "coia-vectors-v2.json"
 
 #: The vendored file as it was copied. A test asserts this, so an edit to the vectors is
 #: a deliberate act with a diff on both files rather than a quiet loosening of the oracle.
-VECTORS_SHA256 = "5b86f8d2a157f63c5e76f830be5cc630fe1e2f0f11673a5ba1dc4f4b0f272f13"
+VECTORS_SHA256 = "a285d296c8990ee7c5f682df1402b3398c11463e82f2f6484badb3a691247532"
 
 VECTORS = json.loads(VECTORS_FILE.read_text(encoding="utf-8"))
 
@@ -82,74 +85,6 @@ VECTORS = json.loads(VECTORS_FILE.read_text(encoding="utf-8"))
 def rows(section: str) -> list:
     """One section of the golden file, with the citation carried as the pytest id."""
     return [pytest.param(*row[1:], id=row[0]) for row in VECTORS[section]]
-
-
-# --------------------------------------------------------------------------------------
-# Localizations the vectors need, which heti does not ship.
-#
-# Appendix A is normative for generators in v2, and heti carries English only, because a
-# localization no test exercises is a claim rather than a feature. These four are written
-# as escapes rather than as letters: three are non-Latin, and an Arabic literal would
-# reorder the surrounding Python on screen.
-# --------------------------------------------------------------------------------------
-
-GERMAN = Localization(main_template="{who} als {role}{scope}", scope_template=", {org}",
-                      pronoun="ich")
-"""Apposition: the scope preposition governs case, which a constant template cannot
-express, so v2 drops it and keeps the nominative connector."""
-
-RUSSIAN = Localization(main_template="{who} как {role}{scope}",
-                       scope_template=", {org}", pronoun="я")
-"""``kak`` for the role, and apposition for the scope, for German's reason."""
-
-ITALIAN = Localization(main_template="{who} come {role}{scope}", scope_template=" presso {org}",
-                       pronoun="io")
-"""v2 resolved the Italian pronoun to ``io``."""
-
-ARABIC = Localization(
-    main_template="{who} بصفة {role}{scope}",
-    scope_template=" في {org}",
-    pronoun="أنا",
-)
-"""``bisifa``, the uninflected construct form, so no person or gender agreement is needed."""
-
-
-def korean_josa(word: str) -> str:
-    """Korean -(eu)roseo: ``roseo`` after a vowel or the consonant rieul, else ``euroseo``.
-
-    Hangul syllables are computed rather than tabulated: the final consonant of a syllable
-    is ``(codepoint - 0xAC00) % 28``, where 0 is no final consonant and 8 is rieul.
-    """
-    codepoint = ord(word[-1]) if word else 0
-    if 0xAC00 <= codepoint <= 0xD7A3:
-        return "로서" if (codepoint - 0xAC00) % 28 in (0, 8) else "으로서"
-    return "로서"
-
-
-KOREAN = Localization(
-    main_template=lambda who, role, scope: (
-        f"{who} {role}{korean_josa(role)}" + (f" {scope}에서" if scope else "")
-    ),
-    scope_template="",
-    pronoun="나",
-)
-"""The callable form of a template, which is what a language with allomorphy needs: the
-connector inflects with the sound the role ends on, and no format string can say that."""
-
-EXTRA_LOCALIZATIONS = {"de": GERMAN, "ru": RUSSIAN, "it": ITALIAN, "ar": ARABIC, "ko": KOREAN}
-
-
-@pytest.fixture(autouse=True)
-def registered_localizations(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every vector language, registered the way a caller would register one.
-
-    Autouse, because a generator MUST reject a language it does not support (§4.2), so a
-    vector for an unregistered language would fail on the registry rather than on the
-    template it is there to check. The unsupported-language vector uses ``xx``, which
-    stays unregistered.
-    """
-    for code, localization in EXTRA_LOCALIZATIONS.items():
-        monkeypatch.setitem(LOCALIZATIONS, code, localization)
 
 
 def test_the_vendored_vectors_are_the_ones_that_were_copied() -> None:
@@ -167,7 +102,7 @@ def test_every_vector_section_is_exercised() -> None:
     """A section added to the golden file must not sit unrun."""
     exercised = {"normalize", "generate", "reject", "parse", "match", "search"}
     assert set(VECTORS) - {"_comment"} == exercised
-    assert sum(len(VECTORS[name]) for name in exercised) == 132
+    assert sum(len(VECTORS[name]) for name in exercised) == 136
 
 
 # --------------------------------------------------------------------------------------
@@ -222,7 +157,7 @@ def test_the_reflexive_sentinel_is_not_the_empty_string() -> None:
     ``who`` by accident would otherwise mint a reflexive alias for a third party's
     identifier. v1's ``heti.coia`` used exactly that sentinel."""
     assert ME is not None and ME != ""
-    assert create_alias("en", ME, "CEO", "Acme") == "me-as-ceo-at-acme"
+    assert create_alias("en", ME, "CEO", "Acme") == "me-ceo-acme"
     with pytest.raises(ValueError, match="who"):
         create_alias("en", "", "CEO", "Acme")
     with pytest.raises(ValueError, match="who"):
@@ -234,8 +169,8 @@ def test_a_reflexive_alias_may_not_carry_the_unverified_flag() -> None:
     states, never one this module infers by looking at the string."""
     with pytest.raises(ValueError, match="reflexive"):
         create_alias("en", ME, "CEO", "Acme", FLAG_UNVERIFIED)
-    assert create_alias("en", ME, "CEO", "Acme", FLAG_TEST) == "me-as-ceo-at-acme,6"
-    assert create_alias("en", "me", "CEO", "Acme", FLAG_UNVERIFIED) == "me-as-ceo-at-acme,0"
+    assert create_alias("en", ME, "CEO", "Acme", FLAG_TEST) == "me-ceo-acme,6"
+    assert create_alias("en", "me", "CEO", "Acme", FLAG_UNVERIFIED) == "me-ceo-acme,0"
 
 
 def test_a_reserved_digit_is_never_emitted() -> None:
@@ -249,14 +184,14 @@ def test_a_reserved_digit_is_never_emitted() -> None:
 def test_the_private_group_takes_any_digit_including_the_reserved_ones() -> None:
     """§6.3 reserves the registry to the specification and leaves group 2 to the person.
     A reader must not interpret it, which is the other half of the same rule."""
-    assert create_alias("en", "Bob", "ceo", "", "", "23") == "bob-as-ceo,,32"
+    assert create_alias("en", "Bob", "ceo", "", "", "23") == "bob-ceo,,32"
 
 
 def test_an_unknown_language_is_rejected_rather_than_falling_back() -> None:
     """§4.2. Falling back to English would be worse than failing: an alias in a language
     its creator did not choose reads as though they had."""
     with pytest.raises(ValueError, match="kl"):
-        localization_for("kl")
+        pronoun_for("kl")
     with pytest.raises(ValueError, match="kl"):
         create_alias("kl", "Bob", "ceo")
 
@@ -369,9 +304,9 @@ def test_a_query_is_normalized_before_it_is_compared() -> None:
     """The rule ``normalize_query`` exists to name: a person looking an alias up is
     remembering a name and a role, not a token, so they type capitals and spaces."""
     alias = create_alias("en", "Marta", "Founder", "Acme", FLAG_TEST)
-    assert alias == "marta-as-founder-at-acme,6"
-    assert normalize_query("Marta as Founder at Acme") == "marta-as-founder-at-acme"
-    assert matches("Marta as Founder at Acme", alias)
+    assert alias == "marta-founder-acme,6"
+    assert normalize_query("Marta Founder Acme") == "marta-founder-acme"
+    assert matches("Marta Founder Acme", alias)
     assert matches("  MARTA  ", alias)
 
 
@@ -452,58 +387,70 @@ def test_the_permissive_pattern_is_no_looser_than_that(text: str) -> None:
 
 
 # --------------------------------------------------------------------------------------
-# The localization registry.
+# Appendix A: the one template, and the twelve pronouns that are all it localizes.
 # --------------------------------------------------------------------------------------
 
-
-def test_english_is_the_shipped_localization_and_the_registry_names_it() -> None:
-    assert LOCALIZATIONS["en"] is ENGLISH
-    assert localization_for("en") is ENGLISH
-    assert ENGLISH.main_template == "{who} as {role}{scope}"
-    assert ENGLISH.scope_template == " at {org}"
-    assert ENGLISH.pronoun == "me"
-
-
-def test_a_template_may_be_a_callable_for_a_language_that_inflects() -> None:
-    """Korean's connector agrees with the sound the role ends on, which no format string
-    can express. The registry takes either form, so a language is data rather than a code
-    change even when it needs a rule."""
-    assert callable(KOREAN.main_template)
-    assert create_alias("ko", "김철수", "사장") == (
-        "김철수-사장으로서"
-    )
+#: A.1's table, transcribed from the appendix rather than read back from the module — the
+#: same discipline as the vendored vectors, and for the same reason: a test that asks the
+#: code what it thinks would agree with a typo. The two RTL entries are escaped so the
+#: line a reader sees is the line that runs.
+APPENDIX_A_1 = {
+    "en": "me", "es": "yo", "de": "ich", "fr": "moi",
+    "pt": "eu", "it": "io", "ru": "я", "ja": "私",
+    "zh": "我", "ko": "나",
+    "ar": "أنا",  # ana
+    "he": "אני",  # ani
+}
 
 
-def test_an_alias_that_normalizes_to_nothing_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """§4.3's third precondition, which only a callable template can reach.
+def test_all_twelve_appendix_a_pronouns_ship() -> None:
+    """Appendix A is normative for the Generator class in 2.0, so a missing language is a
+    conformance gap rather than a missing convenience. Twelve is the whole table."""
+    assert PRONOUNS == APPENDIX_A_1
+    for code, pronoun in APPENDIX_A_1.items():
+        assert pronoun_for(code) == pronoun
 
-    A format-string template joins the who and the role, so an alias with both cannot come
-    out empty. A callable is free to drop them, and this is what a caller who registers a
-    broken one gets: a refusal rather than an empty label in the store.
+
+@pytest.mark.parametrize("lang", sorted(APPENDIX_A_1))
+def test_the_language_selects_nothing_when_the_subject_is_named(lang: str) -> None:
+    """A.1: two calls differing only in language MUST produce identical output unless the
+    caller passed the reflexive sentinel. This is the property the connectors used to
+    break, and the one that makes twelve languages cost a table instead of twelve tests."""
+    assert create_alias(lang, "Cecilia", "CEO", "Acme") == "cecilia-ceo-acme"
+
+
+def test_a_role_that_survives_normalization_alone_survives_it_in_company() -> None:
+    """§4.3's third precondition, which 2.0 turned into a consequence of the first two.
+
+    ``create_alias`` no longer checks that the complete alias is non-empty once
+    normalized, on the argument that A.0's fixed template makes it entailed: normalization
+    decides a character on what precedes it and never on what follows, so a field cannot
+    lose characters by being placed in a longer string. That argument is load-bearing and
+    invisible, so it gets an oracle rather than a comment alone — every normalization
+    vector in the golden file is offered as a role, and the entailment must hold on all of
+    them.
     """
-    monkeypatch.setitem(
-        LOCALIZATIONS,
-        "xq",
-        Localization(main_template=lambda who, role, scope: " . ", scope_template="",
-                     pronoun="me"),
-    )
-    with pytest.raises(ValueError, match="empty"):
-        create_alias("xq", "Bob", "ceo")
+    for _label, source, expected in VECTORS["normalize"]:
+        if expected:
+            alias = create_alias("en", "Bob", source)
+            assert alias, f"{source!r} normalizes to {expected!r} but produced no alias"
+            assert alias == f"bob-{expected}"
+        else:
+            with pytest.raises(ValueError, match="role"):
+                create_alias("en", "Bob", source)
 
 
 def test_substitution_is_one_pass_and_never_a_replacement_pattern() -> None:
     """§4.2. v1 said only "substitute the values into string", and the implementations
     disagreed: a value substituted early was rescanned, and ``coia.js`` interpreted ``$&``
     as a replacement pattern — on the page the spec's own demo runs."""
-    assert create_alias("en", "{role}", "CEO", "Acme") == "role-as-ceo-at-acme"
-    assert create_alias("en", "A$&B", "CEO", "Acme") == "a-b-as-ceo-at-acme"
+    assert create_alias("en", "{role}", "CEO", "Acme") == "role-ceo-acme"
+    assert create_alias("en", "A$&B", "CEO", "Acme") == "a-b-ceo-acme"
 
 
 def test_an_uninteresting_scope_is_simply_left_out() -> None:
-    assert create_alias("en", "Beta Corp", "domain owner") == "beta-corp-as-domain-owner"
-    assert create_alias("en", "Beta Corp", "domain owner", "   ") == "beta-corp-as-domain-owner"
+    assert create_alias("en", "Beta Corp", "domain owner") == "beta-corp-domain-owner"
+    assert create_alias("en", "Beta Corp", "domain owner", "   ") == "beta-corp-domain-owner"
 
 
 def imported_roots(tree: ast.AST) -> set[str]:

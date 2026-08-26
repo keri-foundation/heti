@@ -61,10 +61,10 @@ def test_mint_asks_what_the_identifier_is_for_and_composes_the_answer(box, conso
 
     assert status == 0
     named = only(box).naming
-    assert named.alias == "me-as-treasurer-at-acme"
+    assert named.alias == "me-treasurer-acme"
     assert (named.role, named.scope, named.reflexive) == ("treasurer", "Acme", True)
     assert named.who == ""
-    assert "me-as-treasurer-at-acme" in out
+    assert "me-treasurer-acme" in out
     assert len(prompts) == 2, prompts
 
 
@@ -75,7 +75,7 @@ def test_an_unconstrained_context_is_a_blank_answer(box, console_factory):
 
     _run("mint --no-witnesses", session)
 
-    assert only(box).naming.alias == "me-as-treasurer"
+    assert only(box).naming.alias == "me-treasurer"
 
 
 def test_the_answers_can_be_given_on_the_line_instead(box, console_factory):
@@ -86,7 +86,7 @@ def test_the_answers_can_be_given_on_the_line_instead(box, console_factory):
 
     _run("mint --no-witnesses --role treasurer --scope Acme", session)
 
-    assert only(box).naming.alias == "me-as-treasurer-at-acme"
+    assert only(box).naming.alias == "me-treasurer-acme"
     assert prompts == [], "the line said it, so there was nothing to ask"
 
 
@@ -173,7 +173,7 @@ def test_rename_with_a_string_is_what_it_always_was(box, console_factory):
     session = _session(console_factory, box, answers=("treasurer", "Acme"))
     _run("mint --no-witnesses", session)
 
-    _run("rename me-as-treasurer-at-acme Ceci", session)
+    _run("rename me-treasurer-acme Ceci", session)
 
     named = only(box).naming
     assert named.alias == "Ceci"
@@ -185,22 +185,22 @@ def test_rename_can_change_one_part_and_leave_the_rest(box, console_factory):
     session = _session(console_factory, box, answers=("treasurer", "Acme"))
     _run("mint --no-witnesses", session)
 
-    status, out, _ = _run("rename me-as-treasurer-at-acme --role CFO", session)
+    status, out, _ = _run("rename me-treasurer-acme --role CFO", session)
 
     assert status == 0
     named = only(box).naming
-    assert named.alias == "me-as-cfo-at-acme"
+    assert named.alias == "me-cfo-acme"
     assert (named.role, named.scope, named.reflexive) == ("CFO", "Acme", True)
-    assert "me-as-cfo-at-acme" in out
+    assert "me-cfo-acme" in out
 
 
 def test_a_scope_can_be_dropped_by_naming_it_empty(box, console_factory):
     session = _session(console_factory, box, answers=("treasurer", "Acme"))
     _run("mint --no-witnesses", session)
 
-    _run("rename me-as-treasurer-at-acme --scope ''", session)
+    _run("rename me-treasurer-acme --scope ''", session)
 
-    assert only(box).naming.alias == "me-as-treasurer"
+    assert only(box).naming.alias == "me-treasurer"
 
 
 def test_editing_a_part_of_an_entry_that_has_none_is_refused_and_says_what_to_do(
@@ -227,7 +227,7 @@ def test_giving_a_partless_entry_its_parts_is_one_command(box, console_factory):
 
     assert status == 0
     named = only(box).naming
-    assert named.alias == "me-as-treasurer-at-acme"
+    assert named.alias == "me-treasurer-acme"
     assert named.reflexive is True
 
 
@@ -245,7 +245,7 @@ def test_naming_somebody_else_takes_a_who(box, console_factory):
 
     assert status == 0
     named = box.facet(aid=aid).naming
-    assert named.alias == "wanda-as-witness,0", (
+    assert named.alias == "wanda-witness,0", (
         "a rename is not a decision about who is behind an identifier, so the doubt rides "
         "along rather than being dropped by the escape hatch"
     )
@@ -256,7 +256,7 @@ def test_saying_both_who_and_mine_is_refused(box, console_factory):
     session = _session(console_factory, box, answers=("treasurer", "Acme"))
     _run("mint --no-witnesses", session)
 
-    status, _, err = _run("rename me-as-treasurer-at-acme --who Cecilia --mine --role CEO",
+    status, _, err = _run("rename me-treasurer-acme --who Cecilia --mine --role CEO",
                           session)
 
     assert status == 2
@@ -269,7 +269,7 @@ def test_a_new_label_and_a_part_on_one_line_are_refused(box, console_factory):
     session = _session(console_factory, box, answers=("treasurer", "Acme"))
     _run("mint --no-witnesses", session)
 
-    status, _, err = _run("rename me-as-treasurer-at-acme Ceci --role CFO", session)
+    status, _, err = _run("rename me-treasurer-acme Ceci --role CFO", session)
 
     assert status == 2
     assert "role" in err.lower()

@@ -113,13 +113,13 @@ async def test_resolve_composes_an_alias_and_maintains_the_doubt_on_it(box, stra
     )
 
     assert (status, err) == (0, "")
-    contact = box.facet(alias="cecilia-as-ceo-at-acme,0")
+    contact = box.facet(alias="cecilia-ceo-acme,0")
     assert contact.aid == theirs.aid
     assert contact.confirmed is False
     named = contact.naming
     assert (named.who, named.role, named.scope) == ("Cecilia", "CEO", "Acme")
     assert named.flags == "0"
-    assert "cecilia-as-ceo-at-acme,0" in out
+    assert "cecilia-ceo-acme,0" in out
 
 
 async def test_a_trusted_channel_named_on_the_line_leaves_no_doubt_behind(box, stranger, pool,
@@ -135,7 +135,7 @@ async def test_a_trusted_channel_named_on_the_line_leaves_no_doubt_behind(box, s
     )
 
     assert (status, err) == (0, "")
-    contact = box.facet(alias="cecilia-as-ceo")
+    contact = box.facet(alias="cecilia-ceo")
     assert contact.confirmed is True
     assert contact.naming.flags == ""
     assert contact.confirmed_ground

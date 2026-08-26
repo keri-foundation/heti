@@ -85,9 +85,9 @@ _ROLES = {"alice": "secretary", "bob": "member", "carol": "auditor"}
 """What each party's identifier is for, which is the one answer heti needs to name it.
 
 Held here because it is needed twice and must agree: once when a party mints and heti composes
-`me-as-<role>` for them, and once when everybody ELSE resolves them and composes
-`<name>-as-<role>` for themselves. The two names are deliberately different strings — an alias is
-creator-local, `me-as-member` means somebody different in every lockbox, and reusing the minter's
+`me-<role>` for them, and once when everybody ELSE resolves them and composes
+`<name>-<role>` for themselves. The two names are deliberately different strings — an alias is
+creator-local, `me-member` means somebody different in every lockbox, and reusing the minter's
 own label as everyone's label is the copy antipattern the convention names."""
 
 
@@ -279,15 +279,17 @@ class _Demo:
         self.says(
             "heti has no witness posture of its own and computes no threshold, so the line\n"
             "says both. Nobody types an alias: heti asks what the identifier is for and\n"
-            "composes the name from the answer, so each of these reads `me-as-…` — the\n"
-            "convention's word for an identifier of one's own. `--test` adds the `6` flag,\n"
+            "composes the name from the answer, so each of these reads `me-…` — the\n"
+            "convention's word for an identifier of one's own. The parts sit side by side with\n"
+            "no word between them, which is the same in every language COIA speaks: `who`,\n"
+            "then the role, then the context when there is one. `--test` adds the `6` flag,\n"
             "which says this belongs to a demo with no real-world consequences; an identifier\n"
             "that did not say so would be teaching the wrong lesson."
         )
         designated = " ".join(f"--witness {aid}" for aid in self.pool.aids)
         for who, role in (("alice", "secretary"), ("bob", "member"), ("carol", "auditor")):
             await self.typed(who, f"mint --role {role} --test {designated} --toad 2")
-            mine = f"me-as-{role},6"
+            mine = f"me-{role},6"
             await self.typed(who, f"use {mine}")
             facet = self.reads(who, mine)
             self.scrub.name(facet.aid, f"{who}'s identifier", drawn=True)
@@ -295,9 +297,9 @@ class _Demo:
             self.context[f"{who}_alias"] = mine
             # What everybody ELSE will call them. A party names a contact for itself, and
             # reusing the minter's own label is the copy antipattern the convention names
-            # (tick 34gd): `me-as-secretary` means something different in every lockbox, so
+            # (tick 34gd): `me-secretary` means something different in every lockbox, so
             # it is the one string that must not travel.
-            self.context[f"{who}_seen"] = f"{who}-as-{role},0"
+            self.context[f"{who}_seen"] = f"{who}-{role},0"
 
     async def introduce(self) -> None:
         self.act("Introductions, by resolving each other's addresses")
@@ -305,7 +307,7 @@ class _Demo:
             "Resolving an address is what turns a stranger into a contact. Until it happens,\n"
             "one party cannot name another in any command at all.\n"
             "Each of them names the others for themselves — Alice's entry for Bob reads\n"
-            "`bob-as-member`, not the `me-as-member` Bob calls himself. And each carries the\n"
+            "`bob-member`, not the `me-member` Bob calls himself. And each carries the\n"
             "`0` flag, because resolving proves an identifier's key history and nothing about\n"
             "who is holding the keys; nobody here says the address arrived over a channel they\n"
             "already trusted, so the doubt stays on the name where it travels."

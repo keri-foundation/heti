@@ -102,9 +102,10 @@ MIN_WITNESSES = "min_witnesses"
 DEFAULT_LANGUAGE = "en"
 """What a lockbox writes aliases in when nobody has said otherwise.
 
-A value rather than a silence, because every alias needs a language to be composed in, and English
-is the one heti ships a localization for. A person who wants another registers it and names it
-here."""
+A value rather than a silence, because every alias needs a language to be composed in. What the
+language decides is narrow — COIA 2.0 localizes the reflexive pronoun and nothing else, so it
+changes an alias only when the identifier is one's own — and a person who writes their notes in
+another of the twelve names it here."""
 
 
 @dataclass(frozen=True)
@@ -240,7 +241,7 @@ def _fitness(read_back: dict, path: str) -> int | None:
 
 
 def _language(read_back: dict, path: str) -> str:
-    """The ``[alias]`` table, checked against the localizations heti actually carries.
+    """The ``[alias]`` table, checked against the languages heti actually carries.
 
     Checked here rather than at the first ``mint``, because §4.2 requires a generator to reject a
     language it does not support and the useful moment to say so is when the person writes the
@@ -264,12 +265,12 @@ def _language(read_back: dict, path: str) -> str:
         raise errors.CONFIG_MALFORMED(
             path=path, cause=f"gives `{LANGUAGE}` something other than a language code",
         )
-    if chosen not in coia.LOCALIZATIONS:
-        known = ", ".join(sorted(coia.LOCALIZATIONS))
+    if chosen not in coia.PRONOUNS:
+        known = ", ".join(sorted(coia.PRONOUNS))
         raise errors.CONFIG_MALFORMED(
             path=path,
-            cause=f"asks for aliases in {chosen!r}, which heti has no localization for; it "
-                  f"has {known}",
+            cause=f"asks for aliases in {chosen!r}, which is not a language heti writes them "
+                  f"in; it has {known}",
         )
     return chosen
 
