@@ -72,9 +72,24 @@ def test_raising_a_code_with_the_wrong_args_is_a_programming_error(values):
 
 
 def test_a_long_string_arg_is_capped_before_it_reaches_the_message():
-    err = _WITH_ARGS(keyid="A" * 500, size=32)
-    assert len(err.code_args[0]) == 80
-    assert err.code_args[0].endswith("…")
+    """What heti needs from the shared machinery, checked from heti's side.
+
+    Not a duplicate of the library's own test: this is the pinned dependency behaving the way
+    heti's screens assume it does, so a pin that moved under us fails here rather than in a
+    rendering nobody looks at twice. Two properties, and the number is deliberately read from
+    the library rather than written down again.
+
+    The bound is a flood guard — nothing from outside may make a message unbounded — and both
+    ENDS of a long value survive, because heti's values are mostly identifiers and paths, which
+    are distinguished at the end as much as at the start.
+    """
+    from bakobo.errors import ARG_CAP
+
+    err = _WITH_ARGS(keyid="/start/" + "A" * (ARG_CAP * 2) + "/grant.cesr", size=32)
+
+    assert len(err.code_args[0]) == ARG_CAP
+    assert err.code_args[0].startswith("/start/")
+    assert err.code_args[0].endswith("/grant.cesr")
     assert err.code_args[0] in err.detail
 
 

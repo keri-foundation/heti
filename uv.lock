@@ -38,7 +38,7 @@ wheels = [
 [[package]]
 name = "bakobo-errors"
 version = "0.0.0"
-source = { git = "https://github.com/bakobo/errors?rev=2bbeb0085fb23979eb3253ad56b02314bec45b68#2bbeb0085fb23979eb3253ad56b02314bec45b68" }
+source = { git = "https://github.com/bakobo/errors?rev=cec417292463a6a4b9ff5485d2d01fb0eead100c#cec417292463a6a4b9ff5485d2d01fb0eead100c" }
 
 [[package]]
 name = "blake3"
@@ -341,7 +341,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "bakobo-errors", git = "https://github.com/bakobo/errors?rev=2bbeb0085fb23979eb3253ad56b02314bec45b68" },
+    { name = "bakobo-errors", git = "https://github.com/bakobo/errors?rev=cec417292463a6a4b9ff5485d2d01fb0eead100c" },
     { name = "entviz", marker = "extra == 'tui'", specifier = ">=0.18.3" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "keri", git = "https://github.com/bakobo/keripy?rev=5d402378c9e6a6c077197cb09db8f1c352215936" },

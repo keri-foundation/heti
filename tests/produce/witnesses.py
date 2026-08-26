@@ -89,6 +89,45 @@ def free_port() -> int:
                 return port
 
 
+ATTEMPTS = 8
+"""How many times a witness tries for a pair of ports before giving up.
+
+A retry is what makes the suite survive contention it does not control (tick 52jp). ``free_port``
+asks the OS for a port and closes the socket so the caller can bind it, which leaves a window
+somebody else can take it in — and the somebody else is usually another xdist worker in the same
+run, since ``-n auto`` means every invocation is several processes and ``free_port`` only
+remembers what it handed out within one of them. Eight is far more than the observed rate needs
+and still fails rather than looping if a box is genuinely out of ports."""
+
+
+def _witness_doers(name, environment, mailbox, relay):
+    """Stand one witness up, retrying the port race rather than dying of it.
+
+    ``setupWitness`` raises ``RuntimeError`` when it cannot bind, which is the whole signal
+    needed: try again with fresh numbers. Retrying here rather than partitioning ports per worker
+    covers the cases partitioning does not — a second pytest run, a worktree, anything else on the
+    box — and those are the ones that produced the confusing failures, because the error surfaces
+    at fixture setup naming a port and reads like a broken test rather than contention.
+
+    The relay is repointed only on success, so what a test talks to is always a witness that
+    really bound. One honest cost: if the TCP listener bound and the HTTP one did not, the first
+    is left open for the life of the process, because ``setupWitness`` hands nothing back to close
+    on the way out. That leaks a port per retry in a harness that retries almost never.
+    """
+    for attempt in range(ATTEMPTS):
+        http = free_port()
+        try:
+            doers = indirecting.setupWitness(alias=name, hby=environment, mbx=mailbox,
+                                             tcpPort=free_port(), httpPort=http)
+        except RuntimeError:
+            if attempt == ATTEMPTS - 1:
+                raise
+            continue
+        relay.target = http
+        return doers
+    raise AssertionError("unreachable: the last attempt either returns or raises")
+
+
 @dataclass
 class Relay:
     """A transparent TCP forwarder in front of one witness, with a switch on it.
@@ -194,8 +233,7 @@ class Pool:
 
     async def start(self) -> Pool:
         names = [f"wit{which}" for which in range(self.count)]
-        ports = {name: free_port() for name in names}
-        relays = {name: await Relay(target=ports[name]).start() for name in names}
+        relays = {name: await Relay(target=0).start() for name in names}
 
         doers = []
         for name in names:
@@ -213,8 +251,7 @@ class Pool:
             # reach would ever clear its temp directory. Owning it here is what `mbx=` is for.
             mailbox = storing.Mailboxer(name=name, base=environment.base, temp=True)
             self._mailboxes.append(mailbox)
-            doers.extend(indirecting.setupWitness(alias=name, hby=environment, mbx=mailbox,
-                                                  tcpPort=free_port(), httpPort=ports[name]))
+            doers.extend(_witness_doers(name, environment, mailbox, relays[name]))
             self.aids.append(environment.habByName(name).pre)
             self.relays[environment.habByName(name).pre] = relays[name]
 

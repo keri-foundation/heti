@@ -161,3 +161,54 @@ def test_the_file_bound_is_the_same_order_as_the_fetch_one(tmp_path):
     from heti.tui import commands
 
     assert commands.READ_CAP == boxing.FETCH_CAP
+
+
+# --- the harness's own port race (tick 52jp) ------------------------------------------------
+
+
+async def test_a_witness_that_loses_the_port_race_tries_again(home, passcode, monkeypatch):
+    """The suite runs several processes at once, so two of them can be handed the same free port
+    between the check and the bind — and the failure surfaces at fixture setup naming a port,
+    which reads like a broken test rather than contention.
+
+    Arranged here rather than raced: the first bind refuses, and the pool is expected to come up
+    anyway on a fresh pair of numbers.
+    """
+    from keri.app import indirecting
+
+    from . import witnesses as harness
+
+    real = indirecting.setupWitness
+    refusals = {"left": 1}
+
+    def once_refusing(**given):
+        if refusals["left"]:
+            refusals["left"] -= 1
+            raise RuntimeError(f"cannot create http server on port {given['httpPort']}")
+        return real(**given)
+
+    monkeypatch.setattr(indirecting, "setupWitness", once_refusing)
+
+    running = await harness.Pool(count=1).start()
+    try:
+        assert refusals["left"] == 0, "the refusal really did fire"
+        assert running.aids, "and the pool came up regardless"
+    finally:
+        await running.stop()
+
+
+async def test_a_witness_that_can_never_bind_gives_up_rather_than_looping(home, passcode,
+                                                                          monkeypatch):
+    """A box genuinely out of ports is a different thing from contention, and the harness has to
+    stop rather than spin."""
+    from keri.app import indirecting
+
+    from . import witnesses as harness
+
+    def always_refusing(**given):
+        raise RuntimeError("cannot create http server on any port")
+
+    monkeypatch.setattr(indirecting, "setupWitness", always_refusing)
+
+    with pytest.raises(RuntimeError):
+        await harness.Pool(count=1).start()
