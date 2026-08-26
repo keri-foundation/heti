@@ -146,7 +146,9 @@ def rendered(named: Naming, *, language: str, flags: str) -> str | None:
     """What to store as this entry's alias, given the flags that now apply to it.
 
     A parted entry is recomposed from its parts, so the language it reads in follows the lockbox's
-    current setting and the flags land where the convention puts them. A partless one keeps its
+    current setting and the flags land where the convention puts them. That is also how an alias
+    composed under an older edition of the convention quietly acquires the current one's shape,
+    which is ~2g43. A partless one keeps its
     own spelling untouched — heti did not choose that string and has no business tidying it — and
     only gains or loses the flag suffix.
     """

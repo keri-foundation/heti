@@ -60,7 +60,7 @@ def box(home, passcode):
 def contact(box, console_factory):
     """Somebody else's identifier, named and unconfirmed — so it carries the doubt."""
     _run(f"remember {own_key_aid()} --who Wanda --role witness", _session(console_factory, box))
-    return box.facet(alias="wanda-as-witness,0")
+    return box.facet(alias="wanda-witness,0")
 
 
 # --- one entry, explained -----------------------------------------------------------------
@@ -69,7 +69,7 @@ def contact(box, console_factory):
 def test_a_flag_is_explained_in_words_and_the_verb_that_clears_it_is_named(contact,
                                                                            console_factory,
                                                                            box):
-    status, out, _ = _run("flags wanda-as-witness,0", _session(console_factory, box))
+    status, out, _ = _run("flags wanda-witness,0", _session(console_factory, box))
 
     assert status == 0
     assert "0" in out
@@ -82,7 +82,7 @@ def test_an_entry_with_nothing_on_it_says_so_and_says_what_that_is_not(box, cons
     reading that a short list means all is well, and absence asserts nothing at all."""
     _run("mint --no-witnesses --role treasurer", _session(console_factory, box))
 
-    status, out, _ = _run("flags me-as-treasurer", _session(console_factory, box))
+    status, out, _ = _run("flags me-treasurer", _session(console_factory, box))
 
     assert status == 0
     assert "nothing" in out.lower()
@@ -92,9 +92,9 @@ def test_an_entry_with_nothing_on_it_says_so_and_says_what_that_is_not(box, cons
 def test_several_flags_are_each_explained(box, console_factory):
     _run("mint --no-witnesses --role buyer --test", _session(console_factory, box))
     session = _session(console_factory, box, answers=("abandoned",))
-    _run("abandon me-as-buyer,6", session)
+    _run("abandon me-buyer,6", session)
 
-    status, out, _ = _run("flags me-as-buyer,86", _session(console_factory, box))
+    status, out, _ = _run("flags me-buyer,86", _session(console_factory, box))
 
     assert status == 0
     assert "test" in out.lower() and "retired" in out.lower()
@@ -141,28 +141,28 @@ def test_a_flag_heti_cannot_observe_is_the_persons_to_set(box, console_factory):
     one is exactly what this command is for."""
     _run("mint --no-witnesses --role buyer", _session(console_factory, box))
 
-    status, out, _ = _run("flags me-as-buyer --set 1", _session(console_factory, box))
+    status, out, _ = _run("flags me-buyer --set 1", _session(console_factory, box))
 
     assert status == 0
-    assert box.facet(alias="me-as-buyer,1") is not None
-    assert "me-as-buyer,1" in out
+    assert box.facet(alias="me-buyer,1") is not None
+    assert "me-buyer,1" in out
 
 
 def test_the_same_flag_can_be_taken_off_again(box, console_factory):
     _run("mint --no-witnesses --role buyer", _session(console_factory, box))
-    _run("flags me-as-buyer --set 7", _session(console_factory, box))
+    _run("flags me-buyer --set 7", _session(console_factory, box))
 
-    status, _, _ = _run("flags me-as-buyer,7 --clear 7", _session(console_factory, box))
+    status, _, _ = _run("flags me-buyer,7 --clear 7", _session(console_factory, box))
 
     assert status == 0
-    assert box.facet(alias="me-as-buyer") is not None
+    assert box.facet(alias="me-buyer") is not None
 
 
 def test_a_flag_heti_maintains_is_refused_and_the_real_verb_is_named(contact, console_factory,
                                                                      box):
     """Hand-clearing the doubt would put the person's answer and heti's next observation in
     disagreement, and the answer would lose. The ceremony is what decides it."""
-    status, _, err = _run("flags wanda-as-witness,0 --clear 0", _session(console_factory, box))
+    status, _, err = _run("flags wanda-witness,0 --clear 0", _session(console_factory, box))
 
     assert status == 2
     assert "confirm" in err
@@ -173,7 +173,7 @@ def test_a_terminal_flag_cannot_be_taken_off(box, console_factory):
     identifier is to abandon it rather than to re-verify it."""
     _run("mint --no-witnesses --role buyer --test", _session(console_factory, box))
 
-    status, _, err = _run("flags me-as-buyer,6 --clear 6", _session(console_factory, box))
+    status, _, err = _run("flags me-buyer,6 --clear 6", _session(console_factory, box))
 
     assert status == 2
     assert "test" in err.lower() or "does not become" in err
@@ -182,7 +182,7 @@ def test_a_terminal_flag_cannot_be_taken_off(box, console_factory):
 def test_a_reserved_digit_is_refused_with_the_ones_that_exist_named(box, console_factory):
     _run("mint --no-witnesses --role buyer", _session(console_factory, box))
 
-    status, _, err = _run("flags me-as-buyer --set 2", _session(console_factory, box))
+    status, _, err = _run("flags me-buyer --set 2", _session(console_factory, box))
 
     assert status == 2
     assert "2" in err
@@ -215,7 +215,7 @@ def test_a_label_with_a_comma_in_the_name_will_not_take_one(box, console_factory
 def test_saying_both_set_and_clear_is_refused(box, console_factory):
     _run("mint --no-witnesses --role buyer", _session(console_factory, box))
 
-    status, _, err = _run("flags me-as-buyer --set 1 --clear 7", _session(console_factory, box))
+    status, _, err = _run("flags me-buyer --set 1 --clear 7", _session(console_factory, box))
 
     assert status == 2
     assert "--set" in err and "--clear" in err
@@ -233,9 +233,9 @@ def test_the_bare_command_lists_every_entry_carrying_something(box, console_fact
     status, out, _ = _run("flags", _session(console_factory, box))
 
     assert status == 0
-    assert "wanda-as-witness,0" in out
-    assert "me-as-buyer,6" in out
-    assert "me-as-seller" not in out, "an entry with nothing on it is not maintenance"
+    assert "wanda-witness,0" in out
+    assert "me-buyer,6" in out
+    assert "me-seller" not in out, "an entry with nothing on it is not maintenance"
 
 
 def test_the_bare_command_says_whose_move_each_one_is(box, console_factory):
@@ -280,7 +280,7 @@ def test_an_entry_with_no_name_at_all_carries_nothing(box, console_factory):
 def test_something_that_is_not_a_digit_at_all_is_refused(box, console_factory):
     _run("mint --no-witnesses --role buyer", _session(console_factory, box))
 
-    status, _, err = _run("flags me-as-buyer --set pairwise", _session(console_factory, box))
+    status, _, err = _run("flags me-buyer --set pairwise", _session(console_factory, box))
 
     assert status == 2
     assert "digit" in err

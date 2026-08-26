@@ -74,7 +74,7 @@ def test_an_entry_that_was_named_carries_the_doubt_in_its_alias(box, console_fac
 
     assert status == 0
     named = box.facet(aid=AID).naming
-    assert named.alias == "wanda-as-witness,0"
+    assert named.alias == "wanda-witness,0"
     assert named.flags == "0"
     assert box.facet(aid=AID).confirmed is False
     assert "confirm" in out, "the screen names the verb that would clear it"
@@ -89,7 +89,7 @@ def test_a_value_that_came_over_a_trusted_channel_carries_no_doubt(box, console_
 
     assert status == 0
     named = box.facet(aid=AID).naming
-    assert named.alias == "wanda-as-witness"
+    assert named.alias == "wanda-witness"
     assert named.flags == ""
     assert box.facet(aid=AID).confirmed is True
     assert "trusted" in out
@@ -155,7 +155,7 @@ def test_the_line_can_say_it_instead_of_the_prompt(box, console_factory):
 
     assert status == 0
     assert box.facet(aid=AID).confirmed is True
-    assert box.facet(aid=AID).naming.alias == "wanda-as-witness"
+    assert box.facet(aid=AID).naming.alias == "wanda-witness"
     assert prompts == [], "the line said all of it"
 
 
@@ -198,14 +198,14 @@ def test_confirming_later_drops_the_digit_from_the_alias(box, console_factory):
     doubt clears the digit with it, rather than leaving a warning nobody can act on."""
     session = _session(console_factory, box, answers=("Wanda", "witness", "", ""))
     _run(f"remember {AID}", session)
-    assert box.facet(aid=AID).naming.alias == "wanda-as-witness,0"
+    assert box.facet(aid=AID).naming.alias == "wanda-witness,0"
 
     session = _session(console_factory, box, answers=("confirmed",))
-    status, out, _ = _run("confirm wanda-as-witness,0", session)
+    status, out, _ = _run("confirm wanda-witness,0", session)
 
     assert status == 0
-    assert box.facet(aid=AID).naming.alias == "wanda-as-witness"
-    assert "wanda-as-witness" in out
+    assert box.facet(aid=AID).naming.alias == "wanda-witness"
+    assert "wanda-witness" in out
 
 
 def test_confirming_a_label_of_ones_own_changes_no_string(box, console_factory):
@@ -227,7 +227,7 @@ def test_the_ceremony_records_its_own_ground(box, console_factory):
     _run(f"remember {AID}", session)
 
     session = _session(console_factory, box, answers=("confirmed",))
-    _run("confirm wanda-as-witness,0", session)
+    _run("confirm wanda-witness,0", session)
 
     assert "compar" in box.facet(aid=AID).confirmed_ground
 

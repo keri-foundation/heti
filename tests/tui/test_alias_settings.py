@@ -52,16 +52,31 @@ def test_a_language_a_person_chose_is_what_comes_back(tmp_path) -> None:
     assert settings.language == "en"
 
 
-def test_a_language_heti_has_no_localization_for_is_refused_by_name(tmp_path, raises_code) -> None:
+def test_a_language_heti_does_not_write_aliases_in_is_refused_by_name(tmp_path, raises_code) -> None:
     """§4.2's rule, applied at the moment it is cheap to act on. Naming the codes heti does have
-    is the point of the refusal: the person's next move is to pick one of them."""
+    is the point of the refusal: the person's next move is to pick one of them.
+
+    ``kl`` rather than ``fr``, which this test used while heti shipped English alone: Appendix A.1
+    tabulates twelve languages and heti now carries all twelve, so French is accepted and the
+    refusal has to be provoked by a code the appendix does not list.
+    """
     from heti.tui import errors
 
-    path = written(tmp_path, '[alias]\nlanguage = "fr"\n')
+    path = written(tmp_path, '[alias]\nlanguage = "kl"\n')
     with raises_code(errors.CONFIG_MALFORMED) as caught:
         config.read(path)
-    assert "fr" in str(caught.value)
+    assert "kl" in str(caught.value)
     assert "en" in str(caught.value), "the refusal names what it would have accepted"
+
+
+def test_every_language_appendix_a_lists_is_accepted(tmp_path) -> None:
+    """The other half of the same rule, and the one that would have gone unnoticed: a config
+    reader with a stale table refuses a language the convention says heti generates in."""
+    from heti import coia
+
+    for code in sorted(coia.PRONOUNS):
+        settings = config.read(written(tmp_path, f'[alias]\nlanguage = "{code}"\n'))
+        assert settings.language == code
 
 
 @pytest.mark.parametrize(

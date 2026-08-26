@@ -133,7 +133,7 @@ def test_a_policy_that_asks_for_witnesses_flags_an_identifier_with_none(box, hom
 
     _run("mint --no-witnesses --role buyer", session)
 
-    assert only(box).naming.alias == "me-as-buyer,4"
+    assert only(box).naming.alias == "me-buyer,4"
 
 
 def test_a_lockbox_with_no_policy_has_no_opinion_about_how_many_is_enough(box,
@@ -142,7 +142,7 @@ def test_a_lockbox_with_no_policy_has_no_opinion_about_how_many_is_enough(box,
 
     _run("mint --no-witnesses --role buyer", session)
 
-    assert only(box).naming.alias == "me-as-buyer", (
+    assert only(box).naming.alias == "me-buyer", (
         "whether none is too few is a judgment nobody here has made"
     )
 
@@ -180,12 +180,12 @@ def test_accepting_a_weakness_clears_the_flag(box, home, console_factory):
     policy(home, "[fitness]\nmin_witnesses = 2\n")
     session = _session(console_factory, box)
     _run("mint --no-witnesses --role buyer", session)
-    assert only(box).naming.alias == "me-as-buyer,4"
+    assert only(box).naming.alias == "me-buyer,4"
 
-    status, out, _ = _run("flags me-as-buyer,4 --accept", session)
+    status, out, _ = _run("flags me-buyer,4 --accept", session)
 
     assert status == 0
-    assert only(box).naming.alias == "me-as-buyer"
+    assert only(box).naming.alias == "me-buyer"
     assert "witnesses" in out, "the screen names what was accepted"
 
 
@@ -196,11 +196,11 @@ def test_an_accepted_weakness_does_not_come_back_when_it_is_re_checked(box, home
     policy(home, "[fitness]\nmin_witnesses = 2\n")
     session = _session(console_factory, box)
     _run("mint --no-witnesses --role buyer", session)
-    _run("flags me-as-buyer,4 --accept", session)
+    _run("flags me-buyer,4 --accept", session)
 
     _run("flags", session)
 
-    assert only(box).naming.alias == "me-as-buyer"
+    assert only(box).naming.alias == "me-buyer"
 
 
 def test_a_weakness_nobody_accepted_sets_the_flag_again(box, home, console_factory):
@@ -208,12 +208,12 @@ def test_a_weakness_nobody_accepted_sets_the_flag_again(box, home, console_facto
     whatever turns up next — here, the policy itself getting stricter."""
     session = _session(console_factory, box)
     _run("mint --no-witnesses --role buyer", session)
-    assert only(box).naming.alias == "me-as-buyer"
+    assert only(box).naming.alias == "me-buyer"
 
     policy(home, "[fitness]\nmin_witnesses = 5\n")
     _run("flags", session)
 
-    assert only(box).naming.alias == "me-as-buyer,4"
+    assert only(box).naming.alias == "me-buyer,4"
 
 
 def test_the_flags_screen_says_which_weakness_the_digit_is_about(box, home, console_factory):
@@ -222,7 +222,7 @@ def test_the_flags_screen_says_which_weakness_the_digit_is_about(box, home, cons
     session = _session(console_factory, box)
     _run("mint --no-witnesses --role buyer", session)
 
-    status, out, _ = _run("flags me-as-buyer,4", session)
+    status, out, _ = _run("flags me-buyer,4", session)
 
     assert status == 0
     assert "witness" in out.lower()
@@ -232,7 +232,7 @@ def test_accepting_when_there_is_nothing_to_accept_says_so(box, console_factory)
     session = _session(console_factory, box)
     _run("mint --no-witnesses --role buyer", session)
 
-    status, out, _ = _run("flags me-as-buyer --accept", session)
+    status, out, _ = _run("flags me-buyer --accept", session)
 
     assert status == 0
     assert "nothing" in out.lower()
