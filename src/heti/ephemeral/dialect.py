@@ -63,6 +63,10 @@ class Dialect(Protocol):
     A dialect maps an HTTP request plus its signature headers to a :class:`EphemeralVerdict`, or raises
     a :class:`~heti.errors.BakoboError` carrying an ephemeral code. Signing is a dialect-specific extension — only the
     KERI dialect signs today — so it is not part of this shared protocol.
+
+    A passkey is NOT a dialect: WebAuthn signs its own byte string and never the HTTP message, so
+    there is nowhere here for a challenge, an origin or a credential id, and the stateful half it
+    needs cannot enter a pure bundle (~2xdi).
     """
 
     def verify(self, *, method: str, path: str, headers) -> EphemeralVerdict: ...
