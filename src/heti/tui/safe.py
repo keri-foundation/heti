@@ -46,6 +46,8 @@ import unicodedata
 from collections.abc import Iterable
 from typing import TextIO
 
+from heti.coia import joiner_licensed as coia_joiner_licensed
+
 __all__ = ["FIELD_CAP", "Guarded", "printable", "safe", "safe_all"]
 
 _SGR = re.compile(r"(\x1b\[[0-9;]*m)")
@@ -115,10 +117,25 @@ def printable(text: str) -> str:
 
 
 def _drawn(text: str, keep: str) -> str:
-    """``text`` with every character a terminal would obey rather than draw removed."""
+    """``text`` with every character a terminal would obey rather than draw removed.
+
+    A joiner is the one exception, and it is licensed by position rather than by permission: kept
+    exactly where orthography requires it, which is after a virama or between two Arabic letters
+    (RFC 5892's CONTEXTJ rule, and COIA §5.1). Everything else in the format category still goes,
+    including every bidi override, none of which any orthography needs.
+
+    That keeps the ruling this filter was built on — @79hc8zgy's third condition, that shown
+    characters always match what a full rendering would show — while paying less for it. The
+    homograph channel the blunt rule closed was a bare joiner between two Latin letters making two
+    aliases render identically on a surface whose whole job is recognition; a Latin letter is not a
+    virama and is not Arabic, so that is still closed. What stops being collateral damage is
+    Sinhala, Devanagari, Malayalam, Persian and Urdu, whose words change meaning without it.
+    """
     return "".join(
-        character for character in text
-        if character in keep or unicodedata.category(character) not in _HIDDEN
+        character for at, character in enumerate(text)
+        if character in keep
+        or unicodedata.category(character) not in _HIDDEN
+        or coia_joiner_licensed(text, at)
     )
 
 

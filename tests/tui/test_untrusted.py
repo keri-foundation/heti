@@ -82,6 +82,57 @@ def box(home, passcode):
         yield opened
 
 
+# --- joiners: the two that orthography requires, and the ones that hide a homograph -------
+#
+# `safe` strips every format character, which was the right blunt instrument when the choice was
+# between a shaping artifact and a homograph. COIA v2 supplies a sharper one: RFC 5892's CONTEXTJ
+# rule says exactly where a joiner is orthographically required — after a virama, or between two
+# Arabic letters — and heti carries those tables since the v2 port. So the joiner that Sinhala and
+# Persian need survives, and the bare joiner between two Latin letters, which is the whole of the
+# homograph attack, still does not.
+
+
+def test_a_joiner_a_script_requires_survives_the_filter():
+    """Sinhala's own name for Sri Lanka needs the ZWJ after its virama; without it the word is
+    a different one. Same for Devanagari conjuncts and Malayalam chillus."""
+    assert "\u200d" in safe("\u0dc1\u0dca\u200d\u0dbb\u0dd3")
+
+
+def test_a_zwnj_between_arabic_letters_survives():
+    """Persian and Urdu use it for a word-internal break that changes what a word says."""
+    assert "\u200c" in safe("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645")
+
+
+def test_a_bare_joiner_between_latin_letters_is_still_stripped():
+    """The homograph channel, and the reason the blunt rule existed. Two aliases that render
+    identically on a surface whose whole job is recognition is a security failure; a shaping
+    artifact is a cosmetic one, and this keeps the first ruling while paying less for it."""
+    assert "\u200d" not in safe("alice\u200dbob")
+    assert safe("alice\u200dbob") == "alicebob"
+
+
+def test_a_joiner_with_nothing_before_it_is_stripped():
+    """Nothing licenses a joiner at the start of a field, and a rule that let one through would
+    be trusting position without checking it."""
+    assert "\u200d" not in safe("\u200dalice")
+
+
+def test_the_bidi_overrides_are_untouched_by_any_of_this():
+    """The Trojan-Source characters are format characters too, and none of them is ever
+    orthographically required — so they go, exactly as before."""
+    for override in ("\u202a", "\u202b", "\u202d", "\u202e", "\u2066", "\u2067", "\u2069"):
+        assert override not in safe(f"alice{override}bob")
+
+
+def test_an_emoji_sequence_still_comes_apart_and_that_is_recorded():
+    """Not fixed here, and worth stating rather than leaving somebody to discover. A family
+    emoji is joined by ZWJ between pictographs, which no orthography licenses and which the
+    standard library cannot identify (there is no Extended_Pictographic predicate in
+    unicodedata). Approximating it with the symbol category would let a joiner through between
+    any two symbols, which is a wider hole than the cosmetic loss is worth."""
+    assert "\u200d" not in safe("\U0001f468\u200d\U0001f469\u200d\U0001f467")
+
+
 # --- U12.1: the attack, end to end, through the screens the finding names ---
 
 

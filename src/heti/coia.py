@@ -76,6 +76,7 @@ __all__ = [
     "Localization",
     "canonical_flags",
     "create_alias",
+    "joiner_licensed",
     "localization_for",
     "matches",
     "matches_alias",
@@ -400,6 +401,21 @@ def normalize(text: str) -> str:
     # ``split()`` does and what ``split(" ")`` does not: the latter keeps an empty piece
     # for every doubled separator, so a full stop alone would normalize to a hyphen.
     return HYPHEN.join("".join(out).split())
+
+
+def joiner_licensed(text: str, at: int) -> bool:
+    """Whether the character at ``at`` is a joiner orthography requires there.
+
+    Public because normalization is not the only caller that needs the question answered. A display
+    layer filtering untrusted text has to strip format characters — a bidi override is a
+    Trojan-Source attack and a bare joiner is a homograph — and stripping them all costs Sinhala,
+    Devanagari, Malayalam, Persian and Urdu the joiner their words are spelled with. This is the
+    line between the two, and it is the specification's own rather than anybody's guess.
+
+    Answers ``False`` for every character that is not a joiner, so a caller can ask it about
+    anything.
+    """
+    return _joiner_licensed(text, at)
 
 
 def _joiner_licensed(text: str, at: int) -> bool:
