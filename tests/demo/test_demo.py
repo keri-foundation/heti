@@ -200,11 +200,11 @@ async def test_the_transcript_shows_the_whole_story(performance):
     # Tick `24mh`, both halves: the group's own listing of what it issued, and the group
     # re-checking that credential after taking it back. Neither screen could exist while a
     # joint issuance was retained nowhere.
-    assert "The credentials 9-the-board issued:" in shown
-    assert "Club Membership — a credential 9-the-board issued." in shown
+    assert "The credentials the-board,6 issued:" in shown
+    assert "Club Membership — a credential the-board,6 issued." in shown
     # And the fifth ceremony, whose product is the only one that leaves the lockbox: the
     # board hands its credential to somebody who was never part of any of it.
-    assert "A multisig grant, under 9-the-board" in shown
+    assert "A multisig grant, under the-board,6" in shown
     assert "the file is ready to send" in shown
 
 

@@ -81,6 +81,16 @@ requires a rules block, `Registry.issue` takes one as `rules=`, and `issue` does
 one. That is what stands between this demo and a real schema now."""
 
 
+_ROLES = {"alice": "secretary", "bob": "member", "carol": "auditor"}
+"""What each party's identifier is for, which is the one answer heti needs to name it.
+
+Held here because it is needed twice and must agree: once when a party mints and heti composes
+`me-as-<role>` for them, and once when everybody ELSE resolves them and composes
+`<name>-as-<role>` for themselves. The two names are deliberately different strings — an alias is
+creator-local, `me-as-member` means somebody different in every lockbox, and reusing the minter's
+own label as everyone's label is the copy antipattern the convention names."""
+
+
 @dataclass
 class Party:
     """One person's terminal: a lockbox, a session, and the answers they are going to give."""
@@ -268,26 +278,37 @@ class _Demo:
         self.act("An identifier each, witnessed by both")
         self.says(
             "heti has no witness posture of its own and computes no threshold, so the line\n"
-            "says both. The aliases carry COIA's `9` flag, which marks an identifier as\n"
-            "belonging to a demo with no real-world consequences — a demo identifier that did\n"
-            "not say so would be teaching the wrong lesson."
+            "says both. Nobody types an alias: heti asks what the identifier is for and\n"
+            "composes the name from the answer, so each of these reads `me-as-…` — the\n"
+            "convention's word for an identifier of one's own. `--test` adds the `6` flag,\n"
+            "which says this belongs to a demo with no real-world consequences; an identifier\n"
+            "that did not say so would be teaching the wrong lesson."
         )
         designated = " ".join(f"--witness {aid}" for aid in self.pool.aids)
-        for who, alias in (("alice", "9-alice-as-secretary"),
-                           ("bob", "9-bob-as-member"),
-                           ("carol", "9-carol-as-auditor")):
-            await self.typed(who, f"mint --alias {alias} {designated} --toad 2")
-            await self.typed(who, f"use {alias}")
-            facet = self.reads(who, alias)
+        for who, role in (("alice", "secretary"), ("bob", "member"), ("carol", "auditor")):
+            await self.typed(who, f"mint --role {role} --test {designated} --toad 2")
+            mine = f"me-as-{role},6"
+            await self.typed(who, f"use {mine}")
+            facet = self.reads(who, mine)
             self.scrub.name(facet.aid, f"{who}'s identifier", drawn=True)
             self.context[f"{who}_oobi"] = facet.oobis[0]
-            self.context[f"{who}_alias"] = alias
+            self.context[f"{who}_alias"] = mine
+            # What everybody ELSE will call them. A party names a contact for itself, and
+            # reusing the minter's own label is the copy antipattern the convention names
+            # (tick 34gd): `me-as-secretary` means something different in every lockbox, so
+            # it is the one string that must not travel.
+            self.context[f"{who}_seen"] = f"{who}-as-{role},0"
 
     async def introduce(self) -> None:
         self.act("Introductions, by resolving each other's addresses")
         self.says(
             "Resolving an address is what turns a stranger into a contact. Until it happens,\n"
-            "one party cannot name another in any command at all."
+            "one party cannot name another in any command at all.\n"
+            "Each of them names the others for themselves — Alice's entry for Bob reads\n"
+            "`bob-as-member`, not the `me-as-member` Bob calls himself. And each carries the\n"
+            "`0` flag, because resolving proves an identifier's key history and nothing about\n"
+            "who is holding the keys; nobody here says the address arrived over a channel they\n"
+            "already trusted, so the doubt stays on the name where it travels."
         )
         # Every direction that any later act needs. Bob granting onward to Carol means Bob
         # must know Carol, which the first run of this demo missed — a party can only name
@@ -297,7 +318,9 @@ class _Demo:
                  ("carol", "alice"), ("carol", "bob"))
         for who, whom in pairs:
             await self.typed(
-                who, "resolve {%s_oobi} --alias {%s_alias}" % (whom, whom)
+                who,
+                "resolve {%s_oobi} --who %s --role %s"
+                % (whom, whom.capitalize(), _ROLES[whom]),
             )
 
     async def learn_schema(self) -> None:
@@ -343,7 +366,7 @@ class _Demo:
             "the review at the end, so a wrong answer costs a re-run and nothing else."
         )
         await self.typed(
-            "alice", "issue {schema} --to {bob_alias}",
+            "alice", "issue {schema} --to {bob_seen}",
             answers=(
                 "gold",             # grade — one of the enum it was offered
                 "<NOW>",            # since — a macro, rather than typing a timestamp out
@@ -372,7 +395,7 @@ class _Demo:
         receipt = self.home / "bobs-receipt.cesr"
         self.scrub.name(str(handed), "the grant file")
         self.scrub.name(str(receipt), "the receipt file")
-        await self.typed("alice", f"grant {{said}} --to {{bob_alias}} {handed}")
+        await self.typed("alice", f"grant {{said}} --to {{bob_seen}} {handed}")
         await self.typed("bob", f"admit {handed} --receipt {receipt}")
         from heti.anchored import produce
 
@@ -391,7 +414,7 @@ class _Demo:
         )
         onward = self.home / "for-carol.cesr"
         self.scrub.name(str(onward), "the presentation file")
-        await self.typed("bob", f"grant {{said}} --to {{carol_alias}} {onward}")
+        await self.typed("bob", f"grant {{said}} --to {{carol_seen}} {onward}")
         await self.typed("carol", f"admit {onward}")
         from heti.anchored import produce
 
@@ -415,10 +438,10 @@ class _Demo:
         # that has to work around it, so the read screens run before it exists.
         await self.typed("alice", "registry create --alias honours")
         self.name_holdings("alice")
-        await self.typed("alice", "issue {schema} --to {bob_alias}", refused=True)
+        await self.typed("alice", "issue {schema} --to {bob_seen}", refused=True)
         self.says("Naming one settles it, and the credential is issued in the one you meant.")
         await self.typed(
-            "alice", "issue {schema} --registry honours --to {bob_alias}",
+            "alice", "issue {schema} --registry honours --to {bob_seen}",
             answers=("bronze", "<NOW>", "", "", "yes"),
         )
         self.name_holdings("alice")
@@ -452,7 +475,7 @@ class _Demo:
         refusal = self.home / "carols-refusal.cesr"
         self.scrub.name(str(offered), "the second offer")
         self.scrub.name(str(refusal), "the refusal file")
-        await self.typed("alice", f"grant {{said}} --to {{carol_alias}} {offered}")
+        await self.typed("alice", f"grant {{said}} --to {{carol_seen}} {offered}")
         await self.typed("carol", f"admit {offered}", refused=True)
         await self.typed("carol", f"spurn {offered} --receipt {refusal}")
 
@@ -486,12 +509,18 @@ class _Demo:
         for path, what in ((proposal, "the board's proposal"), (joined, "Bob's signature")):
             self.scrub.name(str(path), what)
         designated = " ".join(f"--witness {aid}" for aid in self.pool.aids)
+        self.says(
+            "The board's name is one Alice types rather than one heti composes, because a group\n"
+            "is not somebody acting in a role — so it has no parts, and heti will never write a\n"
+            "flag onto it. The `6` is hers: a person may put a flag on a name of their own, and\n"
+            "this identifier belongs to a demo like every other one here."
+        )
         await self.typed(
             "alice",
-            f"multisig propose 9-the-board {proposal} --member {{alice_alias}} "
-            f"--member {{bob_alias}} --threshold 2 {designated} --toad 2",
+            f"multisig propose the-board,6 {proposal} --member {{alice_alias}} "
+            f"--member {{bob_seen}} --threshold 2 {designated} --toad 2",
         )
-        board = self.reads("alice", "9-the-board")
+        board = self.reads("alice", "the-board,6")
         self.scrub.name(board.aid, "the board's identifier", drawn=True)
         self.says(
             "Alice can already see what she is waiting on, and who she is waiting on it for.\n"
@@ -512,15 +541,15 @@ class _Demo:
             "store. Assembling again with whatever signatures are in hand is what resuming\n"
             "is, so there is no separate command for it."
         )
-        await self.typed("alice", f"multisig assemble 9-the-board {proposal} {joined}")
-        await self.typed("bob", f"multisig assemble 9-the-board {joined} {proposal}")
+        await self.typed("alice", f"multisig assemble the-board,6 {proposal} {joined}")
+        await self.typed("bob", f"multisig assemble the-board,6 {joined} {proposal}")
 
         self.says(
             "Alice now acts as the board. Issuing on her own is refused — not because she may\n"
             "not, but because she cannot: the identifier commits only when enough of its\n"
             "members sign. The refusal names the ceremony that does it."
         )
-        await self.typed("alice", "use 9-the-board")
+        await self.typed("alice", "use the-board,6")
         await self.typed("alice", "issue {schema}", refused=True)
 
         registry = self.home / "the-boards-registry.cesr"
@@ -528,9 +557,9 @@ class _Demo:
         for path, what in ((registry, "the board's registry proposal"),
                            (registry_signed, "Bob's registry signature")):
             self.scrub.name(str(path), what)
-        await self.typed("bob", "use 9-the-board")
+        await self.typed("bob", "use the-board,6")
         await self.typed(
-            "alice", f"multisig registry create {registry} --alias 9-the-boards-registry",
+            "alice", f"multisig registry create {registry} --alias the-board,6s-registry",
         )
         proposed = self.parties["alice"].session.active.review_group(
             proposal=registry.read_bytes(),
@@ -541,10 +570,10 @@ class _Demo:
         await self.typed("bob", f"multisig join {registry} {registry_signed}")
         await self.typed(
             "alice",
-            f"multisig assemble 9-the-boards-registry {registry} {registry_signed}",
+            f"multisig assemble the-board,6s-registry {registry} {registry_signed}",
         )
         await self.typed(
-            "bob", f"multisig assemble 9-the-boards-registry {registry_signed} {registry}",
+            "bob", f"multisig assemble the-board,6s-registry {registry_signed} {registry}",
         )
 
         issuance = self.home / "the-boards-issuance.cesr"
@@ -559,7 +588,7 @@ class _Demo:
             "hers."
         )
         await self.typed(
-            "alice", f"multisig issue {{schema}} {issuance} --to {{carol_alias}}",
+            "alice", f"multisig issue {{schema}} {issuance} --to {{carol_seen}}",
             # Blank declines an optional block; anything else is taken as wanting it. The
             # nested walk has its own act earlier in the story, so this one stays flat.
             answers=("silver", "<NOW>", "", "", "yes"),
@@ -578,10 +607,10 @@ class _Demo:
         )
         await self.typed("alice", "pending")
         await self.typed(
-            "alice", f"multisig assemble 9-the-board {issuance} {issuance_signed}",
+            "alice", f"multisig assemble the-board,6 {issuance} {issuance_signed}",
         )
         await self.typed(
-            "bob", f"multisig assemble 9-the-board {issuance_signed} {issuance}",
+            "bob", f"multisig assemble the-board,6 {issuance_signed} {issuance}",
         )
         # Read from each lockbox's own parse of the artifact IT holds — Alice's proposal and
         # Bob's signature over it — so the finding is two parties agreeing rather than one file
@@ -599,7 +628,7 @@ class _Demo:
 
         self.findings["jointly_kept"] = tuple(
             tuple(entry.said
-                  for entry in self.reads(who, "9-the-board").credentials(role=produce.ISSUED))
+                  for entry in self.reads(who, "the-board,6").credentials(role=produce.ISSUED))
             for who in ("alice", "bob")
         )
         self.says(
@@ -640,22 +669,22 @@ class _Demo:
                            (handover_signed, "Bob's grant signature"),
                            (for_carol, "the file Carol is sent")):
             self.scrub.name(str(path), what)
-        board = self.reads("alice", "9-the-board")
+        board = self.reads("alice", "the-board,6")
         self.scrub.name(board.oobis[0], "the board's address")
         self.says(
             "Carol resolves the board first. She has never dealt with it — it is an identifier\n"
             "that did not exist when this story started — and until she has fetched its key\n"
             "history for herself there is nothing for her to check a signature against."
         )
-        await self.typed("carol", f"resolve {board.oobis[0]} --alias 9-the-board")
+        await self.typed("carol", f"resolve {board.oobis[0]} --alias the-board,6")
         await self.typed(
-            "alice", f"multisig grant {{board_said}} --to {{carol_alias}} {handover}",
+            "alice", f"multisig grant {{board_said}} --to {{carol_seen}} {handover}",
         )
         await self.typed("bob", f"multisig review {handover}")
         await self.typed("bob", f"multisig join {handover} {handover_signed}")
         await self.typed(
             "alice",
-            f"multisig assemble 9-the-board {handover} {handover_signed} --out {for_carol}",
+            f"multisig assemble the-board,6 {handover} {handover_signed} --out {for_carol}",
         )
         self.says(
             "And Carol takes it up. What she gets back names the BOARD as the party that\n"
@@ -698,15 +727,15 @@ class _Demo:
         await self.typed(
             "alice",
             f"multisig revoke {{board_said}} {revocation} "
-            f"--registry 9-the-boards-registry",
+            f"--registry the-board,6s-registry",
         )
         await self.typed("bob", f"multisig review {revocation}")
         await self.typed("bob", f"multisig join {revocation} {revocation_signed}")
         await self.typed(
-            "alice", f"multisig assemble 9-the-board {revocation} {revocation_signed}",
+            "alice", f"multisig assemble the-board,6 {revocation} {revocation_signed}",
         )
         await self.typed(
-            "bob", f"multisig assemble 9-the-board {revocation_signed} {revocation}",
+            "bob", f"multisig assemble the-board,6 {revocation_signed} {revocation}",
         )
         self.says(
             "And the board's own copy answers for it. Nothing about the credential was stored\n"
@@ -741,20 +770,20 @@ class _Demo:
         )
         await self.typed(
             "alice",
-            f"multisig rotate 9-the-board {self.home / 'too-early.cesr'} "
-            f"--member {{alice_alias}} --member {{bob_alias}} --threshold 2",
+            f"multisig rotate the-board,6 {self.home / 'too-early.cesr'} "
+            f"--member {{alice_alias}} --member {{bob_seen}} --threshold 2",
             refused=True,
         )
         self.scrub.name(str(self.home / "too-early.cesr"), "a proposal never written")
-        await self.typed("alice", "refresh {bob_alias}")
-        await self.typed("bob", "refresh {alice_alias}")
+        await self.typed("alice", "refresh {bob_seen}")
+        await self.typed("bob", "refresh {alice_seen}")
 
         # Every key event the board has, named before the ceremony shows any of them. The
         # rotation review says which event it follows, and naming only THAT one would leave the
         # transcript incomparable the next time a screen mentioned a different one — the same
         # way adding an act once left a registry and a credential unnamed. Sweep, do not
         # remember.
-        for event in self.reads("alice", "9-the-board").events():
+        for event in self.reads("alice", "the-board,6").events():
             self.scrub.name(event.said, f"the board's key event {event.sn}", drawn=True)
 
         rotation = self.home / "the-boards-rotation.cesr"
@@ -764,8 +793,8 @@ class _Demo:
             self.scrub.name(str(path), what)
         await self.typed(
             "alice",
-            f"multisig rotate 9-the-board {rotation} --member {{alice_alias}} "
-            f"--member {{bob_alias}} --threshold 2",
+            f"multisig rotate the-board,6 {rotation} --member {{alice_alias}} "
+            f"--member {{bob_seen}} --threshold 2",
         )
         self.says(
             "And the third kind of thing the queue knows how to show: a key change waiting on\n"
@@ -775,10 +804,10 @@ class _Demo:
         await self.typed("bob", f"multisig review {rotation}")
         await self.typed("bob", f"multisig join {rotation} {rotation_signed}")
         await self.typed(
-            "alice", f"multisig assemble 9-the-board {rotation} {rotation_signed}",
+            "alice", f"multisig assemble the-board,6 {rotation} {rotation_signed}",
         )
         await self.typed(
-            "bob", f"multisig assemble 9-the-board {rotation_signed} {rotation}",
+            "bob", f"multisig assemble the-board,6 {rotation_signed} {rotation}",
         )
 
     def story(self):
