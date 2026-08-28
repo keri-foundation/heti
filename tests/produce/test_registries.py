@@ -2,7 +2,7 @@
 
 A registry is a rip/upd chain a facet anchors into its own key history, and the group's standing
 oracle is the fork's own verifier: everything the produce half issues must verify through
-``keri.acdc.registring.vet()`` — the T2 core, itself proven against the spec text's vectors — so
+``keri.acdc.regeventing.vet()`` — the T2 core, itself proven against the spec text's vectors — so
 "verifies" below always means "through the fork's verifier" and never through produce-side
 bookkeeping.
 
@@ -18,7 +18,7 @@ import dataclasses
 import json
 
 import pytest
-from keri.acdc.registring import vet
+from keri.acdc.regeventing import vet
 from keri.core import Counter, scheming, serdering
 from keri.kering import Version
 

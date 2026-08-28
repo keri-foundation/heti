@@ -33,7 +33,7 @@ import httpx
 from keri import kering
 from keri.kering import Version
 from keri.acdc.regbasing import RegBaser
-from keri.acdc.registring import Rever
+from keri.acdc.regeventing import Rever
 from keri.app import configing, habbing, keeping, organizing
 from keri.core import coring, eventing, parsing, routing, scheming, serdering
 from keri.core.counting import Counter

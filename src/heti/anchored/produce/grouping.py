@@ -133,7 +133,7 @@ class Rite:
 
        What changed the answer is the measurement it could not have had. A v2 TEL event is
        **never signed** — ``Rever`` calls them "unsigned, anchor-authenticated events"
-       (`keri/acdc/registring.py:515`) — so no member ever signs a ``rip`` or an ``upd``. What
+       (`keri/acdc/regeventing.py:515`) — so no member ever signs a ``rip`` or an ``upd``. What
        members sign is the group's **anchoring interaction event**, which is an ordinary KEL
        event under the group's own AID. Ordering the artifact's nested substreams anchor-first
        therefore leaves ``_fold``, :func:`_signed_by_me` and :func:`_artifact` reading exactly
@@ -195,7 +195,7 @@ class Rite:
     group's latest accepted key event, and only then whether the registry event has drained out
     of the missing-anchor escrow into the acceptance markers. The order is not cosmetic — the
     second question cannot be answered before the first is true, because ``vetAnchor`` reads the
-    issuer's KEL for the seal (`registring.py:139`).
+    issuer's KEL for the seal (`regeventing.py:139`).
     """
 
     assembled: typing.Callable | None = None
@@ -1673,7 +1673,7 @@ def _demand_fresh_registry(lockbox, gid: str, regid: str) -> None:
     """Never a second registry wearing an accepted one's name.
 
     keripy would allow it silently — ``processRip`` returns without complaining when the SAID is
-    already accepted (`registring.py:562`), which is right for a replayed event and wrong for a
+    already accepted (`regeventing.py:562`), which is right for a replayed event and wrong for a
     second registry, because the caller comes away holding the first one believing it is new.
     """
     if lockbox._reger.tels.get(keys=regid, on=0) is not None:
@@ -1943,7 +1943,7 @@ def _landed_tel(lockbox, described) -> bool:
     """Two stores, in order: the anchor into the key history, then the event out of escrow.
 
     The order is forced rather than chosen. ``vetAnchor`` reads the issuer's KEL for the seal
-    (`registring.py:139`), so a registry event cannot be accepted before its anchor is, and asking
+    (`regeventing.py:139`), so a registry event cannot be accepted before its anchor is, and asking
     the TEL first would report "not yet" for a reason that says nothing about why.
 
     Not a pure predicate, which puts it in :attr:`Rite.landed`'s established company rather than

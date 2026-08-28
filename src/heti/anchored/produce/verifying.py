@@ -1,7 +1,7 @@
 """verify_acdc: the party verifies from bytes it was handed plus KELs it gathered itself.
 
 The shape is @5j6lwe52's, over the rules @89kk7cft, @3t2th0fp and @2ce9tr0y pin. Every registry
-judgment routes through the fork's verifier core — ``keri.acdc.registring.vet`` for a presented
+judgment routes through the fork's verifier core — ``keri.acdc.regeventing.vet`` for a presented
 chain, ``vetAnchor`` for the direct registry-less case — so this module is the *wrap*: gathering,
 recency, verdict honesty, and the translation of the fork's refusals into heti's error registry.
 It never re-derives a chain rule, an anchor rule, or a binding equality.
@@ -21,7 +21,7 @@ import json
 from dataclasses import dataclass
 
 from keri import kering
-from keri.acdc import registring
+from keri.acdc import regeventing
 from keri.core import Counter, serdering
 from keri.core.mapping import Aggor
 from keri.kering import Ilks, Version
@@ -324,7 +324,7 @@ def _direct_couple(database, serder, issuer: str, *, presented: bool):
     party's noise, and proves and poisons nothing.
     """
     try:
-        return registring.vetAnchor(serder, db=database, issuer=issuer, told=(serder.said,))
+        return regeventing.vetAnchor(serder, db=database, issuer=issuer, told=(serder.said,))
     except kering.MissingAnchorError:
         return None
     except kering.MisanchorError as failure:
@@ -342,7 +342,7 @@ def _vetted(rip, updates, *, database, acdc):
     sentence as the cause.
     """
     try:
-        return registring.vet(rip, updates, db=database, acdc=acdc)
+        return regeventing.vet(rip, updates, db=database, acdc=acdc)
     except kering.MisbindingError as failure:
         raise errors.MISBOUND(cause=str(failure)) from failure
     except kering.MisanchorError as failure:

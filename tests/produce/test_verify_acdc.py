@@ -2,7 +2,7 @@
 `this.i` @5j6lwe52, closing `2lpy`, `3bz4`, `5hmx`).
 
 The party verifies from bytes it was handed plus KELs it gathered itself; every registry
-judgment routes through ``keri.acdc.registring.vet()`` — the T2 core — so these rows test
+judgment routes through ``keri.acdc.regeventing.vet()`` — the T2 core — so these rows test
 heti's wrap: gathering, recency, verdict honesty, and the error taxonomy, never a second
 implementation of the V rows (docs/acdc-tdd.md §4).
 
@@ -484,7 +484,7 @@ async def test_registry_judgment_routes_through_the_forks_vet(
     def routed(*args, **kwargs):
         raise MisbindingError("routed through the fork")
 
-    monkeypatch.setattr(verifying.registring, "vet", routed)
+    monkeypatch.setattr(verifying.regeventing, "vet", routed)
     with raises_code(errors.MISBOUND) as caught:
         await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
     assert "routed through the fork" in caught.value.detail

@@ -7,7 +7,7 @@ The store is keripy's ``RegBaser`` inside the lockbox's environment, written thr
 own ``Rever`` ingest, so every event heti issues is verified by the verifier heti ships before it
 counts as issued — and the acceptance markers (``tels``/``heads``) are the settle state, which is
 why ingest happens *before* anchoring and acceptance drains only after the anchor settles at toad.
-The oracle for all of it is ``vet()`` from ``keri.acdc.registring``: the suite proves produce
+The oracle for all of it is ``vet()`` from ``keri.acdc.regeventing``: the suite proves produce
 output through the T2 core, never through bookkeeping kept here.
 
 Registries are unblinded this tranche: ``upd`` only, public state, no salts anywhere in this

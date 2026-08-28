@@ -260,11 +260,19 @@ async def test_i8_negotiation_verbs_are_refused_by_name(
     behavior: a negotiation exn refuses by the leaf that names the verb, in both verbs
     that read a received exchange."""
     hab = box._hab(issuer.aid)
+    # Upstream #1629 reshaped these builders: `apply` takes the schema in `attrs` and requires
+    # an explicit disclosure plan at modifiers["dp"] (#1561), and `offer`'s credential slot is
+    # now `origin`. Nothing heti ships calls either — they are here only to mint a well-formed
+    # message of a verb heti defers, so the refusal is proved against a real one.
     apply_exn, apply_atc = ipexing.apply(hab=hab, recp=holder.aid, message="please",
-                                         schema=schema, attrs=dict(role="member"))
+                                         modifiers=dict(dp=[]),
+                                         attrs=dict(s=schema, role="member"))
     offer_exn, offer_atc = ipexing.offer(hab=hab, message="offered",
-                                         acdc=_acdc_raw(issuance), recp=holder.aid)
-    agree_exn, agree_atc = ipexing.agree(hab=hab, message="agreed", offer=offer_exn)
+                                         origin=_acdc_raw(issuance), recp=holder.aid)
+    # And an agree comes from the offer's receiver, for the same reason the admit above
+    # comes from the grant's: the negotiation verbs answer each other.
+    agree_exn, agree_atc = ipexing.agree(hab=box._hab(holder.aid), message="agreed",
+                                         offer=offer_exn)
 
     wires = {"apply": bytes(apply_exn.raw) + bytes(apply_atc),
              "offer": bytes(offer_exn.raw) + bytes(offer_atc),
@@ -392,7 +400,9 @@ async def test_a_grant_must_parse_before_anything_else(box, issuer, holder, issu
     unsigned = exchange(sender=issuer.aid, receiver=holder.aid, route="/ipex/grant",
                         attributes=dict(m="", i=holder.aid), pvrsn=Vrsn_2_0,
                         gvrsn=Vrsn_2_0, kind=box._hab(issuer.aid).kever.serder.kind)
-    admit_exn, admit_atc = ipexing.admit(hab=box._hab(issuer.aid), message="",
+    # The holder's hab, not the issuer's: upstream #1629 checks that an admit's sender is the
+    # prior grant's receiver, which this row had backwards from the start and got away with.
+    admit_exn, admit_atc = ipexing.admit(hab=box._hab(holder.aid), message="",
                                          grant=_parsed(wire).serder)
 
     for wrong in (b"not a grant at all",
@@ -411,7 +421,7 @@ async def test_a_fork_shaped_grant_names_the_missing_tel(box, issuer, holder, is
     """A grant built by the fork's own three-slot builder carries no `tel`, and the refusal
     says so rather than shrugging — the wire-shape note at the top of this file."""
     exn, atc = ipexing.grant(hab=box._hab(issuer.aid), recp=holder.aid, message="",
-                             acdc=_acdc_raw(issuance))
+                             origin=_acdc_raw(issuance))
     with raises_code(errors.MALFORMED_GRANT) as caught:
         await holder.admit(grant=bytes(exn.raw) + bytes(atc), recency=60)
     assert "tel" in caught.value.detail

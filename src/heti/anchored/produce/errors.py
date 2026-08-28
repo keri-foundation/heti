@@ -936,7 +936,7 @@ GRANT_SIG_MISMATCH = ErrorCode(
 # --- the same ceremony over a TEL: registry inception, issuance and revocation (design §7.3) ---
 #
 # A v2 TEL event is never signed — `Rever` calls them "unsigned, anchor-authenticated events"
-# (`keri/acdc/registring.py:515`) — so what a member signs is the group's anchoring interaction
+# (`keri/acdc/regeventing.py:515`) — so what a member signs is the group's anchoring interaction
 # event, and every refusal below is about the relation between that anchor and the TEL event
 # travelling beside it.
 
@@ -962,7 +962,7 @@ REGISTRY_EXISTS = ErrorCode(
            "that same identifier.",
     args=("regid",),
     hint="keripy treats a repeated registry inception as idempotent and returns without "
-         "complaining (`registring.py:562`), which is right for a replayed event and wrong for a "
+         "complaining (`regeventing.py:562`), which is right for a replayed event and wrong for a "
          "second registry — the caller would come away holding the first one believing it was "
          "new. Leave the nonce and the timestamp unset and heti mints fresh ones.",
 )

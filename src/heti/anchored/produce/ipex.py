@@ -14,7 +14,7 @@ keripy ``Exchanger`` verifies an exn against whatever establishment event the si
 window recorded upstream as upstream-ledger 5lnt (@8sgnrd8g). heti reads the signer-named couple off
 the wire and then deliberately ignores it.
 
-One wire-shape consequence of carrying honest evidence: the fork's ``ipexing.grant`` has exactly
+One wire-shape consequence of carrying honest evidence: the fork's ``ipexing.grant`` has exactly  # ~5mqu
 three artifact slots (acdc/iss/anc), and a revoked chain is at least three events — too long for
 it, and a partial chain would refuse a genuinely revoked credential as *malformed*, the
 plausible-but-wrong verdict @wrhnq3's taxonomy exists to prevent. So heti's grant keys its

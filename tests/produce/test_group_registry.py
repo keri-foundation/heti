@@ -7,7 +7,7 @@ that fold into a **TEL** rather than a KEL. Three facts measured against the pin
 assume.
 
 **A v2 TEL event is never signed.** ``Rever``'s own docstring calls them "unsigned,
-anchor-authenticated events" (`keri/acdc/registring.py:515`), and ``vetAnchor`` (`:139`) reads the
+anchor-authenticated events" (`keri/acdc/regeventing.py:515`), and ``vetAnchor`` (`:139`) reads the
 issuer's KEL for a seal. So no member ever signs a ``rip`` or an ``upd``. What the members sign is
 the group's **anchoring interaction event**, and every artifact here carries that ``ixn`` as its
 first nested substream with the TEL event behind it. That ordering is what lets folding, signing
@@ -197,7 +197,7 @@ async def test_a_registry_short_of_signatures_is_absent_rather_than_raised(
 
     # It IS listed, and that is deliberate rather than an oversight. Measured 2026-08-18:
     # `escrowMissingAnchor` pins the body into `.evts` and notes that "membership in .evts does
-    # not indicate acceptance" (`registring.py:648-653`), and heti's own `_rips` reads `.evts` on
+    # not indicate acceptance" (`regeventing.py:648-653`), and heti's own `_rips` reads `.evts` on
     # purpose — a registry short of its anchor exists the way a minted facet short of its receipts
     # exists (@0jqunqv7). Deriving is what ingests, because heti runs its own events through the
     # verifier it ships before it will endorse them (@7wd9j4m4), so the listing is the honest
@@ -208,7 +208,7 @@ async def test_a_registry_short_of_signatures_is_absent_rather_than_raised(
 async def test_assembling_the_same_registry_twice_incepts_one(first, second, pool):
     """V5. Re-runnable is what removes ``kli multisig continue``, and it must not double-incept.
 
-    ``Rever.processRip`` treats a same-SAID rip as idempotent (`registring.py:562`), so a second
+    ``Rever.processRip`` treats a same-SAID rip as idempotent (`regeventing.py:562`), so a second
     assembly must reach that idempotence rather than a second registry — and the group's key
     history must not gain a second anchoring event either.
     """
@@ -321,7 +321,7 @@ async def test_a_registry_reusing_the_nonce_and_stamp_is_refused(first, second, 
     """V7. A colliding ``rip`` is fail-open in the store, so heti refuses it by name.
 
     ``Rever.processRip`` returns silently when the registry SAID is already accepted
-    (`registring.py:562-563`) — correct as idempotence for a replayed event, and wrong as a
+    (`regeventing.py:562-563`) — correct as idempotence for a replayed event, and wrong as a
     response to a *second* registry that happens to derive the same identifier, because the caller
     would come away holding a handle to the first one believing it was new. heti refuses instead.
     """
@@ -392,7 +392,7 @@ async def test_a_group_without_key_state_cannot_open_a_registry(first, second, p
     it.
 
     ``vetAnchor`` requires the issuer in ``db.kevers`` before it will look for a seal
-    (`registring.py:175`), so this refusal has to come from heti at the top of the ceremony —
+    (`regeventing.py:175`), so this refusal has to come from heti at the top of the ceremony —
     reaching keripy would produce a retryable missing-anchor rather than the fact the caller needs,
     which is that the group is still collecting signatures.
     """
