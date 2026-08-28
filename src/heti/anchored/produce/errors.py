@@ -523,6 +523,23 @@ MISFIT_ACDC = ErrorCode(
          "the artifact, not a formatting nit.",
 )
 
+MISAGGREGATED = ErrorCode(
+    # A fourth leaf beside schema, binding and anchor, and an IS-A by the same test: what
+    # failed is a proof the credential offers about itself. Minted because keripy does not
+    # make this check and heti cannot inherit it (~26iw, measured 2026-08-28) — an expanded
+    # aggregate whose A[0] is a lie parses cleanly, and the ACDC's SAID is byte-identical to
+    # the honest one, because the SAID commits to the aggregate's CONTENTS and not to the
+    # label presented for them.
+    "e.proof.aggregate.f",
+    "The credential's aggregate does not derive the identifier it claims, so I refuse it.",
+    detail="The ACDC {said} presents an aggregate identified as {declared}, but the blocks it "
+           "discloses aggregate to {derived}. The credential's own SAID does not cover that "
+           "label, so nothing else would have caught it.",
+    args=("said", "declared", "derived"),
+    hint="This is the disclosed form disagreeing with itself. Ask whoever presented it for the "
+         "credential again.",
+)
+
 MISBOUND = ErrorCode(
     "e.proof.binding.f",
     "The registry evidence does not bind the credential you presented, so I refuse the "

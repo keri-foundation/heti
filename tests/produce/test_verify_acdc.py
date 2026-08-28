@@ -631,3 +631,142 @@ async def test_compacted_rules_surface_as_the_said_they_are(box, facet, schema):
 
     verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
     assert verdict.rules == acdc.sad["r"]
+
+
+# --- F11: the aggregate form (`acg`), and the label keripy does not check (~26iw) ---
+
+
+def _aggregate_schema() -> bytes:
+    """A schema over the aggregate shape rather than the attribute one.
+
+    `acm` may carry either section — its field domain declares `alts={'a': 'A'}` — but `acg`
+    carries only `A`, and a fixed-field ACDC requires every field, so the schema must also admit
+    the empty `e` and `r` that such a credential always has (keripy #1576 says the same).
+    """
+    from keri.core import scheming
+
+    return scheming.Schemer(sed={
+        "$id": "",
+        "title": "An aggregate this suite verifies",
+        "type": "object",
+        "properties": {
+            "A": {"type": "array"},
+            "e": {"type": ["object", "string"]},
+            "r": {"type": ["object", "string"]},
+        },
+        "required": ["A"],
+    }).raw
+
+
+def _ael(holder: str, thresholds=(18, 21), age: int = 21) -> list:
+    """An aggregate element list shaped as keripy's own SEDI worked example builds one:
+    element 0 is the AGID placeholder, element 1 carries the issuee, the rest are blinded
+    boolean blocks (tests/acdc/test_bulk_issuance_precreated_registry.py:841)."""
+    from keri.core import Noncer
+
+    elements = ["", dict(d="", u=Noncer().qb64, i=holder)]
+    for threshold in thresholds:
+        elements.append(dict(d="", u=Noncer().qb64, **{f"over{threshold}": age >= threshold}))
+    return elements
+
+
+@pytest.fixture
+def aggregate_schema(box):
+    return box.learn_schema(raw=_aggregate_schema())
+
+
+async def test_f11_an_aggregate_acdc_verifies_as_anchored(box, facet, aggregate_schema):
+    """F11. `acg` is one of the three ACDC message types the spec names — "either `acm`,
+    `act` or `acg`" (spec-body.md:3067) — and heti admitted two of them.
+
+    Nothing in verify reads the attribute section, so admitting the third is not a new
+    verification path; it is the whitelist catching up with the spec (@43f5l56f's sibling).
+    """
+    from keri.acdc.messaging import acdcagg
+    from keri.core.mapping import Aggor
+
+    aggor = Aggor(ael=_ael(E), makify=True, kind=Kinds.json)
+    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema, aggregate=aggor.ael,
+                   kind=Kinds.json)
+    await facet.anchor(seals=({"d": acdc.said},))
+
+    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+
+    assert verdict.state == "anchored"
+    assert verdict.said == acdc.said
+
+
+async def test_an_aggregate_that_lies_about_its_own_identifier_is_refused(
+        box, facet, aggregate_schema, raises_code):
+    """~26iw, and the one row in this file that guards a gap heti cannot inherit.
+
+    Measured 2026-08-28: an expanded aggregate whose `A[0]` is corrupted parses cleanly, the
+    corrupted value survives into `sad["A"][0]`, and the ACDC's SAID is BYTE-IDENTICAL to the
+    honest one — because the SAID commits to the aggregate's contents and not to the label
+    presented for them. The compact form is refused, so this only bites in a disclosure, which
+    is the form a verifier actually receives. heti therefore recomputes and compares.
+    """
+    from keri.acdc.messaging import acdcagg
+    from keri.core.mapping import Aggor
+
+    aggor = Aggor(ael=_ael(E), makify=True, kind=Kinds.json)
+    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema, aggregate=aggor.ael,
+                   kind=Kinds.json)
+    await facet.anchor(seals=({"d": acdc.said},))
+
+    honest = acdc.sad["A"][0]
+    lying = dict(acdc.sad)
+    lying["A"] = [honest[:-1] + ("A" if honest[-1] != "A" else "B")] + list(acdc.sad["A"][1:])
+    raw = json.dumps(lying, separators=(",", ":")).encode()
+    assert len(raw) == len(acdc.raw), "the probe must not change the length, or size catches it"
+
+    with raises_code(errors.MISAGGREGATED) as caught:
+        await box.verify_acdc(acdc=GENUS + raw, recency=60)
+    assert honest in str(caught.value), "the refusal names what the blocks actually derive"
+
+
+async def test_a_tampered_aggregate_block_is_refused_before_heti_looks(
+        box, facet, aggregate_schema, raises_code):
+    """The other half of the same defence, and it is keripy's rather than heti's.
+
+    Recorded as a row because the division of labour is the point: keripy's round-trip covers
+    the blocks, heti covers the label. A change here that made heti recompute the blocks too
+    would be duplicating a check that already holds; a change that removed heti's would reopen
+    ~26iw. This row fails if keripy's half ever stops being true.
+    """
+    from keri.acdc.messaging import acdcagg
+    from keri.core.mapping import Aggor
+
+    aggor = Aggor(ael=_ael(E), makify=True, kind=Kinds.json)
+    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema, aggregate=aggor.ael,
+                   kind=Kinds.json)
+
+    tampered = json.loads(acdc.raw)
+    block = tampered["A"][1]
+    block["i"] = block["i"][:-1] + ("A" if block["i"][-1] != "A" else "B")
+    raw = json.dumps(tampered, separators=(",", ":")).encode()
+    assert len(raw) == len(acdc.raw)
+
+    with raises_code(errors.NOT_AN_ACDC) as caught:
+        await box.verify_acdc(acdc=GENUS + raw, recency=60)
+    assert "ilk" not in str(caught.value), "refused for the tamper, not for being an acg"
+
+
+async def test_an_empty_rules_section_is_no_rules_rather_than_two_characters(
+        box, facet, aggregate_schema):
+    """A fixed-field ACDC requires every field, so a rules-free one carries `r` as an empty
+    map rather than omitting it. Reading absence with ``.get`` therefore reported the rules as
+    the literal string "{}" — a section that says nothing, rendered as if it said something.
+    """
+    from keri.acdc.messaging import acdcagg
+    from keri.core.mapping import Aggor
+
+    aggor = Aggor(ael=_ael(E), makify=True, kind=Kinds.json)
+    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema, aggregate=aggor.ael,
+                   kind=Kinds.json)
+    await facet.anchor(seals=({"d": acdc.said},))
+    assert acdc.sad["r"] == {}, "the premise: the section is present and empty"
+
+    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+
+    assert verdict.rules is None

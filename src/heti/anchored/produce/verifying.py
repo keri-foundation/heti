@@ -16,12 +16,14 @@ reported for the caller's policy to weigh, because heti holds no policy seam.
 
 from __future__ import annotations
 
+import copy
 import json
 from dataclasses import dataclass
 
 from keri import kering
 from keri.acdc import registring
 from keri.core import Counter, serdering
+from keri.core.mapping import Aggor
 from keri.kering import Ilks, Version
 
 from . import errors
@@ -36,9 +38,18 @@ _GENUS = bytes(Counter.makeGVC(version=Version))
 """The genus pin heti's own artifacts open with — accepted here, never demanded, because the
 presenter chooses the wire form (@2ce9tr0y)."""
 
-_ACDC_ILKS = (Ilks.acm, Ilks.act)
+_ACDC_ILKS = (Ilks.acm, Ilks.act, Ilks.acg)
 """The top-level ACDC message ilks. Registry events, key events and section messages also parse
-under ``SerderACDC``, and none of them is a credential."""
+under ``SerderACDC``, and none of them is a credential.
+
+All three the spec names — "an ACDC itself has a message type of either ``acm``, ``act`` or
+``acg``" (ACDC spec-body.md:3067). ``ace`` is deliberately absent: keripy lists it among the
+compactable ilks and it has no row in the spec's message-type table, so admitting it would be
+this whitelist drifting toward "whatever keripy will parse", which is not a whitelist at all.
+
+Nothing in :func:`verify` reads the attribute section, so admitting ``acg`` is this list catching
+up with the spec rather than a second verification path. What the aggregate form does add is one
+check keripy does not make, in :func:`_aggregated`."""
 
 
 @dataclass(frozen=True)
@@ -123,7 +134,11 @@ async def verify(*, lockbox, acdc, tel, recency, timeout):
         )
 
     serder = _acdc(bytes(acdc))
-    if "e" in serder.sad:
+    if serder.sad.get("e"):
+        # Present-and-non-empty, never merely present. A fixed-field ACDC (`act`, `acg`) requires
+        # every field, so an edge-FREE credential in those forms still carries `e` as an empty
+        # map — the spec spells emptiness that way (spec-body.md:3018). Asking only whether the
+        # key exists refused every `act` and every `acg` on a section that says nothing.
         raise errors.EDGE_BEARING(said=serder.said)
     schema = serder.sad["s"]
     _fitted(lockbox._schema(schema), serder)
@@ -170,6 +185,7 @@ def _acdc(raw: bytes):
         )
     if serder.ilk not in _ACDC_ILKS:
         raise errors.NOT_AN_ACDC(cause=f"ilk {serder.ilk} is not an ACDC message")
+    _aggregated(serder)
     # No issuer check: SerderACDC's own verification refuses an ACDC whose `i` is absent or
     # malformed before it ever parses (measured 2026-08-15), so a branch here would be dead.
     named = serder.sad.get("s")
@@ -194,6 +210,38 @@ def _fitted(schemer, serder) -> None:
         raise errors.MISFIT_ACDC(said=schemer.said, cause=str(failure)) from failure
 
 
+def _aggregated(serder) -> None:
+    """An aggregate must derive the identifier it presents itself under (~26iw).
+
+    **heti makes this check because keripy does not, measured rather than assumed.** An expanded
+    aggregate whose zeroth element — the AGID — has been altered parses cleanly, keeps the altered
+    value in ``sad["A"][0]``, and carries a SAID byte-identical to the honest credential's. That
+    is not a defect in the SAID: an ACDC's SAID is computed over its most compact form, where the
+    aggregate section *is* the agid recomputed from the blocks, so the label a disclosure presents
+    is simply not covered by it. keripy does enforce the other direction — tamper a disclosed
+    block and the round-trip in ``SerderACDC._verify`` refuses it. The two halves together cover
+    the section and neither covers it alone, which is why the suite pins both.
+
+    Only the disclosed form is checkable and only it needs checking. A compact aggregate is the
+    agid as a bare string, with no blocks to re-derive it from, and keripy already refuses a
+    compact form whose agid disagrees with the ACDC's SAID.
+    """
+    section = serder.sad.get("A")
+    if not isinstance(section, list) or not section:
+        return  # compact, empty, or an attribute-bearing ACDC: nothing disclosed to re-derive
+    declared = section[0]
+    # No guard around the aggregation, for the reason the missing issuer check above has: the
+    # parse already ran ``Aggor`` over this same list, with this same kind, inside ``_compute``,
+    # and raised if it would not aggregate — so an element list that reaches here is one keripy
+    # has aggregated once already, and a branch for the failure would be dead. Measured
+    # 2026-08-28: a malformed aggregate section is refused before this function is entered.
+    # The deep copy is because ``makify`` fills the agid slot in the list it is handed, and this
+    # one belongs to the caller's parsed ACDC.
+    derived = Aggor(ael=copy.deepcopy(section), makify=True, kind=serder.kind).agid
+    if derived != declared:
+        raise errors.MISAGGREGATED(said=serder.said, declared=str(declared), derived=derived)
+
+
 def _rules(serder) -> str | None:
     """The rules section as text: surfaced, never interpreted (@3pszqp).
 
@@ -202,8 +250,8 @@ def _rules(serder) -> str | None:
     reaches this function is exactly what the credential's SAID committed to.
     """
     section = serder.sad.get("r")
-    if section is None:
-        return None
+    if not section:
+        return None  # absent, or present and empty: a fixed-field ACDC always carries the key
     return section if isinstance(section, str) else json.dumps(section)
 
 
