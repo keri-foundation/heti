@@ -2729,3 +2729,37 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
       nid: 43yrwwmz
       why: >-
         heti validates what bytes MEAN with real rigour -- an OOBI's replies are verified against the inception event and unverified content is dropped (@6rhk39t8), a schema's SAID must reproduce from its own bytes, a seal's shape is checked against the four KERI defines, the settings file refuses a key it does not read -- and until now it never asked HOW MANY bytes there are. lockbox._fetch did `answer.content` on an httpx GET to a URL a stranger chose, with a timeout and no size limit, so a hostile endpoint could return gigabytes into memory before anything looked at them; commands._read_bytes did source.read() on a whole file, and every ceremony artifact -- grant, proposal, signature -- arrives through it. Both are one typed line away. EVERYTHING THAT CROSSES INTO HETI CROSSES THROUGH A DOOR THAT BOUNDS IT. THE BOUND IS A FLOOD GUARD AND NOT A PROTOCOL OPINION, which is what fixes its size: it is set well above any real payload, because its job is to stop unbounded allocation rather than to second-guess what a KEL may weigh. The largest legitimate answer heti fetches is a witness's replay of an identifier's whole key history with its receipts, and an identifier with ten thousand events would still be an order of magnitude inside the bound. A STREAMING READ THAT STOPS AT THE BOUND, never a length check. Rejected trusting Content-Length: it is chosen by the same party as the body, it may lie, and a chunked response does not carry one at all -- so a check against it protects nothing while looking like it does. Reading in chunks and stopping means heti never holds more than the bound whatever the server sends, which is the property worth having. THE REFUSAL IS PERMANENT rather than retryable. A server that sent too much will send too much again, and a file that big will not shrink; saying 'try again' would be false comfort, and the retryability line is part of the error standard rather than decoration. TRADEOFF ACCEPTED: an implausibly long key history would be refused rather than absorbed. heti would rather refuse an identifier it cannot hold than exhaust the memory of the process that was asked to look at it, and the refusal names the bound so the person can see what happened. Rejected leaving it alone, which is where this started: the failure mode is that any address a person pastes can exhaust memory before a single check has run, and no amount of careful semantic validation downstream helps, because none of it has happened yet.
+    A facet states its signing algorithm at mint, and keeps it for life = decision:
+      nid: xln7d5dw
+      why: >-
+        heti minted Ed25519 facets and offered no way to ask for anything else, because keripy's
+        default is Ed25519 and nothing had needed otherwise. The EU digital identity ecosystem
+        needs otherwise: ARF v3.0.0 OIA_03 says Wallet Units, PID Providers, Attestation Providers
+        and Relying Parties "SHALL only use cryptographic algorithms included in the ECCG Agreed
+        Cryptographic Mechanisms v2.0", and ECCG ACM v2.0 does not agree EdDSA at all -- it lists
+        EC-DSA and its relatives and omits Ed25519 and Ed448 entirely. So a facet whose signature
+        an EU verifier will ever touch cannot be Ed25519, whatever ETSI TS 119 312 v2.1.1 now
+        recommends on its own account (it rates EdDSA R, and its Table 2 NOTE 1 says in terms that
+        this is ETSI's recommendation independent of the ECCG list). That is not heti's fight to
+        pick, and it is not a fight heti can win by having an opinion; it is a constraint arriving
+        from outside, so the answer is a knob rather than a new default. THE ALGORITHM IS STATED AT
+        MINT AND NEVER AFTERWARDS. Like establishment_only (@6rhk39t8's neighbour), it is written
+        into the identifier at inception and cannot be rotated away from, so it is stated once or
+        not at all; unlike the witness set, silence here means Ed25519 rather than meaning nothing,
+        because a default that refused to exist would break every existing caller for the benefit
+        of a case most deployments do not have. Rejected inferring it from a use ("this facet is
+        for EU work"), which would put heti in the business of knowing what a caller's verifier
+        accepts -- the same posture @0wrjurj0 refuses for witnesses, and for the same reason: a
+        security-relevant choice that heti makes quietly is worse than one a caller has to write
+        down. THE CURVE HAD TO BE MADE TO SURVIVE ROTATION BEFORE THE KNOB WAS WORTH HAVING.
+        Probing the pinned fork on 2026-08-27 showed keripy accepting icode at inception and then
+        moving the identifier to Ed25519 at its first rotation, silently: Hab.incept never
+        forwarded ncode to the manager, so the pre-rotated commitment was always made with the
+        default, and Hab.rotate had the same gap. Shipping the knob over that would have handed a
+        caller a P-256 facet that worked until it didn't, at a moment nobody chose, breaking every
+        verifier holding a certificate over the old key -- which is the quiet degradation this
+        repo refuses everywhere. Fixed in the fork instead (bakobo/keripy
+        feat/preserve-key-algorithm-on-rotation) and the pin moved, so heti's knob rests on a
+        substrate that keeps its promise rather than on a caveat in a docstring. Tradeoff: the pin
+        now names a branch commit rather than one on the fork's main, and it stays there until that
+        work lands upstream or on main.
