@@ -36,7 +36,7 @@ _GRAMMAR = re.compile(r"^[ew](\.[a-z0-9]+(-[a-z0-9]+)*)+\.[fr]$")
 
 _MINTED_HERE = {
     "BAD_PASSCODE", "SHORT_PASSCODE", "LOCKBOX_EXISTS", "LOCKBOX_OPEN", "LOCKBOX_CLOSED",
-    "LOCKBOX_BUSY",
+    "LOCKBOX_BUSY", "LOCKBOX_HELD",
     "NO_LOCKBOX", "NO_PARENT", "FILESYSTEM_REFUSED", "NO_SUCH_FACET", "AMBIGUOUS_ALIAS",
     "MALFORMED_WITNESS", "TRANSFERABLE_WITNESS", "DUPLICATE_WITNESS", "UNDESIGNATED_WITNESS",
     "WITNESS_CUT_AND_ADDED", "BAD_TOAD", "ALREADY_MINE", "MALFORMED_SEAL", "TRAIT_FORBIDS",
@@ -143,6 +143,7 @@ RAISED_BY = {
     "LOCKBOX_OPEN": "test_lockbox.py",
     "LOCKBOX_CLOSED": "test_lockbox.py",
     "LOCKBOX_BUSY": "test_archive.py",
+    "LOCKBOX_HELD": "test_lockbox.py",
     "NO_LOCKBOX": "test_lockbox.py",
     "NO_PARENT": "test_lockbox.py",
     "FILESYSTEM_REFUSED": "test_lockbox.py",
@@ -265,7 +266,7 @@ def test_each_entry_can_actually_be_raised(name, entry):
 def test_the_lockbox_lifecycle_conflicts_gather_under_one_prefix():
     """E3. A caller that only wants "the box was not in a state to do that" matches the parent."""
     family = (errors.LOCKBOX_EXISTS, errors.LOCKBOX_OPEN, errors.LOCKBOX_CLOSED,
-              errors.LOCKBOX_BUSY)
+              errors.LOCKBOX_BUSY, errors.LOCKBOX_HELD)
     for entry in family:
         raised = entry(**{arg: "x" for arg in entry.args})
         assert raised.is_a("e.state.conflict.lockbox")

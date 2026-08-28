@@ -5,8 +5,12 @@ inception event and unverified content is dropped, a schema's SAID must reproduc
 bytes, a seal's shape is checked against the four KERI defines — and none of that runs until the
 bytes are in memory. So the first question a door has to answer is how many of them there are.
 
-Two doors, and the same rule at both. ``_fetch`` GETs a URL a stranger chose; ``_read_bytes`` opens
-a file a person named, whose contents a counterparty may well have written.
+Three doors. ``_fetch`` GETs a URL a stranger chose; ``_read_bytes`` opens a file a person named,
+whose contents a counterparty may well have written; and the home lock reads the record another
+program left saying who it is (@43f5l56f).
+
+The first two carry the same rule and the same number. The third carries the rule and a different
+number on purpose, and the section at the bottom says why.
 
 **The bound is a flood guard, not a protocol opinion.** It sits well above any real payload — the
 largest legitimate answer is a witness replaying an identifier's whole history with its receipts,
@@ -26,7 +30,7 @@ kilobytes instead of megabytes; the shipped value gets a row of its own.
 import pytest
 
 from heti.anchored import produce
-from heti.anchored.produce import errors, lockbox as boxing
+from heti.anchored.produce import errors, locking, lockbox as boxing
 
 from .witnesses import CANNED, Pool
 
@@ -161,6 +165,40 @@ def test_the_file_bound_is_the_same_order_as_the_fetch_one(tmp_path):
     from heti.tui import commands
 
     assert commands.READ_CAP == boxing.FETCH_CAP
+
+
+# --- the holder door -------------------------------------------------------------------------
+
+
+def test_a_holder_record_past_the_bound_tells_the_refusal_nothing(home, passcode, raises_code):
+    """The third door, and the one whose bound is a different KIND of number.
+
+    The other two guard against an answer that is arbitrarily large, so their bound sits far above
+    any real payload and is a flood guard. This one reads a record heti itself wrote, in a shape
+    heti itself fixed, so its bound is that shape's own size — anything longer is not a long
+    holder record, it is not a holder record. Bounded all the same, because anything on the
+    machine can write that file and @43yrwwmz admits no door that skips the question.
+
+    The refusal survives the oversized record and loses only the name, which is the fail-closed
+    direction: the lock is the mechanism and the record is a courtesy.
+    """
+    with produce.Lockbox.create(path=home, passcode=passcode):
+        pass
+
+    from .test_lockbox import held
+
+    with held(home, record=b"4821 " + b"x" * (locking.RECORD_CAP * 2) + b"\n"):
+        with raises_code(errors.LOCKBOX_HELD) as caught:
+            produce.Lockbox.open(path=home, passcode=passcode)
+
+    assert "another program on this machine" in str(caught.value)
+    assert "xxxx" not in str(caught.value), "nothing from an oversized record reaches the screen"
+
+
+def test_the_holder_bound_is_not_the_other_two(home):
+    """Stated as a row so the difference is deliberate rather than an oversight. A door bounding a
+    fixed-shape record heti wrote has no business carrying the flood guard's number."""
+    assert locking.RECORD_CAP < boxing.FETCH_CAP
 
 
 # --- the harness's own port race (tick 52jp) ------------------------------------------------

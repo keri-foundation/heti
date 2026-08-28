@@ -422,7 +422,7 @@ def _match_mode(entry, written: str) -> None:
     """
     mode = entry.external_attr >> 16
     if mode:
-        os.chmod(written, mode & 0o0777)
+        os.chmod(written, mode & 0o0777)  # ~2h34
 
 
 def _demand_report(rows) -> tuple[Reresolution, ...]:

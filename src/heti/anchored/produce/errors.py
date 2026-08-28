@@ -81,6 +81,28 @@ LOCKBOX_BUSY = ErrorCode(
     hint="Close the lockbox first. A coherent copy is only possible when nobody is inside it.",
 )
 
+LOCKBOX_HELD = ErrorCode(
+    # The fourth leaf under `e.state.conflict.lockbox.`, and one leaf rather than two even though
+    # three acts reach it. LOCKBOX_OPEN and LOCKBOX_BUSY are split because their remedies are
+    # opposites — share the handle you have, versus close it and try again. A holder in ANOTHER
+    # process has one remedy whatever the caller was attempting, so splitting by act here would
+    # mint a distinction nobody could act on differently.
+    "e.state.conflict.lockbox.held.f",
+    "This lockbox is open in another program on this machine.",
+    # Deliberately not "two handles can destroy keys", which is what LOCKBOX_OPEN says and what
+    # LMDB's own documentation supports for a single process opening a database twice. Across
+    # processes LMDB serializes writers and resists corruption, so the honest claim is the one
+    # LMDB makes no promise about: a home is three environments, atomicity is per environment,
+    # and heti's per-identifier locks are threading objects (@43f5l56f, @6gd83l6k).
+    detail="The lockbox at {path} is held by {holder}. A home is three separate stores and "
+           "nothing makes a write to one atomic with a write to another, so two programs working "
+           "in one home can leave the keystore holding no key for the key history's current key "
+           "— which signs perfectly and can never rotate again.",
+    args=("path", "holder"),
+    hint="Stop that program, then try again. heti serializes rotations per identifier inside one "
+         "process, and that is not a promise it can make across two.",
+)
+
 LOCKBOX_CLOSED = ErrorCode(
     "e.state.conflict.lockbox.closed.f",
     "This lockbox is closed, and I won't quietly reopen one you shut.",

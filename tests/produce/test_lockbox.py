@@ -14,6 +14,8 @@ and not the ceremony; the witnessed paths are in `test_mint.py`.
 Plan row P17, which needs an ``OtherFacet``, lives in `test_others.py` beside the OOBI harness.
 """
 
+import contextlib
+import fcntl
 import os
 import pathlib
 import subprocess
@@ -22,7 +24,7 @@ import sys
 import pytest
 
 from heti.anchored import produce
-from heti.anchored.produce import errors, lockbox
+from heti.anchored.produce import errors, lockbox, locking
 
 NONE = dict(witnesses=(), toad=0)
 """No witnesses, threshold nil: the one posture that completes with no network at all."""
@@ -298,6 +300,251 @@ def test_the_guard_sees_through_a_differently_spelled_path(home, passcode, raise
     with produce.Lockbox.create(path=home, passcode=passcode):
         with raises_code(errors.LOCKBOX_OPEN):
             produce.Lockbox.open(path=os.path.join(home, ".", ""), passcode=passcode)
+
+
+# --- P25 across processes: the mechanism that replaces a convention (@43f5l56f) ---
+
+
+@contextlib.contextmanager
+def held(home, *, record=b"4821 imbu\n"):
+    """Stand in for another program: a second descriptor holding this home's lock.
+
+    Faithful rather than merely convenient, and the fidelity is the measured part. ``flock``
+    associates a lock with the open file *description*, so two descriptors in one process conflict
+    exactly as two processes do — which is precisely what POSIX record locks do **not** do, and the
+    reason @43f5l56f chose one primitive over the other. The subprocess row at the end of this
+    section is what proves the stand-in against a real second process, so these rows can be cheap.
+
+    ``record`` is what the holder is taken to have written about itself, so a row can hand over a
+    record that is missing, empty, oversized or nonsense without needing a program that writes one.
+    """
+    os.makedirs(home, exist_ok=True)
+    handle = os.open(os.path.join(home, locking.RECORD), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.truncate(handle, 0)
+        if record:
+            os.pwrite(handle, record, 0)
+        yield
+    finally:
+        os.close(handle)
+
+
+def test_a_home_another_program_holds_is_refused(home, passcode, raises_code):
+    """The point of the whole exercise. imbu's service holds a home for its own lifetime, and
+    "stop the service before you run the TUI" stops being a convention (@43f5l56f)."""
+    with produce.Lockbox.create(path=home, passcode=passcode):
+        pass
+
+    with held(home):
+        with raises_code(errors.LOCKBOX_HELD):
+            produce.Lockbox.open(path=home, passcode=passcode)
+
+
+def test_a_home_another_program_holds_cannot_be_created_over_either(home, passcode, raises_code):
+    """``create`` is refused for the same reason ``open`` is, and by the same claim. Two programs
+    racing to build one lockbox is not a case a keystore check can catch: neither has written one
+    yet, so both pass that check and only the lock decides."""
+    os.makedirs(home)
+    with held(home):
+        with raises_code(errors.LOCKBOX_HELD):
+            produce.Lockbox.create(path=home, passcode=passcode)
+
+
+def test_the_refusal_names_the_program_and_its_pid(home, passcode, raises_code):
+    """A refusal that cannot say who has it sends a person to ``lsof``. The holder writes its own
+    name and pid down on acquiring, and this is the reader of that."""
+    with produce.Lockbox.create(path=home, passcode=passcode):
+        pass
+
+    with held(home, record=b"4821 imbu\n"):
+        with raises_code(errors.LOCKBOX_HELD) as caught:
+            produce.Lockbox.open(path=home, passcode=passcode)
+    assert "imbu (pid 4821)" in str(caught.value)
+
+
+@pytest.mark.parametrize("record, why", [
+    (b"", "the holder acquired the lock and has not written its record yet"),
+    (b"imbu\n", "no pid, so the shape is not the one heti writes"),
+    (b"4821\n", "a pid and no program"),
+    (b"not-a-pid imbu\n", "where the pid belongs is not a number"),
+    (b"4821 \x07\x00\x1b\n", "a name with nothing printable in it"),
+    (b"9 " + b"x" * 400 + b"\n", "longer than the door admits"),
+])
+def test_a_record_it_cannot_read_still_refuses_and_says_less(home, passcode, raises_code,
+                                                             record, why):
+    """Best-effort by construction, and it degrades in the safe direction. The holder can die
+    between the lock heti failed to take and the record heti went on to read, and anything at all
+    can write that file — so an unreadable record costs the refusal its *name*, never its refusal.
+    """
+    with produce.Lockbox.create(path=home, passcode=passcode):
+        pass
+
+    with held(home, record=record):
+        with raises_code(errors.LOCKBOX_HELD) as caught:
+            produce.Lockbox.open(path=home, passcode=passcode)
+    assert "another program on this machine" in str(caught.value), why
+
+
+def test_a_record_that_is_not_there_at_all_still_refuses(home, passcode, raises_code, monkeypatch):
+    """The record is a courtesy and the lock is the mechanism, so losing the first keeps the
+    second. Reached by making the read itself fail rather than by deleting the file, because
+    unlinking it is the one thing that would break the lock (see the row below)."""
+    with produce.Lockbox.create(path=home, passcode=passcode):
+        pass
+
+    def refuse(*arguments, **keywords):
+        raise OSError(13, "Permission denied")
+
+    with held(home):
+        monkeypatch.setattr(locking.io, "open", refuse)
+        with raises_code(errors.LOCKBOX_HELD) as caught:
+            produce.Lockbox.open(path=home, passcode=passcode)
+    assert "another program on this machine" in str(caught.value)
+
+
+def test_the_record_is_emptied_on_release_and_never_unlinked(home, passcode):
+    """Unlinking is what would break this. A waiter holding a descriptor on a file heti deleted
+    holds a lock on an unreachable inode, and the next opener creates a fresh file and takes a
+    lock nobody else can see — two programs inside one home, believing they are alone. So the
+    record is truncated rather than removed, which also stops a released home naming a dead pid.
+    """
+    record = pathlib.Path(home, locking.RECORD)
+    with produce.Lockbox.create(path=home, passcode=passcode):
+        assert record.read_bytes().strip(), "a holder says who it is while it holds"
+    assert record.exists(), "the file survives the release"
+    assert record.read_bytes() == b"", "and says nothing about whoever has gone"
+
+
+def test_an_in_process_second_handle_is_still_the_in_process_refusal(home, passcode, raises_code):
+    """Order matters, and this is the row that pins it. The lock alone would refuse this case too
+    — two descriptors in one process conflict — but the remedies are opposites: share the handle
+    you already have, versus go and stop another program. The in-process claim is asked first so
+    the caller is told the true one."""
+    with produce.Lockbox.create(path=home, passcode=passcode):
+        with raises_code(errors.LOCKBOX_OPEN):
+            produce.Lockbox.open(path=home, passcode=passcode)
+
+
+def test_closing_gives_the_home_back_to_another_program(home, passcode):
+    """The hold is a lifetime and not a claim on a directory — @3qsuwul8's property, now true
+    across processes as well as within one."""
+    with produce.Lockbox.create(path=home, passcode=passcode):
+        pass
+    with held(home):
+        pass  # nothing else has it, so another program can take it and give it back
+    with produce.Lockbox.open(path=home, passcode=passcode) as box:
+        assert box.facets() == ()
+
+
+def test_a_passcode_that_does_not_open_it_gives_the_home_back(home, passcode, raises_code):
+    """A refusal on the way in must not leave the home held. The lock is taken before the store
+    is opened, so every failure after that point unwinds through the same release."""
+    with produce.Lockbox.create(path=home, passcode=passcode):
+        pass
+    with raises_code(errors.BAD_PASSCODE):
+        produce.Lockbox.open(path=home, passcode="kjihgfedcba9876543210")
+
+    with held(home):
+        pass  # would raise if heti were still holding it
+
+
+def test_a_home_heti_cannot_write_a_record_into_is_refused_by_the_filesystem(
+        home, passcode, raises_code, monkeypatch):
+    """Locking is not optional, so a home heti cannot take a lock in is a home heti will not open.
+    Fail-closed: the alternative is opening it unlocked, which is the state this exists to stop.
+    """
+    def refuse(*arguments, **keywords):
+        raise OSError(30, "Read-only file system")
+
+    monkeypatch.setattr(locking.os, "open", refuse)
+    with raises_code(errors.FILESYSTEM_REFUSED):
+        produce.Lockbox.create(path=home, passcode=passcode)
+
+
+@pytest.mark.parametrize("argv, executable, named", [
+    (["/usr/local/bin/imbu", "serve"], "/usr/bin/python3", "imbu"),
+    (["-c"], "/usr/bin/python3.14", "python3.14"),
+    ([], "/usr/bin/python3.14", "python3.14"),
+    (["-c"], "", "an unnamed program"),
+])
+def test_a_holder_says_what_it_is_called_or_admits_it_cannot(monkeypatch, argv, executable, named):
+    """What a person actually reads, and the three ways ``sys.argv[0]`` fails to be a name.
+
+    A console script gives one — ``heti``, or imbu's own entry point, which is the case this
+    exists for. An interpreter run inline reports ``-c`` and one run interactively reports
+    nothing, and neither tells a reader anything, so the interpreter stands in. An embedded
+    interpreter can report neither, and then the refusal says so rather than printing a blank.
+    """
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(sys, "executable", executable)
+
+    assert locking._program() == named
+
+
+def test_closing_a_lockbox_twice_gives_the_home_back_once(home, passcode):
+    """P15's other half. ``close`` is idempotent, and the hold rides on it."""
+    box = produce.Lockbox.create(path=home, passcode=passcode)
+    box.close()
+    box.close()
+
+    with held(home):
+        pass  # the home came back, and the second close neither raised nor took it again
+
+
+def test_releasing_a_hold_twice_is_not_an_error(home):
+    """Driven straight at :class:`Claim`, because no lockbox reaches this — ``close`` returns
+    early on one already shut, so the second release never happens by that road.
+
+    It is tested anyway because it is a promise made to the caller this was built for. A service
+    holding a home for its own lifetime unwinds through signal handlers, ``finally`` blocks and
+    teardown hooks that do not know about one another, and a release that raised the second time
+    would turn an orderly shutdown into a traceback.
+    """
+    os.makedirs(home)
+    claim = locking.Claim(home, release=True)
+    with claim:
+        pass  # released once, on the way out of the block
+    claim.release()  # and again, by a caller that did not know that
+
+    with held(home):
+        pass  # still given back exactly once, and nothing raised on the way
+
+
+def test_a_second_process_is_refused_by_name_and_a_killed_one_leaves_nothing_behind(
+        home, passcode, raises_code):
+    """The row the cheap ones rest on, run against a real second process.
+
+    It proves three things at once that nothing in-process can. A separate process is refused;
+    the refusal names *that* process, by the pid the operating system gave it, which is only
+    possible if the holder really did write its own record; and the hold is **kernel-released** —
+    the child is killed with SIGKILL, so it runs no cleanup at all, and the home is openable
+    immediately afterwards. That last is the whole reason @43f5l56f is a flock and not a file
+    whose existence means locked: a service killed outright must not leave a home nobody can open.
+    """
+    with produce.Lockbox.create(path=home, passcode=passcode):
+        pass
+
+    script = (
+        "import sys, time\n"
+        "from heti.anchored import produce\n"
+        f"box = produce.Lockbox.open(path={home!r}, passcode={passcode!r})\n"
+        "print('held', flush=True)\n"
+        "time.sleep(120)\n"
+    )
+    holder = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == "held", "the child never got the lockbox open"
+
+        with raises_code(errors.LOCKBOX_HELD) as caught:
+            produce.Lockbox.open(path=home, passcode=passcode)
+        assert f"(pid {holder.pid})" in str(caught.value)
+    finally:
+        holder.kill()
+        holder.wait()
+
+    with produce.Lockbox.open(path=home, passcode=passcode) as box:
+        assert box.facets() == (), "the kernel gave the home back with no cleanup run"
 
 
 # --- P16 to P24: finding a facet ---

@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from keri.db import basing
 
 RAM_DIRS = (
-    pathlib.Path("/dev/shm"),
+    pathlib.Path("/dev/shm"),  # ~74fj
     pathlib.Path("/run/shm"),
     pathlib.Path(tempfile.gettempdir()),
 )

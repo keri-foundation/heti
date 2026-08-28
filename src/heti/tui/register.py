@@ -84,6 +84,18 @@ REGISTER: dict[str, Wording] = {
         hint="You are already working in that lockbox, so carry on — or `open <path>` a "
              "different one.",
     ),
+    "e.state.conflict.lockbox.held.f": Wording(
+        # The library's reader is told a home is three environments with no atomicity between
+        # them, which is the true reason and is a developer's sentence. A person is told the
+        # consequence, in the words this interface already uses for it: identifiers that cannot
+        # rotate. Neither says "corrupted", because LMDB's documentation refutes that (@43f5l56f).
+        title="Another program on this machine has that lockbox open.",
+        detail="The lockbox at {path} is held by {holder}. Two programs working in one lockbox "
+               "at once can leave the identifiers in it unable to rotate, silently — and there "
+               "is no getting that back.",
+        hint="Stop that program and try again. If it is a service you meant to leave running, "
+             "it has the lockbox until you stop it.",
+    ),
     "e.state.missing.lockbox.f": Wording(
         title="There is no lockbox where you pointed me.",
         detail="I found no lockbox at {path}: {found}.",

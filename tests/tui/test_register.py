@@ -45,6 +45,7 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
     produce_errors.BAD_PASSCODE: "open: the passcode does not decrypt the store",
     produce_errors.NO_LOCKBOX: "open: nothing at that path is a lockbox",
     produce_errors.LOCKBOX_OPEN: "open/create: that path is already open in this session",
+    produce_errors.LOCKBOX_HELD: "open/create/backup: another program on this machine has it",
     produce_errors.FILESYSTEM_REFUSED: "open/create, and every file a ceremony is carried in",
     # `create <path>`
     produce_errors.SHORT_PASSCODE: "create: the passcode is under the floor",

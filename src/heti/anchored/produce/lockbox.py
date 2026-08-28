@@ -5,6 +5,13 @@ alongside heti's. The reason is correctness rather than trust — unlike a froze
 could reconstruct for itself, a second handle onto one keystore can destroy key material heti is
 responsible for, and heti can actually prevent that.
 
+**And a second program, not only a second handle** (@43f5l56f). A home is held for the lifetime of
+the lockbox by an advisory lock the kernel takes back when the holder dies, so "stop the service
+before you open the TUI" is a mechanism rather than a convention. What that stops is not LMDB-level
+corruption, which LMDB's own documentation says it resists across processes, but the layer above
+it: a home is three environments, atomicity is per environment, and the per-AID locks in
+:mod:`.locking` are threading objects that reach no further than this interpreter.
+
 **One environment per home, not per AID.** A ``Habery`` is a shared environment holding many habs
 keyed by prefix, so the alternative was real: an environment per AID would remove every shared
 structure, at the price of turning a home with ten facets into ten keystores. The core is meant to
@@ -41,7 +48,7 @@ from .algorithms import Algorithm
 from .bridge import Bridge
 from .facets import OtherFacet, OwnFacet
 from .naming import Naming
-from .locking import Locks
+from .locking import Claim, Locks
 
 PASSCODE_FLOOR = 21
 """keripy's own minimum, restated here because heti refuses *before* keripy would."""
@@ -98,25 +105,27 @@ recorded one, which is what every confirmation made before this existed carries.
 OOBI_FIELD = "oobi"
 """The URL a contact was bootstrapped from, kept so a refresh knows where to look again."""
 
-_CLAIMED: dict[str, None] = {}
-_CLAIMS = threading.Lock()
-
-
 class Lockbox:
     """One party's private store: created or opened with a passcode, and closed explicitly.
 
     Safe to share across threads. Mutators serialize per AID, and inception additionally across the
     environment, which is the discipline @6gd83l6k measured the need for.
+
+    **Share it rather than opening a second one.** That is true within this process, where a second
+    handle is refused outright, and across the machine, where the home is held until this lockbox
+    closes and another program asking for it is told who has it (@43f5l56f).
     """
 
     # --- construction ---
 
-    def __init__(self, *, path: str, hby, locks: Locks, bridge: Bridge,
+    def __init__(self, *, path: str, hby, locks: Locks, bridge: Bridge, claim: Claim,
                  timeout: float, now=time.monotonic) -> None:
         """Private. Use :meth:`create` or :meth:`open`, which is what owns the lifetime."""
         self._path = path
         self._hby = hby
         self._locks = locks
+        self._claim = claim
+        """The home's hold, in this process and on this machine, given back at :meth:`close`."""
         self._bridge = bridge
         self._timeout = timeout
         self._now = now
@@ -154,8 +163,9 @@ class Lockbox:
             raise errors.LOCKBOX_EXISTS(path=home)
         _prepare(home)
 
-        with _claim(home):
-            return cls(path=home, hby=_environment(home, passcode), locks=Locks(),
+        claim = Claim(home)
+        with claim:
+            return cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
                        bridge=Bridge(now=now), timeout=timeout, now=now)
 
     @classmethod
@@ -168,8 +178,9 @@ class Lockbox:
             raise errors.NO_LOCKBOX(path=home, found=_describe(home))
         _prepare(home)
 
-        with _claim(home):
-            return cls(path=home, hby=_environment(home, passcode), locks=Locks(),
+        claim = Claim(home)
+        with claim:
+            return cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
                        bridge=Bridge(now=now), timeout=timeout, now=now)
 
     # --- moving one: an archive out, and a lockbox back (@0sp4ygs0) ---
@@ -206,13 +217,19 @@ class Lockbox:
             raise errors.NO_LOCKBOX(path=home, found=_describe(home))
         _prepare(home)
 
-        with _claim(home, refusal=errors.LOCKBOX_BUSY, release=True):
-            reader = cls(path=home, hby=_environment(home, passcode), locks=Locks(),
+        claim = Claim(home, refusal=errors.LOCKBOX_BUSY, release=True)
+        with claim:
+            reader = cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
                          bridge=Bridge(), timeout=witnessing.DEFAULT_TIMEOUT)
             try:
                 manifest = archiving.describe(lockbox=reader, created=helping.nowIso8601())
             finally:
                 reader._shut()
+            # The hold stays; the record of who holds it does not. Everything under the home
+            # travels verbatim (@0sp4ygs0), and this is the one file under it whose truth is
+            # about a running machine — a copy that named the process which took it would say
+            # something false the moment it was written (@43f5l56f).
+            claim.anonymize()
             return archiving.write(home=home, archive=archive, secret=chosen,
                                    manifest=manifest, force=force)
 
@@ -267,8 +284,7 @@ class Lockbox:
         try:
             self._shut()
         finally:
-            with _CLAIMS:
-                _CLAIMED.pop(self._path, None)
+            self._claim.release()
 
     def _shut(self) -> None:
         """Shut the stores without giving the path back.
@@ -1154,41 +1170,6 @@ def _describe(home: str) -> str:
     if not where.is_dir():
         return "that path is a file"
     return "the directory is there but holds no keystore"
-
-
-class _claim:
-    """Hold a path for one lockbox, and give it back if construction fails.
-
-    In-process only, deliberately. A cross-process lock would need a lock file, a staleness policy
-    and a recovery story, and would still not stop a second *program*; this guards the case heti
-    can actually see, which is also the case that happens.
-    """
-
-    def __init__(self, home: str, *, refusal=errors.LOCKBOX_OPEN, release: bool = False) -> None:
-        self.home = home
-        self.release = release
-        """Whether the claim ends with the block. It does not for ``create`` and ``open``, which
-        hand it to the lockbox they return and get it back at ``close``; it does for ``back_up``,
-        which finishes with the path rather than keeping it."""
-
-        self.refusal = refusal
-        """Which refusal a held path earns. Two acts want the path to themselves for different
-        reasons — opening, because a second handle can destroy keys, and backing up, because a
-        store being written to cannot be copied coherently — and the remedies are opposites, so
-        the code says which one the caller ran into."""
-
-    def __enter__(self):
-        with _CLAIMS:
-            if self.home in _CLAIMED:
-                raise self.refusal(path=self.home)
-            _CLAIMED[self.home] = None
-        return self
-
-    def __exit__(self, kind, value, traceback) -> bool:
-        if kind is not None or self.release:
-            with _CLAIMS:
-                _CLAIMED.pop(self.home, None)
-        return False
 
 
 def _prepare(home: str) -> None:

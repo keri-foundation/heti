@@ -348,6 +348,51 @@ async def test_backing_up_an_open_lockbox_is_refused_and_says_to_close_it(home, 
         assert not box.closed, "the refusal cost the open lockbox nothing"
 
 
+def test_backing_up_a_home_another_program_holds_is_refused_by_that_program(simple, passcode,
+                                                                            archive, raises_code):
+    """A backup wants the store standing still, and a store another program is writing to is not.
+
+    LOCKBOX_HELD rather than LOCKBOX_BUSY, and one leaf rather than a per-act pair: the reason
+    LOCKBOX_BUSY exists is that its remedy differs from LOCKBOX_OPEN's, and once the holder is
+    somebody else's process both acts have the same one — go and stop it (@43f5l56f).
+    """
+    from .test_lockbox import held  # the second-descriptor stand-in, documented there
+
+    with held(simple):
+        with raises_code(errors.LOCKBOX_HELD) as caught:
+            produce.Lockbox.back_up(path=simple, passcode=passcode, archive=archive)
+    assert "imbu (pid 4821)" in str(caught.value)
+    assert not pathlib.Path(archive).exists()
+
+
+def test_an_archive_names_nobody_as_the_holder_of_what_is_in_it(simple, passcode, archive,
+                                                                elsewhere):
+    """A home inside an archive is held by nobody, and its copy of the holder record says so.
+
+    The whole home travels verbatim and this module knows nothing about what any file in it means
+    — so the record is emptied by the half that *does* know, before the copy is taken, rather than
+    excluded by a rule here. Which also keeps the file-for-file property above true: the source
+    ends its backup holding nothing, and so does the copy.
+    """
+    from heti.anchored.produce import locking
+
+    produce.Lockbox.back_up(path=simple, passcode=passcode, archive=archive)
+    produce.Lockbox.restore(archive=archive, path=elsewhere, secret=passcode)
+
+    assert pathlib.Path(elsewhere, locking.RECORD).read_bytes() == b""
+
+
+def test_a_backup_gives_the_home_back_to_another_program(simple, passcode, archive):
+    """`back_up` finishes with the path rather than keeping it, and that has to be true of the
+    kernel-held lock as well as of the in-process claim — otherwise a backup would lock a home
+    against every other program until heti exited."""
+    from .test_lockbox import held
+
+    produce.Lockbox.back_up(path=simple, passcode=passcode, archive=archive)
+    with held(simple):
+        pass  # would raise if the backup were still holding it
+
+
 def test_the_path_is_free_again_once_a_backup_finishes(simple, passcode, archive):
     """The claim is a lifetime and not a permanent hold on a directory, exactly as `open`'s is."""
     produce.Lockbox.back_up(path=simple, passcode=passcode, archive=archive)
