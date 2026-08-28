@@ -964,6 +964,24 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                       nid: 2u7yextt
                       why: >-
                         Daniel ruled 2026-08-17 that heti's screens say MULTISIG, in that word, and that a person is expected to learn it. This deviates from @7eqlgph8, which says a group identifier "appears among my own identifiers, marked jointly controlled", and from the two-register convention's instinct to find a plainer phrase for a term of art. Recorded because code that quietly contradicted a node would leave a reader unable to tell which of the two was current. THE REASON IS A DISTINCTION HETI DOES NOT YET HAVE BUT WILL. Joint issuance is a separate mechanism specified in kswg-dossier-specification (spec/dossier-spec-body.md, section Joint Issuance at :329), and it is close to multisig's opposite in what is shared: multisig is ONE identifier with several controllers, one KEL, one key state, requiring synchronous agreement on sequence numbers, while a joint issuance is SEVERAL identifiers each endorsing from its own KEL, combined by a threshold operator (MxN, RMxN, MxQ, RMxQ) in a dossier's edge graph, whose members "contribute signatures or seals to a dossier at different times and via different channels without immediate impact on a shared KEL" (:339). NOTHING IS JOINTLY CONTROLLED IN A JOINT ISSUANCE, which is exactly what distinguishes it. So a screen calling multisig "jointly controlled" would teach a person the wrong contrast and strand them the moment joint issuance ships, and every plainer synonym reachable for multisig — shared, group controlled, co-held — fails the same way, because each describes the general idea of acting together rather than the specific mechanism of a shared key state. Daniel's further judgment is that joint issuance is likely the better model in the long run, with multisig becoming a specialized mode of it, so user-friendly terminology buys little here and would misdescribe the specialized thing once the general thing exists. Rejected coining a Bakobo-specific word, which would have to be taught anyway and would not appear in any other KERI tool a person meets. Rejected keeping "jointly controlled" until joint issuance actually arrives, since renaming a term people have learned costs more than teaching the right one once. WHAT THIS DOES NOT DISTURB is the two-register rule itself (@2v6pr7st's register note and the facet glossary entry): screens still say identifier, contact and alias, and still never say facet or AID. "multisig" is domain vocabulary a person acquires, not an implementation word leaking upward — the test is whether the word names something the person is deciding about, and a person joining a multisig is deciding precisely about its multisig-ness. Tradeoff: the first screen a person meets carries a term they may not know, and the screens must therefore carry their own explanation — how many other people will be able to act as the identifier, and how many of them must sign — rather than resting on the word to convey it.
+                A home is held by one process at a time, and the kernel is what releases it = decision:
+                  nid: 43f5l56f
+                  why: >-
+                    A home is held by ONE PROCESS at a time, refused with a typed error, and the kernel is what gives the hold back. Raised by imbu's control-plane design (2026-08-27/28): imbu's service holds a home open for the service's lifetime, because a service answering while the principal sleeps cannot unlock per request. Sequential handback is fine and nothing about a lockbox is owned across a process lifetime; CONCURRENT ownership is what this refuses. Until now "stop the service before you run the TUI" was a CONVENTION, and @3qsuwul8's own argument condemns it: a boundary that cannot be enforced is theatre, and this one can be. It belongs here rather than in imbu because heti owns lockbox lifetime and imbu can enforce nothing against heti's own TUI.
+
+                    THE HAZARD IS NOT WHAT IT LOOKED LIKE, and the correction is the reason to read this node. The obvious claim -- two processes on one LMDB environment corrupt it -- is REFUTED by LMDB's own documentation, read 2026-08-28 rather than assumed. LMDB supports concurrent multi-process read/write as a first-class feature: "Writes are fully serialized; only one write transaction may be active at a time", enforced by a robust pthread mutex living in the shared lock file, and copy-on-write "provides resistance to corruption and eliminates the need of any special recovery procedures after a system crash" (lmdb.h, mdb.master). Single-writer is LMDB's obligation, not the caller's, except under MDB_NOLOCK. The one corruption caveat LMDB does state is about a SINGLE PROCESS opening a database twice -- "Do not have open an LMDB database twice in the same process at the same time. Not even from a plain open() call - close()ing it breaks fcntl() advisory locking" -- which is the case @3qsuwul8's in-process claim registry already guarded, and which this node now knows is documented rather than merely suspected.
+
+                    WHAT THE SECOND PROCESS CAN ACTUALLY DO, and it reaches the same unrecoverable end by a different road. A home is THREE LMDB environments, keri/ks, keri/db and keri/acdc/reg. LMDB's atomicity is PER ENVIRONMENT and it says nothing about two, so two processes can leave the keystore disagreeing with the event database while every file stays individually intact and nothing raises. That is precisely @6gd83l6k's measured shape -- the keystore holding no key for the key history's current key, a party that signs perfectly and can never rotate again -- and @6gd83l6k's serialization cannot reach it, because per-AID locks are threading objects and do not span processes. So the refusal claims cross-store inconsistency and lost rotation authority, and does NOT claim file corruption, because the documentation refutes that.
+
+                    FLOCK, NOT A LOCKFILE WHOSE EXISTENCE MEANS LOCKED. A service killed with SIGKILL must not leave a home nobody can open, and a staleness-and-recovery policy for a lock file is a second thing to get wrong. Measured 2026-08-28 on this platform: a holder killed with SIGKILL leaves the lock free for the next opener, with nothing to clean up.
+
+                    FLOCK, NOT FCNTL RECORD LOCKS, for two measured reasons. Two file descriptors in ONE process conflict under flock and do NOT conflict under lockf, so flock refuses the same-process case as well as the cross-process one and no second mechanism is needed to cover it. And LMDB itself uses fcntl byte-range locks internally, one byte at an offset equal to the pid, for reader liveness -- a different primitive, so heti's hold cannot collide with keripy's.
+
+                    THE IN-PROCESS REGISTRY STAYS, AND IS CHECKED FIRST, even though flock alone would refuse both cases. The remedies are opposites: a second handle in one process is answered by sharing the first, and another program is answered by stopping it. Collapsing them would lose the distinction the busy/open split already argues for. So @3qsuwul8's registry keeps its meaning and a third leaf is minted beside it for the cross-process case.
+
+                    THE REFUSAL NAMES WHO HAS IT. The holder writes its pid and program name into a file at the top of the home on acquiring, and a refused opener reads it. Best-effort by construction and said so: the holder can die between the failed lock and the read, so an unreadable, empty or garbage file degrades to naming the path alone rather than failing. The file is called `holder` rather than `lock` deliberately -- naming it for the mechanism would invite exactly the misreading this node refuses, that a file's existence is what locks a home.
+
+                    TRADEOFFS, both real. heti becomes POSIX-only, which is recorded as an OPEN TENSION rather than settled here, because it deserves the discomfort. And one more file sits at the top of the home and travels into every archive, alongside the configuration copy already there -- inert on arrival, since a hold is a fact about a running machine and never about a file's contents.
             Witnesses are stated per AID, and witnessing completes at toad = decision:
               nid: 0wrjurj0
               why: >
@@ -2763,3 +2781,40 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         substrate that keeps its promise rather than on a caveat in a docstring. Tradeoff: the pin
         now names a branch commit rather than one on the fork's main, and it stays there until that
         work lands upstream or on main.
+    POSIX-only, because the guarantees heti makes are POSIX guarantees = tension:
+      nid: 43hnyugr
+      opened-by: dh
+      with: (heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem@q4m7tk)
+      nature: >
+        heti imports fcntl unconditionally (@43f5l56f), so on Windows it does not import at all.
+        That is a real narrowing of "any Bakobo process", and it is not a considered platform
+        strategy — it is three POSIX-shaped choices nobody weighed as a set. The home lock is a
+        kernel-released flock (@43f5l56f). A restore reproduces a file's permission bits with
+        os.chmod, so a keystore that was readable by its owner alone comes back that way
+        (@0sp4ygs0). And the consume half's scratch environment expects a RAM-backed directory,
+        which is what makes verification cost about what the replay costs and touch no disk
+        (@wklziv). Each is right for the reason it was made. Together they decided something
+        larger than any of them did, and nobody was asked.
+        THE DISCOMFORT IS THE POINT, so this is opened rather than settled. Two things are wrong
+        at once and only one of them is the platform. A person on Windows is not told heti is not
+        for them; heti fails to import, which is the illegibility the error standard refuses
+        everywhere else — every other obstacle in this repo arrives as a sentence naming the
+        obstacle and the remedy, and this one arrives as an ImportError. And of the three, two
+        would fail SOFTLY rather than loudly if the import ever succeeded: os.chmod honours only
+        the read-only bit on Windows, so a restored keystore would be readable by everyone on the
+        machine while archive.py's own docstring says the loosening is what it exists to undo;
+        and a scratch environment on a non-tmpfs temp directory writes to disk while this tree
+        says no disk is touched. A silent loosening is worse than a refusal, and a repo that
+        fails closed everywhere else should not fail open on the platform question alone.
+        WHAT WOULD DISCHARGE IT is neither porting nor declaring. Porting is not obviously worth
+        it, and declaring POSIX-only in the README is what makes an accumulation look like a
+        decision without ever becoming one. The honest middle is that each gap is named and
+        priced, so a later reader can see what was chosen rather than inherit what accreted —
+        which is what the three ticks are for.
+      status: open
+      revisit-when: >-
+        somebody asks to run heti on Windows, or the flock becomes the last POSIX dependency
+        standing. Ticks ~2aqj (the flock has no Windows equivalent), ~2h34 (os.chmod is near-inert
+        there, and the promise it makes is not kept) and ~74fj (the scratch environment's
+        RAM-backed premise fails) are the three concrete gaps; closing all three would turn this
+        into a decision rather than an accumulation.
