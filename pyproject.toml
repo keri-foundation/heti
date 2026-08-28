@@ -7,7 +7,11 @@ requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Bakobo" }]
 dependencies = [
-    "keri @ git+https://github.com/bakobo/keripy@5d402378c9e6a6c077197cb09db8f1c352215936",
+    # feat/keyalg-on-stack: bakobo/stack (the ACDC v2 registry work heti already depended on)
+    # plus the fix that carries a facet's signing algorithm across rotation. Before it, an
+    # identifier minted on P-256 silently reverted to Ed25519 at its first rotation, which is
+    # what @xln7d5dw's knob would otherwise have been resting on.
+    "keri @ git+https://github.com/bakobo/keripy@f663ecd93f4ed09a1cc67daade6eba499e17b2bd",
     "httpx>=0.27",
     # The shared error machinery this repo's errors module used to stand in for (@k53atn).
     # Public, so it needs no credential; pinned to a commit for the same reason keripy is.

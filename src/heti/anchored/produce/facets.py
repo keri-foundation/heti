@@ -23,7 +23,7 @@ from heti.anchored.consume.resolve import read_key_state
 
 from heti.anchored.consume.types import KelEvent, KeyState
 
-from . import designation, errors, witnessing
+from . import algorithms, designation, errors, witnessing
 from .naming import Naming
 
 
@@ -83,6 +83,20 @@ class Facet:
     def key_state(self) -> KeyState:
         """Everything a verifier acts on, as plain data — the same shape the consume half returns."""
         return read_key_state(self._kever().state())
+
+    @property
+    def algorithm(self):
+        """The signing algorithm this identifier uses, or ``None`` if heti has no name for it.
+
+        Read off the current public key rather than remembered, because the key is the fact and a
+        stored copy could disagree with it. That also makes this true of an identifier heti did not
+        mint, which is the case a stored copy could not have covered at all.
+
+        ``None`` means the key carries a code outside ``Algorithm`` — nothing is wrong with the
+        identifier, heti just has no name to offer for it (@xln7d5dw).
+        """
+        keys = self.key_state.keys
+        return algorithms.of_key(keys[0]) if keys else None
 
     @property
     def naming(self) -> Naming:

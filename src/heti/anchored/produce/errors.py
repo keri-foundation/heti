@@ -699,6 +699,16 @@ NESTED_THRESHOLD = ErrorCode(
          "a two-of-two written as weights.",
 )
 
+UNKNOWN_ALGORITHM = ErrorCode(
+    "e.input.format.algorithm.f",
+    "That is not a signing algorithm I can mint with.",
+    detail="I do not know the signing algorithm {algorithm}. The ones I mint are: {known}.",
+    args=("algorithm", "known"),
+    hint="An algorithm is stated at mint and cannot be rotated away from, so an unrecognised one "
+         "is refused rather than quietly replaced with the default — a facet signing with an "
+         "algorithm nobody chose is the whole hazard the knob exists to avoid (@xln7d5dw).",
+)
+
 DUPLICATE_MEMBER = ErrorCode(
     "e.input.format.member.dup.f",
     "You named the same member more than once, and I won't count one key-holder twice.",

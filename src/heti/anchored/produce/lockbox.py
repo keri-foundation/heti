@@ -36,7 +36,8 @@ from keri.help import helping
 from heti.anchored.consume.resolve import establishes, genusify, read_key_state
 
 from . import archive as archiving
-from . import credentials, designation, errors, grouping, pending, schemas, witnessing
+from . import algorithms, credentials, designation, errors, grouping, pending, schemas, witnessing
+from .algorithms import Algorithm
 from .bridge import Bridge
 from .facets import OtherFacet, OwnFacet
 from .naming import Naming
@@ -616,7 +617,8 @@ class Lockbox:
 
     async def mint(self, *, witnesses, toad: int | None = None, alias: str | None = None,
                    establishment_only: bool = False, do_not_delegate: bool = False,
-                   delegator: str | None = None, timeout: float | None = None):
+                   delegator: str | None = None, algorithm=None,
+                   timeout: float | None = None):
         """Create a facet: a new transferable AID, witnessed as the caller says and no other way.
 
         ``witnesses`` has no default, because incepting without any is supported and is not a good
@@ -637,10 +639,19 @@ class Lockbox:
         facet's key history to establishment events for good. It is a *narrowing*, so the default
         is the ordinary posture rather than a weak one — but it cannot be rotated away from later,
         which is why it is stated at mint or not at all.
+
+        ``algorithm`` fixes the signing algorithm the same way and for the same reason: it is
+        written into the inception event and carried by every rotation afterwards, so it is stated
+        once here or never (@xln7d5dw). Silence means Ed25519 — unlike the witness set, where
+        silence means nothing and the caller must speak, because a default that refused to exist
+        would break every caller who has no reason to care. ``Algorithm.P256`` is the one to reach
+        for when an EU verifier will see the signatures, since the ECCG list the ARF binds every
+        actor to does not agree EdDSA at all.
         """
         self._open_or_raise()
         if alias is not None and not isinstance(alias, str):
             raise TypeError(f"alias must be a str, not {type(alias).__name__}")
+        chosen = Algorithm.ED25519 if algorithm is None else algorithms.named(algorithm)
         designated, threshold = designation.designate(witnesses=witnesses, toad=toad)
         for witness_aid in designated:
             if not _endpoints(self._hby.db, witness_aid):
@@ -655,6 +666,10 @@ class Lockbox:
                 estOnly=bool(establishment_only),
                 DnD=bool(do_not_delegate),
                 delpre=delegator,
+                # Only icode is passed: the fork defaults the next-key commitment to the same
+                # algorithm, and every later rotation recovers it from the current key. Naming
+                # ncode here too would state twice what must never disagree.
+                icode=chosen.seed_code,
             )
         if alias is not None:
             self._contacts.set(pre=hab.pre, field=ALIAS_FIELD, val=alias)

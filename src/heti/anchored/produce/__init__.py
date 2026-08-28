@@ -11,6 +11,7 @@ The consume half must never import this package. That is the keystore-free postu
 preserves, and it is enforced structurally rather than by review.
 """
 
+from .algorithms import Algorithm
 from .archive import CONTACT, WITNESS, Backup, Reresolution, Restoration
 from .courier import CREDENTIAL, DELEGATE, MULTISIG, Courier, Delivery
 from .credentials import HELD, ISSUED, CredentialEntry
@@ -24,7 +25,7 @@ from .registries import Issuance, Registry, Revocation
 from .schemas import SchemaEntry, SchemaField
 from .verifying import AcdcVerdict, Observation
 
-__all__ = ["AcdcVerdict", "AdmitResult", "Backup", "CONTACT", "CREDENTIAL", "Courier",
+__all__ = ["AcdcVerdict", "AdmitResult", "Algorithm", "Backup", "CONTACT", "CREDENTIAL", "Courier",
            "CredentialEntry", "DELEGATE", "Delivery", "Facet",
            "GroupFacet", "GroupGrant", "GroupMember", "GroupProposal", "GroupRotation",
            "HELD", "ISSUED", "JointGrant",
