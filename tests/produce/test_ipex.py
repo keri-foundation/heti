@@ -26,7 +26,7 @@ import dataclasses
 import pytest
 from keri import Vrsn_2_0
 from keri.acdc import ipexing
-from keri.core import Parser, exchange, serdering
+from keri.core import Parser, exchange, messagize, serdering
 
 from heti.anchored import produce
 from heti.anchored.produce import errors
@@ -392,6 +392,48 @@ async def test_i11_a_stock_ipex_handler_accepts_a_heti_grant(box, issuer, holder
 
     handler = ipexing.IpexHandler(resource="/ipex/grant", hby=box._hby, notifier=None)
     assert handler.verify(serder=dom.serder, attachments=dom.tsgs, nests=dom.nests) is True
+
+
+async def test_a_stock_grants_artifact_tail_is_unsigned_and_a_heti_grants_is_not(
+        box, issuer, holder, issuance, raises_code):
+    """Why `a.tel` is not decoration, pinned as a measured property of the fork rather than
+    asserted in prose (@9su7b26h). `_sign` covers the exn body alone, and stock commits to
+    `nests[0]` through `a.o` and to nothing behind it — so an intermediary re-frames the same
+    signed body with the chain truncated, using keripy's own `messagize` (the function `_sign`
+    itself calls, so nothing here is hand-rolled), and `IpexHandler.verify` still says yes.
+
+    heti's grant refuses the identical act, because `a.tel` named what was dropped.
+
+    If the first half ever fails, upstream has closed the gap and heti's extra field is up for
+    reconsideration — which is precisely the notice the three-slot premise never got, and the
+    reason that premise outlived its truth by a week.
+    """
+    hab = box._hab(issuer.aid)
+    events = _events(issuance.chain)
+    kept = [ipexing._normalizeNestedStream(raw) for raw in (_acdc_raw(issuance), events[0])]
+    handler = ipexing.IpexHandler(resource="/ipex/grant", hby=box._hby, notifier=None)
+
+    def truncated(exn, tsgs) -> bytes:
+        """The same signed body, re-framed by an intermediary with the tail dropped."""
+        return bytes(messagize(serder=exn, tsgs=tsgs, nests=kept, framed=False,
+                               gvrsn=Vrsn_2_0))
+
+    stock, atc = ipexing.grant(hab=hab, recp=holder.aid, message="",
+                               origin=_acdc_raw(issuance), artifacts=list(events))
+    honest = _parsed(bytes(stock.raw) + bytes(atc))
+    assert len(honest.nests) == 1 + len(events) > len(kept)
+    assert handler.verify(serder=honest.serder, nests=honest.nests) is True
+
+    short = _parsed(truncated(stock, honest.tsgs))
+    assert short.serder.said == honest.serder.said, "the signed body is untouched"
+    assert len(short.nests) == len(kept), "and one artifact of evidence is simply gone"
+    assert handler.verify(serder=short.serder, nests=short.nests) is True, \
+        "stock accepts a grant whose evidence was cut in transit"
+
+    mine = _parsed(issuer.grant(issuance=issuance, recipient=holder.aid))
+    with raises_code(errors.MALFORMED_GRANT) as caught:
+        await holder.admit(grant=GENUS + truncated(mine.serder, mine.tsgs), recency=60)
+    assert "named artifacts" in caught.value.detail, "a.tel named what was cut, so heti refuses"
 
 
 # --- the standing oracle: admit's judgment is the T4 path, not a second one ---
