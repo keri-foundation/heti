@@ -303,7 +303,7 @@ heti carries nothing between parties. `grant` writes signed bytes into a file,
 and whatever moves that file is your own business — here, the demo moves it.
 
 [alice] heti> grant «the gold credential» --to bob-member,0 «the grant file»
-me-secretary,6 granted a credential to bob-member,0, and I wrote it to «the grant file» (2098 bytes).
+me-secretary,6 granted a credential to bob-member,0, and I wrote it to «the grant file» (2088 bytes).
 heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
 Note that bob-member,0 carries a flag:
   0  Unverified: nobody has established that this identifier is controlled by the party named, acting in that capacity, in that context.
@@ -313,7 +313,7 @@ That is a reminder rather than a verdict, and it changed nothing about what just
 me-member,6 admitted a credential, and it verified.
 Presented by alice-secretary,0  «pill alice's identifier», proven against their key state as it is now.
 me-member,6 is its issuee, so it is kept here; `credentials --held` lists it.
-The signed receipt is in «the receipt file» (527 bytes). It is your non-repudiable word that you took this up; heti has no verb that reads one back yet, so it is for the other party's records rather than yours.
+The signed receipt is in «the receipt file» (571 bytes). It is your non-repudiable word that you took this up; heti has no verb that reads one back yet, so it is for the other party's records rather than yours.
 
 [bob] heti> credentials --held
 The credentials me-member,6 holds:
@@ -340,7 +340,7 @@ presentations received would be a correlation store aimed at other people, so
 heti does not keep one — and the screen says which of the two just happened.
 
 [bob] heti> grant «the gold credential» --to carol-auditor,0 «the presentation file»
-me-member,6 granted a credential to carol-auditor,0, and I wrote it to «the presentation file» (2098 bytes).
+me-member,6 granted a credential to carol-auditor,0, and I wrote it to «the presentation file» (2088 bytes).
 heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
 Note that carol-auditor,0 carries a flag:
   0  Unverified: nobody has established that this identifier is controlled by the party named, acting in that capacity, in that context.
@@ -408,7 +408,7 @@ becomes a claim that the thing was invalid. You do not have to be able to verify
 something in order to say no to it.
 
 [alice] heti> grant «the gold credential» --to carol-auditor,0 «the second offer»
-me-secretary,6 granted a credential to carol-auditor,0, and I wrote it to «the second offer» (2573 bytes).
+me-secretary,6 granted a credential to carol-auditor,0, and I wrote it to «the second offer» (2563 bytes).
 heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
 Note that carol-auditor,0 carries a flag:
   0  Unverified: nobody has established that this identifier is controlled by the party named, acting in that capacity, in that context.
@@ -425,7 +425,7 @@ ERROR  e.state.conflict.acdc.revoked.f
 me-auditor,6 refused that credential, and said nothing else about it.
 A spurn is not a verdict. heti did not check its signatures, gather anybody's key history, or form any view of whether the credential is good — refusing on your own policy is the whole point, and nothing here claims the thing was invalid.
 Nothing about it is kept here either, which is the same answer `admit` gives for a credential you are not the issuee of.
-The signed refusal is in «the refusal file» (527 bytes) — your non-repudiable word that you declined, for whoever offered it. heti has no verb that reads one back yet.
+The signed refusal is in «the refusal file» (571 bytes) — your non-repudiable word that you declined, for whoever offered it. heti has no verb that reads one back yet.
 
 ════════════════════════════════════════════════════════════════════════
   What Alice can see afterwards
@@ -803,7 +803,7 @@ What it says:
   since: «when»
 
 1 of the-board,6's members has endorsed this copy. heti moves nothing between parties: once enough of you have, somebody sends the assembled file and the other party takes it up with `admit`.
-Wrote 1930 bytes to «the board's grant proposal».
+Wrote 1920 bytes to «the board's grant proposal».
 Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble the-board,6 <file> <signature-file>...`.
 
 [bob] heti> multisig review «the board's grant proposal»
@@ -828,12 +828,12 @@ Acting as the-board,6.
 You signed this grant as the-board,6, which puts the group's name to letting another party hold that credential.
 The credential you signed to hand over:
 «whois the board's credential»
-Wrote 1930 bytes to «Bob's grant signature».
+Wrote 1920 bytes to «Bob's grant signature».
 Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
 
 [alice] heti> multisig assemble the-board,6 «the board's grant proposal» «Bob's grant signature» --out «the file Carol is sent»
 Acting as the-board,6.
-Wrote 2018 bytes to «the file Carol is sent».
+Wrote 2008 bytes to «the file Carol is sent».
 the-board,6 is handing that credential to carol-auditor,0  «pill carol's identifier», and the file is ready to send.
 heti does not move it for you: send it however you already reach them, and they take it up with `admit`.
 

@@ -14,13 +14,16 @@ keripy ``Exchanger`` verifies an exn against whatever establishment event the si
 window recorded upstream as upstream-ledger 5lnt (@8sgnrd8g). heti reads the signer-named couple off
 the wire and then deliberately ignores it.
 
-One wire-shape consequence of carrying honest evidence: the fork's ``ipexing.grant`` has exactly  # ~5mqu
-three artifact slots (acdc/iss/anc), and a revoked chain is at least three events — too long for
-it, and a partial chain would refuse a genuinely revoked credential as *malformed*, the
-plausible-but-wrong verdict @wrhnq3's taxonomy exists to prevent. So heti's grant keys its
-``a`` section as ``acdc`` plus ``tel`` — the chain's SAIDs in order, one nested CESR substream
-per artifact — assembled with the fork's own ``exchange``/``_normalizeNestedStream``/``_sign``
-machinery, route and signing shape unchanged.
+One wire-shape consequence of carrying honest evidence (@9su7b26h). heti's grant **is** the fork's
+``ipexing.grant`` — an origin plus an open list of artifacts — widened by exactly one field,
+``a.tel``: the chain's SAIDs in order, one nested CESR substream per artifact. That field is what
+the signature cannot reach without it. ``_sign`` covers the exn body and nothing else, so the
+``a.o`` every stock grant carries binds the signature to the **zeroth** nest and commits to
+nothing at all about the artifacts behind it — a chain conveyed the stock way rides with an
+unsigned tail an intermediary can truncate. So ``_carried`` matches every nest against ``a.o``
+plus ``a.tel`` before anything is gathered, and a grant carrying no chain refuses by name, which
+is what lets a revoked credential be called *revoked* rather than *malformed* — the
+plausible-but-wrong verdict @wrhnq3's taxonomy exists to prevent.
 """
 
 from __future__ import annotations
@@ -30,7 +33,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from keri.acdc import ipexing
-from keri.core import Counter, Parser, exchange
+from keri.core import Counter, Parser
 from keri.kering import Ilks, Version, Vrsn_2_0
 
 from heti.anchored.consume.resolve import _check_signature, read_key_state
@@ -97,6 +100,9 @@ def grant(*, facet, recipient, issuance, acdc, tel, message) -> bytes:
         raise TypeError("acdc and tel are conveyed as bytes, the way they arrived.")
     if not isinstance(recipient, str):
         raise TypeError(f"recipient is an AID, a str, not {type(recipient).__name__}")
+    if not recipient:
+        raise TypeError("recipient is an AID and a grant is addressed to somebody: it cannot "
+                        "be the empty string.")
     if not isinstance(message, str):
         raise TypeError(f"message must be a str, not {type(message).__name__}")
     facet._demand_approved()
@@ -104,16 +110,12 @@ def grant(*, facet, recipient, issuance, acdc, tel, message) -> bytes:
     serder = verifying._acdc(bytes(acdc))
     rip, updates = verifying._chain(bytes(tel))
     events = [rip] + updates
-    hab = lockbox._hab(facet.aid)
-    exn = exchange(
-        sender=facet.aid, receiver=recipient, route="/ipex/grant",
-        attributes=dict(m=message, i=recipient, acdc=serder.said,
-                        tel=[event.said for event in events]),
-        pvrsn=Vrsn_2_0, gvrsn=Vrsn_2_0, kind=hab.kever.serder.kind,
+    exn, atc = ipexing.grant(
+        hab=lockbox._hab(facet.aid), recp=recipient, message=message,
+        origin=serder, artifacts=events,
+        attrs={"tel": [event.said for event in events]},
     )
-    nests = [ipexing._normalizeNestedStream(bytes(part.raw))
-             for part in [serder] + events]
-    return _GENUS + bytes(ipexing._sign(hab=hab, serder=exn, nests=nests))
+    return _GENUS + bytes(exn.raw) + bytes(atc)
 
 
 async def admit(*, facet, grant, recency, timeout, message) -> AdmitResult:
@@ -223,15 +225,19 @@ def _carried(dom):
     exchange purely by the SAIDs its ``a`` section committed to — which is why a mismatch is
     refused here, before any gathering, as malformed rather than judged (I9). The artifacts
     themselves are re-verified downstream from these bytes, so nothing leans on the parse.
+
+    ``a.o`` names the credential and ``a.tel`` the chain behind it, so the zeroth arm of the loop
+    below is literally the check a stock receiver runs (``IpexHandler.verify``'s ``compare``) and
+    the rest is the part stock leaves uncovered (@9su7b26h).
     """
     attributes = dom.serder.sad.get("a")
     if not isinstance(attributes, Mapping):
         raise errors.MALFORMED_GRANT(cause="the a section is not a field map")
-    said = attributes.get("acdc")
+    said = attributes.get("o")
     chain = attributes.get("tel")
     if not isinstance(said, str) or not isinstance(chain, list) or not chain:
         raise errors.MALFORMED_GRANT(
-            cause="the a section lacks `acdc` or `tel`, so the artifacts have no names to "
+            cause="the a section lacks `o` or `tel`, so the artifacts have no names to "
                   "match against",
         )
     named = [said] + chain

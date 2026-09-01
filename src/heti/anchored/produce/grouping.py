@@ -2297,7 +2297,11 @@ class _Endorsed:
 
 
 def _described_grant(facet, envelope, payload, body) -> GroupGrant:
-    """A grant as data. Reads only, and refuses nothing (@9m5urzxh)."""
+    """A grant as data. Reads only, and refuses nothing (@9m5urzxh).
+
+    The recipient comes off ``ri`` and the credential off ``a.o``, because those are the fields a
+    grant actually carries them in — heti's ``a`` section is the fork's, plus ``tel`` (@9su7b26h).
+    """
     gid = body.ked["i"]
     nests = tuple(nest["serder"] if isinstance(nest, Mapping) else nest.serder
                   for nest in envelope.nests)
@@ -2305,8 +2309,8 @@ def _described_grant(facet, envelope, payload, body) -> GroupGrant:
     block = credential.get("a")
     return GroupGrant(
         gid=gid,
-        recipient=payload.get("i") or "",
-        said_acdc=payload.get("acdc") or "",
+        recipient=body.ked.get("ri") or "",
+        said_acdc=payload.get("o") or "",
         schema=credential.get("s") or "",
         regid=credential.get("rd") or "",
         attributes=dict(block) if isinstance(block, Mapping) else {},

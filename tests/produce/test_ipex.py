@@ -10,12 +10,15 @@ by ignoring the named event entirely (I3). And heti carries no transport: every 
 genus-pinned bytes the test itself conveys, the delegation ceremony's shape with credentials in
 the envelope.
 
-One wire-shape note the fork's builders force. `keri.acdc.ipexing.grant` has exactly three
-artifact slots (acdc/iss/anc), and a revoked registry chain is at least three events — so a grant
-built that way cannot carry the evidence I4's refusal-by-name requires. heti's grant therefore
-keys the a section as `acdc` plus `tel` (the chain's SAIDs in order, one nested substream each),
-assembled with the fork's own `exchange`/`_normalizeNestedStream`/`_sign` machinery, route and
-signing shape unchanged. A fork-shaped grant refuses by name for the `tel` it does not carry.
+One wire-shape note, and the property it protects (@9su7b26h). heti's grant **is** the fork's own
+`keri.acdc.ipexing.grant` — an origin plus an open list of artifacts — widened by exactly one
+field: `a.tel`, the registry chain's SAIDs in order, one nested substream each. That field is not
+decoration. `_sign` covers the exn body and nothing else, so stock's `a.o` binds the signature to
+the **zeroth** nest and commits to nothing at all about the artifacts behind it; a multi-event
+chain conveyed the stock way rides with an unsigned tail an intermediary can truncate. heti
+therefore still **requires** `a.tel` and matches every nest against it (I9), and a stock-shaped
+grant carrying no chain refuses by name. `I11` is the other half of the same bargain: a stock
+`IpexHandler.verify` accepts what heti emits.
 """
 
 import dataclasses
@@ -99,9 +102,13 @@ async def test_i1_issuer_grants_and_the_issuee_admits_end_to_end(box, issuer, ho
     dom = _parsed(wire)
     assert dom.serder.ked["r"] == "/ipex/grant"
     assert dom.serder.ked["i"] == issuer.aid
-    assert dom.serder.ked["a"]["i"] == holder.aid
+    assert dom.serder.ked["ri"] == holder.aid, "the recipient is the exn's own receiver field"
+    assert dom.serder.ked["x"], "a flow-opening grant carries a transaction id"
+    assert dom.serder.ked["p"] == "", "this grant opens the flow"
     assert dom.serder.ked["a"]["m"] == "here you go"
-    assert dom.serder.ked["a"]["acdc"] == _said(issuance)
+    assert dom.serder.ked["a"]["o"] == _said(issuance)
+    assert "acdc" not in dom.serder.ked["a"] and "i" not in dom.serder.ked["a"], \
+        "one name per fact: the credential is a.o and the recipient is ri (@9su7b26h)"
     chain = [serdering.SerderACDC(raw=raw).said for raw in _events(issuance.chain)]
     assert dom.serder.ked["a"]["tel"] == chain
     assert [nest.serder.said for nest in dom.nests] == [_said(issuance)] + chain
@@ -238,7 +245,7 @@ async def test_i7_spurn_signs_a_refusal_that_asserts_nothing(
         serdering.SerderACDC(raw=raw).said for raw in _events(issuance.chain)]
     tampered = _crafted(
         box._hab(issuer.aid), recipient=holder.aid,
-        attrs=dict(m="", i=holder.aid, acdc=said, tel=chain),
+        attrs=dict(m="", o=said, tel=chain),
         artifacts=[_acdc_raw(issuance)] + [_events(issuance.chain)[0]] * len(chain))
 
     for wire, message in ((sound, "no thanks"), (tampered, "not judging, just no")):
@@ -300,7 +307,7 @@ async def test_i9_substream_said_mismatch_refuses_before_any_gathering(
     said = _said(issuance)
     chain = [serdering.SerderACDC(raw=raw).said for raw in (rip, upd)]
     wire = _crafted(box._hab(issuer.aid), recipient=holder.aid,
-                    attrs=dict(m="", i=holder.aid, acdc=said, tel=chain),
+                    attrs=dict(m="", o=said, tel=chain),
                     artifacts=[_acdc_raw(issuance), rip, alien])
 
     with produce.Lockbox.create(path=str(tmp_path / "blank"), passcode=passcode) as blank:
@@ -370,6 +377,23 @@ async def test_i10_the_full_loop_over_real_witnesses(tmp_path, passcode):
         await pool.stop()
 
 
+# --- I11: a stock v2 IPEX receiver accepts what heti emits ---
+
+
+async def test_i11_a_stock_ipex_handler_accepts_a_heti_grant(box, issuer, holder, issuance):
+    """I11. The whole point of building on the fork's own `grant` (@9su7b26h): keripy's
+    `IpexHandler.verify` — the check a receiver that is **not** heti runs — accepts the artifact,
+    chain and all. Two things it demands that heti's hand-built exn lacked: `a.o` naming the
+    zeroth nest, and a non-empty `x` on a grant that opens its own flow. This is the row that
+    catches it if upstream reshapes IPEX again."""
+    wire = issuer.grant(issuance=issuance, recipient=holder.aid, message="here you go")
+    dom = _parsed(wire)
+    assert len(dom.nests) == 1 + len(_events(issuance.chain)) > 1, "more than the origin rides"
+
+    handler = ipexing.IpexHandler(resource="/ipex/grant", hby=box._hby, notifier=None)
+    assert handler.verify(serder=dom.serder, attachments=dom.tsgs, nests=dom.nests) is True
+
+
 # --- the standing oracle: admit's judgment is the T4 path, not a second one ---
 
 
@@ -398,7 +422,7 @@ async def test_a_grant_must_parse_before_anything_else(box, issuer, holder, issu
     refused as not-a-grant: fail closed on the envelope before touching its cargo."""
     wire = issuer.grant(issuance=issuance, recipient=holder.aid)
     unsigned = exchange(sender=issuer.aid, receiver=holder.aid, route="/ipex/grant",
-                        attributes=dict(m="", i=holder.aid), pvrsn=Vrsn_2_0,
+                        attributes=dict(m=""), pvrsn=Vrsn_2_0,
                         gvrsn=Vrsn_2_0, kind=box._hab(issuer.aid).kever.serder.kind)
     # The holder's hab, not the issuer's: upstream #1629 checks that an admit's sender is the
     # prior grant's receiver, which this row had backwards from the start and got away with.
@@ -429,8 +453,10 @@ async def test_a_fork_shaped_grant_names_the_missing_tel(box, issuer, holder, is
 
 async def test_crafted_grants_with_broken_a_sections_are_refused(
         box, issuer, holder, issuance, raises_code):
-    """The a section is untrusted input: not a mapping, no acdc, an empty tel, and a nest
-    count that disagrees with it are each refused as malformed."""
+    """The a section is untrusted input: not a mapping, no `o`, an empty tel, a nest count that
+    disagrees with it, and an `o` naming something other than the zeroth nest are each refused as
+    malformed. The last is the check a stock receiver makes too — heti runs it as one arm of the
+    same loop that covers the whole chain, rather than as a separate rule (@9su7b26h)."""
     hab = box._hab(issuer.aid)
     rip, upd = _events(issuance.chain)
     said = _said(issuance)
@@ -438,9 +464,10 @@ async def test_crafted_grants_with_broken_a_sections_are_refused(
 
     shapes = (
         ("notamapping", [_acdc_raw(issuance)]),
-        (dict(m="", i=holder.aid, tel=chain), [_acdc_raw(issuance), rip, upd]),
-        (dict(m="", i=holder.aid, acdc=said, tel=[]), [_acdc_raw(issuance)]),
-        (dict(m="", i=holder.aid, acdc=said, tel=chain), [_acdc_raw(issuance), rip]),
+        (dict(m="", tel=chain), [_acdc_raw(issuance), rip, upd]),
+        (dict(m="", o=said, tel=[]), [_acdc_raw(issuance)]),
+        (dict(m="", o=said, tel=chain), [_acdc_raw(issuance), rip]),
+        (dict(m="", o=chain[0], tel=chain), [_acdc_raw(issuance), rip, upd]),
     )
     for attrs, artifacts in shapes:
         wire = _crafted(hab, recipient=holder.aid, attrs=attrs, artifacts=artifacts)
@@ -457,7 +484,7 @@ async def test_a_grant_whose_sender_never_signed_it_is_refused(
     chain = [serdering.SerderACDC(raw=raw).said for raw in _events(issuance.chain)]
     stranger = await box.mint(**NONE)
     exn = exchange(sender=issuer.aid, receiver=holder.aid, route="/ipex/grant",
-                   attributes=dict(m="", i=holder.aid, acdc=said, tel=chain),
+                   attributes=dict(m="", o=said, tel=chain),
                    pvrsn=Vrsn_2_0, gvrsn=Vrsn_2_0,
                    kind=box._hab(issuer.aid).kever.serder.kind)
     nests = [ipexing._normalizeNestedStream(raw)
@@ -486,6 +513,10 @@ async def test_grant_parameters_are_exclusive_and_typed(box, issuer, holder, iss
             issuer.grant(recipient=holder.aid, **wrong)
     with pytest.raises(TypeError):
         issuer.grant(issuance=issuance, recipient=42)
+    with pytest.raises(TypeError) as caught:
+        issuer.grant(issuance=issuance, recipient="")
+    assert "empty" in str(caught.value), \
+        "a grant names who it is for; the fork raises a bare ValueError, heti says why"
     with pytest.raises(TypeError):
         issuer.grant(issuance=issuance, recipient=holder.aid, message=42)
 
