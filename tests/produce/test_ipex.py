@@ -405,8 +405,8 @@ async def test_a_stock_grants_artifact_tail_is_unsigned_and_a_heti_grants_is_not
     heti's grant refuses the identical act, because `a.tel` named what was dropped.
 
     If the first half ever fails, upstream has closed the gap and heti's extra field is up for
-    reconsideration — which is precisely the notice the three-slot premise never got, and the
-    reason that premise outlived its truth by a week.
+    reconsideration (tick `5gic`) — which is precisely the notice the three-slot premise never
+    got, and the reason that premise outlived its truth by a week.  # ~5gic
     """
     hab = box._hab(issuer.aid)
     events = _events(issuance.chain)
