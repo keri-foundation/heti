@@ -1013,7 +1013,7 @@ SINGLY_CONTROLLED = ErrorCode(
          "verb that does apply is named here rather than left to be guessed at.",
 )
 
-# --- the opt-in courier: the four leaves a transport adapter needs and no more (@2lgh9zx2) ---
+# --- the opt-in courier: the leaves a transport adapter needs and no more (@2lgh9zx2) ---
 
 NO_MAILBOX = ErrorCode(
     "e.state.missing.mailbox.f",
@@ -1051,6 +1051,19 @@ NOT_MINE_TO_SEND = ErrorCode(
     args=("aid", "named"),
     hint="Send it as the facet that produced it. Carrying somebody else's endorsement would put "
          "their name on an act you performed.",
+)
+
+CLOCK_SKEWED = ErrorCode(
+    "e.self.config.clock.f",
+    "Nothing was waiting, but these two clocks disagree by too much for that to mean anything.",
+    detail="The mailbox was empty and {witness} reports a clock {seconds} seconds from this "
+           "one, which is further than {tolerated} — far enough that a timeliness check at the "
+           "far end would refuse what was asked, and an empty answer is what that looks like.",
+    args=("witness", "seconds", "tolerated"),
+    hint="Nothing here says whose clock is wrong, only that they cannot both be right — so this "
+         "names a fault rather than a party. Fix whichever host is adrift, usually by letting it "
+         "sync its time, and ask again; retrying under the same clocks reads the same. The "
+         "reported gap is the one that must exist, so it is a floor and not an estimate.",
 )
 
 # --- signing as a group: what relocates to a ceremony, and what simply is not built (@7hdrt8ng) ---

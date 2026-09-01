@@ -58,9 +58,17 @@ _NONSENSE = (b"HTTP/1.1 200 OK\r\nContent-Type: application/cesr\r\n"
              b"Connection: close\r\n\r\n" + _NONSENSE_BODY)
 
 
-def _served(body: bytes) -> bytes:
-    """One HTTP 200 carrying ``body`` as CESR, for the cases a real witness cannot produce."""
-    return (b"HTTP/1.1 200 OK\r\nContent-Type: application/cesr\r\n"
+def _served(body: bytes, stamp: str | None = None) -> bytes:
+    """One HTTP 200 carrying ``body`` as CESR, for the cases a real witness cannot produce.
+
+    ``stamp`` writes a ``Date`` header verbatim, which is the only way a test can hand the courier
+    a host whose clock is wrong. A real witness always sends one — hio's WSGI responder fills it in
+    from its own clock when the application did not (``hio/core/http/serving.py:355``) — and it is
+    always right, because it is this process's clock. Omitting it is a posture too: a response with
+    no ``Date`` at all is what an intermediary that strips headers looks like.
+    """
+    dated = b"Date: " + stamp.encode() + b"\r\n" if stamp is not None else b""
+    return (b"HTTP/1.1 200 OK\r\nContent-Type: application/cesr\r\n" + dated +
             b"Content-Length: " + str(len(body)).encode() + b"\r\n"
             b"Connection: close\r\n\r\n" + body)
 
@@ -142,6 +150,13 @@ class Relay:
     mode: str = PASS
     delay: float = 0.5
     body: bytes = b""
+    stamp: str | None = None
+    """The ``Date`` a ``CANNED`` answer carries, or ``None`` to send none at all.
+
+    A witness in this process shares the test's clock, so the only way to observe a host whose
+    clock is adrift is to say what it claims the time is.
+    """
+
     port: int = 0
     server: object = None
     fail_after: int | None = None
@@ -181,7 +196,7 @@ class Relay:
         if self.mode in (REFUSE, GARBAGE, CANNED):
             await reader.read(65536)  # let the client finish sending before answering it
             if self.mode == CANNED:
-                writer.write(_served(self.body))
+                writer.write(_served(self.body, self.stamp))
             else:
                 writer.write(_REFUSAL if self.mode == REFUSE else _NONSENSE)
             await writer.drain()
@@ -287,11 +302,12 @@ class Pool:
         return f"{self.relays[aid].url}oobi/{aid}/controller"
 
     def set(self, aid: str, mode: str, *, delay: float = 0.5, body: bytes = b"",
-            fail_after: int | None = None) -> None:
+            stamp: str | None = None, fail_after: int | None = None) -> None:
         """Change one witness's posture. Takes effect on the next connection."""
         self.relays[aid].mode = mode
         self.relays[aid].delay = delay
         self.relays[aid].body = body
+        self.relays[aid].stamp = stamp
         self.relays[aid].fail_after = fail_after
 
     def receipts_seen_by(self, aid: str, *, controller: str) -> int:

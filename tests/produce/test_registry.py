@@ -60,7 +60,7 @@ _MINTED_HERE = {
     "CANNOT_EJECT", "NOT_A_MEMBER", "NOBODY_REMAINS", "CONTRADICTORY_DEPARTURE",
     "UNSEALED_PROPOSAL", "REGISTRY_EXISTS", "DIVERGED_ACT", "WRONG_REGISTRY",
     "JOINTLY_CONTROLLED", "SINGLY_CONTROLLED",
-    "NO_MAILBOX", "MAILBOX_UNANSWERED", "MALFORMED_DELIVERY", "NOT_MINE_TO_SEND",
+    "NO_MAILBOX", "MAILBOX_UNANSWERED", "MALFORMED_DELIVERY", "NOT_MINE_TO_SEND", "CLOCK_SKEWED",
     "MUST_BE_PROPOSED",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
@@ -231,6 +231,7 @@ RAISED_BY = {
     "MAILBOX_UNANSWERED": "test_courier.py",
     "MALFORMED_DELIVERY": "test_courier.py",
     "NOT_MINE_TO_SEND": "test_courier.py",
+    "CLOCK_SKEWED": "test_courier.py",
     "MUST_BE_PROPOSED": "test_group_grant.py",
     "UNKNOWN_ALGORITHM": "test_algorithm.py",
 }

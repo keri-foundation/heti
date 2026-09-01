@@ -60,6 +60,19 @@ an unapproved one rather than raise. A deadline alone would not bound anything, 
 can stream megabytes inside a generous one, so there is a byte cap as well, and a frame limit over
 how many artifacts one call hands back.
 
+**An empty answer is ordinary, and a clock heti can prove is wrong makes it a refusal (@5s6ch03u).**
+KRAM — keripy's replay protection for everything that is not a key event — already governs what the
+courier sends: heti's mailbox query is a v2 ``qry``, and the pinned fork routes every v2 ``qry``,
+``rpy`` and ``exn`` through a ``Kevery`` that ``indirecting.setupWitness`` builds with KRAM
+constructed. It does nothing today only because the witness's own config leaves it switched off, and
+that config belongs to whoever runs the witness. When it is on, a message whose datetime falls
+outside the *receiver's* window is dropped in silence — so a host whose clock is adrift reads an
+empty mailbox for ever, and the paragraph above is exactly what makes that invisible. So a fetch
+that came back with nothing asks whether the two clocks can both be right, using the ``Date`` on the
+answer it is already holding, and refuses by name when they cannot. **Only when the answer was
+empty**: a read that returned artifacts demonstrably passed whatever the far end enforces, so heti
+says nothing and cannot break it. And **only skew that must exist** — see :func:`_skew`.
+
 **The cursor is the caller's.** ``since`` is a parameter and heti persists nothing, because a cursor
 would be state between calls and a courier that silently consumed would lose an artifact whenever a
 caller dropped a result — unrecoverably, since the mailbox has moved on. Re-reading from nought is
@@ -72,6 +85,8 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import time
+from email.utils import parsedate_to_datetime
 
 import httpx
 from keri.core import Counter, Pather, serdering
@@ -80,6 +95,7 @@ from keri.kering import Kinds, Version, Vrsn_1_0
 from keri.peer.exchanging import specialExchange
 
 from .errors import (
+    CLOCK_SKEWED,
     MAILBOX_UNANSWERED,
     MALFORMED_DELIVERY,
     MISSING_KEL,
@@ -116,6 +132,25 @@ LIMIT = 16
 
 TIMEOUT = 10.0
 """Seconds one send will wait on a witness."""
+
+SKEW = 2.0
+"""Seconds two clocks may provably differ by before an empty answer stops meaning "nothing waiting".
+
+Read off the KRAM whitepaper's own defaults rather than chosen: a receiver running the short window
+accepts a datetime up to its short lag behind its clock and its drift allowance ahead of it, which
+the whitepaper puts at two seconds and a hundred milliseconds. A gap wider than that is wide enough
+to have the query refused at the far end. It is a per-call parameter for the reason every bound here
+is one — heti is reading somebody else's configuration and cannot do better than its default.
+
+~6tlv holds what this does NOT cover, and the trigger to widen it: the send path is unchecked
+because its ``/fwd`` body is v1 and only v2 reaches KRAM at all, so a v2 ``specialExchange`` would
+give sending the same exposure with no signal whatever. The tick also records that the clock read
+here is the witness's, which is the deciding one for a query and not for an artifact riding onward.
+"""
+
+_GRAIN = 1.0
+"""Seconds an HTTP date leaves unsaid. RFC 9110 stamps whole seconds, so a header naming one names
+the interval starting there, and this is the width of it."""
 
 _CESR = "application/cesr"
 _FRAME = b"\n\n"
@@ -235,8 +270,8 @@ class Courier:
         return tuple(accepted)
 
     async def fetch(self, *, facet, topic: str, witness: str | None = None, since: int = 0,
-                    bound: float = BOUND, limit: int = LIMIT,
-                    cap: int = CAP) -> tuple[Delivery, ...]:
+                    bound: float = BOUND, limit: int = LIMIT, cap: int = CAP,
+                    skew: float = SKEW) -> tuple[Delivery, ...]:
         """Take whatever is waiting in one mailbox, under an explicit bound, and close the stream.
 
         One witness per call, named or the first this lockbox has an address for, because mailbox
@@ -248,7 +283,8 @@ class Courier:
 
         An empty answer is a return value. Nothing is waiting is the ordinary state of a ceremony
         that is somebody else's move, and a caller learns it from an empty tuple without having to
-        catch anything.
+        catch anything — unless the two clocks provably disagree by more than ``skew``, which is
+        the one case where an empty mailbox is not evidence of an empty mailbox (@5s6ch03u).
         """
         lockbox = self._lockbox
         lockbox._open_or_raise()
@@ -274,11 +310,16 @@ class Courier:
 
         async with httpx.AsyncClient(timeout=httpx.Timeout(bound, read=bound)) as client:
             try:
+                # The bracket the witness stamped its clock inside, closed the moment the headers
+                # land rather than when the body finishes — the answer is a stream that never ends,
+                # so waiting for it would widen the bracket to the whole read and accuse nobody.
+                asking = time.time()
                 answer = await client.send(
                     client.build_request("POST", mailboxes[chosen], content=asked.raw,
                                          headers=headers),
                     stream=True,
                 )
+                answered = time.time()
                 answer.raise_for_status()
             except httpx.HTTPError as failure:
                 raise MAILBOX_UNANSWERED(aid=facet.aid,
@@ -289,7 +330,48 @@ class Courier:
                 # The explicit close `@2lgh9zx2` asks for. The answer is a response that never
                 # completes, so nothing else would ever end it.
                 await answer.aclose()
-        return _delivered(stream, cap=cap, limit=limit)
+            stamped = answer.headers.get("date")
+        delivered = _delivered(stream, cap=cap, limit=limit)
+        if not delivered:
+            drift = _skew(stamped, asking, answered)
+            if abs(drift) > skew:
+                raise CLOCK_SKEWED(witness=chosen, seconds=round(drift, 1), tolerated=skew)
+        return delivered
+
+
+def _skew(stamped: str | None, before: float, after: float) -> float:
+    """Seconds the far clock provably differs from this one, signed, or nought when it may not.
+
+    Two intervals, never two instants. The header names a whole second, so what it can mean is
+    ``[named, named + _GRAIN)``; it was written at some unknowable point between the request leaving
+    and the answer's headers arriving, so what it *should* have said lies in ``[before, after]``.
+    Where those overlap there is a reading of events in which both clocks agree, and heti reports
+    nothing. Where they do not, the distance between them is a gap that exists under every reading
+    — a floor rather than an estimate, which is what makes it safe to refuse on.
+
+    That is the whole reason a bound as tight as :data:`SKEW` carries no false positives. Comparing
+    instants would fold a second of truncation and the entire round trip into the measurement, so
+    an honest bound would then have to be wider than the very skew it exists to catch.
+
+    A clock that cannot be read is not a clock that is wrong. A missing header, an unparseable one
+    and one naming no zone all mean the time was not learned, which is no grounds to refuse anybody
+    — and reading a zoneless stamp as local time would invent a skew out of the reader's own offset
+    from UTC.
+    """
+    if stamped is None:
+        return 0.0
+    try:
+        named = parsedate_to_datetime(stamped)
+    except (TypeError, ValueError):
+        return 0.0
+    if named.tzinfo is None:
+        return 0.0
+    stated = named.timestamp()
+    if stated >= after:
+        return stated - after
+    if stated + _GRAIN <= before:
+        return stated + _GRAIN - before
+    return 0.0
 
 
 def _classified(artifact) -> tuple[str, object]:

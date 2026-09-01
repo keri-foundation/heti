@@ -18,7 +18,9 @@ as a test rather than as a promise.
 
 import ast
 import asyncio
+import datetime
 import time
+from email.utils import format_datetime
 
 import pytest
 
@@ -717,6 +719,122 @@ async def test_a_mailbox_that_does_not_answer_is_a_retryable_refusal(first, seco
         await Courier(lockbox=second).fetch(facet=bob, topic=MULTISIG, bound=2.0)
 
     assert refusal.value.code == errors.MAILBOX_UNANSWERED.code
+
+
+# --- C27 to C30: the clock, which is the one fault an empty answer hides (@5s6ch03u) ---
+
+
+_EPOCH = 1800000000.0
+"""A whole second to reason from, so a unit test says what it means instead of sampling whatever
+fraction of a second the clock happened to be at."""
+
+
+def _naming(instant: float) -> str:
+    """The HTTP date a host would send at ``instant`` — whole seconds, as RFC 9110 has it."""
+    return format_datetime(datetime.datetime.fromtimestamp(instant, datetime.UTC), usegmt=True)
+
+
+def _claiming(offset: float) -> str:
+    """An HTTP date a host would send if its clock were ``offset`` seconds from this one."""
+    return _naming(time.time() + offset)
+
+
+def test_a_clock_that_is_right_is_never_accused_wherever_the_second_is_sampled():
+    """C27. The check reports a floor, never an estimate, and that is what makes it safe to act on.
+
+    An HTTP date names a whole second, so a correct clock stamping at any moment inside one reports
+    the second's start — up to a full second earlier than the truth. Comparing instants would read
+    that lost fraction as a fault, and would do it more often the later in the second the request
+    fell. Comparing the interval the header *could* mean against the interval it *should* have named
+    cannot: they always overlap when the clock is right. Swept across the second rather than sampled
+    at one point in it, because sampling is what would let this pass by luck.
+    """
+    for tenth in range(10):
+        began = _EPOCH + tenth / 10
+        assert courier_module._skew(_naming(began), began, began + 0.05) == 0.0, \
+            f"a correct clock sampled {tenth / 10}s into its second is still a correct clock"
+
+
+def test_a_slow_answer_widens_the_bracket_and_a_wider_bracket_accuses_less():
+    """C27b. Latency is the other thing that is not skew, and it moves the answer the safe way.
+
+    The stamp is written somewhere inside the round trip, so a slower trip means less is known about
+    when — and less knowledge must mean a smaller claim, never a larger one. A check that grew more
+    confident as the network got worse would be measuring the network.
+    """
+    assert courier_module._skew(_naming(_EPOCH + 2), _EPOCH, _EPOCH + 0.05) > 0
+    assert courier_module._skew(_naming(_EPOCH + 2), _EPOCH, _EPOCH + 5.0) == 0.0
+
+
+def test_a_clock_that_cannot_be_read_is_never_called_skewed():
+    """C28. Unreadable is not the same fact as wrong, and only one of them is a refusal.
+
+    heti asserts what it can prove and nothing else, so a missing header, an unparseable one, and
+    one that names no zone all mean *I did not learn the time* — which is no grounds to refuse
+    anybody. Reading a zoneless stamp as local time would be the subtle version of the same error:
+    it would manufacture a skew out of the reader's own offset from UTC.
+    """
+    assert courier_module._skew(None, _EPOCH, _EPOCH + 0.05) == 0.0
+    assert courier_module._skew("not a date at all", _EPOCH, _EPOCH + 0.05) == 0.0
+    assert courier_module._skew("Thu, 30 Apr 2015 19:37:17", _EPOCH, _EPOCH + 0.05) == 0.0
+
+
+def test_skew_is_signed_and_is_the_gap_that_must_exist_rather_than_the_one_that_does():
+    """C29. Which way a clock is wrong is the first thing a person diagnosing it wants — and the
+    number beside it is deliberately the smaller of the two defensible ones.
+
+    A host ten minutes fast is caught having to be at least ten minutes fast, less the bracket. A
+    host ten minutes slow is caught at ten minutes less the second its stamp did not name. Both
+    understate, which is the direction an accusation should err in.
+    """
+    ahead = courier_module._skew(_naming(_EPOCH + 600), _EPOCH, _EPOCH + 0.05)
+    behind = courier_module._skew(_naming(_EPOCH - 600), _EPOCH, _EPOCH + 0.05)
+
+    assert ahead == pytest.approx(599.95)
+    assert behind == pytest.approx(-599.0)
+
+
+async def test_an_empty_mailbox_from_a_clock_this_far_out_is_a_refusal(first, second, pool):
+    """C30. **[D]** The whole point: exactly the outcome `C11` calls ordinary, when it is not.
+
+    Under an enabled KRAM a receiver drops any message whose datetime falls outside its window, so a
+    host whose clock is adrift has every query refused at the far end and reads an empty answer for
+    ever — indistinguishable, without this, from a mailbox nobody has written to (tick 6tlv). heti
+    cannot see the drop, and does not have to: it can see that the two clocks cannot both be right,
+    which is the same fault one step earlier.
+    """
+    alice, bob, _ = await members(pool, first, second)
+    del alice
+    for aid in pool.aids:
+        pool.set(aid, CANNED, body=b"", stamp=_claiming(600))
+
+    with pytest.raises(errors.BakoboError) as refusal:
+        await Courier(lockbox=second).fetch(facet=bob, topic=MULTISIG, bound=2.0)
+
+    assert refusal.value.code == errors.CLOCK_SKEWED.code
+
+
+async def test_a_read_that_returned_something_is_never_refused_for_the_clock(first, second, pool):
+    """C31. The gate that keeps `C30` from breaking anything that works.
+
+    A fetch that came back with artifacts demonstrably passed whatever the far end enforces, so
+    there is nothing left to warn about and heti says nothing — however wrong the clock looks. The
+    alternative, refusing on skew alone, would have heti break a working path on a hypothesis, since
+    KRAM is off in every deployment heti has met. So the check is gated on the empty answer, and
+    this is the test that says the gate is load-bearing rather than incidental.
+    """
+    alice, bob, witnesses = await members(pool, first, second)
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2",
+                                   witnesses=witnesses, toad=2)
+    body = bytes(proposal)[len(courier_module._genus()):]
+    frame = b"id: 0\nevent: /" + MULTISIG.encode() + b"\ndata: " + body + b"\n\n"
+    for aid in pool.aids:
+        pool.set(aid, CANNED, body=frame, stamp=_claiming(600))
+
+    arrived = await Courier(lockbox=second).fetch(facet=bob, topic=MULTISIG, bound=2.0)
+
+    assert len(arrived) == 1
+    assert arrived[0].artifact == proposal
 
 
 # --- C26: the surface, which must name nothing of keripy's ---

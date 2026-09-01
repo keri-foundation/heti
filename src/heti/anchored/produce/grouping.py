@@ -527,6 +527,11 @@ class GroupFacet(OwnFacet):
         a published method returns, which is a wire-shaped decision of its own; @7hdrt8ng narrowed
         this commission to the grant, and breaking a working capability is not what narrowing
         means. The residue stays on the tick.
+
+        ~4nfp asks a larger question this refusal is one face of: whether demanding that multisig
+        evidence be assembled locally, before anything goes on the wire, is right at all. It is
+        what lets heti sidestep the escrow KRAM's long window exists to serve, and it is also what
+        makes a group's coordination the caller's problem. Read the tick before revisiting.
         """
         raise errors.MUST_BE_PROPOSED(aid=self._aid, verb="grant", ceremony="propose_grant")
 
