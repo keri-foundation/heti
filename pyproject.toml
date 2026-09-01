@@ -11,7 +11,7 @@ dependencies = [
     # plus the fix that carries a facet's signing algorithm across rotation. Before it, an
     # identifier minted on P-256 silently reverted to Ed25519 at its first rotation, which is
     # what @xln7d5dw's knob would otherwise have been resting on.
-    "keri @ git+https://github.com/bakobo/keripy@191326981cd67514a5ca34e332cc2d84c518fe9d",
+    "keri @ git+https://github.com/bakobo/keripy@a1f2f32bcf710b99878fa8457b8884ea6c3e2f5e",
     "httpx>=0.27",
     # The shared error machinery this repo's errors module used to stand in for (@k53atn).
     # Public, so it needs no credential; pinned to a commit for the same reason keripy is.
