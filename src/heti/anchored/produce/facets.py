@@ -534,7 +534,7 @@ class OwnFacet(Facet):
                           tel=tel, message=message)
 
     async def admit(self, *, grant, recency, timeout: float | None = None,
-                    message: str = ""):
+                    message: str = "", retention: float | None = None):
         """Verify a received grant end to end, and sign the receipt only if it all holds.
 
         Admitting IS verifying: the same registry judgment and gathering as
@@ -544,14 +544,24 @@ class OwnFacet(Facet):
         does not verify yields a named refusal and no admit; to refuse a sound grant on
         policy, :meth:`spurn` — heti holds no policy seam (@3pszqp).
 
-        Returns an :class:`~heti.anchored.produce.AdmitResult`: the signed receipt to convey
-        back, the verdict, the presenter claim the ceremony earned, and the credential bytes
-        the holder keeps.
+        Returns an :class:`~heti.anchored.produce.AdmitResult` when the sender's threshold is
+        met: the signed receipt to convey back, the verdict, the presenter claim the ceremony
+        earned, and the credential bytes the holder keeps.
+
+        Returns a :class:`~heti.anchored.produce.HeldGrant` when it is not (@029hw48g). A group
+        signing on separate devices sends one endorsement at a time, so falling short is the
+        ordinary first outcome rather than a failure: the grant is escrowed against the sender's
+        current key state, and handing the same message back with another member's endorsement
+        on it completes the ceremony. Nothing is judged, receipted or kept until it does.
+
+        ``retention`` overrides for this call how long a short grant is held, defaulting to the
+        lockbox's own. Widening it past the lockbox's takes effect only after the difference has
+        elapsed, which is what stops a widened window re-admitting something already pruned.
         """
         from . import ipex
 
         return await ipex.admit(facet=self, grant=grant, recency=recency, timeout=timeout,
-                                message=message)
+                                message=message, retention=retention)
 
     def spurn(self, *, grant, message: str = "") -> bytes:
         """Refuse a received grant: a signed refusal that asserts nothing about its validity.

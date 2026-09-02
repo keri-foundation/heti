@@ -20,11 +20,14 @@ therefore unavailable here, and the proposer's exn is what every joiner signs. W
 is that the bytes a member signs are the bytes ``review`` showed them — there is nothing between the
 consent and the commitment for a seal to have to bridge.
 
-**Whether it is finished is asked of the consume half.** ``resolve._check_signature`` against the
+**Whether it is finished is asked of the consume half.** ``resolve.satisfied_by`` against the
 group's current key state is what the recipient will run, and it is what this ceremony runs, so
 heti never calls a signature set complete except by the test a stranger applies. `J2` is the row
-that gives that teeth: one member's signature alone is refused at ``admit`` by name.
+that gives that teeth: one member's signature alone cannot be receipted, so ``admit`` holds it and
+completes the ceremony when the co-signer's copy arrives (@029hw48g).
 """
+
+import asyncio
 
 import pytest
 from keri.acdc import ipexing
@@ -152,28 +155,40 @@ async def test_an_outsider_admits_a_credential_the_group_granted(first, second, 
     assert kept.said == _said(issuance), "carol is its issuee, so she keeps it"
 
 
-async def test_a_grant_one_member_signed_alone_is_refused(first, second, pool, outsider,
-                                                          raises_code):
-    """J2. **[D]** The row that makes J1 mean something, and the fault tick `2qbd` names.
+async def test_a_grant_one_member_signed_alone_is_held_and_completed_by_the_next(
+        first, second, pool, outsider):
+    """J2. **[D]** The row that makes J1 mean something (@029hw48g, was: refused outright).
 
-    A group's grant signed by one member satisfies no verifier, and before this ceremony existed
-    that was exactly what ``GroupFacet.grant`` produced — bytes typed as a grant that no recipient
-    could ever accept. Here the proposer's own artifact is offered to the recipient directly, with
-    nobody else's signature folded in, and it is refused **by name** rather than by a traceback or
-    by a verdict that merely looks disappointing.
+    A group's grant signed by one member satisfies no verifier, so it cannot be receipted — but
+    it is not a fault either, and refusing it made the normal path an exception path. A group
+    signing on separate devices produces exactly this artifact, and the recipient's job is to
+    wait. So it is **held**: escrowed against the sender's current key state, and completed when
+    the co-signer's copy of the same message arrives. Nothing is receipted and nothing is kept
+    until the threshold is met, which is what makes holding safe rather than credulous.
     """
     box, carol = outsider
     ga, gb, witnesses = await grouped(pool, first, second)
     issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
     await _reachable(box, pool, ga.aid, witnesses)
-    del gb
 
     alone = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
-
     assert len(_sigers(alone, ga.aid)) == 1, "one member's endorsement, and the group takes two"
-    with raises_code(errors.GRANT_SIG_MISMATCH):
-        await carol.admit(grant=alone, recency=60)
-    assert carol.credentials() == (), "a refused admit keeps nothing and receipts nothing"
+
+    held = await carol.admit(grant=alone, recency=60)
+
+    assert isinstance(held, produce.HeldGrant)
+    assert held.said == _parsed(alone).serder.said
+    assert held.signed == (ga.aid,), "whose endorsement is on it so far"
+    assert carol.credentials() == (), "nothing is kept until the threshold is met"
+
+    seconded = gb.join_group(proposal=alone)
+    result = await carol.admit(grant=seconded, recency=60)
+
+    assert isinstance(result, produce.AdmitResult)
+    assert result.presenter == ga.aid, "the group conveyed it, and now it can be proven"
+    assert result.verdict.said == _said(issuance)
+    (kept,) = carol.credentials(role=produce.HELD)
+    assert kept.said == _said(issuance)
 
 
 # --- J3 to J5: what the ceremony does to the bytes ---
@@ -439,3 +454,25 @@ async def test_the_grant_verbs_refuse_arguments_of_the_wrong_shape(first, second
         ga.propose_grant(recipient="EA", said=object())
     with pytest.raises(TypeError):
         ga.propose_grant(recipient="EA", said=A_DIGEST, message=7)
+
+
+async def test_a_grant_older_than_the_window_is_not_held(first, second, pool, outsider,
+                                                         raises_code):
+    """J2b. Holding is bounded, and reaching the bound is a refusal rather than a silent drop.
+
+    A grant short of its threshold is kept only for a window, because keeping one indefinitely is
+    how a replay gets a second chance (@029hw48g). The window is the caller's: passed here on the
+    call that first needs it, and small enough that the bound is reachable in a test rather than
+    in two hours.
+    """
+    box, carol = outsider
+    ga, gb, witnesses = await grouped(pool, first, second)
+    issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
+    await _reachable(box, pool, ga.aid, witnesses)
+    del gb
+
+    alone = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
+    await asyncio.sleep(3.0)
+
+    with raises_code(errors.GRANT_TOO_OLD):
+        await carol.admit(grant=alone, recency=60, retention=0.1)

@@ -536,8 +536,14 @@ def verify(*, aid: str, data: bytes, signature, evidence, as_of=None, threshold:
     return verdict
 
 
-def _check_signature(key_state, data, signature) -> None:
-    """Check one or more signatures against the key state, honouring its signing threshold.
+def satisfied_by(key_state, data, signature) -> list[int]:
+    """Which of the key state's key positions actually signed this data.
+
+    Split out of :func:`_check_signature` when ``admit`` learned to wait (@029hw48g). Two callers
+    now need the difference between *nothing here verifies* and *not enough of it does*: a grant
+    signed by nobody is a forgery and refuses, while a grant signed by one member of a group that
+    takes two is the ordinary first half of a ceremony and waits. Collapsing both into one refusal
+    is what made a group unable to present at all.
 
     A signature heti cannot even parse raises ``ValueError`` rather than a coded error: that is the
     calling programmer handing heti the wrong thing, caught before any judgment is made, and it
@@ -556,8 +562,17 @@ def _check_signature(key_state, data, signature) -> None:
             qb64=key_state.keys[siger.index]
         ).verify(siger.raw, data):
             satisfied.append(siger.index)
+    return satisfied
 
-    if not coring.Tholder(sith=key_state.threshold).satisfy(satisfied):
+
+def meets_threshold(key_state, satisfied) -> bool:
+    """Whether those key positions satisfy the identifier's own signing threshold."""
+    return bool(coring.Tholder(sith=key_state.threshold).satisfy(list(satisfied)))
+
+
+def _check_signature(key_state, data, signature) -> None:
+    """Check one or more signatures against the key state, honouring its signing threshold."""
+    if not meets_threshold(key_state, satisfied_by(key_state, data, signature)):
         raise errors.DATA_SIG_MISMATCH(aid=key_state.aid)
 
 

@@ -43,7 +43,8 @@ from keri.help import helping
 from heti.anchored.consume.resolve import establishes, genusify, read_key_state
 
 from . import archive as archiving
-from . import algorithms, credentials, designation, errors, grouping, pending, schemas, witnessing
+from . import (algorithms, credentials, designation, errors, escrow, grouping, pending, schemas,
+               witnessing)
 from .algorithms import Algorithm
 from .bridge import Bridge
 from .facets import OtherFacet, OwnFacet
@@ -119,10 +120,16 @@ class Lockbox:
     # --- construction ---
 
     def __init__(self, *, path: str, hby, locks: Locks, bridge: Bridge, claim: Claim,
-                 timeout: float, now=time.monotonic) -> None:
+                 timeout: float, now=time.monotonic,
+                 retention: float = escrow.RETENTION) -> None:
         """Private. Use :meth:`create` or :meth:`open`, which is what owns the lifetime."""
         self._path = path
         self._hby = hby
+        self._retention = retention
+        """Seconds a grant short of its threshold is held (@029hw48g). The application-level
+        default every operation inherits; ``admit`` takes a per-call override."""
+        self._kramer = None
+        """This home's timeliness cache, built on first use and never a background loop."""
         self._locks = locks
         self._claim = claim
         """The home's hold, in this process and on this machine, given back at :meth:`close`."""
@@ -144,7 +151,8 @@ class Lockbox:
 
     @classmethod
     def create(cls, *, path, passcode: str, now=time.monotonic,
-               timeout: float = witnessing.DEFAULT_TIMEOUT) -> Lockbox:
+               timeout: float = witnessing.DEFAULT_TIMEOUT,
+               retention: float = escrow.RETENTION) -> Lockbox:
         """Build a lockbox at ``path``, refusing anything already there.
 
         The passcode floor is checked here and nowhere else. On create it is a refusal to build
@@ -166,11 +174,12 @@ class Lockbox:
         claim = Claim(home)
         with claim:
             return cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
-                       bridge=Bridge(now=now), timeout=timeout, now=now)
+                       bridge=Bridge(now=now), timeout=timeout, now=now, retention=retention)
 
     @classmethod
     def open(cls, *, path, passcode: str, now=time.monotonic,
-             timeout: float = witnessing.DEFAULT_TIMEOUT) -> Lockbox:
+             timeout: float = witnessing.DEFAULT_TIMEOUT,
+             retention: float = escrow.RETENTION) -> Lockbox:
         """Open the lockbox at ``path``, refusing if there is none or the passcode does not fit."""
         _check_passcode(passcode)
         home = _resolve(path)
@@ -181,7 +190,7 @@ class Lockbox:
         claim = Claim(home)
         with claim:
             return cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
-                       bridge=Bridge(now=now), timeout=timeout, now=now)
+                       bridge=Bridge(now=now), timeout=timeout, now=now, retention=retention)
 
     # --- moving one: an archive out, and a lockbox back (@0sp4ygs0) ---
 

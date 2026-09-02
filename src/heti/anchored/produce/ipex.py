@@ -11,8 +11,19 @@ implementation — and then the check the bytes path cannot make: the grant's si
 the **current** key state of its sender, gathered under the same recency discipline. The pinned
 keripy ``Exchanger`` verifies an exn against whatever establishment event the signer *names*
 (peer/exchanging.py:107-108), which admits keys the issuee has rotated away — the superseded-key
-window recorded upstream as upstream-ledger 5lnt (@8sgnrd8g). heti reads the signer-named couple off
-the wire and then deliberately ignores it.
+window recorded upstream as upstream-ledger 5lnt (@8sgnrd8g).
+
+**Who makes that check moved when admit learned to wait (@029hw48g).** heti used to verify the
+sender's signatures itself, against key state it had just gathered. It cannot any more, because a
+grant that completes across two deliveries is satisfied by signatures that were never on one
+artifact: the last delivery carries one member's endorsement and the threshold is met by it plus
+what is already escrowed. So the threshold check is now the cache's, which does the same thing
+against the same key state — ``Kramer`` requires the attached group to name the sender's current
+establishment event and verifies against its current verfers. What heti keeps doing is the half
+the cache cannot: gathering that key state under the caller's recency **before** the cache sees
+the message, since ``Kramer`` reads whatever ``db.kevers`` happens to hold. The accepted cost is
+that two implementations of "satisfies the threshold" now exist, heti's in the consume half and
+keripy's in ``Kramer``, where before there was one.
 
 One wire-shape consequence of carrying honest evidence (@9su7b26h). heti's grant **is** the fork's
 ``ipexing.grant`` — an origin plus an open list of artifacts — widened by exactly one field,
@@ -36,11 +47,12 @@ from keri.acdc import ipexing
 from keri.core import Counter, Parser
 from keri.kering import Ilks, Version, Vrsn_2_0
 
-from heti.anchored.consume.resolve import _check_signature, read_key_state
+from heti.anchored.consume.resolve import (meets_threshold, read_key_state,
+                                           satisfied_by)
 
-from . import credentials, errors, verifying
+from . import credentials, errors, escrow, verifying
 
-__all__ = ["AdmitResult"]
+__all__ = ["AdmitResult", "HeldGrant"]
 
 _GENUS = bytes(Counter.makeGVC(version=Version))
 """The genus pin heti's own artifacts open with — accepted on the way in, never demanded,
@@ -48,6 +60,25 @@ because the presenter chooses the wire form (@2ce9tr0y, @4ixjgb)."""
 
 _DEFERRED = ("apply", "offer", "agree")
 """The negotiation verbs, refused by name (tick 3fyx, @6me0wc5r)."""
+
+
+@dataclass(frozen=True)
+class HeldGrant:
+    """A grant taken in and waiting for the rest of its sender's signatures (@029hw48g).
+
+    The receiving mirror of :class:`~heti.anchored.produce.grouping.JointGrant`, and a separate
+    type from :class:`AdmitResult` rather than an ``AdmitResult`` with everything optional,
+    because a held grant genuinely cannot answer what that promises: nothing has been judged, no
+    presenter proven, and no receipt signed. What it can say is what it is waiting for.
+    """
+
+    said: str
+    """The grant's SAID, which is what the escrow is keyed by — hand the same message back with
+    another member's endorsement on it and the two accumulate."""
+
+    signed: tuple[str, ...]
+    """Whose endorsements are on file. For a group that is the group's own AID however many
+    members are behind it, because the group is the sender and its threshold is what is short."""
 
 
 @dataclass(frozen=True)
@@ -118,7 +149,8 @@ def grant(*, facet, recipient, issuance, acdc, tel, message) -> bytes:
     return _GENUS + bytes(exn.raw) + bytes(atc)
 
 
-async def admit(*, facet, grant, recency, timeout, message) -> AdmitResult:
+async def admit(*, facet, grant, recency, timeout, message,
+                retention=None) -> AdmitResult | HeldGrant:
     """The body of :meth:`OwnFacet.admit`: verify the grant end to end, then sign the receipt.
 
     The order is the contract. Substream integrity first, before any gathering (I9); then the
@@ -136,11 +168,34 @@ async def admit(*, facet, grant, recency, timeout, message) -> AdmitResult:
 
     dom = _exn(bytes(grant))
     acdc, tel = _carried(dom)
+    sender = dom.serder.sad["i"]
+
+    # The sender's key state under the caller's recency, before anything is judged against it
+    # (@8sgnrd8g). Also before the escrow sees the message (@029hw48g): `Kramer` verifies against
+    # `db.kevers`, which is whatever this lockbox happens to hold, so handing it the check without
+    # gathering first would quietly drop the freshness discipline.
+    observed = await verifying._observe(lockbox, sender, recency, timeout)
+    state = read_key_state(lockbox._hby.kevers[sender].state())
+    signed = _signatures(dom, sender)
+    satisfied = satisfied_by(state, bytes(dom.serder.raw), [siger.qb64 for siger in signed])
+    if not satisfied:
+        # Nobody the sender's current key state knows about signed this, so it is a forgery
+        # rather than an unfinished ceremony, and it never reaches the escrow.
+        raise errors.GRANT_SIG_MISMATCH(aid=sender)
+
+    if not meets_threshold(state, satisfied):
+        # Short of the threshold: hold it and accumulate (@029hw48g). Only this path touches the
+        # cache. A grant that arrives whole is judged and receipted without any state being kept,
+        # which is what keeps re-admitting one a verifier already holds an ordinary act rather
+        # than a replay the cache would refuse.
+        offered = escrow.offer(lockbox=lockbox, dom=dom, sender=sender,
+                               retention=lockbox._retention if retention is None else retention)
+        if not offered.complete:
+            return HeldGrant(said=dom.serder.said, signed=offered.signed)
 
     verdict = await verifying.verify(lockbox=lockbox, acdc=acdc, tel=tel,
                                      recency=recency, timeout=timeout)
 
-    sender = dom.serder.sad["i"]
     credential = verifying._acdc(acdc)
     issuer = credential.sad["i"]
     attributes = credential.sad.get("a")
@@ -149,9 +204,7 @@ async def admit(*, facet, grant, recency, timeout, message) -> AdmitResult:
         raise errors.STRANGER_PRESENTER(presenter=sender, issuee=issuee, issuer=issuer)
 
     if all(observation.aid != sender for observation in verdict.observed):
-        observed = await verifying._observe(lockbox, sender, recency, timeout)
         verdict = dataclasses.replace(verdict, observed=verdict.observed + (observed,))
-    _demand_currently_signed(lockbox, sender, dom)
 
     facet._demand_approved()
     exn, atc = ipexing.admit(hab=lockbox._hab(facet.aid), message=message, grant=dom.serder)
@@ -258,25 +311,17 @@ def _carried(dom):
             _GENUS + b"".join(bytes(event.raw) for event in events[1:]))
 
 
-def _demand_currently_signed(lockbox, sender, dom) -> None:
-    """The grant's signature against the sender's CURRENT key state, and nothing older.
+def _signatures(dom, sender: str):
+    """Every indexed signature the artifact carries for its own sender, in wire order.
 
-    Each transferable signature group on the wire names an establishment event — the couple
-    keripy's Exchanger would verify against. heti reads only the group's prefixer and its
-    sigers: the keys come from the key state gathered moments ago under the caller's recency,
-    so a signature by rotated-away keys fails here no matter what event the signer named
-    (@8sgnrd8g closing upstream-ledger 5lnt). The check itself is the consume half's, so the two
-    halves cannot drift on what satisfying a threshold means.
+    A grant with none is not short of a threshold; it is a message whose sender did not sign it,
+    which is a different fault and reads as one.
     """
-    sigers = [siger for prefixer, _, _, sigers in dom.tsgs
+    signed = [siger for prefixer, _, _, sigers in dom.tsgs
               if prefixer.qb64 == sender for siger in sigers]
-    if not sigers:
+    if not signed:
         raise errors.MALFORMED_GRANT(
             cause="no indexed signature group by the grant's own sender — whoever signed "
                   "this, it was not who it says sent it",
         )
-    state = read_key_state(lockbox._hby.kevers[sender].state())
-    try:
-        _check_signature(state, bytes(dom.serder.raw), [siger.qb64 for siger in sigers])
-    except errors.BakoboError as failure:
-        raise errors.GRANT_SIG_MISMATCH(aid=sender) from failure
+    return signed

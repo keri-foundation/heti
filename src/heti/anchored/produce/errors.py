@@ -920,6 +920,18 @@ DIVERGED_ROTATION = ErrorCode(
          "rotation cannot, which is why this is checked rather than discovered.",
 )
 
+GRANT_TOO_OLD = ErrorCode(
+    "e.input.range.grant-age.f",
+    "That grant is older than I am willing to hold an unfinished one, so I have not kept it.",
+    detail="The grant from {aid} is stamped further back than the {seconds} seconds this lockbox "
+           "holds a grant that is short of its threshold, so there is nothing to accumulate onto.",
+    args=("aid", "seconds"),
+    hint="A grant short of its sender's threshold is held only for a window, because holding one "
+         "for ever is how a replay gets a second chance (@029hw48g). Ask the sender to grant "
+         "again — a fresh grant starts a fresh window. Raise `retention` on the lockbox, or on "
+         "the call, if the people signing genuinely need longer than the window allows.",
+)
+
 GRANT_SIG_MISMATCH = ErrorCode(
     "e.proof.sig.grant.f",
     "The grant's signature does not verify against its sender's current key state, so I "
