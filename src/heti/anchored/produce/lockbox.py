@@ -130,6 +130,9 @@ class Lockbox:
         default every operation inherits; ``admit`` takes a per-call override."""
         self._kramer = None
         """This home's timeliness cache, built on first use and never a background loop."""
+        self._window = retention
+        """The window the cache is currently configured for, so a call asking for a different
+        one reconfigures and a call asking for the same one does not."""
         self._locks = locks
         self._claim = claim
         """The home's hold, in this process and on this machine, given back at :meth:`close`."""
@@ -319,6 +322,24 @@ class Lockbox:
         """Every public verb starts here. A closed lockbox never quietly reopens itself."""
         if self._closed:
             raise errors.LOCKBOX_CLOSED()
+
+    def prune(self) -> None:
+        """Release every held grant whose window has lapsed (@029hw48g).
+
+        Exists so heti never has to start a loop. ``Kramer`` ships its pruner as an hio ``Doer``
+        on a one-second period, and a library that has refused a background thread since
+        `@8vhr5458` cannot adopt one — so the schedule is the application's, and this is the verb
+        it drives. An application that never calls it is not broken: pruning late is safe in the
+        direction that matters, because monotonicity is what refuses a replay and the window only
+        bounds how much is kept, so an entry left too long refuses more rather than less. Every
+        ``admit`` that reaches the escrow prunes on the way in, so a process that admits at all
+        keeps itself tidy without this.
+
+        No strategy switch sits beside it. Background-versus-on-call differs only in when disk is
+        reclaimed, and a knob nobody can choose between on evidence is one that should not exist.
+        """
+        self._open_or_raise()
+        escrow.prune(lockbox=self, retention=self._retention)
 
     # --- what is in it ---
 

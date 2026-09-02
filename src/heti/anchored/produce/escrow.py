@@ -58,11 +58,6 @@ _SHORT = 2000
 """Milliseconds of lag for what cannot need to wait — a single-key sender, or a seal reference.
 Only the multi-key path collects signatures, so only it uses the retention window."""
 
-_EXCHANGE = 172800000
-"""Milliseconds an exchange may stay open, the whitepaper's 48 hours. The outer bound on a
-transaction rather than on one message, and a grant opens its own."""
-
-
 class _Settings:
     """What ``Kramer`` reads its configuration from.
 
@@ -86,28 +81,45 @@ def _caches(retention: float) -> dict:
     and prune lags are equal: they differ only to make reconfiguration safe, and a lockbox that
     never reconfigures mid-flight has nothing to stage.
 
+    The retention sets the long lag AND the exchange window, which is not the whitepaper's own
+    pairing and is right here for a reason worth stating. Those are normally different bounds — a
+    message's timeliness against a whole transaction's lifetime, 2 hours against 48 — because a
+    transaction is many messages. heti's grant carries a fresh exchange id and no prior, so every
+    grant opens a transaction that only it is ever part of. The exchange and the collection are the
+    same thing, so bounding them differently would leave a held grant refusing new endorsements on
+    the long lag while its entry sat unpruned on the exchange lag, which is how an escrow lingers
+    long after it stopped being useful. Measured 2026-09-02: a transactioned entry prunes on
+    ``pxl`` and nothing else.
+
     ``Kramer`` requires ``0 < sl <= ll <= xl``, so a retention shorter than the short lag is
     raised to it rather than refused — asking to hold a multi-key grant for less time than a
     single-key one is a contradiction, and clamping says so without a refusal nobody could act on.
     """
     held = max(int(retention * 1000), _SHORT)
-    exchange = max(held, _EXCHANGE)
-    return {"~": [_DRIFT, _SHORT, held, exchange, _SHORT, held, exchange]}
+    return {"~": [_DRIFT, _SHORT, held, held, _SHORT, held, held]}
 
 
 def _kramer(lockbox, retention: float) -> Kramer:
-    """This lockbox's cache, built once and kept for the life of the lockbox.
+    """This lockbox's cache, at the window this call asked for.
 
-    The tables live in the lockbox's own LMDB environment, so the cache is per home rather than
-    per process — an escrow survives closing and reopening, which is the whole point when the
-    other signer is a person who has gone home for the evening.
+    Built once and kept, because the tables live in the lockbox's own LMDB environment — the cache
+    is per home rather than per process, so an escrow survives closing and reopening, which is the
+    whole point when the other signer is a person who has gone home for the evening.
+
+    A call asking for a different window reconfigures through ``changeConfig`` rather than by
+    re-pinning the table, because the two directions are not equally safe. Narrowing applies at
+    once. Widening is staged by the difference, so a message that was already pruned, or already
+    refused as too old, cannot be handed a second chance by a window that grew after the fact —
+    the gap-replay and gap-first-play attacks the whitepaper names. Entries already in flight are
+    untouched either way: each stores the lags it was created under, which is why two grants held
+    by one lockbox under different windows lapse independently.
     """
+    settings = _Settings({"kram": {"enabled": True, "caches": _caches(retention)}})
     if lockbox._kramer is None:
-        lockbox._kramer = Kramer(
-            db=lockbox._hby.db,
-            cf=_Settings({"kram": {"enabled": True, "caches": _caches(retention)}}),
-            cues=[],
-        )
+        lockbox._kramer = Kramer(db=lockbox._hby.db, cf=settings, cues=[])
+    elif retention != lockbox._window:
+        lockbox._kramer.changeConfig(settings)
+    lockbox._window = retention
     return lockbox._kramer
 
 

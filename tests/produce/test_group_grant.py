@@ -476,3 +476,59 @@ async def test_a_grant_older_than_the_window_is_not_held(first, second, pool, ou
 
     with raises_code(errors.GRANT_TOO_OLD):
         await carol.admit(grant=alone, recency=60, retention=0.1)
+
+
+async def test_each_held_grant_keeps_the_window_it_was_taken_in_under(first, second, pool,
+                                                                     outsider, raises_code):
+    """J2c. ``retention`` is per call, and what it sets is that grant's own window (@029hw48g).
+
+    A cache entry stores the window it was created under, so reconfiguring never shortens or
+    lengthens something already in flight — which is what stops a widened window handing a
+    replay a second chance. The visible consequence is the one asserted here: two grants held by
+    one lockbox under different windows lapse independently, and the short one lapsing says
+    nothing about the long one.
+    """
+    box, carol = outsider
+    ga, gb, witnesses = await grouped(pool, first, second)
+    issuance, registry = await _conveyable(ga, gb, first, second, carol.aid)
+    await _reachable(box, pool, ga.aid, witnesses)
+    del gb
+
+    patient = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
+    hasty = ga.propose_grant(recipient=carol.aid, said=_said(issuance), message="in a hurry")
+
+    assert isinstance(await carol.admit(grant=patient, recency=60), produce.HeldGrant)
+    assert isinstance(await carol.admit(grant=hasty, recency=60, retention=0.1),
+                      produce.HeldGrant)
+
+    await asyncio.sleep(3.0)
+
+    with raises_code(errors.GRANT_TOO_OLD):
+        await carol.admit(grant=hasty, recency=60, retention=0.1)
+    assert isinstance(await carol.admit(grant=patient, recency=60), produce.HeldGrant), \
+        "the other grant was taken in under the lockbox's own window and is still waiting"
+
+
+async def test_a_caller_drives_pruning_on_whatever_schedule_it_owns(first, second, pool, outsider):
+    """J2d. The verb that exists so heti never starts a loop (@029hw48g, @8vhr5458).
+
+    ``Kramer`` ships a pruner as an hio ``Doer`` on a one-second period and heti will not run one,
+    so releasing what has lapsed is a call an application makes. Pruning late is safe in the
+    direction that matters — an unpruned entry refuses more rather than less — so the schedule
+    genuinely is the caller's and heti holds no opinion about it.
+    """
+    box, carol = outsider
+    ga, gb, witnesses = await grouped(pool, first, second)
+    issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
+    await _reachable(box, pool, ga.aid, witnesses)
+    del gb
+
+    alone = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
+    held = await carol.admit(grant=alone, recency=60, retention=0.1)
+    key = (ga.aid, held.said)
+    assert box._hby.db.kramPMKS.get(key), "one endorsement is on file"
+
+    await asyncio.sleep(3.0)
+    box.prune()
+
+    assert not box._hby.db.kramPMKS.get(key), "the window lapsed, so nothing is kept"
