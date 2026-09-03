@@ -43,7 +43,11 @@ _DERIVED = ("@method", "@path", "@authority")  # derived components this dialect
 
 
 class VanillaRfc9421Dialect:
-    """Standard RFC 9421 (plain Ed25519), verify-only, with the KERI-lens bridge."""
+    """Standard RFC 9421 (plain Ed25519), verify-only, with the KERI-lens bridge.
+
+    This is what moves to ``bakobo/fiki`` (@3qewrm0p) — ~52bt to build it there, ~36af to make
+    this a pass-through over it. The signing half fiki needs does not exist here at all.
+    """
 
     def verify(self, *, method, path, headers, expected_key=None):
         """Verify a standard RFC-9421 request; return a :class:`EphemeralVerdict` or raise."""

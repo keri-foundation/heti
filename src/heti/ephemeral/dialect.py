@@ -38,6 +38,9 @@ from .errors import (
 
 _LABEL = "signify"
 _ALG = "ed25519"
+# Covers neither the body, the query string, nor the host, and structurally cannot: keripy's
+# siginput handles only @method and @path (@h4s6tz's standing tradeoff). fiki escapes it; this
+# does not, without upstreaming to keripy — ~6ge4.
 DEFAULT_FIELDS = ("Signify-Resource", "@method", "@path", "Signify-Timestamp")
 _DERIVED = ("@method", "@path")  # the only derived components keripy's siginput handles
 
