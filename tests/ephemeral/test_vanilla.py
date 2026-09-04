@@ -368,7 +368,7 @@ def test_each_mapped_code_can_actually_be_built_from_its_fiki_exception(cls, cod
 
 
 def test_fikis_aid_lens_agrees_with_keripy_byte_for_byte():
-    """The cross-check @0pn495tv puts here rather than in fiki (heti tick ~36af).
+    """The cross-check fiki @0pn495tv puts here rather than in fiki itself.
 
     fiki must never depend on keripy — that is the whole reason it exists — so the two
     implementations of the Ed25519N encoding can only be compared somewhere that already has
