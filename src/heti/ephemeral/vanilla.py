@@ -1,29 +1,37 @@
-"""The vanilla RFC-9421 dialect + the KERI-lens bridge (verify-only).
+"""The vanilla RFC-9421 dialect: a translation layer over ``bakobo/fiki`` (``this.i`` @4n9m4xfz).
 
-This is the bundle's *second* dialect (``this.i`` @s4v6kd): standard RFC 9421 with plain Ed25519, as a
-non-KERI party would produce it. Unlike the KERI dialect it can't wrap keripy's ``ending`` (that
-encodes the KERI/CESR flavor), so it **owns** its signature-base builder and header codec, using
-``http_sfv`` (a keripy dependency) for RFC-8941 structured fields and keripy's ``Verfer`` for the
-Ed25519 check.
+This dialect used to own an RFC-9421 implementation. It no longer does. @3qewrm0p carved that
+implementation out into `fiki <https://github.com/bakobo/fiki>`_ — a library with no KERI
+dependencies, so a party that only needs to prove who it is can install it without keripy's
+twenty-four — and what remains here is the translation: hand fiki the request, return an
+:class:`~heti.ephemeral.dialect.EphemeralVerdict`, and map fiki's exceptions onto the codes
+@x2r7mv already publishes.
 
-**The KERI lens (@c3m5wp):** the signer's verifying key is recovered two pure ways — an
-authoritative ``expected_key`` supplied by the caller (preregistration), or, failing that, the raw
-Ed25519 public key carried **inline** in ``keyid`` (base64url, the JWK ``x`` form). Either way the
-key is rendered as a non-transferable AID (``Verfer(raw=…, code=Ed25519N)``), so a non-KERI party is
-returned through the same KERI lens as everything else — pseudonymously, which is this bundle's
-remit. The JWKS-directory model (``keyid`` = a thumbprint fetched from a well-known endpoint) is
-network I/O and so lives *outside* the ephemeral bundle, not here.
+**The KERI lens (@c3m5wp) is unchanged and now lives in fiki.** A signer's verifying key is
+recovered from an authoritative ``expected_key`` the caller supplies, or from the raw Ed25519 key
+carried inline in ``keyid``; either way it is rendered as a non-transferable AID, so a non-KERI
+party is returned through the same lens as everything else. fiki emits exactly that ``keyid`` form
+(fiki @7xrx5evg) precisely so this dialect keeps working.
+
+**What delegating gained.** Before it, heti could not verify a fiki-signed request at all: fiki
+covers ``@query`` by default and this dialect's derived-component list did not, so it refused with
+``e.feature.unsupported.comp.f`` before checking a signature, and it never recomputed a
+``Content-Digest``. A Bakobo service verifying with heti would have rejected its own fiki clients.
+
+**What did not move.** :class:`~heti.ephemeral.dialect.KeriRfc9421Dialect` still thin-wraps
+keripy's ``ending`` (@h4s6tz) and still covers only ``@method`` and ``@path``. The gap that leaves
+is WebOfTrust/keripy#1669, not something heti closes locally.
 """
 
 from __future__ import annotations
 
-import base64
-
-import http_sfv
-from keri.core.coring import MtrDex, Verfer
+from fiki import errors as fiki_errors
+from fiki import to_aid, verify_request as fiki_verify
 
 from .dialect import EphemeralVerdict
 from .errors import (
+    DIGEST_MISMATCH,
+    MALFORMED_DIGEST,
     MALFORMED_KEY,
     MALFORMED_SIG,
     MALFORMED_SIG_INPUT,
@@ -35,114 +43,91 @@ from .errors import (
     MISSING_SIG_INPUT,
     MISSING_SIG_LABEL,
     SIG_MISMATCH,
+    UNCOVERED_BODY,
     UNSUPPORTED_ALG,
     UNSUPPORTED_COMP,
 )
 
-_DERIVED = ("@method", "@path", "@authority")  # derived components this dialect reconstructs
+# Every fiki exception class, mapped to the heti code that already names the same obstacle.
+#
+# The mapping is TOTAL, and `tests/ephemeral/test_vanilla.py` proves it by walking
+# `FikiError.__subclasses__()` rather than by anybody remembering to update this dict. A class
+# added in fiki therefore fails heti's suite instead of reaching a caller as an unclassified
+# exception from a library heti's caller never imported (fiki @8zw78n0v).
+#
+# Two entries are here for totality rather than because this dialect can raise them.
+# UncoveredBody is a signing-side refusal and this dialect is verify-only; MalformedDigest can
+# only arrive through fiki's own signer. They still need codes, because the day heti gains a
+# vanilla signer is not the day to start inventing them.
+_CODES = {
+    fiki_errors.MissingSignature: MISSING_SIG,
+    fiki_errors.MissingSignatureInput: MISSING_SIG_INPUT,
+    fiki_errors.MissingSignatureLabel: MISSING_SIG_LABEL,
+    fiki_errors.MissingKey: MISSING_KEY,
+    fiki_errors.MissingComponent: MISSING_COVERED_COMP,
+    fiki_errors.MalformedSignature: MALFORMED_SIG,
+    fiki_errors.MalformedSignatureInput: MALFORMED_SIG_INPUT,
+    fiki_errors.MalformedSignatureLabel: MALFORMED_SIG_LABEL,
+    fiki_errors.MalformedSignatureValue: MALFORMED_SIG_VALUE,
+    fiki_errors.MalformedKey: MALFORMED_KEY,
+    fiki_errors.MalformedDigest: MALFORMED_DIGEST,
+    fiki_errors.UnsupportedComponent: UNSUPPORTED_COMP,
+    fiki_errors.UnsupportedAlgorithm: UNSUPPORTED_ALG,
+    fiki_errors.UncoveredBody: UNCOVERED_BODY,
+    fiki_errors.DigestMismatch: DIGEST_MISMATCH,
+    fiki_errors.SignatureMismatch: SIG_MISMATCH,
+}
+
+# The arguments each code's detail template needs, pulled from the exception rather than
+# reconstructed, so heti never has to re-derive what fiki already knows.
+# fiki carries these as attributes rather than in its message text, precisely so that a reworded
+# fiki message is not a breaking change here (fiki's `_Detailed`).
+_ARGS = {
+    MISSING_COVERED_COMP: lambda ex: {"component": ex.component},
+    MISSING_SIG_LABEL: lambda ex: {"label": ex.label},
+    MALFORMED_SIG: lambda ex: {"expected": "an RFC-8941 dictionary"},
+    MALFORMED_SIG_INPUT: lambda ex: {"expected": "an RFC-8941 dictionary"},
+    MALFORMED_KEY: lambda ex: {"keyid": ex.keyid},
+    UNSUPPORTED_COMP: lambda ex: {"component": ex.component, "supported": ex.supported},
+    UNSUPPORTED_ALG: lambda ex: {"alg": ex.alg},
+}
 
 
 class VanillaRfc9421Dialect:
-    """Standard RFC 9421 (plain Ed25519), verify-only, with the KERI-lens bridge.
+    """Standard RFC 9421 (plain Ed25519), verify-only, with the KERI-lens bridge."""
 
-    This is what moves to ``bakobo/fiki`` (@3qewrm0p) — ~52bt to build it there, ~36af to make
-    this a pass-through over it. The signing half fiki needs does not exist here at all.
-    """
+    def verify(self, *, method, path, headers, body=None, expected_key=None):
+        """Verify a standard RFC-9421 request; return a :class:`EphemeralVerdict` or raise.
 
-    def verify(self, *, method, path, headers, expected_key=None):
-        """Verify a standard RFC-9421 request; return a :class:`EphemeralVerdict` or raise."""
-        found = {name.lower(): value for name, value in headers.items()}
+        ``path`` may now carry a query string, and it should: fiki splits it per RFC 9421 into
+        ``@path`` and ``@query``, and a signature that covers ``@query`` is the whole reason to
+        prefer this dialect. ``body`` is new and optional; supply it whenever the request has one,
+        because a covered ``Content-Digest`` is only checked against a body fiki was given.
 
-        raw_input = found.get("signature-input")
-        if not raw_input:
-            raise MISSING_SIG_INPUT()
-        raw_sig = found.get("signature")
-        if not raw_sig:
-            raise MISSING_SIG()
+        The authority comes from the ``Host`` header, which is what RFC 9421 section 2.2.3 says it
+        is in HTTP/1.1. Nothing here synthesizes an absolute URL, because doing so would mean
+        guessing a scheme and the default-port rule turns on exactly that.
+        """
+        expected_aid = None
+        if expected_key is not None:
+            if not isinstance(expected_key, (bytes, bytearray)) or len(expected_key) != 32:
+                # Not a wire failure: the caller violated heti's contract before any request
+                # material was read, so it carries no code (@cohnne).
+                raise ValueError(
+                    "The expected_key argument must be a 32-byte Ed25519 public key, given as bytes."
+                )
+            expected_aid = to_aid(bytes(expected_key))
 
         try:
-            inputs = http_sfv.Dictionary()
-            inputs.parse(raw_input.encode("utf-8"))
-        except Exception as ex:
-            raise MALFORMED_SIG_INPUT(expected="an RFC-8941 dictionary") from ex
-        try:
-            sigs = http_sfv.Dictionary()
-            sigs.parse(raw_sig.encode("utf-8"))
-        except Exception as ex:
-            raise MALFORMED_SIG(expected="an RFC-8941 dictionary") from ex
-
-        labels = list(inputs.keys())
-        if len(labels) != 1:
-            raise MALFORMED_SIG_LABEL()
-        if list(sigs.keys()) != labels:
-            raise MISSING_SIG_LABEL(label=labels[0])
-        label = labels[0]
-        inner = inputs[label]
-        params = inner.params
-
-        alg = params.get("alg")
-        if alg is not None and alg != "ed25519":
-            raise UNSUPPORTED_ALG(alg=alg)
-
-        verfer = _resolve_key(expected_key, params.get("keyid"))
-        base = _rebuild_base(method, path, found, inner)
-
-        signature = sigs[label].value
-        if not isinstance(signature, (bytes, bytearray)):
-            raise MALFORMED_SIG_VALUE()
-        if not verfer.verify(bytes(signature), base):
-            raise SIG_MISMATCH()
-
-        return EphemeralVerdict(
-            aid=verfer.qb64,
-            covered=tuple(item.value for item in inner),
-        )
-
-
-def _resolve_key(expected_key, keyid):
-    """Recover the verifying key: an authoritative caller key, else the inline keyid (@c3m5wp).
-
-    A caller-supplied key of the wrong shape is the one failure here that isn't attributable to the
-    request: it is a contract violation by the calling programmer, caught before any request
-    material is read, so it raises ``ValueError`` rather than carrying a wire-facing code (@cohnne).
-    """
-    if expected_key is not None:
-        if not isinstance(expected_key, (bytes, bytearray)) or len(expected_key) != 32:
-            raise ValueError(
-                "The expected_key argument must be a 32-byte Ed25519 public key, given as bytes."
+            verdict = fiki_verify(
+                method=method, url=path, headers=headers, body=body, expected_aid=expected_aid,
             )
-        return Verfer(raw=bytes(expected_key), code=MtrDex.Ed25519N)
-    if not keyid:
-        raise MISSING_KEY()
-    try:
-        raw = base64.urlsafe_b64decode(keyid + "=" * (-len(keyid) % 4))
-        if len(raw) != 32:
-            raise ValueError(f"{len(raw)} bytes")
-    except Exception as ex:
-        raise MALFORMED_KEY(keyid=keyid) from ex
-    return Verfer(raw=raw, code=MtrDex.Ed25519N)
+        except fiki_errors.FikiError as ex:
+            raise _translate(ex) from ex
+        return EphemeralVerdict(aid=verdict.aid, covered=verdict.covered)
 
 
-def _rebuild_base(method, path, headers, inner):
-    """Reconstruct the standard RFC-9421 signature base from the received component order."""
-    lines = []
-    for item in inner:
-        component = item.value
-        if component == "@method":
-            lines.append(f'"@method": {method}')
-        elif component == "@path":
-            lines.append(f'"@path": {path}')
-        elif component == "@authority":
-            host = headers.get("host")
-            if host is None:
-                raise MISSING_COVERED_COMP(component="@authority")
-            lines.append(f'"@authority": {host.strip()}')
-        elif component.startswith("@"):
-            raise UNSUPPORTED_COMP(component=component, supported=", ".join(_DERIVED))
-        else:
-            value = headers.get(component)
-            if value is None:
-                raise MISSING_COVERED_COMP(component=component)
-            lines.append(f'"{component}": {value.strip()}')
-    lines.append(f'"@signature-params": {inner}')
-    return "\n".join(lines).encode("utf-8")
+def _translate(ex: fiki_errors.FikiError):
+    """Turn a fiki exception into the heti error carrying the code for the same obstacle."""
+    code = _CODES[type(ex)]
+    return code(**_ARGS[code](ex)) if code in _ARGS else code()

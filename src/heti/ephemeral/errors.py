@@ -124,3 +124,23 @@ SIG_MISMATCH = ErrorCode(
     "The signature doesn't match the request under the signer's key, so I can't treat the request "
     "as authentic.",
 )
+
+MALFORMED_DIGEST = ErrorCode(
+    "e.input.format.digest.f",
+    "I couldn't read the Content-Digest header.",
+    hint="RFC 9530 carries it as an RFC-8941 dictionary of byte sequences, and heti computes "
+         "sha-256 and sha-512.",
+)
+
+UNCOVERED_BODY = ErrorCode(
+    "e.input.missing.digest.f",
+    "The request carries a body, but the signature doesn't cover a digest of it, so signing "
+    "would leave the body unprotected.",
+    hint="Add content-digest to the covered components.",
+)
+
+DIGEST_MISMATCH = ErrorCode(
+    "e.proof.request.digest.f",
+    "The request body doesn't match its Content-Digest, so I can't treat the body as the one "
+    "that was signed.",
+)

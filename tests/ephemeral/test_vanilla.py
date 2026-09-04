@@ -9,6 +9,7 @@ import base64
 
 import http_sfv
 import pytest
+from keri.core.coring import Verfer
 from keri.core.signing import Signer
 
 from heti.ephemeral import (
@@ -18,6 +19,7 @@ from heti.ephemeral import (
     EphemeralVerdict,
 )
 from heti.ephemeral import errors
+from heti.ephemeral import vanilla as vanilla_module
 
 # --- RFC 9421 Appendix B.1.4 key / B.2.6 request+signature (verbatim from reference impls) ---
 _RFC_PUB = base64.b64decode("JrQLj5P/89iXES9+vFgrIy29clF9CC/oPPsw3c5D0bs=")
@@ -41,7 +43,8 @@ def _inline_keyid(signer):
     return base64.urlsafe_b64encode(signer.verfer.raw).decode().rstrip("=")
 
 
-def _sign_vanilla(signer, *, method, path, headers, components, keyid, created=1700000000, alg=None):
+def _sign_vanilla(signer, *, method, path, headers, components, keyid, created=1700000000, alg=None,
+                  query=""):
     """Stand in for an external non-KERI party: emit a standard RFC-9421 signed request."""
     inner_str = "(" + " ".join(f'"{c}"' for c in components) + f');created={created};keyid="{keyid}"'
     if alg is not None:
@@ -56,6 +59,8 @@ def _sign_vanilla(signer, *, method, path, headers, components, keyid, created=1
             lines.append(f'"@method": {method}')
         elif c == "@path":
             lines.append(f'"@path": {path}')
+        elif c == "@query":
+            lines.append(f'"@query": {query or "?"}')
         elif c == "@authority":
             lines.append(f'"@authority": {low["host"].strip()}')
         else:
@@ -255,18 +260,50 @@ def test_a_malformed_caller_key_is_a_programming_error():
         )
 
 
+def test_query_is_now_covered_rather_than_refused():
+    """This test used to assert the opposite, and the reversal is the point of @4n9m4xfz.
+
+    heti could not reconstruct @query, so a sender who covered it was refused. fiki does, and a
+    signature over the query string is the whole reason a Bakobo service would prefer this dialect
+    — without it, /things?limit=1 and ?limit=1000000 are the same signed request.
+    """
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method", "@path", "@query"], keyid=_inline_keyid(signer),
+        query="?q=1",
+    )
+    result = VanillaRfc9421Dialect().verify(method="GET", path="/a?q=1", headers=headers)
+    assert result.aid == signer.verfer.qb64
+    assert "@query" in result.covered
+
+
+def test_a_tampered_query_is_refused(raises_code):
+    """The protection the coverage buys, asserted rather than implied."""
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method", "@path", "@query"], keyid=_inline_keyid(signer),
+        query="?limit=1",
+    )
+    with raises_code(errors.SIG_MISMATCH):
+        VanillaRfc9421Dialect().verify(method="GET", path="/a?limit=1000000", headers=headers)
+
+
 def test_rejects_an_unsupported_derived_component(raises_code):
     signer = _signer()
     headers = _sign_vanilla(
-        signer, method="GET", path="/a?q=1", headers={"Host": "h"},
+        signer, method="GET", path="/a", headers={"Host": "h"},
         components=["@method"], keyid=_inline_keyid(signer),
     )
-    # A sender covering @query (which heti can't reconstruct) must be refused, not under-covered.
+    # @target-uri binds the scheme, which a client behind a TLS-terminating proxy cannot
+    # reproduce, so neither heti nor fiki builds it. A sender covering it is refused rather than
+    # having it silently dropped from the base.
     headers["Signature-Input"] = headers["Signature-Input"].replace(
-        '("@method")', '("@method" "@query")', 1
+        '("@method")', '("@method" "@target-uri")', 1
     )
     with raises_code(errors.UNSUPPORTED_COMP):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a?q=1", headers=headers)
+        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
 
 
 def test_rejects_a_missing_authority_when_covered(raises_code):
@@ -289,3 +326,61 @@ def test_rejects_a_missing_covered_header(raises_code):
     del headers["Date"]
     with raises_code(errors.MISSING_COVERED_COMP):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+
+
+# --- the fiki boundary (``this.i`` @4n9m4xfz, fiki @8zw78n0v, @0pn495tv) ---
+
+def test_every_fiki_error_maps_to_a_heti_code():
+    """Totality by construction, not by anyone remembering to update the dict.
+
+    fiki is a separate repo on its own release cadence. A class added there and unmapped here
+    would escape as an exception from a library heti's caller never imported, carrying no code —
+    which is the one thing @x2r7mv's taxonomy exists to prevent. So the subject of this assertion
+    is fiki's class tree rather than heti's dict.
+    """
+    from fiki.errors import FikiError
+
+    from heti.ephemeral.vanilla import _CODES
+
+    def descendants(cls):
+        for sub in cls.__subclasses__():
+            if not sub.__name__.startswith("_"):
+                yield sub
+            yield from descendants(sub)
+
+    unmapped = {cls.__name__ for cls in descendants(FikiError)} - {
+        cls.__name__ for cls in _CODES
+    }
+    assert not unmapped, f"fiki classes with no heti code: {sorted(unmapped)}"
+
+
+@pytest.mark.parametrize("cls,code", list(vanilla_module._CODES.items()), ids=lambda v: getattr(v, "__name__", ""))
+def test_each_mapped_code_can_actually_be_built_from_its_fiki_exception(cls, code):
+    """A mapping entry that raises a KeyError when used is not a mapping (cc ledger #22).
+
+    Each code's detail template declares the args it needs; this builds one from a real exception
+    of the mapped class, so a code whose args the exception cannot supply fails here rather than
+    at the moment a caller hits that error path in production.
+    """
+    fields = {name: "x" for name in getattr(cls, "_fields", ())}
+    error = vanilla_module._translate(cls("a message", **fields))
+    assert error.code == code.code
+
+
+def test_fikis_aid_lens_agrees_with_keripy_byte_for_byte():
+    """The cross-check @0pn495tv puts here rather than in fiki (heti tick ~36af).
+
+    fiki must never depend on keripy — that is the whole reason it exists — so the two
+    implementations of the Ed25519N encoding can only be compared somewhere that already has
+    both. heti is that place. Byte equality here is what keeps a fiki key and an EphemeralKey
+    interchangeable over one seed.
+    """
+    from fiki import Key as FikiKey
+    from fiki import to_aid, verifying_key
+
+    for i in range(16):
+        seed = bytes((i * 7 + j) % 256 for j in range(32))
+        keripy_aid = Signer(raw=seed, transferable=False).verfer.qb64
+        assert FikiKey.from_seed(seed).aid == keripy_aid
+        assert to_aid(Verfer(qb64=keripy_aid).raw) == keripy_aid
+        assert verifying_key(keripy_aid).public_bytes_raw() == Verfer(qb64=keripy_aid).raw

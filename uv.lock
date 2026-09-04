@@ -304,6 +304,15 @@ wheels = [
 ]
 
 [[package]]
+name = "fiki"
+version = "0.0.0"
+source = { git = "https://github.com/bakobo/fiki?subdirectory=py&rev=b4c56693186221da0ee46e5fae17dc5bbc54d417#b4c56693186221da0ee46e5fae17dc5bbc54d417" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "http-sfv" },
+]
+
+[[package]]
 name = "h11"
 version = "0.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -318,6 +327,7 @@ version = "0.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "bakobo-errors" },
+    { name = "fiki" },
     { name = "httpx" },
     { name = "keri" },
     { name = "pyzipper" },
@@ -343,6 +353,7 @@ dev = [
 requires-dist = [
     { name = "bakobo-errors", git = "https://github.com/bakobo/errors?rev=cec417292463a6a4b9ff5485d2d01fb0eead100c" },
     { name = "entviz", marker = "extra == 'tui'", specifier = ">=0.18.3" },
+    { name = "fiki", git = "https://github.com/bakobo/fiki?subdirectory=py&rev=b4c56693186221da0ee46e5fae17dc5bbc54d417" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "keri", git = "https://github.com/bakobo/keripy?rev=a1f2f32bcf710b99878fa8457b8884ea6c3e2f5e" },
     { name = "prompt-toolkit", marker = "extra == 'tui'", specifier = ">=3" },
