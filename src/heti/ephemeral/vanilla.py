@@ -42,7 +42,9 @@ from .errors import (
     MISSING_SIG,
     MISSING_SIG_INPUT,
     MISSING_SIG_LABEL,
+    SIG_EXPIRED,
     SIG_MISMATCH,
+    SIG_STALE,
     UNCOVERED_BODY,
     UNSUPPORTED_ALG,
     UNSUPPORTED_COMP,
@@ -76,6 +78,8 @@ _CODES = {
     fiki_errors.UncoveredBody: UNCOVERED_BODY,
     fiki_errors.DigestMismatch: DIGEST_MISMATCH,
     fiki_errors.SignatureMismatch: SIG_MISMATCH,
+    fiki_errors.SignatureExpired: SIG_EXPIRED,
+    fiki_errors.SignatureTooOld: SIG_STALE,
 }
 
 # The arguments each code's detail template needs, pulled from the exception rather than
@@ -90,6 +94,8 @@ _ARGS = {
     MALFORMED_KEY: lambda ex: {"keyid": ex.keyid},
     UNSUPPORTED_COMP: lambda ex: {"component": ex.component, "supported": ex.supported},
     UNSUPPORTED_ALG: lambda ex: {"alg": ex.alg},
+    SIG_EXPIRED: lambda ex: {"expires": ex.expires, "now": ex.now},
+    SIG_STALE: lambda ex: {"created": ex.created, "now": ex.now, "max_age": ex.max_age},
 }
 
 
@@ -121,6 +127,13 @@ class VanillaRfc9421Dialect:
         try:
             verdict = fiki_verify(
                 method=method, url=path, headers=headers, body=body, expected_aid=expected_aid,
+                # heti declines the freshness check, and says so rather than omitting it: fiki
+                # requires a policy precisely so nobody skips the decision silently (fiki
+                # @67shl6c5). @p3w5kq is heti's standing position — ephemeral verification
+                # performs no timestamp-freshness check, because a best-effort one would be an
+                # ephemeral verification wearing anchored clothes. A signer's own `expires` is
+                # still honoured; that is fiki's, not heti's, to decline.
+                max_age=None,
             )
         except fiki_errors.FikiError as ex:
             raise _translate(ex) from ex

@@ -144,3 +144,24 @@ DIGEST_MISMATCH = ErrorCode(
     "The request body doesn't match its Content-Digest, so I can't treat the body as the one "
     "that was signed.",
 )
+
+# Neither of these is a forgery and neither is malformed input: the request is well formed, the
+# signature verifies, and a stated freshness policy refuses it anyway. `e.rule.` is the branch for
+# that, so a caller matching `e.proof.` for "the signature was forged" does not catch a signature
+# that was merely late (fiki @67shl6c5).
+
+SIG_EXPIRED = ErrorCode(
+    "e.rule.expired.f",
+    "The signature is past the expiry its own signer declared, so I won't accept it.",
+    detail="This signature expired at {expires} and it is now {now}, so the signer has already "
+           "said it shouldn't be accepted.",
+    args=("expires", "now"),
+)
+
+SIG_STALE = ErrorCode(
+    "e.rule.stale.f",
+    "The signature is outside the age limit this verifier accepts.",
+    detail="This signature was created at {created}, which is outside the {max_age}-second "
+           "limit as of {now}.",
+    args=("created", "now", "max_age"),
+)
