@@ -30,7 +30,7 @@ from keri.core.signing import Salter
 from keri.help import nowIso8601
 from keri.kering import Ilks, Kinds, Version
 
-from . import errors
+from . import credentials, errors
 from .facets import OwnFacet, _demand_live
 
 __all__ = ["Issuance", "Registry", "Revocation"]
@@ -179,16 +179,9 @@ class Registry:
                 "slot is what heti does when you say nothing."
             )
         schemer = lockbox._schema(schema)
-        if aggregate is not None:
-            uuid, section, nonced = _aggregated(schemer, aggregate, issuee, nonce)
-            acdc = messaging.acdcmap(israid=self._aid, regid=self._regid, schema=schema,
-                                     uuid=uuid, aggregate=section,
-                                     rule=dict(rules) if rules is not None else None)
-        else:
-            uuid, attrs, nonced = _minted(schemer, dict(attributes), nonce)
-            acdc = messaging.acdcmap(israid=self._aid, regid=self._regid, schema=schema,
-                                     uuid=uuid, attribute=attrs, iseaid=issuee,
-                                     rule=dict(rules) if rules is not None else None)
+        built = dict(schema=schema, schemer=schemer, attributes=attributes, aggregate=aggregate,
+                     issuee=issuee, rules=rules, nonce=nonce)
+        acdc, nonced = self._built(**built)
         try:
             schemer.verify(raw=acdc.raw)
         except Exception as failure:
@@ -202,8 +195,20 @@ class Registry:
             # fork, because the fork is what verifies these bytes — the divergence is upstream's
             # and is held on tick `4aik` for Daniel to raise in his own words.
             if found is not None and found.ilk == Ilks.upd and found.sad["rd"] == self._regid \
-                    and found.sad["ts"] == ISSUED and found.sad["td"] == acdc.said:
-                return self._retained(_pinned(acdc.raw), facet, nonced)
+                    and found.sad["ts"] == ISSUED:
+                # A nonce is unguessable by design, which includes being unguessable by heti on
+                # the retry that resumes its own act: the candidate above carries fresh values,
+                # so its SAID cannot equal the one the settled upd already committed to, and a
+                # genuine resume would be refused as somebody else's work. Rebuilt here with the
+                # nonces the PRIOR act used, read off the copy the issuer kept before it
+                # anchored, so the comparison below judges exactly what it always judged — a
+                # request with different content still fails it and still refuses by name.
+                kept = credentials.retained(lockbox=lockbox, aid=self._aid,
+                                            role=credentials.ISSUED, said=found.sad["td"])
+                if kept is not None:
+                    acdc, nonced = self._built(**built, prior=credentials._read(kept).sad)
+                if found.sad["td"] == acdc.said:
+                    return self._retained(_pinned(acdc.raw), facet, nonced)
             raise errors.PRIOR_SETTLED(aid=self._aid)
 
         lockbox._drain()
@@ -211,9 +216,32 @@ class Registry:
         upd = messaging.update(regid=self._regid, prior=head.said, acdc=acdc.said,
                                state=ISSUED, sn=_following(head), stamp=nowIso8601())
         lockbox._ingest(upd)
+        # Kept BEFORE the anchor, not after. The upd is ingested and commits to this SAID, so the
+        # issuer has already named a credential it would otherwise be holding no bytes for — and
+        # if the anchor falls short of toad, those bytes are the only record of the nonces this
+        # credential was built with. `_retained` pins the row again with the settled chain once
+        # the anchor lands, and the later evidence wins.
+        credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
+                         acdc=_pinned(acdc.raw), tel=self.chain())
         await facet.anchor(seals=({"s": upd.sad["n"], "d": upd.said},), timeout=timeout)
         lockbox._drain()
         return self._retained(_pinned(acdc.raw), facet, nonced)
+
+    def _built(self, *, schema, schemer, attributes, aggregate, issuee, rules, nonce, prior=None):
+        """The candidate ACDC and the nonce slots heti filled building it.
+
+        ``prior`` is a previously issued credential's field map, supplied only on the resume path,
+        and it contributes nothing but its nonces: every other field comes from this call's own
+        arguments, so a retry asking for different content still builds a different credential.
+        """
+        rule = dict(rules) if rules is not None else None
+        if aggregate is not None:
+            uuid, section, nonced = _aggregated(schemer, aggregate, issuee, nonce, prior)
+            return messaging.acdcmap(israid=self._aid, regid=self._regid, schema=schema,
+                                     uuid=uuid, aggregate=section, rule=rule), nonced
+        uuid, attrs, nonced = _minted(schemer, dict(attributes), nonce, prior)
+        return messaging.acdcmap(israid=self._aid, regid=self._regid, schema=schema, uuid=uuid,
+                                 attribute=attrs, iseaid=issuee, rule=rule), nonced
 
     async def revoke(self, *, said: str, timeout: float | None = None) -> Revocation:
         """Revoke the credential this registry currently attests, by its SAID.
@@ -329,7 +357,7 @@ class Registry:
         return reger.evts.get(keys=reger.heads.get(keys=self._regid).qb64)
 
 
-def _minted(schemer, attributes: dict, nonce) -> tuple[str | None, dict, tuple[str, ...]]:
+def _minted(schemer, attributes: dict, nonce, prior=None) -> tuple[str | None, dict, tuple[str, ...]]:
     """Fill every nonce slot the named schema offers, and say which ones were filled (@8znj834r).
 
     Schema-directed rather than unconditional, because the schema is where a credential's
@@ -351,20 +379,22 @@ def _minted(schemer, attributes: dict, nonce) -> tuple[str | None, dict, tuple[s
 
     if nonce is False:
         return None, attributes, ()
+    prior = prior if isinstance(prior, Mapping) else {}
+    priors = prior.get("a") if isinstance(prior.get("a"), Mapping) else {}
     sed = schemer.sed
     filled = []
     uuid = nonce
     if uuid is None and "u" in sed.get("properties", {}):
-        uuid = Noncer().qb64
+        uuid = prior.get("u") or Noncer().qb64
         filled.append("u")
     block = schemas._block(sed)
     if block is not None and "u" in block.get("properties", {}) and "u" not in attributes:
-        attributes["u"] = Noncer().qb64
+        attributes["u"] = priors.get("u") or Noncer().qb64
         filled.append("a.u")
     return uuid, attributes, tuple(filled)
 
 
-def _aggregated(schemer, blocks, issuee, nonce) -> tuple[str | None, list, tuple[str, ...]]:
+def _aggregated(schemer, blocks, issuee, nonce, prior=None) -> tuple[str | None, list, tuple[str, ...]]:
     """The aggregate element list an ``A`` section carries, saidified and nonced (@4trv8p9d).
 
     Element 0 is the AGID slot the fork fills; element 1 is the issuee block when there is an
@@ -397,16 +427,26 @@ def _aggregated(schemer, blocks, issuee, nonce) -> tuple[str | None, list, tuple
                 "places it at element 1 because that is the only element the fork reads it from. "
                 "A party named anywhere else is in a credential every reader calls untargeted."
             )
+    prior = prior if isinstance(prior, Mapping) else {}
+    section = prior.get("A") if isinstance(prior.get("A"), list) else []
+
+    def reused(index: int) -> str | None:
+        """The nonce the prior act put at this element, when there was one."""
+        element = section[index] if index < len(section) else None
+        return element.get("u") if isinstance(element, Mapping) else None
+
     ael = [""]
     if issuee is not None:
-        ael.append({"d": "", "u": Noncer().qb64, "i": issuee})
-    ael.extend({"d": "", "u": block.get("u") or Noncer().qb64,
+        ael.append({"d": "", "u": reused(1) or Noncer().qb64, "i": issuee})
+    ael.extend({"d": "", "u": block.get("u") or reused(len(ael) + offset) or Noncer().qb64,
                 **{name: value for name, value in block.items() if name not in ("d", "u")}}
-               for block in blocks)
+               for offset, block in enumerate(blocks))
+    filled = ["A"]
     uuid = nonce
     if uuid is None and "u" in schemer.sed.get("properties", {}):
-        uuid = Noncer().qb64
-    return uuid, Aggor(ael=ael, makify=True, kind=Kinds.json).ael, ("A",)
+        uuid = prior.get("u") or Noncer().qb64
+        filled.insert(0, "u")
+    return uuid, Aggor(ael=ael, makify=True, kind=Kinds.json).ael, tuple(filled)
 
 
 async def create(*, facet, alias, nonce, timeout) -> Registry:

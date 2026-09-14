@@ -256,3 +256,13 @@ def _read(pinned: bytes):
     the parse is a read rather than a judgment — the judging happens again in :func:`recheck`."""
     body = pinned[len(_GENUS):] if pinned.startswith(_GENUS) else pinned
     return serdering.SerderACDC(raw=body)
+
+
+def retained(*, lockbox, aid: str, role: str, said: str) -> bytes | None:
+    """One facet's retained copy of a credential, as the bytes it was kept as, or ``None``.
+
+    The bytes rather than a verdict: the caller is the issuer resuming its own act, and what it
+    needs is what it committed to, not a judgment about it. :func:`verify` is the verb for the
+    other question and is deliberately not reached from here.
+    """
+    return lockbox._kept.acdcs.get(keys=(aid, role, said))

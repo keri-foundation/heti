@@ -21,7 +21,7 @@ from keri.core import Noncer, scheming, serdering
 from heti.anchored import produce
 from heti.anchored.produce import errors
 
-from .witnesses import Pool
+from .witnesses import DROP, PASS, Pool
 
 NONE = dict(witnesses=(), toad=0)
 
@@ -56,6 +56,20 @@ def _raw(*, top_u: bool, block_u: str | None, extra=None) -> bytes:
         sed["properties"]["u"] = {"type": "string"}
     sed.update(extra or {})
     return scheming.Schemer(sed=sed).raw
+
+
+@pytest.fixture
+async def pool():
+    running = await Pool(count=2).start()
+    try:
+        yield running
+    finally:
+        await running.stop()
+
+
+async def _witnessed(box, pool):
+    witnesses = tuple([await box.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+    return await box.mint(witnesses=witnesses, toad=2), witnesses
 
 
 @pytest.fixture
@@ -227,3 +241,74 @@ async def test_a_public_td_no_longer_confirms_a_guessed_attribute(box, facet, re
 
     nonced = await registry.issue(schema=salted, attributes=ATTRS, issuee=holder.aid)
     assert not guess(salted, _sad(nonced)["d"]), "and the nonce breaks it"
+
+
+# --- the resume path, which the nonce is in a position to break ---
+
+
+async def test_a_nonced_issuance_short_of_toad_is_still_resumed_by_the_retry(box, pool):
+    """Y4's row, with a schema that offers a nonce slot.
+
+    The settle-then-stop contract (@0jqunqv7) recognises a resume by rebuilding the ACDC and
+    comparing its SAID with the ``td`` the settled ``upd`` committed to. That comparison was
+    sound only while the ACDC was a pure function of the caller's arguments — a freshly minted
+    nonce makes the retry's SAID differ from the one already anchored, so the resume would be
+    read as somebody else's work and refused with PRIOR_SETTLED.
+    """
+    facet, witnesses = await _witnessed(box, pool)
+    registry = await facet.create_registry(timeout=8.0)
+    schema = box.learn_schema(raw=_raw(top_u=True, block_u="declared"))
+    pool.set(witnesses[1], DROP)
+
+    with pytest.raises(errors.BakoboError) as caught:
+        await registry.issue(schema=schema, attributes=ATTRS, timeout=4.0)
+    assert caught.value.code == errors.PENDING_WITNESS.code
+    written = box._hab(facet.aid).kever.sner.num
+
+    pool.set(witnesses[1], PASS)
+    issuance = await registry.issue(schema=schema, attributes=ATTRS, timeout=8.0)
+
+    assert box._hab(facet.aid).kever.sner.num == written, "the retry wrote no second event"
+    assert Noncer(qb64=_sad(issuance)["u"]), "and it came back with the credential, not a refusal"
+
+
+async def test_a_retry_asking_for_different_content_still_refuses_by_name(
+        box, pool, raises_code):
+    """The other half of the resume fix, and the reason it lifts only the NONCES off the prior
+    credential rather than returning the prior credential itself. Everything else comes from this
+    call's own arguments, so a retry that asks for something different builds something different
+    and is refused exactly as it was before nonces existed.
+    """
+    facet, witnesses = await _witnessed(box, pool)
+    registry = await facet.create_registry(timeout=8.0)
+    schema = box.learn_schema(raw=_raw(top_u=True, block_u="declared"))
+    pool.set(witnesses[1], DROP)
+
+    with pytest.raises(errors.BakoboError):
+        await registry.issue(schema=schema, attributes={"name": "Zork"}, timeout=4.0)
+
+    pool.set(witnesses[1], PASS)
+    with raises_code(errors.PRIOR_SETTLED):
+        await registry.issue(schema=schema, attributes={"name": "Grue"}, timeout=8.0)
+
+
+async def test_a_resume_whose_kept_copy_is_gone_refuses_rather_than_guessing(
+        box, pool, raises_code):
+    """The nonces live in the issuer's own retained copy, so a facet that forgot the credential
+    between the timeout and the retry cannot rebuild it. Refusing by name is the honest answer —
+    the alternative is minting fresh nonces and reporting a credential nobody ever anchored.
+    """
+    facet, witnesses = await _witnessed(box, pool)
+    registry = await facet.create_registry(timeout=8.0)
+    schema = box.learn_schema(raw=_raw(top_u=True, block_u="declared"))
+    pool.set(witnesses[1], DROP)
+
+    with pytest.raises(errors.BakoboError):
+        await registry.issue(schema=schema, attributes=ATTRS, timeout=4.0)
+    kept = facet.credentials()
+    assert len(kept) == 1, "the issuer kept its copy before it anchored, which is the point"
+    facet.forget(said=kept[0].said)
+
+    pool.set(witnesses[1], PASS)
+    with raises_code(errors.PRIOR_SETTLED):
+        await registry.issue(schema=schema, attributes=ATTRS, timeout=8.0)

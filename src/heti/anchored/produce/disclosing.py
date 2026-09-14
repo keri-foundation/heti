@@ -56,6 +56,14 @@ def disclose(*, acdc: bytes, reveal: Sequence[int] = ()) -> bytes:
         serder = serdering.SerderACDC(raw=bytes(body))
     except Exception as failure:
         raise TypeError(f"these bytes do not parse as an ACDC: {failure}") from failure
+    if len(body) != serder.size:
+        # The same refusal `verifying._acdc` makes at its own door, for the same reason: a parse
+        # that stops at the first credential and says nothing about the rest would disclose one
+        # artifact for bytes that contained another. Every input kind enters through a named door
+        # and the doors agree.
+        raise TypeError(
+            f"{len(body) - serder.size} bytes trail the ACDC, and I won't guess at them."
+        )
 
     section = serder.sad.get("A")
     if not isinstance(section, list) or len(section) < 2:

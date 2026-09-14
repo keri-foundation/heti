@@ -335,3 +335,17 @@ async def test_an_aggregate_takes_a_top_level_nonce_from_its_schema_too(box, iss
     issuance = await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid)
 
     assert Noncer(qb64=_sad(issuance.acdc)["u"])
+    assert issuance.nonced == ("u", "A"), "both slots named, not just the blocks"
+
+
+async def test_disclose_refuses_bytes_that_trail_the_credential(box, registry, holder, schema):
+    """Copilot review on PR #9. A parse that reads the first ACDC and ignores what follows would
+    accept `credential + anything` and return a disclosure of something other than what it was
+    handed. `verifying._acdc` already refuses a trailing remainder by name (verifying.py:182);
+    a second door into the same bytes owes the same check, or the set of doors is not complete.
+    """
+    issuance = await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid)
+
+    with pytest.raises(TypeError) as caught:
+        produce.disclose(acdc=issuance.acdc + b"trailing", reveal=(2,))
+    assert "trail" in str(caught.value)
