@@ -153,7 +153,7 @@ async def test_y2_issue_returns_genus_pinned_artifacts_that_vet_to_issued(box, f
     assert acdc.sad["rd"] == registry.regid, "heti-issued ACDCs always carry rd (@89kk7cft)"
     assert acdc.sad["s"] == schema
     assert acdc.sad["a"]["name"] == "Zork" and acdc.sad["a"]["i"] == holder.aid
-    assert "u" not in acdc.sad, "no privacy nonce unless a caller can ask for one"
+    assert "u" not in acdc.sad, "this schema declares no u slot, so heti mints none (@8znj834r)"
 
     rip, upd = _events(issuance.chain)
     record = vet(rip, [upd], db=box._hby.db, acdc=_acdc_raw(issuance))

@@ -198,8 +198,10 @@ async def admit(*, facet, grant, recency, timeout, message,
 
     credential = verifying._acdc(acdc)
     issuer = credential.sad["i"]
-    attributes = credential.sad.get("a")
-    issuee = attributes.get("i") if isinstance(attributes, Mapping) else None
+    # The fork's own answer, never a hand-read of `a` (@u75gb3uv): an aggregate ACDC has
+    # no attribute section at all -- `a` and `A` are an alternate pair -- and names its issuee in
+    # a blinded block inside `A`, which `iseaid` reads and a lookup here would miss.
+    issuee = credential.iseaid
     if issuee is not None and sender not in (issuee, issuer):
         raise errors.STRANGER_PRESENTER(presenter=sender, issuee=issuee, issuer=issuer)
 

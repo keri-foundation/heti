@@ -20,16 +20,17 @@ like everything heti emits, so the deployment's own transport serves and none is
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from keri.acdc import messaging
-from keri.core import Counter, Number
+from keri.core import Counter, Noncer, Number
+from keri.core.mapping import Aggor
 from keri.core.signing import Salter
 from keri.help import nowIso8601
-from keri.kering import Ilks, Version
+from keri.kering import Ilks, Kinds, Version
 
-from . import errors
+from . import credentials, errors
 from .facets import OwnFacet, _demand_live
 
 __all__ = ["Issuance", "Registry", "Revocation"]
@@ -54,6 +55,13 @@ class Issuance:
     acdc: bytes
     chain: bytes
     kel: bytes
+
+    nonced: tuple[str, ...] = ()
+    """Which nonce slots heti filled, by path — ``u`` for the top level, ``a.u`` for the attribute
+    block (@8znj834r). Empty means heti minted nothing, which is what a schema offering no slot
+    gets, and is the honest way to tell a caller that the credential it just issued is confirmable
+    from its public ``td``. A slot the *caller* supplied is not listed: heti reports what it did,
+    not what is present."""
 
 
 @dataclass(frozen=True)
@@ -110,8 +118,9 @@ class Registry:
             on += 1
         return _pinned(b"".join(events))
 
-    async def issue(self, *, schema: str, attributes, issuee: str | None = None,
-                    rules=None, timeout: float | None = None) -> Issuance:
+    async def issue(self, *, schema: str, attributes=None, aggregate=None,
+                    issuee: str | None = None, rules=None, nonce: str | bool | None = None,
+                    timeout: float | None = None) -> Issuance:
         """Issue a credential: build the ACDC, validate it, anchor the upd, hand back the bytes.
 
         The ACDC is an acm/JSON field map with ``rd`` always present (@2ce9tr0y, @89kk7cft),
@@ -119,13 +128,34 @@ class Registry:
         validate its own credential must not commit to it. The schema is named by SAID and must
         already be in the lockbox's immutable tier (:meth:`Lockbox.learn_schema`).
 
+        A credential carries ``attributes`` or ``aggregate``, exactly one — ``a`` and ``A`` are an
+        alternate pair and ``acdcmap`` refuses both or neither, so heti mirrors that rule rather
+        than inventing a second one. An ``aggregate`` is a sequence of claim blocks, each of which
+        heti saidifies and nonces, behind an issuee block heti places at element 1 because
+        ``SerderACDC.iseaid`` reads that position and no other (@4trv8p9d, @u75gb3uv). Issued as
+        an ``acm`` rather than an ``acg`` so ``rd`` is present and the credential can be revoked.
+        A caller block may not carry ``i``: the issuee comes from ``issuee=`` or the credential is
+        an affidavit, and a block naming a party anywhere else produces a credential every keripy
+        reader calls untargeted (tick ``4gnp``).
+
         ``rules`` is the credential's rules section, a mapping, when the schema demands one —
         a GCD-shaped schema requires the block. It rides the ACDC under the credential's own
         SAID discipline and is surfaced by every verdict as text, never interpreted anywhere
         (@89kk7cft, @3pszqp).
 
-        No privacy nonce is minted: registry state is public this tranche (@895yr58n), and a
-        ``u`` field a caller cannot ask for would be decoration.
+        Nonces are minted wherever the schema declares a slot for one — the top-level ``u``, and
+        the ``u`` in the attribute block's expanded arm (@8znj834r). The schema is where the
+        disclosure design already lives, so heti honors it rather than holding a privacy opinion
+        of its own, and a schema declaring no ``u`` gets none. ``nonce=`` pins the top-level value
+        the way ``create_registry(nonce=)`` does; ``nonce=False`` suppresses every slot. A value
+        the caller put in ``attributes`` is never overwritten. What heti filled is named by
+        :attr:`Issuance.nonced`, and what none of it buys is on tick ``6zxo``: issuance timing
+        stays public and the issuer-holder pairing is inferable from the anchor sequence.
+
+        Aggregate blocks are nonced UNCONDITIONALLY, whatever the schema declares, so
+        ``nonce=False`` refuses rather than obeying. There the nonce is not a defence but the
+        structure itself: a withheld block travels as its bare SAID, so an unnonced aggregate is a
+        selective disclosure that discloses everything it withheld.
         """
         lockbox = self._lockbox
         lockbox._open_or_raise()
@@ -133,15 +163,25 @@ class Registry:
         facet = OwnFacet(lockbox=lockbox, aid=self._aid)
         _demand_live(facet.key_state)
         facet._demand_approved()
-        if not isinstance(attributes, Mapping):
+        if (attributes is None) == (aggregate is None):
+            raise TypeError(
+                "a credential carries attributes or an aggregate, exactly one of them — `a` and "
+                "`A` are an alternate pair, and the fork's own builder refuses both or neither."
+            )
+        if attributes is not None and not isinstance(attributes, Mapping):
             raise TypeError(f"attributes must be a mapping, not {type(attributes).__name__}")
         if rules is not None and not isinstance(rules, Mapping):
             raise TypeError(f"rules must be a mapping or None, not {type(rules).__name__}")
+        if not (nonce is None or nonce is False or isinstance(nonce, str)):
+            raise TypeError(
+                "nonce names the top-level value as a str, or is False to mint none at all; "
+                f"{nonce!r} is neither. There is no True — minting where the schema offers a "
+                "slot is what heti does when you say nothing."
+            )
         schemer = lockbox._schema(schema)
-
-        acdc = messaging.acdcmap(israid=self._aid, regid=self._regid, schema=schema,
-                                 attribute=dict(attributes), iseaid=issuee,
-                                 rule=dict(rules) if rules is not None else None)
+        built = dict(schema=schema, schemer=schemer, attributes=attributes, aggregate=aggregate,
+                     issuee=issuee, rules=rules, nonce=nonce)
+        acdc, nonced = self._built(**built)
         try:
             schemer.verify(raw=acdc.raw)
         except Exception as failure:
@@ -155,8 +195,20 @@ class Registry:
             # fork, because the fork is what verifies these bytes — the divergence is upstream's
             # and is held on tick `4aik` for Daniel to raise in his own words.
             if found is not None and found.ilk == Ilks.upd and found.sad["rd"] == self._regid \
-                    and found.sad["ts"] == ISSUED and found.sad["td"] == acdc.said:
-                return self._retained(_pinned(acdc.raw), facet)
+                    and found.sad["ts"] == ISSUED:
+                # A nonce is unguessable by design, which includes being unguessable by heti on
+                # the retry that resumes its own act: the candidate above carries fresh values,
+                # so its SAID cannot equal the one the settled upd already committed to, and a
+                # genuine resume would be refused as somebody else's work. Rebuilt here with the
+                # nonces the PRIOR act used, read off the copy the issuer kept before it
+                # anchored, so the comparison below judges exactly what it always judged — a
+                # request with different content still fails it and still refuses by name.
+                kept = credentials.retained(lockbox=lockbox, aid=self._aid,
+                                            role=credentials.ISSUED, said=found.sad["td"])
+                if kept is not None:
+                    acdc, nonced = self._built(**built, prior=credentials._read(kept).sad)
+                if found.sad["td"] == acdc.said:
+                    return self._retained(_pinned(acdc.raw), facet, nonced)
             raise errors.PRIOR_SETTLED(aid=self._aid)
 
         lockbox._drain()
@@ -164,9 +216,32 @@ class Registry:
         upd = messaging.update(regid=self._regid, prior=head.said, acdc=acdc.said,
                                state=ISSUED, sn=_following(head), stamp=nowIso8601())
         lockbox._ingest(upd)
+        # Kept BEFORE the anchor, not after. The upd is ingested and commits to this SAID, so the
+        # issuer has already named a credential it would otherwise be holding no bytes for — and
+        # if the anchor falls short of toad, those bytes are the only record of the nonces this
+        # credential was built with. `_retained` pins the row again with the settled chain once
+        # the anchor lands, and the later evidence wins.
+        credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
+                         acdc=_pinned(acdc.raw), tel=self.chain())
         await facet.anchor(seals=({"s": upd.sad["n"], "d": upd.said},), timeout=timeout)
         lockbox._drain()
-        return self._retained(_pinned(acdc.raw), facet)
+        return self._retained(_pinned(acdc.raw), facet, nonced)
+
+    def _built(self, *, schema, schemer, attributes, aggregate, issuee, rules, nonce, prior=None):
+        """The candidate ACDC and the nonce slots heti filled building it.
+
+        ``prior`` is a previously issued credential's field map, supplied only on the resume path,
+        and it contributes nothing but its nonces: every other field comes from this call's own
+        arguments, so a retry asking for different content still builds a different credential.
+        """
+        rule = dict(rules) if rules is not None else None
+        if aggregate is not None:
+            uuid, section, nonced = _aggregated(schemer, aggregate, issuee, nonce, prior)
+            return messaging.acdcmap(israid=self._aid, regid=self._regid, schema=schema,
+                                     uuid=uuid, aggregate=section, rule=rule), nonced
+        uuid, attrs, nonced = _minted(schemer, dict(attributes), nonce, prior)
+        return messaging.acdcmap(israid=self._aid, regid=self._regid, schema=schema, uuid=uuid,
+                                 attribute=attrs, iseaid=issuee, rule=rule), nonced
 
     async def revoke(self, *, said: str, timeout: float | None = None) -> Revocation:
         """Revoke the credential this registry currently attests, by its SAID.
@@ -205,7 +280,7 @@ class Registry:
         lockbox._drain()
         return self._grown(said, facet)
 
-    def _retained(self, acdc: bytes, facet) -> Issuance:
+    def _retained(self, acdc: bytes, facet, nonced: tuple[str, ...] = ()) -> Issuance:
         """The issuance, and the issuer's own copy of what it just committed to (@368skmjs).
 
         A TEL carries the SAID and not the attributes, so an issuer that kept nothing could
@@ -214,7 +289,7 @@ class Registry:
         """
         from . import credentials
 
-        issuance = Issuance(acdc=acdc, chain=self.chain(), kel=facet.kel())
+        issuance = Issuance(acdc=acdc, chain=self.chain(), kel=facet.kel(), nonced=nonced)
         credentials.keep(lockbox=self._lockbox, aid=self._aid, role=credentials.ISSUED,
                          acdc=issuance.acdc, tel=issuance.chain)
         return issuance
@@ -280,6 +355,98 @@ class Registry:
         """The settled head event, which every mutation builds on and every refusal reads."""
         reger = self._lockbox._reger
         return reger.evts.get(keys=reger.heads.get(keys=self._regid).qb64)
+
+
+def _minted(schemer, attributes: dict, nonce, prior=None) -> tuple[str | None, dict, tuple[str, ...]]:
+    """Fill every nonce slot the named schema offers, and say which ones were filled (@8znj834r).
+
+    Schema-directed rather than unconditional, because the schema is where a credential's
+    disclosure design already lives and heti holds no policy seam. The rule is also what keeps
+    this non-breaking: a schema declaring no ``u`` gets none, so issuance against every schema
+    written before this node behaves exactly as it did. Minting blindly would have been an
+    outage instead — a schema closing ``additionalProperties`` without declaring ``u`` refuses
+    the credential at the validation two lines below its caller, before anything anchors.
+
+    Nothing here overwrites a value the caller supplied. A holder-negotiated blinding is the
+    caller's to choose, and heti reports having filled nothing rather than claiming the credit.
+
+    The attribute block is found through :func:`schemas._block` rather than by a second walk of
+    the same ``oneOf``: an ACDC offers its ``a`` section compacted to a SAID or expanded as an
+    object, only the expanded arm declares fields, and a second walker would re-derive that and
+    get it wrong differently (@29fgxphv's reasoning, in the other direction).
+    """
+    from . import schemas
+
+    if nonce is False:
+        return None, attributes, ()
+    prior = prior if isinstance(prior, Mapping) else {}
+    priors = prior.get("a") if isinstance(prior.get("a"), Mapping) else {}
+    sed = schemer.sed
+    filled = []
+    uuid = nonce
+    if uuid is None and "u" in sed.get("properties", {}):
+        uuid = prior.get("u") or Noncer().qb64
+        filled.append("u")
+    block = schemas._block(sed)
+    if block is not None and "u" in block.get("properties", {}) and "u" not in attributes:
+        attributes["u"] = priors.get("u") or Noncer().qb64
+        filled.append("a.u")
+    return uuid, attributes, tuple(filled)
+
+
+def _aggregated(schemer, blocks, issuee, nonce, prior=None) -> tuple[str | None, list, tuple[str, ...]]:
+    """The aggregate element list an ``A`` section carries, saidified and nonced (@4trv8p9d).
+
+    Element 0 is the AGID slot the fork fills; element 1 is the issuee block when there is an
+    issuee, because ``SerderACDC.iseaid`` reads ``sad["A"][1]["i"]`` and nothing else — so an
+    issuee anywhere else is an issuee no keripy reader finds (@u75gb3uv, tick ``4gnp``). The
+    caller's claim blocks follow in the order given.
+
+    Every block is nonced, and unlike the attribute section's schema-directed rule this one is
+    unconditional: an undisclosed block is conveyed as its bare SAID, so a block without a nonce
+    has its contents recoverable by anyone who can guess them, and a selective disclosure built
+    from such blocks conceals nothing. ``nonce=False`` therefore refuses here rather than obeying.
+    """
+    if nonce is False:
+        raise TypeError(
+            "nonce=False cannot apply to an aggregate: a block travels as its bare SAID when it "
+            "is withheld, so an unnonced aggregate discloses everything it withholds. Suppression "
+            "is for the attribute section, where a nonce is a defence rather than the structure."
+        )
+    if isinstance(blocks, (str, bytes, Mapping)) or not isinstance(blocks, Sequence):
+        raise TypeError(f"aggregate is a sequence of claim blocks, not {type(blocks).__name__}")
+    blocks = list(blocks)
+    if not blocks:
+        raise TypeError("an aggregate with no claim blocks asserts nothing; pass at least one.")
+    for block in blocks:
+        if not isinstance(block, Mapping):
+            raise TypeError(f"each aggregate block is a mapping, not {type(block).__name__}")
+        if "i" in block:
+            raise TypeError(
+                "an aggregate block may not carry `i`: the issuee is named by issuee=, and heti "
+                "places it at element 1 because that is the only element the fork reads it from. "
+                "A party named anywhere else is in a credential every reader calls untargeted."
+            )
+    prior = prior if isinstance(prior, Mapping) else {}
+    section = prior.get("A") if isinstance(prior.get("A"), list) else []
+
+    def reused(index: int) -> str | None:
+        """The nonce the prior act put at this element, when there was one."""
+        element = section[index] if index < len(section) else None
+        return element.get("u") if isinstance(element, Mapping) else None
+
+    ael = [""]
+    if issuee is not None:
+        ael.append({"d": "", "u": reused(1) or Noncer().qb64, "i": issuee})
+    ael.extend({"d": "", "u": block.get("u") or reused(len(ael) + offset) or Noncer().qb64,
+                **{name: value for name, value in block.items() if name not in ("d", "u")}}
+               for offset, block in enumerate(blocks))
+    filled = ["A"]
+    uuid = nonce
+    if uuid is None and "u" in schemer.sed.get("properties", {}):
+        uuid = prior.get("u") or Noncer().qb64
+        filled.insert(0, "u")
+    return uuid, Aggor(ael=ael, makify=True, kind=Kinds.json).ael, tuple(filled)
 
 
 async def create(*, facet, alias, nonce, timeout) -> Registry:
