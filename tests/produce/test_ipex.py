@@ -26,12 +26,16 @@ import dataclasses
 import pytest
 from keri import Vrsn_2_0
 from keri.acdc import ipexing
-from keri.core import Parser, exchange, messagize, serdering
+from keri.acdc.messaging import acdcagg
+from keri.core import Noncer, Parser, exchange, messagize, serdering
+from keri.core.mapping import Aggor
+from keri.kering import Kinds
 
 from heti.anchored import produce
 from heti.anchored.produce import errors
 
 from .test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw, _events
+from .test_verify_acdc import _aggregate_schema, _ael, _manual_issue
 from .witnesses import Pool
 
 NONE = dict(witnesses=(), toad=0)
@@ -231,6 +235,100 @@ async def test_i6_an_untargeted_grant_admits_with_no_presenter_claim(
     assert not any("presenter" in name or "issuee" in name for name in fields)
     assert [observation.aid for observation in result.verdict.observed] == [issuer.aid]
     assert _parsed(result.admit).serder.ked["r"] == "/ipex/admit"
+
+
+# --- I12: the same three rows over an aggregate, whose issuee is not in the `a` section ---
+
+
+@pytest.fixture
+def aggregate_schema(box):
+    return box.learn_schema(raw=_aggregate_schema())
+
+
+async def _aggregate_issuance(box, facet, registry, schema, *, elements):
+    """A registry-issued `acg` built from a caller's aggregate element list.
+
+    `Registry.issue` has no aggregate path (tick `76zz`), so the ACDC is built with keripy's
+    own `acdcagg` + `Aggor` and anchored through the same manual update `test_verify_acdc`
+    uses for every credential the public verb cannot build. Returns the two artifacts a grant
+    conveys, in the shape it conveys them.
+    """
+    aggor = Aggor(ael=elements, makify=True, kind=Kinds.json)
+    acdc = acdcagg(israid=facet.aid, regid=registry.regid, schema=schema,
+                   aggregate=aggor.ael, kind=Kinds.json)
+    upd = await _manual_issue(box, facet, registry, acdc)
+    return GENUS + acdc.raw, registry.chain() + upd.raw
+
+
+async def test_i12_a_stranger_presenting_a_targeted_aggregate_is_refused(
+        box, issuer, holder, verifier, aggregate_schema, raises_code):
+    """I12. I5's row over an `acg`. An aggregate ACDC has no `a` section at all — `a` and `A`
+    are an alternate pair in the fork's field domain (core/serdering.py:501) and `acdcmap`
+    refuses both — so its issuee lives in a blinded block inside `A`, which is where the spec
+    says to look for it: targeting turns on "the presence of the Issuee field in the Attribute
+    or Attribute aggregate sections" (spec-body.md:126), and of the worked example's element 1
+    it says "the value of the `i` field is the Issuee of the ACDC" (:930).
+
+    A binding check that reads only `a.i` therefore judges every aggregate untargeted and lets
+    a stranger present somebody else's credential. `SerderACDC.iseaid` resolves both forms and
+    is what heti asks.
+    """
+    registry = await issuer.create_registry()
+    acdc, tel = await _aggregate_issuance(box, issuer, registry, aggregate_schema,
+                                          elements=_ael(holder.aid))
+    stranger = await box.mint(**NONE)
+    wire = stranger.grant(acdc=acdc, tel=tel, recipient=verifier.aid)
+
+    with raises_code(errors.STRANGER_PRESENTER) as caught:
+        await verifier.admit(grant=wire, recency=60)
+    assert stranger.aid in caught.value.detail
+    assert holder.aid in caught.value.detail, "the refusal names who could have presented"
+
+
+async def test_i12_the_issuee_of_an_aggregate_is_bound_as_presenter_and_retains_it(
+        box, issuer, holder, aggregate_schema):
+    """I12. The other half: reading the issuee correctly is what lets the issuee's own facet
+    be bound as presenter and keep what it holds. Retention is for what a facet holds, and
+    holding is being the issuee (@368skmjs) — so a blind check costs the holder its own
+    credential as surely as it admits a stranger's presentation.
+    """
+    registry = await issuer.create_registry()
+    acdc, tel = await _aggregate_issuance(box, issuer, registry, aggregate_schema,
+                                          elements=_ael(holder.aid))
+    said = serdering.SerderACDC(raw=acdc[len(GENUS):]).said
+    wire = issuer.grant(acdc=acdc, tel=tel, recipient=holder.aid)
+
+    result = await holder.admit(grant=wire, recency=60, message="thanks")
+
+    assert result.verdict.state == "issued"
+    assert result.presenter == issuer.aid, "the issuer conveyed it, and may"
+    assert [entry.said for entry in holder.credentials(role="held")] == [said]
+
+    regranted = holder.grant(acdc=result.acdc, tel=result.tel, recipient=issuer.aid)
+    presented = await issuer.admit(grant=regranted, recency=60)
+    assert presented.presenter == holder.aid, "the issuee presents its own aggregate"
+
+
+async def test_i12_an_aggregate_naming_no_issuee_is_still_an_affidavit(
+        box, issuer, holder, verifier, aggregate_schema):
+    """I12. And the reading stays honest in the other direction: an aggregate whose blocks
+    name no issuee is untargeted, exactly as an `a` section without `i` is, so any party may
+    convey it and `presenter` is None (@8wgrc4ld). Without this row, a fix could satisfy the
+    two above by binding every aggregate to somebody.
+    """
+    registry = await issuer.create_registry()
+    unnamed = ["", dict(d="", u=Noncer().qb64, over21=True),
+               dict(d="", u=Noncer().qb64, over18=True)]
+    acdc, tel = await _aggregate_issuance(box, issuer, registry, aggregate_schema,
+                                          elements=unnamed)
+    stranger = await box.mint(**NONE)
+    wire = stranger.grant(acdc=acdc, tel=tel, recipient=verifier.aid)
+
+    result = await verifier.admit(grant=wire, recency=60)
+
+    assert result.verdict.state == "issued"
+    assert result.presenter is None
+    assert verifier.credentials(role="held") == ()
 
 
 # --- I7: spurn asserts nothing ---
