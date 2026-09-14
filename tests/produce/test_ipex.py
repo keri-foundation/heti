@@ -248,10 +248,12 @@ def aggregate_schema(box):
 async def _aggregate_issuance(box, facet, registry, schema, *, elements):
     """A registry-issued `acg` built from a caller's aggregate element list.
 
-    `Registry.issue` has no aggregate path (tick `76zz`), so the ACDC is built with keripy's
-    own `acdcagg` + `Aggor` and anchored through the same manual update `test_verify_acdc`
-    uses for every credential the public verb cannot build. Returns the two artifacts a grant
-    conveys, in the shape it conveys them.
+    Deliberately still hand-built after `Registry.issue` grew an aggregate path (@4trv8p9d),
+    because that verb issues an `acm` carrying an `A` section and this covers the `acg` form
+    heti verifies and does not mint. Built with keripy's own `acdcagg` + `Aggor` and anchored
+    through the same manual update `test_verify_acdc` uses for every credential the public verb
+    cannot build; `tests/produce/test_aggregates.py` covers the form it can. Returns the two
+    artifacts a grant conveys, in the shape it conveys them.
     """
     aggor = Aggor(ael=elements, makify=True, kind=Kinds.json)
     acdc = acdcagg(israid=facet.aid, regid=registry.regid, schema=schema,
