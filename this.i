@@ -2401,6 +2401,40 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             (@8wgrc4ld). Tradeoff: a credential presentation costs a second KEL gather, priced as
             the difference between verifying a credential and verifying its bytes.
 
+        The issuee is whatever the fork's iseaid says, never a hand-read a.i = decision:
+          nid: u75gb3uv
+          why: >
+            @8sgnrd8g says presenter-binding is checked against "the AID named in a.i", and that
+            phrasing was the whole bug: heti read the attribute section directly and an aggregate
+            ACDC has no attribute section to read. `a` and `A` are an alternate pair in the fork's
+            field domain (core/serdering.py:501) and acdcmap refuses both or neither, so an acg's
+            issuee lives in a blinded block inside `A` and sad.get("a") is None for every one of
+            them. Measured 2026-09-14, three things followed at once: STRANGER_PRESENTER never
+            fired, so a stranger could present somebody else's aggregate credential and walk away
+            with a signed receipt; presenter reported None, which by @8wgrc4ld means AFFIDAVIT, so
+            heti misreported what the artifact was; and retention never fired, so the issuee's own
+            facet could not keep its own credential (@368skmjs). The spec is not ambiguous —
+            targeting turns on "the presence of the Issuee field in the Attribute or Attribute
+            aggregate sections" (:126), and of the worked example's aggregate element 1 it says
+            "the value of the i field is the Issuee of the ACDC" (:930).
+            Chose to ASK THE FORK rather than widen heti's own lookup to cover `A` as well.
+            SerderACDC.iseaid already resolves both forms and has since Sam's d95850f66; keripy's
+            vdr verifier was routed through it by dhh1128's WebOfTrust/keripy#1529, and keripy's
+            SEDI worked examples assert targeting with `near.iseaid is not None`. A second lookup
+            here would be a second opinion about what an ACDC's issuee is, held by the party that
+            does not define it — the @wrhnq3 failure shape, where heti's answer and the verifier's
+            answer diverge silently. The rule this node states is the general one, not a patch for
+            acg: heti never reads an issuee out of a section by hand.
+            Tradeoff, and it is real: iseaid reads element 1, and element 1 is a POSITIONAL
+            CONVENTION agreeing with the spec's example, not a mandated slot — the blinding
+            rationale says array position is arbitrary (:694). heti now agrees with the fork about
+            where an issuee lives, which is the right thing to be wrong about together, but it is
+            agreement rather than a guarantee. The larger gap is tick 4gnp: the issuee block is
+            itself selectively disclosable (:958), so a withheld one is indistinguishable at the
+            point of the check from a genuinely untargeted credential, and binding means nothing
+            for aggregates until the disclosure design rules on mandatory disclosure. Not fixed
+            here, because it is a schema-and-policy decision and this is a code one.
+
         heti issues acm/JSON; the verify path accepts what SerderACDC parses = decision:
           nid: 2ce9tr0y
           why: >
