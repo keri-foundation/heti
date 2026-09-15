@@ -1,15 +1,24 @@
-"""The holder's own act on bytes it already holds: reduce an aggregate to a partial disclosure.
+"""The holder's own act on bytes it already holds: reduce a credential to a partial disclosure.
 
-Neither issuance nor verification (@4wyvymuw). A holder that was handed an aggregate credential
-in full decides which blocks a particular verifier sees; the rest travel as their bare per-block
-SAIDs, and the verifier re-derives the AGID from what it received and refuses a disclosure whose
-zeroth element disagrees (``verifying._aggregated``, ~26iw). So the verification half was already
-built and this closes the other end of it.
+Neither issuance nor verification (@4wyvymuw). A holder handed a credential in full decides what
+a particular verifier sees, and the withheld parts travel as their bare SAIDs.
 
-The reduction does not change the credential's SAID. An ACDC's ``d`` commits to its most compact
-form, where the aggregate section *is* the agid, so a disclosure and the full credential are the
-same credential by name — which is what lets the same TEL and the same issuer signature stand
-behind both.
+Both sections can be reduced, and they are reduced by opposite verbs because their defaults are
+opposite. An AGGREGATE withholds unless a block is named, so ``reveal`` names wire indices and a
+holder who names nothing discloses nothing; the verifier re-derives the AGID from what it
+received and refuses a disclosure whose zeroth element disagrees (``verifying._aggregated``,
+~26iw). An ATTRIBUTE section travels whole unless something is taken away, so ``conceal`` names
+paths — ``a`` for the section, ``a/<label>`` for one sub-block — and a holder who names nothing
+discloses everything (@9qlhzd30).
+
+Neither reduction changes the credential's SAID. An ACDC's ``d`` commits to its most compact
+form, where the aggregate section *is* the agid and a section's own ``d`` already stands for its
+contents, so a disclosure and the full credential are the same credential by name — which is what
+lets the same TEL and the same issuer signature stand behind both.
+
+The verification half was already built for both, and nothing here re-derives anything: each
+reduction swaps a block for a SAID the issuer derived, and a tampered expanded section fails the
+ACDC's own most-compact check on the far side (``verifying.py``'s ``_rules`` records the same).
 """
 
 from __future__ import annotations
