@@ -527,6 +527,7 @@ def _minted(schemer, attributes: dict, nonce, prior=None,
         # the same way here — a sub-block closing `additionalProperties` without declaring `u`
         # would be refused at validation. Every real consumer (award, citation, sedi-id) declares
         # it, so the rule reaches all three without heti inventing a slot nobody asked for.
+        # ~7qgk — what stays unguarded is a schema declaring a compactable sub-block with NO `u`.
         for name, arm in inner.items():
             value = attributes.get(name)
             if isinstance(value, Mapping) and "u" in (arm.get("properties") or {}) \

@@ -2122,6 +2122,8 @@ def propose_issuance(*, registry, schema, attributes, issuee, rules, compact_rul
     rule = _ruled(rules, compact_rules)
     schemer = lockbox._schema(schema)
 
+    # ~3yuq — the third return is the `nonced` account, dropped because a ceremony verb
+    # returns bytes and has nowhere to carry it; no member learns which slots were filled.
     uuid, attrs, _ = _minted(schemer, dict(attributes), None, None, issuee)
     acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema, uuid=uuid,
                              attribute=attrs, iseaid=issuee, rule=rule)
