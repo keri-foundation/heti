@@ -24,7 +24,7 @@ times a person rather than a process needs to do this work. See [Using it](#usin
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.14+.
 
 ```sh
-uv sync          # create the venv and install deps (incl. dev)
+uv sync          # create the venv and install deps (dev, and the `tui` extra the suite needs)
 uv run pytest    # run the suite with the 100% branch-coverage gate
 ```
 
@@ -50,8 +50,8 @@ of their own, keeping contacts, and living the credential life. It ships with th
 dependencies do not, so ask for them:
 
 ```sh
-uv sync --extra tui   # in a checkout; or `uv pip install 'heti[tui]'` as a package
-uv run heti           # start a session; `help` lists what it knows
+uv pip install 'heti[tui]'   # as a package; in a checkout, `uv sync` above already did it
+uv run heti                  # start a session; `help` lists what it knows
 ```
 
 Everything it does is a call into the library, and nothing it does is only reachable through it —

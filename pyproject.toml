@@ -43,6 +43,12 @@ heti = "heti.tui.app:main"
 
 [dependency-groups]
 dev = [
+    # The suite covers the interactive surface and the demo, both of which fail closed without the
+    # `tui` extra — so a developer environment that lacks it is not a smaller test run but a red
+    # one, ~140 tests deep, whose symptom (a screen exiting 2) names neither the extra nor the fix.
+    # Naming the extra here makes the bare `uv sync` the README documents actually reach a passing
+    # suite. It says nothing about what a consumer installs: `heti` alone is still library-only.
+    "heti[tui]",
     "pytest>=8",
     "pytest-asyncio>=1",
     "pytest-cov>=5",

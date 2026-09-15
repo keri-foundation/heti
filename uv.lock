@@ -342,6 +342,7 @@ tui = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "heti", extra = ["tui"] },
     { name = "hypothesis" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -364,6 +365,7 @@ provides-extras = ["tui"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "heti", extras = ["tui"] },
     { name = "hypothesis", specifier = ">=6" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-asyncio", specifier = ">=1" },
