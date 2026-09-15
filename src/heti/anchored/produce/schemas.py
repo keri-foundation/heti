@@ -149,6 +149,30 @@ def _block(sed):
     return None
 
 
+def _inner(block) -> dict:
+    """Every sub-block of the attribute block that is itself compactable, by name (@9qlhzd30).
+
+    A sub-block is compactable when its declaration offers the same two arms the section itself
+    does — its SAID as a string, or its contents as an object declaring a ``d``. That is the
+    `award` and `sedi-id` pattern, and it is the only shape in which a holder can withhold part
+    of an attribute section: what travels in a reduced form is the sub-block's SAID, so a
+    sub-block with nowhere to put one cannot be withheld at all.
+
+    Read from the schema rather than inferred from the caller's values, for :func:`_block`'s
+    reason: the schema is what says which nested mappings are blocks and which are ordinary
+    objects, and guessing from shape would make a plain nested object compactable by accident.
+    """
+    found = {}
+    for name, declared in (block.get("properties") or {}).items():
+        if name in _ENVELOPE or not isinstance(declared, dict):
+            continue
+        for shape in declared.get("oneOf", [declared]):
+            if isinstance(shape, dict) and "d" in (shape.get("properties") or {}):
+                found[name] = shape
+                break
+    return found
+
+
 def _shape(sed) -> tuple[SchemaField, ...]:
     """Every field the attribute block declares, walked all the way down."""
     block = _block(sed)

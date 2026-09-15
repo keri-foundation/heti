@@ -2093,10 +2093,20 @@ def propose_issuance(*, registry, schema, attributes, issuee, rules, compact_rul
     ~5nto — ``attributes`` only. A group cannot jointly issue the ``acg`` a single issuer now
     can (@3fp05p2f), because this path never took an ``aggregate`` and does not take an ``edge``.
     Same shape as the half @6lqnrpkh widened for ``rules``, arrived at by omission again.
+
+    The envelope this member fills comes from ``_minted``, the same function the lone issuer's
+    path uses (@9qlhzd30). It had not, and the gap that hid there was wider than the missing
+    block SAID: calling ``acdcmap`` directly meant a jointly issued credential received no nonces
+    AT ALL, so @8znj834r's schema-directed rule had never reached a group and nothing said so.
+
+    Only the PROPOSER mints, and that is what keeps the ceremony reproducible.
+    :func:`_derived_issuance` adopts the credential as the artifact carries it rather than
+    rebuilding it, so a random nonce never has to be derived twice by two members and never has
+    to agree — the seal the joining member signs commits to these exact digests.
     """
     # Imported here rather than at module scope because `registries` reaches back into this module
     # from inside its own methods, and the deferral is what keeps that from being a cycle.
-    from .registries import _demand_compact_flag, _ruled
+    from .registries import _demand_compact_flag, _minted, _ruled
 
     lockbox = registry._lockbox
     lockbox._open_or_raise()
@@ -2112,8 +2122,9 @@ def propose_issuance(*, registry, schema, attributes, issuee, rules, compact_rul
     rule = _ruled(rules, compact_rules)
     schemer = lockbox._schema(schema)
 
-    acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema,
-                             attribute=dict(attributes), iseaid=issuee, rule=rule)
+    uuid, attrs, _ = _minted(schemer, dict(attributes), None, None, issuee)
+    acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema, uuid=uuid,
+                             attribute=attrs, iseaid=issuee, rule=rule)
     try:
         # Before anything is ingested or anchored: an issuer that cannot validate its own
         # credential must not commit to it, and must not ask anybody else to (@7wd9j4m4).

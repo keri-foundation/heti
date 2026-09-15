@@ -20,6 +20,7 @@ like everything heti emits, so the deployment's own transport serves and none is
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -362,7 +363,7 @@ class Registry:
             return messaging.acdcagg(israid=self._aid, regid=self._regid, schema=schema,
                                      uuid=uuid, aggregate=section, edge=edges,
                                      rule=rule), nonced + edged
-        uuid, attrs, nonced = _minted(schemer, dict(attributes), nonce, prior)
+        uuid, attrs, nonced = _minted(schemer, dict(attributes), nonce, prior, issuee)
         return messaging.acdcmap(israid=self._aid, regid=self._regid, schema=schema, uuid=uuid,
                                  attribute=attrs, iseaid=issuee, edge=edges,
                                  rule=rule), nonced + edged
@@ -483,7 +484,8 @@ class Registry:
         return reger.evts.get(keys=reger.heads.get(keys=self._regid).qb64)
 
 
-def _minted(schemer, attributes: dict, nonce, prior=None) -> tuple[str | None, dict, tuple[str, ...]]:
+def _minted(schemer, attributes: dict, nonce, prior=None,
+            issuee: str | None = None) -> tuple[str | None, dict, tuple[str, ...]]:
     """Fill every nonce slot the named schema offers, and say which ones were filled (@8znj834r).
 
     Schema-directed rather than unconditional, because the schema is where a credential's
@@ -503,21 +505,108 @@ def _minted(schemer, attributes: dict, nonce, prior=None) -> tuple[str | None, d
     """
     from . import schemas
 
-    if nonce is False:
-        return None, attributes, ()
     prior = prior if isinstance(prior, Mapping) else {}
     priors = prior.get("a") if isinstance(prior.get("a"), Mapping) else {}
     sed = schemer.sed
     filled = []
-    uuid = nonce
-    if uuid is None and "u" in sed.get("properties", {}):
-        uuid = prior.get("u") or Noncer().qb64
-        filled.append("u")
+    uuid = None if nonce is False else nonce
     block = schemas._block(sed)
-    if block is not None and "u" in block.get("properties", {}) and "u" not in attributes:
-        attributes["u"] = priors.get("u") or Noncer().qb64
-        filled.append("a.u")
+    inner = schemas._inner(block) if block is not None else {}
+
+    if nonce is not False:
+        if uuid is None and "u" in sed.get("properties", {}):
+            uuid = prior.get("u") or Noncer().qb64
+            filled.append("u")
+        if block is not None and "u" in block.get("properties", {}) and "u" not in attributes:
+            attributes["u"] = priors.get("u") or Noncer().qb64
+            filled.append("a.u")
+        # A nested block is nonced for the reason an aggregate block is, not for the reason the
+        # section is: withheld, it travels as its bare SAID, so an unnonced one has its contents
+        # recoverable by anyone who can guess them and the disclosure conceals nothing. Still
+        # schema-directed rather than unconditional, because the outage @8znj834r measured cuts
+        # the same way here — a sub-block closing `additionalProperties` without declaring `u`
+        # would be refused at validation. Every real consumer (award, citation, sedi-id) declares
+        # it, so the rule reaches all three without heti inventing a slot nobody asked for.
+        for name, arm in inner.items():
+            value = attributes.get(name)
+            if isinstance(value, Mapping) and "u" in (arm.get("properties") or {}) \
+                    and "u" not in value:
+                before = priors.get(name)
+                attributes[name] = {
+                    "u": (before.get("u") if isinstance(before, Mapping) else None)
+                         or Noncer().qb64,
+                    **{label: held for label, held in value.items() if label != "u"},
+                }
+                filled.append(f"a.{name}.u")
+
+    if block is None or "d" not in (block.get("properties") or {}):
+        # The non-breaking half, and the whole reason this is schema-directed: a schema that
+        # declares no `d` is issued exactly as it was before @9qlhzd30, byte for byte. Measured
+        # 2026-09-15 — a block closing `additionalProperties` without declaring `d` is refused at
+        # the validation two lines below this function's caller, before anything anchors, so
+        # filling unconditionally would turn a disclosure default into an outage.
+        return uuid, attributes, tuple(filled)
+
+    # The issuee goes in BEFORE the slot is derived, and the ordering is load-bearing. `acdcmap`
+    # injects `attribute['i'] = iseaid` itself, but it does so AFTER this function has run — so a
+    # `d` derived here would commit to a block without its `i` while the wire carried one with,
+    # and every targeted credential would ship a block SAID that no verifier recomputes. Caught
+    # 2026-09-15 by the whole-section conceal row, which is the only one that reads the section's
+    # own `d` back. Appended rather than placed, because appending is what `acdcmap` does and the
+    # value it writes afterwards then lands on the key already here, leaving the bytes identical.
+    if issuee is not None and "i" not in attributes:
+        attributes["i"] = issuee
+
+    declared = attributes.get("d")
+    if declared is not None and not isinstance(declared, str):
+        raise TypeError(
+            f"an attribute block's `d` is its SAID, so it is a str; this one is a "
+            f"{type(declared).__name__} ({declared!r}). Leave it empty or drop it and heti fills "
+            "the slot."
+        )
+    attributes = _saidified(attributes, inner)
+    if declared and declared != attributes["d"]:
+        raise errors.MISSAIDED_ATTRIBUTES(declared=declared, derived=attributes["d"])
+    # NOT added to `filled`. That tuple becomes `Issuance.nonced`, whose whole subject is which
+    # NONCE slots heti minted into — the slots whose absence a caller needs told about, because a
+    # missing nonce is invisible on the wire and leaves the credential's `td` confirmable by
+    # guesswork. A block SAID is neither secret nor invisible: it is sitting in `a.d` where anyone
+    # can read it and recompute it. Reporting it here would widen a published field's meaning to
+    # "things heti filled in", which is a different promise than the one its docstring makes.
     return uuid, attributes, tuple(filled)
+
+
+def _saidified(attributes: dict, inner: dict) -> dict:
+    """The attribute block with every ``d`` slot derived, section and sub-blocks together.
+
+    Through the fork's own ``Compactor`` followed by ``compact()``, reading the leaves back to
+    reconstruct the expanded block — exactly what :func:`_edged` does for the edge section, so
+    @4zqk7d's rule against a second implementation of event construction holds here too.
+
+    The order is the spec's and not a preference: a sub-block's ``d`` is the SAID of that block
+    alone, and the SECTION's ``d`` is derived over the COMPACT form, where every sub-block is its
+    bare SAID. That is what lets a holder conceal one sub-block without changing the credential's
+    identity. A flat ``Saider.saidify`` over the expanded block derives a different value and is
+    therefore right only when there is nothing nested — measured 2026-09-15, and the reason this
+    goes through the fork's algorithm rather than a walk written here.
+
+    ``d`` goes first at every level, because field order is part of what a SAID commits to and
+    ``d``-first is the shape the spec, keripy and `bakobo/schema`'s own documents all write.
+    """
+    mad = {"d": "", **{name: value for name, value in attributes.items() if name != "d"}}
+    for name in inner:
+        value = mad.get(name)
+        if isinstance(value, Mapping):
+            mad[name] = {"d": "", **{label: held for label, held in value.items()
+                                     if label != "d"}}
+    compactor = Compactor(mad=json.loads(json.dumps(mad)), makify=True, kind=Kinds.json)
+    compactor.compact()
+    section = dict(compactor.mad)
+    for name in inner:
+        leaf = compactor.leaves.get(f".{name}")
+        if leaf is not None:
+            section[name] = dict(leaf.mad)
+    return section
 
 
 def _aggregated(schemer, blocks, issuee, nonce, prior=None) -> tuple[str | None, list, tuple[str, ...]]:

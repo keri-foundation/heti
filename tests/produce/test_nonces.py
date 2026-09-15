@@ -19,7 +19,7 @@ from keri.acdc import messaging
 from keri.core import Noncer, scheming, serdering
 
 from heti.anchored import produce
-from heti.anchored.produce import errors
+from heti.anchored.produce import errors, registries
 
 from .witnesses import DROP, PASS, Pool
 
@@ -232,8 +232,17 @@ async def test_a_public_td_no_longer_confirms_a_guessed_attribute(box, facet, re
     salted = box.learn_schema(raw=_raw(top_u=True, block_u=None))
 
     def guess(schema_said, said):
+        # Built through `_minted`, exactly as heti builds it, because the attacker is assumed to
+        # have read heti's source and an under-powered probe would make the row pass for the
+        # wrong reason. This matters since @9qlhzd30: heti now fills the block's `d`, and a probe
+        # that omitted the slot would stop matching and look like the attack had been defeated.
+        # It has not been. `d` is a deterministic function of the block's contents, so an
+        # attacker derives it from the same guess — the nonce is still the only defence here, and
+        # claiming otherwise would be claiming a privacy property heti does not deliver.
+        schemer = box._schema(schema_said)
+        _, attrs, _ = registries._minted(schemer, dict(ATTRS), None, None, holder.aid)
         probe = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema_said,
-                                  attribute=dict(ATTRS), iseaid=holder.aid)
+                                  attribute=attrs, iseaid=holder.aid)
         return probe.said == said
 
     unnonced = await registry.issue(schema=bare, attributes=ATTRS, issuee=holder.aid)
