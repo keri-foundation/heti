@@ -114,9 +114,19 @@ def permissive(box):
     return box.learn_schema(raw=_raw(rules="oneOf"))
 
 
-def _sad(issuance):
+def _parsed(issuance):
     genus = bytes(Counter.makeGVC(version=Version))
-    return serdering.SerderACDC(raw=issuance.acdc[len(genus):]).sad
+    return serdering.SerderACDC(raw=issuance.acdc[len(genus):])
+
+
+def _sad(issuance):
+    return _parsed(issuance).sad
+
+
+def _said(issuance):
+    """The credential's own SAID — computed over its most compact form, so it commits to every
+    field at once. What a row should compare when the claim is "the same credential"."""
+    return _parsed(issuance).said
 
 
 # --- the str door: a SAID naming a section heti does not hold ---
@@ -186,20 +196,27 @@ async def test_compact_rules_reduces_a_mapping_to_its_said(box, registry, permis
     assert _sad(issuance)["r"] == RULES_SAID
 
 
-async def test_the_two_doors_build_the_same_credential(box, registry, facet, permissive):
+async def test_the_two_doors_build_the_same_credential(box, registry, permissive):
     """The claim @6lqnrpkh rests on, as a behaviour rather than a measurement in a node.
 
     Compacted-from-text and told-the-SAID are the same credential: the ACDC's SAID is computed
     over its most compact form, where the rules section IS that SAID either way. The two calls
     differ only in what heti had to be told, which is why both doors are worth having.
+
+    Asserted on the whole credential's SAID rather than on ``r`` alone, and from ONE registry so
+    that issuer, ``rd``, schema and attributes are literally the same inputs. Comparing ``r``
+    across two registries would have pinned nothing — the two ACDCs would differ in ``rd`` by
+    construction, so their SAIDs could never have been equal and the row could not have caught a
+    regression in the new ``rule`` plumbing that disturbed ``i``, ``a`` or any other committed
+    field. The SAID covers all of them at once, which is the whole reason to compare it.
     """
     told = await registry.issue(schema=permissive, attributes=ATTRS, rules=RULES_SAID)
-    second = await (await box.mint(**NONE)).create_registry()
+    derived = await registry.issue(schema=permissive, attributes=ATTRS, rules=dict(RULES),
+                                   compact_rules=True)
 
     assert Saider(qb64=RULES_SAID).qb64 == RULES_SAID, "the pinned literal is a real digest"
-    derived_sad = _sad(await second.issue(schema=permissive, attributes=ATTRS,
-                                          rules=dict(RULES), compact_rules=True))
-    assert derived_sad["r"] == _sad(told)["r"]
+    assert _sad(derived)["r"] == _sad(told)["r"] == RULES_SAID
+    assert _said(derived) == _said(told), "the same credential, reached two ways"
 
 
 async def test_a_rules_mapping_without_a_d_slot_gets_one(box, registry, permissive):
@@ -254,6 +271,27 @@ async def test_the_programmer_errors_are_type_errors(box, registry, permissive):
     with pytest.raises(TypeError):
         await registry.issue(schema=permissive, attributes=ATTRS, rules=dict(RULES),
                              compact_rules="yes")
+
+
+async def test_a_falsy_d_is_a_malformed_block_and_not_an_unfilled_slot(box, registry,
+                                                                       permissive):
+    """A ``d`` that is present but not a str is refused rather than normalized away.
+
+    ``rules.get("d") or ""`` alone would have collapsed ``False``, ``0`` and ``[]`` into the
+    empty slot — derived over as though the caller had left it blank, and skipping the
+    disagreement check that exists precisely so heti never decides what a wrong ``d`` meant.
+    ``None`` and ``""`` are the unfilled slot and stay legal, because both are ordinary ways to
+    spell "heti, fill this in".
+    """
+    for wrong in (False, 0, [], {}):
+        with pytest.raises(TypeError):
+            await registry.issue(schema=permissive, attributes=ATTRS,
+                                 rules={**RULES, "d": wrong}, compact_rules=True)
+
+    for empty in (None, ""):
+        issuance = await registry.issue(schema=permissive, attributes=ATTRS,
+                                        rules={**RULES, "d": empty}, compact_rules=True)
+        assert _sad(issuance)["r"] == RULES_SAID
 
 
 # --- what a verifier makes of either form ---

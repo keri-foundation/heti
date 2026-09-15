@@ -89,7 +89,18 @@ def _ruled(rules, compact: bool):
     # structure the fork's machinery needs, never content heti invented (@8znj834r's posture). It
     # also OVERWRITES a `d` that disagrees, silently, which heti refuses to ship: a block whose
     # own SAID is not what its text derives means the caller has mistaken which document it holds.
-    declared = rules.get("d") or ""
+    # `d` is a str when it is there at all, and `or ""` alone would have collapsed every falsy
+    # value into the unfilled slot — `{"d": False}` or `{"d": 0}` would have been quietly derived
+    # over as though the caller had left it empty, skipping the disagreement check below. Refusing
+    # is the same posture the check itself takes: heti does not decide what a malformed `d` meant.
+    declared = rules.get("d")
+    if declared is not None and not isinstance(declared, str):
+        raise TypeError(
+            f"a rules block's `d` is its SAID, so it is a str; this one is a "
+            f"{type(declared).__name__} ({declared!r}). Leave it empty or drop it and heti fills "
+            "the slot."
+        )
+    declared = declared or ""
     # A supplied slot goes FIRST, because field order is part of what a SAID commits to and the
     # `d`-first block is the shape the spec, keripy and bakobo/schema's own rules documents all
     # write. Where the caller already has a `d`, its position is left exactly where they put it:
