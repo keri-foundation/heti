@@ -121,17 +121,118 @@ async def test_recency_is_a_positive_number_of_seconds_and_nothing_else(box, iss
             await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=wrong)
 
 
-async def test_f7_an_edge_bearing_acdc_is_refused_by_name_before_any_gather(
-        verifier, raises_code):
-    """F7. Edge verification is deferred whole (tick `2esz`), so an edge-bearing ACDC refuses
-    by name — expanded or compacted — and before any gather. The verifier below holds no
-    schema and no contacts, so anything past the edge check would refuse differently."""
-    edge = {"d": "", "boss": {"n": E}}
-    for compactify in (False, True):
-        acdc = messaging.acdcmap(israid=E, schema=E, attribute=dict(ATTRS), edge=edge,
-                                 compactify=compactify)
+def _edge(operator, *, name="identity"):
+    """One hand-built edge section carrying ``operator``. Hand-built rather than issued, because
+    these rows refuse before any gather and several shapes `issue` will not build at all."""
+    return {"d": "", name: {"d": "", "n": E, "s": E, "o": operator}}
+
+
+NOWHERE = {"identity": {"n": "E" + "Z" * 43, "s": "E" + "Y" * 43, "o": "E1E"}}
+"""An E1E edge whose far node is a SAID no credential anywhere has. heti resolves no far node,
+so this verifies exactly as a real one does — which is the point of the row that uses it."""
+
+
+async def test_f7_an_edge_heti_cannot_accept_unwalked_is_refused_by_name(verifier, raises_code):
+    """F7, narrowed by @7glgxqpp rather than retired. What this row asserted is still true of
+    every operator except ``E1E``: heti walks no chain, so an edge that asserts DELEGATED
+    AUTHORITY is one it must not surface as though it had checked it.
+
+    ``NI2I`` is the member a reader will question. keripy classifies it delegative
+    (vdr/verifying.py:47, "each constrains the near ACDC's issuer relative to the far node's
+    issuee"), and heti holds no second opinion about the fork's own grouping — the reasoning
+    that not-issuer-to-issuee asserts nothing would be exactly that second opinion.
+
+    The verifier below holds no schema and no contacts, so anything past the edge check would
+    refuse differently."""
+    for operator in ("I2I", "NI2I", "DI2I", "NOT", "E2E", ""):
+        acdc = messaging.acdcmap(israid=E, schema=E, attribute=dict(ATTRS),
+                                 edge=_edge(operator))
         with raises_code(errors.EDGE_BEARING):
             await verifier.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+
+
+async def test_an_edge_heti_cannot_read_refuses_rather_than_being_assumed_safe(
+        verifier, raises_code):
+    """An operator heti cannot read is not an operator heti has checked. Three ways to be
+    opaque, all fail closed: the whole section compacted to a SAID, one edge withheld inside an
+    expanded section, and an edge declaring no operator at all. Admitting any of them would mean
+    accepting a credential whose edges might every one of them be ``I2I``."""
+    compacted = messaging.acdcmap(israid=E, schema=E, attribute=dict(ATTRS),
+                                  edge=_edge("E1E"), compactify=True)
+    withheld = messaging.acdcmap(israid=E, schema=E, attribute=dict(ATTRS),
+                                 edge={"d": "", "identity": E})
+    silent = messaging.acdcmap(israid=E, schema=E, attribute=dict(ATTRS),
+                               edge={"d": "", "identity": {"d": "", "n": E}})
+    for acdc in (compacted, withheld, silent):
+        with raises_code(errors.EDGE_BEARING):
+            await verifier.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+
+
+async def test_a_list_valued_operator_refuses_even_when_it_contains_e1e(verifier, raises_code):
+    """keripy resolves a list-valued ``o`` latest-wins among the delegative ops. Choosing among
+    them is a resolution rule heti would be REIMPLEMENTING to answer, and the answer would decide
+    whether a delegation claim is surfaced — so heti declines the question instead."""
+    acdc = messaging.acdcmap(israid=E, schema=E, attribute=dict(ATTRS),
+                             edge=_edge(["I2I", "E1E"]))
+    with raises_code(errors.EDGE_BEARING):
+        await verifier.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+
+
+async def test_one_bad_edge_condemns_the_section(verifier, raises_code):
+    """The row that catches an implementation checking only the first edge. A section mixing an
+    acceptable E1E with an I2I is refused whole, in either order, because the credential asserts
+    both and heti is judging neither."""
+    for section in ({"d": "", "identity": {"d": "", "n": E, "s": E, "o": "E1E"},
+                     "boss": {"d": "", "n": E, "s": E, "o": "I2I"}},
+                    {"d": "", "boss": {"d": "", "n": E, "s": E, "o": "I2I"},
+                     "identity": {"d": "", "n": E, "s": E, "o": "E1E"}}):
+        acdc = messaging.acdcmap(israid=E, schema=E, attribute=dict(ATTRS), edge=section)
+        with raises_code(errors.EDGE_BEARING):
+            await verifier.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+
+
+async def test_an_e1e_edge_is_accepted_and_surfaced_unwalked(box, facet, schema):
+    """@7glgxqpp's whole point, and the row arf-interop was blocked on. E1E constrains the
+    ISSUEE rather than the issuer, so surfacing one unwalked asserts no authority; the section
+    rides the verdict as text heti never interprets, the posture @3pszqp already established for
+    rules."""
+    registry = await facet.create_registry()
+    issuance = await registry.issue(schema=schema, attributes=ATTRS,
+                                    edge={"identity": {"n": E, "s": E, "o": "E1E"}})
+
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+
+    assert json.loads(verdict.unwalked_edges)["identity"]["o"] == "E1E"
+    assert verdict.said == serdering.SerderACDC(raw=_acdc_raw(issuance)).said
+
+
+async def test_a_credential_with_no_edges_surfaces_none_rather_than_an_empty_section(
+        box, issuance):
+    """An ``acm`` with no edges carries no ``e``; an ``acg`` carries it as an empty map. Neither
+    is an edge, and both report ``None`` — presence was the wrong question for this section once
+    already (@4czy0v2y) and the verdict must not re-introduce it."""
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+
+    assert verdict.unwalked_edges is None
+
+
+async def test_the_verdict_does_not_claim_a_chain_it_never_walked(box, facet, schema):
+    """@7glgxqpp's negative requirement, given a POSITIVE oracle rather than a docstring. heti
+    resolves no far node and applies no operator rule, so an E1E edge naming a credential that
+    does not exist anywhere verifies exactly as one naming a real credential does. That is the
+    honest consequence of surfacing without walking, and asserting it is what keeps the claim
+    from quietly becoming false: an implementation that started resolving far nodes turns this
+    row red and forces the record to be corrected rather than drifting.
+
+    The field is ``unwalked_edges`` and deliberately not ``edges``, because the name is what
+    carries the caveat to a caller who never reads the docstring."""
+    registry = await facet.create_registry()
+    issuance = await registry.issue(schema=schema, attributes=ATTRS, edge=NOWHERE)
+
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+
+    assert json.loads(verdict.unwalked_edges)["identity"]["n"] == NOWHERE["identity"]["n"]
+    assert not hasattr(verdict, "edges"), "the unqualified name would invite the belief"
 
 
 async def test_f12_a_schema_absent_from_the_immutable_tier_refuses_before_gathering(
@@ -586,7 +687,7 @@ async def test_f11_the_verdict_carries_no_presenter_binding_field_at_all(
 
     fields = {field.name for field in dataclasses.fields(verdict)}
     assert fields == {"said", "schema", "state", "registry", "head_sn", "head_said",
-                      "anchored_at", "binding", "observed", "rules"}
+                      "anchored_at", "binding", "observed", "rules", "unwalked_edges"}
     observed = {field.name for field in dataclasses.fields(verdict.observed[0])}
     assert observed == {"aid", "age", "silent"}
     for name in fields | observed:

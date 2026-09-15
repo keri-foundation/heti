@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from keri import kering
@@ -118,6 +119,23 @@ class AcdcVerdict:
     there is none. Its SAID is verified by the ACDC's own parse, so this text is exactly what
     the credential's SAID committed to."""
 
+    unwalked_edges: str | None
+    """The edge section as JSON, surfaced and never interpreted, or ``None`` where the credential
+    carries no edges (@7glgxqpp).
+
+    Named ``unwalked_edges`` rather than ``edges`` on purpose, because the name is the caveat and
+    a caller who never reads this docstring still reads the attribute. **heti resolved no far
+    node and applied no operator rule.** It did not fetch the credential this one points at, did
+    not check that it exists, is unrevoked, or names the subject the operator claims, and did not
+    look for a cycle. A credential whose edge names a forged or nonexistent far node verifies
+    here exactly as one whose edge is sound — asserted rather than documented, by a row that
+    presents an edge pointing nowhere and expects it to pass.
+
+    Only ``E1E`` reaches this field. Every other operator, and every edge heti could not read,
+    refuses (``EDGE_BEARING``), because they constrain the near ACDC's ISSUER — they assert
+    delegated authority — and surfacing an unchecked claim of that is what heti's fail-closed
+    line is about. Chain verification itself is still deferred whole; tick ``673b`` holds it."""
+
 
 async def verify(*, lockbox, acdc, tel, recency, timeout):
     """The body of :meth:`Lockbox.verify_acdc`, kept beside the types it returns."""
@@ -134,12 +152,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout):
         )
 
     serder = _acdc(bytes(acdc))
-    if serder.sad.get("e"):
-        # Present-and-non-empty, never merely present. A fixed-field ACDC (`act`, `acg`) requires
-        # every field, so an edge-FREE credential in those forms still carries `e` as an empty
-        # map — the spec spells emptiness that way (spec-body.md:3018). Asking only whether the
-        # key exists refused every `act` and every `acg` on a section that says nothing.
-        raise errors.EDGE_BEARING(said=serder.said)
+    edges = _unwalked(serder)
     schema = serder.sad["s"]
     _fitted(lockbox._schema(schema), serder)
     rules = _rules(serder)
@@ -156,7 +169,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout):
         return AcdcVerdict(
             said=serder.said, schema=schema, state=ANCHORED, registry=None,
             head_sn=None, head_said=None, anchored_at=couple, binding=None,
-            observed=(observation,), rules=rules,
+            observed=(observation,), rules=rules, unwalked_edges=edges,
         )
 
     rip, updates = chain
@@ -169,6 +182,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout):
         said=serder.said, schema=schema, state=record.state, registry=record.regid,
         head_sn=record.sn, head_said=record.said, anchored_at=record.anchors[-1],
         binding=record.binding, observed=(observation,), rules=rules,
+        unwalked_edges=edges,
     )
 
 
@@ -240,6 +254,65 @@ def _aggregated(serder) -> None:
     derived = Aggor(ael=copy.deepcopy(section), makify=True, kind=serder.kind).agid
     if derived != declared:
         raise errors.MISAGGREGATED(said=serder.said, declared=str(declared), derived=derived)
+
+
+_SURFACED_OP = "E1E"
+"""The one edge operator heti will accept without walking the chain (@7glgxqpp).
+
+keripy declares ``UnaryOps = ('I2I', 'NI2I', 'DI2I', 'E1E', 'NOT')`` and a ``DelegativeOps``
+subset of ``('I2I', 'NI2I', 'DI2I')`` — "each constrains the near ACDC's issuer relative to the
+far node's issuee" (vdr/verifying.py:41, :47). Every member of that subset asserts something
+about AUTHORITY, and heti has checked none of it, so every member refuses. ``E1E`` constrains
+the issuee instead, which is why it is the one that can be surfaced honestly; ``NOT`` is a
+logical combinator heti does not evaluate. The set is the fork's classification and not heti's
+reading of it: deciding that ``NI2I`` "asserts nothing" would be heti holding a second opinion
+about the fork's own grouping, which @4zqk7d rules out.
+"""
+
+
+def _unwalked(serder) -> str | None:
+    """The edge section heti will surface, or a refusal naming why it will not (@7glgxqpp).
+
+    Not a chain check and not the beginning of one. heti resolves no far node and applies no
+    operator rule; what this decides is only whether the section can be handed to a caller as
+    text without heti appearing to have judged it. Tick ``673b`` holds the real thing.
+
+    Present-and-non-empty, never merely present. A fixed-field ACDC (``act``, ``acg``) requires
+    every field, so an edge-FREE credential in those forms still carries ``e`` as an empty map —
+    the spec spells emptiness that way (spec-body.md:3018) — and asking whether the key exists
+    refused every ``act`` and every ``acg`` on a section that says nothing (@4czy0v2y).
+
+    Everything opaque refuses, because an operator heti cannot read is not an operator heti has
+    checked: a section compacted to its SAID, an edge withheld as its SAID inside an expanded
+    section, an edge declaring no operator, and a list-valued ``o``, which keripy resolves
+    latest-wins among the delegative ops and heti would have to reimplement that rule to answer.
+    """
+    section = serder.sad.get("e")
+    if not section:
+        return None
+    if not isinstance(section, Mapping):
+        raise errors.EDGE_BEARING(
+            said=serder.said,
+            cause="the edge section arrived compacted to a SAID, so heti cannot read what its "
+                  "edges assert",
+        )
+    for name, edge in section.items():
+        if name in ("d", "u"):
+            continue
+        if not isinstance(edge, Mapping):
+            raise errors.EDGE_BEARING(
+                said=serder.said,
+                cause=f"the edge {name!r} arrived withheld as a SAID, so heti cannot read what "
+                      "it asserts",
+            )
+        operator = edge.get("o")
+        if operator != _SURFACED_OP:
+            raise errors.EDGE_BEARING(
+                said=serder.said,
+                cause=f"the edge {name!r} declares the operator {operator!r}, and heti surfaces "
+                      f"only {_SURFACED_OP}",
+            )
+    return json.dumps(section)
 
 
 def _rules(serder) -> str | None:

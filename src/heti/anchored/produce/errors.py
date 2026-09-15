@@ -541,12 +541,14 @@ NOT_AN_ACDC = ErrorCode(
 
 EDGE_BEARING = ErrorCode(
     "e.feature.unsupported.acdc.edges.f",
-    "That credential chains to others through edges, which I don't verify yet.",
-    detail="The ACDC {said} carries an edge section. Verifying it without walking its chain "
-           "would bless a graph I never checked, so I refuse rather than half-verify.",
-    args=("said",),
-    hint="Edge verification is deferred whole (tick 2esz); it lands when a real consumer "
-         "presents a chained credential.",
+    "That credential chains to another through an edge I can't accept without checking it.",
+    detail="The ACDC {said} carries an edge I will not accept unwalked: {cause}. I resolve no "
+           "far node and apply no operator rule, so an edge that constrains the issuer asserts "
+           "a delegation I never checked, and surfacing it would bless a graph I never walked.",
+    args=("said", "cause"),
+    hint="An E1E identity edge is accepted and surfaced on the verdict as `unwalked_edges`, "
+         "because it constrains the issuee rather than the issuer. Walking a chain at all is "
+         "still deferred whole (tick 673b).",
 )
 
 MISFIT_ACDC = ErrorCode(

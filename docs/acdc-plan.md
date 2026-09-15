@@ -72,7 +72,7 @@ tranche builds.
 | `2lpy` seal-anchored verification | **closed by** T2 + T4. The operation `@vky5rj` deferred here — verify data sealed in a KEL, deriving the key-state position from the seal — is the registry verifier's core loop |
 | `3bz4` | **closed by** T4 — heti (and the T2 verifier) confirm every anchor against the issuer's KEL on the presentation path; there is no ingest-ordering dependency to inherit because we are not inheriting keripy's v1 `Verifier` |
 | `5hmx` | **closed by** T4 — `recency` becomes a required keyword on `verify_acdc`, with the semantics §7.1 settles |
-| `2esz` | **opened** — edge-bearing ACDCs refused by name, verification deferred to a real consumer |
+| `2esz` | **opened**, and closed 2026-09-15 by `@7glgxqpp` when the real consumer arrived — an `E1E` edge is surfaced unwalked, everything else still refuses. Walking a chain remains open on `673b` |
 | `7vhf` | **opened** — blindable-registry production deferred as one package: salt custody (core tier, issuer-side), the discloser handoff ceremony, and blind-rotation churn arrive together when a consumer needs hidden state |
 | `3fyx` | **opened** — IPEX negotiation verbs (`apply`/`offer`/`agree`) deferred; this tranche ships `grant`→`admit` plus `spurn` |
 | `4qij` | **opened** — Merkle-root/SMT-anchored registries refused by name; T2's seal acceptance set is the `{s,d}` couple and bare-digest seals |
@@ -473,7 +473,8 @@ record is `reviews/2026-08-14-acdc-plan/`.
 - **`4qij`** — SMT-anchored registries. Closes when a real registry anchors via Merkle roots and
   heti implements inclusion proofs.
 - **`3qtb`** — the GCD on its real schema, end to end. Closes only on the real thing.
-- **`2esz`** — edge verification. Closes when a real consumer presents a chained ACDC.
+- **`2esz`** — *closed 2026-09-15.* arf-interop was the consumer; `@7glgxqpp` surfaces an `E1E`
+  edge unwalked rather than verifying it. Actually walking a chain is `673b`, still open.
 - **`4aik`** — the cross-reference to upstream-ledger's twelve upstream records. Closes when each is
   dispositioned (raised, or deliberately held) — not when upstream responds.
 - **`25ra`** (bakobo/schema) — the GCD's v2 revision. Closes in that repo; `3qtb` consumes it.

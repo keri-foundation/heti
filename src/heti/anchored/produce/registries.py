@@ -569,6 +569,10 @@ def _aggregated(schemer, blocks, issuee, nonce, prior=None) -> tuple[str | None,
                for offset, block in enumerate(blocks))
     filled = ["A"]
     uuid = nonce
+    # ~6qdt — schema-directed, as @8znj834r rules. On an `acg` the top-level `u` is a FIXED field
+    # and rides out as the empty string when no slot was declared, so the credential carries a
+    # key its schema may describe as always-present-and-private while it holds nothing. That is
+    # presence-versus-contents once more (@4czy0v2y); `sedi-age` declares `u`, so it is not live.
     if uuid is None and "u" in schemer.sed.get("properties", {}):
         uuid = prior.get("u") or Noncer().qb64
         filled.insert(0, "u")

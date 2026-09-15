@@ -128,6 +128,56 @@ async def test_r1_an_untargeted_issuance_is_retained_with_no_issuee(issuer, regi
     assert entry.role == credentials.ISSUED
 
 
+async def test_an_aggregate_credentials_issuee_is_reported(box, issuer, registry, holder):
+    """The produce-side half of @u75gb3uv's finding, which the verify side fixed and this side
+    did not. ``_entry`` read ``sad["a"]`` alone, so EVERY aggregate credential — the ``acm`` ones
+    heti issued before @3fp05p2f as much as the ``acg`` ones it issues now — reported no issuee
+    at all, and the terminal said it was issued to nobody. An aggregate has no ``a`` section by
+    construction, ``a`` and ``A`` being an alternate pair, so the question "what does the
+    attribute block say" was never the right one to ask of one."""
+    from keri.core import scheming
+
+    schema = box.learn_schema(raw=scheming.Schemer(sed={
+        "$id": "", "title": "An aggregate to retain", "type": "object",
+        "properties": {"A": {"type": "array"}}, "required": ["A"],
+    }).raw)
+
+    await registry.issue(schema=schema, aggregate=({"ageOver18": True},), issuee=holder.aid)
+
+    entry = issuer.credentials()[0]
+    assert entry.issuee == holder.aid
+    assert entry.issued_at is None, "an aggregate states no attribute-block datetime"
+    assert entry.attributes == (), "and no attribute fields, because it has no attribute section"
+
+
+async def test_a_withheld_issuee_block_is_reported_as_no_issuee(box, issuer, registry, holder):
+    """Fail closed, and the reason the fix routes through the fork's ``iseaid`` rather than a
+    hand-read of ``A[1]``. A disclosure that withheld element 1 carries a bare SAID there, and
+    ``iseaid`` returns ``None`` for it exactly as it does for a credential that never had an
+    issuee — tick ``4gnp``. An entry that dug the issuee out of some other element would be
+    claiming a targeting the fork's own reader cannot see."""
+    from heti.anchored.produce import disclose
+    from keri.core import scheming
+
+    schema = box.learn_schema(raw=scheming.Schemer(sed={
+        "$id": "", "title": "An aggregate to retain", "type": "object",
+        "properties": {"A": {"type": "array"}}, "required": ["A"],
+    }).raw)
+    issuance = await registry.issue(schema=schema, aggregate=({"ageOver18": True},),
+                                    issuee=holder.aid)
+
+    reduced = bytearray(disclose(acdc=issuance.acdc, reveal=()))
+    sad = serdering.SerderACDC(raw=bytes(reduced)[len(GENUS):]).sad
+    stripped = dict(sad, A=[sad["A"][0], sad["A"][1]["d"], *sad["A"][2:]])
+    credentials.keep(lockbox=box, aid=issuer.aid, role=credentials.HELD,
+                     acdc=GENUS + messaging.acdcagg(
+                         israid=issuer.aid, regid=registry.regid, schema=schema,
+                         uuid=stripped["u"], aggregate=stripped["A"]).raw, tel=GENUS)
+
+    held = [row for row in issuer.credentials() if row.role == credentials.HELD]
+    assert held[0].issuee is None
+
+
 # --- R2: admitting keeps what was conveyed, and only where a facet is the issuee ---
 
 

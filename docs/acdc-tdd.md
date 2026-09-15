@@ -128,7 +128,7 @@ error taxonomy — not a second implementation of the V rows.
 | F4 | **[D]** KEL evidence older than `recency` | Retryable staleness refusal naming the bound; a fresh gather clears it |
 | F5 | **[D]** The V14 substitution, re-taken through `verify_acdc` | Refused: `td != acdc.d` — wire-level proof of the unit-level V row |
 | F6 | **[D]** An `rd`-less ACDC | Verifies; verdict names the one-directional binding |
-| F7 | An edge-bearing ACDC | Refused by name (`2esz`), before any gather |
+| F7 | An edge heti cannot accept unwalked | Refused by name, before any gather. Narrowed by `@7glgxqpp`: an `E1E` edge is now accepted and surfaced as `unwalked_edges`; every other operator, and every edge heti cannot read, still refuses |
 | F8 | **[D]** The same ACDC in a non-JSON kind (CBOR) | Verifies identically — the verify path is wider than the mint choice (`@2ce9tr0y`) |
 | F9 | **[D]** A direct (registry-less) ACDC, its SAID sealed in the issuer's KEL | Verifies as *anchored*, one state; no TEL required (`@89kk7cft` direct case) |
 | F10 | **[D]** Evidence of both a direct seal and a registry for one SAID | Refused as a conflict, by name |

@@ -432,13 +432,14 @@ class Registry:
     @property
     def alias(self) -> str | None: ...                  # the owner's nickname, never a key, never wire
     def chain(self) -> bytes: ...                       # the settled TEL, rip to head, genus-pinned
-    async def issue(self, *, schema, attributes, issuee=None, rules=None,
-                    compact_rules=False, timeout=None) -> Issuance: ...
+    async def issue(self, *, schema, attributes=None, aggregate=None, issuee=None, edge=None,
+                    rules=None, compact_rules=False, nonce=None, timeout=None) -> Issuance: ...
     async def revoke(self, *, said, timeout=None) -> Revocation: ...
 
 @dataclass(frozen=True)
 class Issuance:
-    acdc: bytes      # acm/JSON, `rd` always present, most-compact SAID (`@2ce9tr0y`, `@89kk7cft`)
+    acdc: bytes      # JSON, `rd` always present, most-compact SAID (`@2ce9tr0y`, `@89kk7cft`);
+                     # `acm` from `attributes`, `acg` from `aggregate` (`@3fp05p2f`)
     chain: bytes     # the registry's settled TEL, rip to head
     kel: bytes       # the issuer facet's key history with its receipts
 
@@ -500,6 +501,25 @@ Six things worth reading twice, each of which cost a design argument:
   every named artifact riding as a nested substream — because the fork's three-slot grant cannot
   carry the evidence a refusal-by-name of a *revoked* credential requires. This is also how a
   revocation propagates: the grown chain rides the same grant→admit rails the issuance travelled.
+- **An `aggregate` issues as an `acg`, and `edge` is how you chain one** (`@3fp05p2f`).
+  `attributes` builds an `acm`; `aggregate` builds an `acg`, the ilk the published `sedi-age`
+  pins with a `const`. `rd` is not lost by that — `acg` is fixed-field with no optional fields,
+  so `rd` is *required* rather than permitted, and the revocability the earlier `acm` choice was
+  protecting was never at risk. `edge` is a mapping of named edge blocks carrying each far node,
+  its schema and the operator; heti derives every `d` through the fork's own `Compactor` (the
+  section's over the *compact* form, each edge's over the edge alone) and mints every nonce,
+  because the fork's builders pass `edge=` through verbatim and a schema declaring that `d` as a
+  bare string accepts the empty one they leave. An edge arriving with its own `d` is refused.
+  Both arms take edges, because both fork builders do.
+- **Only an `E1E` edge verifies, and it verifies *unwalked*** (`@7glgxqpp`). `verify_acdc` used to
+  refuse every edge-bearing ACDC; it now accepts one whose edges it can read and whose every
+  operator is `E1E`, surfacing the section on the verdict as `unwalked_edges` — named so that a
+  caller who skips the docstring still reads the caveat. **heti resolves no far node and applies
+  no operator rule**, so an edge naming a forged or nonexistent credential verifies exactly as a
+  sound one does. Everything else refuses: the delegative operators (`I2I`, `NI2I`, `DI2I` —
+  keripy's own classification, `vdr/verifying.py:47`), a compacted section, a withheld edge, a
+  list-valued `o`, and an edge declaring no operator. Walking a chain at all is still deferred
+  whole (tick `673b`).
 - **`rules` on `issue` takes either form the section travels in** (`@6lqnrpkh`): a **mapping** is
   the expanded section — its own `d` alongside the legal language — and a **str** is that section
   compacted to its SAID, which is the only form `sedi-age`, `sedi-id`, `sedi-guardian`,
@@ -567,7 +587,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.state.conflict.revoked.f` | Revoking what is already revoked; the chain gains nothing. |
 | `e.state.pending.prior.r` | A mutator found a *different* act short of toad, settled it, and stopped (`@0jqunqv7`). |
 | `e.input.format.acdc.bytes.f` | The presented bytes don't read as one ACDC. |
-| `e.feature.unsupported.acdc.edges.f` | An edge-bearing ACDC — chain verification is deferred whole (tick `2esz`). |
+| `e.feature.unsupported.acdc.edges.f` | An edge heti will not accept unwalked: any operator but `E1E`, or one it cannot read (`@7glgxqpp`). Walking a chain is still deferred whole (tick `673b`). |
 | `e.proof.schema.f` | The ACDC fails validation against the schema it names. |
 | `e.input.format.rules.f` | A `rules` str that is not a digest — heti cannot check what a SAID names, only that it is one (`@6lqnrpkh`). |
 | `e.proof.rules.said.f` | A `rules` block whose own `d` is not what its text derives; `Saider` would overwrite it silently, so heti stops. |

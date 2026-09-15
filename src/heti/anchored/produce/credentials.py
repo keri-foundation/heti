@@ -86,8 +86,13 @@ class CredentialEntry:
 
     issuer: str
     issuee: str | None
-    """Who issued it, and who it was issued to — ``None`` for an untargeted credential, which
-    is an affidavit binding to no one, and for one whose attribute block arrived compacted."""
+    """Who issued it, and who it was issued to, resolved through the fork's ``SerderACDC.iseaid``
+    so an attribute credential and an aggregate one are read the same way (@u75gb3uv).
+
+    ``None`` in three cases, and they are not distinguishable from each other here: an untargeted
+    credential, which is an affidavit binding to no one; one whose attribute block arrived
+    compacted to a SAID; and an aggregate whose issuee block arrived withheld, which the fork
+    cannot tell from never having had one (tick ``4gnp``)."""
 
     issued_at: str | None
     """The issuance datetime the attribute block states, verbatim, or ``None`` where it states
@@ -102,8 +107,12 @@ class CredentialEntry:
     never interpreted, the way a verdict surfaces rules (@3pszqp). A value that is not already
     a string is rendered as JSON, so a nested block shows what it holds rather than a type name.
     The envelope heti fills in itself — the block's SAID, its nonce, the issuee, the datetime —
-    is not among them: those are reported as fields of their own or not at all. Empty for an
-    attribute block that arrived compacted to a SAID, which states no fields at all."""
+    is not among them: those are reported as fields of their own or not at all.
+
+    Empty in two cases. An attribute block that arrived compacted to a SAID states no fields at
+    all. And an AGGREGATE credential has no attribute section to read — its claims live in ``A``,
+    block by block — so this is empty for every one of them; surfacing those blocks is a change
+    to this dataclass and is held on tick ``63ts`` (~63ts)."""
 
     acdc: bytes
     tel: bytes
@@ -239,7 +248,13 @@ def _entry(*, role: str, acdc: bytes, tel: bytes) -> CredentialEntry:
         said=serder.said,
         schema=serder.sad["s"],
         issuer=serder.sad["i"],
-        issuee=named.get("i"),
+        # The fork's own reader, never a hand-read of `a.i` (@u75gb3uv). An aggregate credential
+        # has no `a` section at all — `a` and `A` are an alternate pair — so asking the attribute
+        # block who the issuee is reported None for every one of them, and the terminal said an
+        # aggregate was issued to nobody. `iseaid` knows both homes and returns None for exactly
+        # the three cases that genuinely have no readable issuee: an untargeted credential, a
+        # compacted attribute block, and a withheld issuee block (tick `4gnp`).
+        issuee=serder.iseaid,
         issued_at=named.get("dt"),
         role=role,
         attributes=tuple(

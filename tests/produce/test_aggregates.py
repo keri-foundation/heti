@@ -465,6 +465,35 @@ async def test_a_partial_disclosure_binds_its_presenter_end_to_end(box, issuer, 
     assert isinstance(_sad(result.acdc)["A"][3], str), "and the withheld block stayed withheld"
 
 
+async def test_a_sedi_age_shaped_acg_survives_the_whole_round_trip(box, issuer, holder, schema):
+    """The commission's acceptance oracle, and the one arf-interop is waiting on: the published
+    `sedi-age` shape, end to end through heti alone. An ``acg`` with all ten fixed fields, a
+    mandatory E1E edge chaining to a `sedi-id`, an aggregate of threshold booleans with the
+    issuee at element 1, reduced to a partial disclosure, conveyed over IPEX, and accepted.
+
+    Before @3fp05p2f heti could not build it — the schema's ``t`` const refused the ``acm``. Before
+    @7glgxqpp heti could build it and not accept it — every edge refused. The row exists because
+    each half alone leaves the other useless, which is why they shipped together."""
+    registry = await issuer.create_registry()
+    verifier = await box.mint(**NONE)
+
+    issuance = await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid,
+                                    edge=EDGE)
+
+    reduced = produce.disclose(acdc=issuance.acdc, reveal=(2,))
+    wire = holder.grant(acdc=reduced, tel=issuance.chain, recipient=verifier.aid)
+
+    result = await verifier.admit(grant=wire, recency=60)
+
+    assert _serder(issuance.acdc).ilk == "acg"
+    assert result.presenter == holder.aid, "targeted, and bound to the holder it was issued to"
+    assert result.verdict.state == "issued"
+    assert json.loads(result.verdict.unwalked_edges)["identity"]["o"] == "E1E"
+    assert Aggor.verifyDisclosure(ael=_sad(result.acdc)["A"], kind=Kinds.json), \
+        "the disclosure still aggregates to the agid it presents"
+    assert isinstance(_sad(result.acdc)["A"][3], str), "and the withheld block stayed withheld"
+
+
 async def test_a_stranger_cannot_present_a_partial_disclosure(box, issuer, holder, schema,
                                                               raises_code):
     """I5's row over a reduced aggregate. The reduction must not be a laundering step."""

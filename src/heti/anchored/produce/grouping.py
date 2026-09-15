@@ -2088,7 +2088,12 @@ def propose_registry(*, facet, nonce, stamp, alias) -> bytes:
 
 def propose_issuance(*, registry, schema, attributes, issuee, rules, compact_rules,
                      stamp) -> bytes:
-    """Build this member's copy of a joint issuance, anchor it, and return the bytes."""
+    """Build this member's copy of a joint issuance, anchor it, and return the bytes.
+
+    ~5nto — ``attributes`` only. A group cannot jointly issue the ``acg`` a single issuer now
+    can (@3fp05p2f), because this path never took an ``aggregate`` and does not take an ``edge``.
+    Same shape as the half @6lqnrpkh widened for ``rules``, arrived at by omission again.
+    """
     # Imported here rather than at module scope because `registries` reaches back into this module
     # from inside its own methods, and the deferral is what keeps that from being a cycle.
     from .registries import _demand_compact_flag, _ruled
