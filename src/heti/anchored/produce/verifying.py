@@ -256,6 +256,15 @@ def _aggregated(serder) -> None:
         raise errors.MISAGGREGATED(said=serder.said, declared=str(declared), derived=derived)
 
 
+_RESERVED = ("d", "u")
+"""The edge section's own members: its SAID and its nonce, both strings on anything well-formed.
+
+Everything else in the section is an edge. heti and keripy do not agree on this set — keripy's
+walker skips ``d`` and ``o`` — so membership here decides only what heti declines to read as an
+edge, and each member's SHAPE is asserted rather than assumed, because the disagreement is
+exploitable in exactly one direction: a ``u`` heti skips is a ``u`` keripy reads.
+"""
+
 _SURFACED_OP = "E1E"
 """The one edge operator heti will accept without walking the chain (@7glgxqpp).
 
@@ -297,8 +306,21 @@ def _unwalked(serder) -> str | None:
                   "edges assert",
         )
     for name, edge in section.items():
-        if name in ("d", "u"):
-            continue
+        if name in _RESERVED:
+            # Skipped by SHAPE, never by name alone. keripy's own edge walker skips `d` and `o`
+            # and treats every other member as an edge, reading `node["n"]` from it
+            # (vdr/verifying.py) — so a `u` holding an edge-shaped map is one heti would wave
+            # through while keripy reads a delegative operator out of the same bytes. A
+            # name-based skip with no type assertion is a sanctuary for exactly the edge this
+            # function exists to refuse. Found by the adversarial panel, 2026-09-15.
+            if isinstance(edge, str):
+                continue
+            raise errors.EDGE_BEARING(
+                said=serder.said,
+                cause=f"the reserved member {name!r} is a string on every well-formed edge "
+                      "section, and this one holds a "
+                      f"{type(edge).__name__} — which keripy's own walker would read as an edge",
+            )
         if not isinstance(edge, Mapping):
             raise errors.EDGE_BEARING(
                 said=serder.said,

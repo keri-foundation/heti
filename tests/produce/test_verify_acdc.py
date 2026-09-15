@@ -168,6 +168,29 @@ async def test_an_edge_heti_cannot_read_refuses_rather_than_being_assumed_safe(
             await verifier.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
 
 
+async def test_a_delegative_edge_cannot_hide_in_a_reserved_member(verifier, raises_code):
+    """Found by the adversarial panel's non-Claude security lenses, codex and gemini, both
+    independently, and reproduced before being believed.
+
+    heti skipped ``d`` and ``u`` by NAME, on the assumption that both hold scalars. keripy's own
+    edge walker skips ``d`` and ``o`` and treats **every other member as an edge**, reading
+    ``node["n"]`` from it (vdr/verifying.py). So a section whose ``u`` is an edge-shaped map is
+    one heti waved through as "every operator is E1E" — vacuously, having checked none — while
+    keripy reads a delegative ``I2I`` out of the same bytes. A name-based skip with no type
+    assertion is a sanctuary, and the divergence between the two readings is the whole attack.
+
+    The fix asserts the shape rather than widening the skip list: a reserved member IS a string,
+    and anything that is not one is an edge and must answer for its operator."""
+    for section in ({"d": "", "u": {"d": "", "n": E, "s": E, "o": "I2I"}},
+                    {"d": "", "u": {"d": "", "n": E, "s": E, "o": "E1E"},
+                     "identity": {"d": "", "n": E, "s": E, "o": "E1E"}},
+                    {"d": {"n": E, "o": "I2I"}, "identity": {"d": "", "n": E, "s": E,
+                                                             "o": "E1E"}}):
+        acdc = messaging.acdcmap(israid=E, schema=E, attribute=dict(ATTRS), edge=section)
+        with raises_code(errors.EDGE_BEARING):
+            await verifier.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+
+
 async def test_a_list_valued_operator_refuses_even_when_it_contains_e1e(verifier, raises_code):
     """keripy resolves a list-valued ``o`` latest-wins among the delegative ops. Choosing among
     them is a resolution rule heti would be REIMPLEMENTING to answer, and the answer would decide

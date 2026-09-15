@@ -761,7 +761,19 @@ def _edged(edges, nonce, prior=None) -> tuple[dict, tuple[str, ...]]:
             "section's contents, and a caller who filled it has mistaken which section they "
             "hold. Leave it empty or drop it."
         )
-    mad = {"d": "", "u": edges.get("u") or reused(None) or Noncer().qb64}
+    # The section's nonce is a STRING, asserted rather than assumed. `named` excludes `u` from
+    # the blocks checked below, so without this a caller could hand over an edge-shaped map here
+    # and heti would mint it into a slot its own verifier skips and keripy's walker reads as an
+    # edge — a delegative operator smuggled past both ends. Refused at ISSUE as well as at
+    # verify, because heti must not emit an artifact it tells others to reject.
+    supplied = edges.get("u")
+    if supplied is not None and not isinstance(supplied, str):
+        raise TypeError(
+            "an edge section's `u` is its nonce, so it is a str; this one is a "
+            f"{type(supplied).__name__}. A non-string there is read as an EDGE by keripy's own "
+            "walker, so heti will not mint it. Leave it empty and heti fills the slot."
+        )
+    mad = {"d": "", "u": supplied or reused(None) or Noncer().qb64}
     for name, block in named.items():
         if not isinstance(block, Mapping):
             raise TypeError(f"each edge block is a mapping, not {type(block).__name__}")

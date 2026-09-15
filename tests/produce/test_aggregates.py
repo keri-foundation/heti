@@ -328,6 +328,20 @@ async def test_an_edge_may_not_arrive_with_its_own_said(registry, holder, schema
             await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid, edge=wrong)
 
 
+async def test_a_reserved_member_may_not_carry_an_edge(registry, holder, schema):
+    """The issuing half of the bypass the panel's non-Claude lenses found. ``_edged`` filtered
+    ``u`` out of the blocks it type-checks and then put whatever was there straight into the
+    section, so ``edge={"u": {..., "o": "I2I"}}`` minted a credential carrying a delegative edge
+    in a slot heti's own verifier would later skip — and keripy's walker would read.
+
+    heti will not mint one, which is the produce-side half of failing closed: refusing it only at
+    verification would leave heti issuing artifacts it tells others to reject."""
+    for wrong in ({"u": {"n": "EAAA", "o": "I2I"}, "identity": dict(EDGE["identity"])},
+                  {"u": ["not", "a", "nonce"], "identity": dict(EDGE["identity"])}):
+        with pytest.raises(TypeError, match="nonce"):
+            await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid, edge=wrong)
+
+
 async def test_edge_must_be_a_mapping_of_named_edge_blocks(registry, holder, schema):
     for bad in ("identity", ({"n": "EAAA"},), {"identity": "not a block"}, {}):
         with pytest.raises(TypeError, match="block"):
