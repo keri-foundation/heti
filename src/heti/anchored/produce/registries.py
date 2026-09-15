@@ -24,7 +24,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from keri.acdc import messaging
-from keri.core import Counter, Noncer, Number
+from keri.core import Counter, Noncer, Number, coring
 from keri.core.mapping import Aggor
 from keri.core.signing import Salter
 from keri.help import nowIso8601
@@ -40,6 +40,86 @@ ISSUED = "issued"
 
 REVOKED = "revoked"
 """And the one a revoking update commits. Terminal: the chain gains nothing after it."""
+
+
+def _ruled(rules, compact: bool):
+    """The ``rule`` value ``acdcmap`` should build with, from either form a caller may hold.
+
+    The two forms are not text-versus-SAID (@6lqnrpkh): an expanded rules section carries *both*,
+    its own ``d`` alongside the legal language, and what they differ in is whether the section
+    travels expanded or compacted in this serialization. So a ``str`` is a section already
+    compacted and rides through untouched; a ``Mapping`` travels expanded unless ``compact`` asks
+    for the reduction, in which case heti derives the SAID rather than being told it.
+
+    Compaction goes through the fork's ``Saider`` alone and never through ``acdcmap``'s own
+    ``compactify=``, which is a whole-message flag that collapses *every* section carrying a
+    ``d`` — measured 2026-09-15, it turns a realistic ``{d, u, i, ...}`` attribute block into a
+    bare SAID too, destroying the credential's contents.
+    """
+    if rules is None:
+        if compact:
+            raise TypeError(
+                "compact_rules asks heti to reduce a rules section to its SAID, and there is no "
+                "rules section here to reduce. Pass the rule block as `rules=`."
+            )
+        return None
+    if isinstance(rules, str):
+        if compact:
+            raise TypeError(
+                "compact_rules takes the rule block's text and derives its SAID, but `rules` is "
+                f"already a SAID ({rules!r}) — there is nothing left to compact. Drop "
+                "compact_rules, or pass the block itself if that is what you hold."
+            )
+        # heti cannot check what a SAID names and never tries (@3pszqp). That it IS a digest is
+        # the whole of what is checkable here, and the schema will not do it: a schema declaring
+        # `"r": {"type": "string"}` — the posture of every SEDI-family schema — accepts anything.
+        try:
+            coring.Diger(qb64=rules)
+        except Exception as failure:
+            raise errors.MALFORMED_RULES(rules=rules, cause=str(failure)) from failure
+        return rules
+    if not isinstance(rules, Mapping):
+        raise TypeError(
+            "rules is a mapping (the rule block) or a str (its SAID, the compacted section), "
+            f"not {type(rules).__name__}."
+        )
+    if not compact:
+        return dict(rules)
+    # `Saider.saidify` raises when the mapping carries no `d`, so heti supplies the slot — the
+    # structure the fork's machinery needs, never content heti invented (@8znj834r's posture). It
+    # also OVERWRITES a `d` that disagrees, silently, which heti refuses to ship: a block whose
+    # own SAID is not what its text derives means the caller has mistaken which document it holds.
+    # `d` is a str when it is there at all, and `or ""` alone would have collapsed every falsy
+    # value into the unfilled slot — `{"d": False}` or `{"d": 0}` would have been quietly derived
+    # over as though the caller had left it empty, skipping the disagreement check below. Refusing
+    # is the same posture the check itself takes: heti does not decide what a malformed `d` meant.
+    declared = rules.get("d")
+    if declared is not None and not isinstance(declared, str):
+        raise TypeError(
+            f"a rules block's `d` is its SAID, so it is a str; this one is a "
+            f"{type(declared).__name__} ({declared!r}). Leave it empty or drop it and heti fills "
+            "the slot."
+        )
+    declared = declared or ""
+    # A supplied slot goes FIRST, because field order is part of what a SAID commits to and the
+    # `d`-first block is the shape the spec, keripy and bakobo/schema's own rules documents all
+    # write. Where the caller already has a `d`, its position is left exactly where they put it:
+    # moving it would derive a SAID for a block ordered differently than the one they handed over.
+    block = dict(rules) if "d" in rules else {"d": "", **rules}
+    block["d"] = ""
+    saider, _ = coring.Saider.saidify(sad=block, label="d")
+    if declared and declared != saider.qb64:
+        raise errors.MISSAIDED_RULES(declared=declared, derived=saider.qb64)
+    return saider.qb64
+
+
+def _demand_compact_flag(compact) -> None:
+    """``compact_rules`` is a plain bool, and nothing here coerces a truthy value into one."""
+    if not isinstance(compact, bool):
+        raise TypeError(
+            f"compact_rules is True or False, not {type(compact).__name__}. It changes the shape "
+            "of what gets issued, so heti will not guess at what a truthy value meant."
+        )
 
 
 @dataclass(frozen=True)
@@ -119,7 +199,8 @@ class Registry:
         return _pinned(b"".join(events))
 
     async def issue(self, *, schema: str, attributes=None, aggregate=None,
-                    issuee: str | None = None, rules=None, nonce: str | bool | None = None,
+                    issuee: str | None = None, rules=None, compact_rules: bool = False,
+                    nonce: str | bool | None = None,
                     timeout: float | None = None) -> Issuance:
         """Issue a credential: build the ACDC, validate it, anchor the upd, hand back the bytes.
 
@@ -138,10 +219,19 @@ class Registry:
         an affidavit, and a block naming a party anywhere else produces a credential every keripy
         reader calls untargeted (tick ``4gnp``).
 
-        ``rules`` is the credential's rules section, a mapping, when the schema demands one —
-        a GCD-shaped schema requires the block. It rides the ACDC under the credential's own
-        SAID discipline and is surfaced by every verdict as text, never interpreted anywhere
-        (@89kk7cft, @3pszqp).
+        ``rules`` is the credential's rules section in whichever of its two forms the caller
+        holds, because the schema is what says which one it will accept and heti's job is to
+        honor that (@6lqnrpkh). A **mapping** is the expanded section — its own ``d`` alongside
+        the legal language — and travels expanded; a **str** is that section already compacted to
+        its SAID, which is the only form `sedi-age`, `sedi-id`, `sedi-guardian`,
+        `sedi-present-age-portrait`, `citation` and `org-vet` will validate. ``compact_rules=``
+        reduces a mapping to its SAID, so a caller holding the document gets the compacted form
+        without heti taking a SAID on trust; it defaults False because compaction discards the
+        language a reader may need. A str is refused unless it is a digest, since nothing
+        downstream checks it, and a mapping whose own ``d`` disagrees with what its text derives
+        is refused rather than silently corrected. Either form rides the ACDC under the
+        credential's own SAID discipline and is surfaced by every verdict as text, never
+        interpreted anywhere (@89kk7cft, @3pszqp).
 
         Nonces are minted wherever the schema declares a slot for one — the top-level ``u``, and
         the ``u`` in the attribute block's expanded arm (@8znj834r). The schema is where the
@@ -170,8 +260,8 @@ class Registry:
             )
         if attributes is not None and not isinstance(attributes, Mapping):
             raise TypeError(f"attributes must be a mapping, not {type(attributes).__name__}")
-        if rules is not None and not isinstance(rules, Mapping):
-            raise TypeError(f"rules must be a mapping or None, not {type(rules).__name__}")
+        _demand_compact_flag(compact_rules)
+        rule = _ruled(rules, compact_rules)
         if not (nonce is None or nonce is False or isinstance(nonce, str)):
             raise TypeError(
                 "nonce names the top-level value as a str, or is False to mint none at all; "
@@ -179,8 +269,12 @@ class Registry:
                 "slot is what heti does when you say nothing."
             )
         schemer = lockbox._schema(schema)
+        # `rule` rather than `rules`: resolved once, before anything is built, so the resume path
+        # below rebuilds from the value this call already validated instead of re-deriving it —
+        # and a str reaches `_built` as a str, which is what keeps a compacted section from being
+        # coerced into a mapping on the retry and silently building a different credential.
         built = dict(schema=schema, schemer=schemer, attributes=attributes, aggregate=aggregate,
-                     issuee=issuee, rules=rules, nonce=nonce)
+                     issuee=issuee, rule=rule, nonce=nonce)
         acdc, nonced = self._built(**built)
         try:
             schemer.verify(raw=acdc.raw)
@@ -227,14 +321,16 @@ class Registry:
         lockbox._drain()
         return self._retained(_pinned(acdc.raw), facet, nonced)
 
-    def _built(self, *, schema, schemer, attributes, aggregate, issuee, rules, nonce, prior=None):
+    def _built(self, *, schema, schemer, attributes, aggregate, issuee, rule, nonce, prior=None):
         """The candidate ACDC and the nonce slots heti filled building it.
 
         ``prior`` is a previously issued credential's field map, supplied only on the resume path,
         and it contributes nothing but its nonces: every other field comes from this call's own
         arguments, so a retry asking for different content still builds a different credential.
+
+        ``rule`` arrives resolved by :func:`_ruled` — a str, a mapping, or None — and is passed to
+        ``acdcmap`` unchanged, so nothing here decides anything about the rules section.
         """
-        rule = dict(rules) if rules is not None else None
         if aggregate is not None:
             uuid, section, nonced = _aggregated(schemer, aggregate, issuee, nonce, prior)
             return messaging.acdcmap(israid=self._aid, regid=self._regid, schema=schema,
@@ -310,7 +406,8 @@ class Registry:
         return revocation
 
     def propose_issuance(self, *, schema: str, attributes, issuee: str | None = None,
-                         rules=None, stamp: str | None = None) -> bytes:
+                         rules=None, compact_rules: bool = False,
+                         stamp: str | None = None) -> bytes:
         """Propose issuing a credential from this **jointly controlled** registry.
 
         :meth:`issue`'s ceremony form, and the pair exist because the registry does not change
@@ -324,7 +421,8 @@ class Registry:
         from . import grouping
 
         return grouping.propose_issuance(registry=self, schema=schema, attributes=attributes,
-                                         issuee=issuee, rules=rules, stamp=stamp)
+                                         issuee=issuee, rules=rules,
+                                         compact_rules=compact_rules, stamp=stamp)
 
     def propose_revocation(self, *, said: str, stamp: str | None = None) -> bytes:
         """Propose revoking a credential from this **jointly controlled** registry.

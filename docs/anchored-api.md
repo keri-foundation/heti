@@ -432,7 +432,8 @@ class Registry:
     @property
     def alias(self) -> str | None: ...                  # the owner's nickname, never a key, never wire
     def chain(self) -> bytes: ...                       # the settled TEL, rip to head, genus-pinned
-    async def issue(self, *, schema, attributes, issuee=None, rules=None, timeout=None) -> Issuance: ...
+    async def issue(self, *, schema, attributes, issuee=None, rules=None,
+                    compact_rules=False, timeout=None) -> Issuance: ...
     async def revoke(self, *, said, timeout=None) -> Revocation: ...
 
 @dataclass(frozen=True)
@@ -499,9 +500,17 @@ Six things worth reading twice, each of which cost a design argument:
   every named artifact riding as a nested substream — because the fork's three-slot grant cannot
   carry the evidence a refusal-by-name of a *revoked* credential requires. This is also how a
   revocation propagates: the grown chain rides the same grant→admit rails the issuance travelled.
-- **`rules` on `issue` is a mapping the schema may demand** — the GCD-shaped schema requires the
-  block — and it rides the ACDC under the credential's own SAID discipline, surfaced by every
-  verdict as text and interpreted nowhere (`@89kk7cft`, `@3pszqp`).
+- **`rules` on `issue` takes either form the section travels in** (`@6lqnrpkh`): a **mapping** is
+  the expanded section — its own `d` alongside the legal language — and a **str** is that section
+  compacted to its SAID, which is the only form `sedi-age`, `sedi-id`, `sedi-guardian`,
+  `sedi-present-age-portrait`, `citation` and `org-vet` will validate. The two are not
+  text-versus-SAID and build the same credential; what differs is what heti had to be told.
+  `compact_rules=True` reduces a mapping to its SAID so a caller holding the document need not
+  assert one, and defaults False because compaction discards the language a reader may need. A
+  str is refused unless it is a digest — a schema saying only `"type": "string"` will not check
+  it — and a mapping whose own `d` disagrees with what its text derives is refused rather than
+  silently corrected. Either form rides the ACDC under the credential's own SAID discipline,
+  surfaced by every verdict as text and interpreted nowhere (`@89kk7cft`, `@3pszqp`).
 - **Registry mutators obey settle-then-stop** (`@0jqunqv7`): a prior act short of toad is resumed,
   never doubled — a retry of the same act gets the artifact the settled act committed to, and a
   verb that finds *somebody else's* act pending settles it and refuses by name, retryably.
@@ -560,6 +569,8 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.input.format.acdc.bytes.f` | The presented bytes don't read as one ACDC. |
 | `e.feature.unsupported.acdc.edges.f` | An edge-bearing ACDC — chain verification is deferred whole (tick `2esz`). |
 | `e.proof.schema.f` | The ACDC fails validation against the schema it names. |
+| `e.input.format.rules.f` | A `rules` str that is not a digest — heti cannot check what a SAID names, only that it is one (`@6lqnrpkh`). |
+| `e.proof.rules.said.f` | A `rules` block whose own `d` is not what its text derives; `Saider` would overwrite it silently, so heti stops. |
 | `e.proof.binding.f` | A binding equality failed (`td != acdc.d`, `rd != rip.d`) — the substitution refusal (`@89kk7cft`). |
 | `e.proof.anchor.f` | The only seal sits in somebody else's KEL: an endorsement, not a commitment. |
 | `e.state.pending.anchor.r` | No anchoring seal in the issuer's KEL as held — the anchor may be in flight, so nothing is established. |
