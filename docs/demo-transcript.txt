@@ -303,7 +303,7 @@ heti carries nothing between parties. `grant` writes signed bytes into a file,
 and whatever moves that file is your own business — here, the demo moves it.
 
 [alice] heti> grant «the gold credential» --to bob-member,0 «the grant file»
-me-secretary,6 granted a credential to bob-member,0, and I wrote it to «the grant file» (2088 bytes).
+me-secretary,6 granted a credential to bob-member,0, and I wrote it to «the grant file» (2156 bytes).
 heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
 Note that bob-member,0 carries a flag:
   0  Unverified: nobody has established that this identifier is controlled by the party named, acting in that capacity, in that context.
@@ -340,7 +340,7 @@ presentations received would be a correlation store aimed at other people, so
 heti does not keep one — and the screen says which of the two just happened.
 
 [bob] heti> grant «the gold credential» --to carol-auditor,0 «the presentation file»
-me-member,6 granted a credential to carol-auditor,0, and I wrote it to «the presentation file» (2088 bytes).
+me-member,6 granted a credential to carol-auditor,0, and I wrote it to «the presentation file» (2156 bytes).
 heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
 Note that carol-auditor,0 carries a flag:
   0  Unverified: nobody has established that this identifier is controlled by the party named, acting in that capacity, in that context.
@@ -408,7 +408,7 @@ becomes a claim that the thing was invalid. You do not have to be able to verify
 something in order to say no to it.
 
 [alice] heti> grant «the gold credential» --to carol-auditor,0 «the second offer»
-me-secretary,6 granted a credential to carol-auditor,0, and I wrote it to «the second offer» (2563 bytes).
+me-secretary,6 granted a credential to carol-auditor,0, and I wrote it to «the second offer» (2631 bytes).
 heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
 Note that carol-auditor,0 carries a flag:
   0  Unverified: nobody has established that this identifier is controlled by the party named, acting in that capacity, in that context.
@@ -680,7 +680,7 @@ What it says:
   since: «when»
 
 What you would actually sign is key event 2 in the-board,6's key history: an entry that seals this credential and the registry entry recording it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
-Wrote 2034 bytes to «the board's issuance proposal».
+Wrote 2102 bytes to «the board's issuance proposal».
 Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble the-board,6 <file> <signature-file>...`.
 
 [bob] heti> multisig review «the board's issuance proposal»
@@ -705,7 +705,7 @@ Acting as the-board,6.
 You signed this issuance as the-board,6, which puts the group's name to the credential it carries.
 The credential you signed for:
 «whois the board's credential»
-Wrote 2034 bytes to «Bob's issuance signature».
+Wrote 2102 bytes to «Bob's issuance signature».
 Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
 
 What is in flight is not only inception. A credential act waits the same way, and
@@ -803,7 +803,7 @@ What it says:
   since: «when»
 
 1 of the-board,6's members has endorsed this copy. heti moves nothing between parties: once enough of you have, somebody sends the assembled file and the other party takes it up with `admit`.
-Wrote 1920 bytes to «the board's grant proposal».
+Wrote 1988 bytes to «the board's grant proposal».
 Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble the-board,6 <file> <signature-file>...`.
 
 [bob] heti> multisig review «the board's grant proposal»
@@ -828,12 +828,12 @@ Acting as the-board,6.
 You signed this grant as the-board,6, which puts the group's name to letting another party hold that credential.
 The credential you signed to hand over:
 «whois the board's credential»
-Wrote 1920 bytes to «Bob's grant signature».
+Wrote 1988 bytes to «Bob's grant signature».
 Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
 
 [alice] heti> multisig assemble the-board,6 «the board's grant proposal» «Bob's grant signature» --out «the file Carol is sent»
 Acting as the-board,6.
-Wrote 2008 bytes to «the file Carol is sent».
+Wrote 2076 bytes to «the file Carol is sent».
 the-board,6 is handing that credential to carol-auditor,0  «pill carol's identifier», and the file is ready to send.
 heti does not move it for you: send it however you already reach them, and they take it up with `admit`.
 
