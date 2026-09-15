@@ -4483,6 +4483,9 @@ def _standing(facet, said: str) -> str:
                     "that.")
         return (f"I could not check where it stands just now ({refusal.code}): "
                 f"{reword(refusal)[0]}")
+    # ~52kr — `state` alone, so a credential whose E1E edge heti surfaced without walking reads
+    # here exactly as one with no edges at all. The verdict carries the caveat in the name of its
+    # `unwalked_edges` field (@7glgxqpp); this line does not pass it on.
     return f"Standing, checked just now: {verdict.state}."
 
 
