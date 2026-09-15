@@ -513,6 +513,8 @@ def _minted(schemer, attributes: dict, nonce, prior=None,
     block = schemas._block(sed)
     inner = schemas._inner(block) if block is not None else {}
 
+    saidive = block is not None and "d" in (block.get("properties") or {})
+
     if nonce is not False:
         if uuid is None and "u" in sed.get("properties", {}):
             uuid = prior.get("u") or Noncer().qb64
@@ -528,7 +530,13 @@ def _minted(schemer, attributes: dict, nonce, prior=None,
         # would be refused at validation. Every real consumer (award, citation, sedi-id) declares
         # it, so the rule reaches all three without heti inventing a slot nobody asked for.
         # ~7qgk — what stays unguarded is a schema declaring a compactable sub-block with NO `u`.
-        for name, arm in inner.items():
+        #
+        # Gated on `saidive`, and that gate was missing (PR #11 review). A nested nonce protects a
+        # block once WITHHELD, and a section that cannot compact can never withhold one — so on a
+        # schema declaring no `a.d` the nonce bought nothing, broke the byte-for-byte promise the
+        # guard below exists to keep, and left the sub-block carrying a nonce and no SAID, because
+        # that guard returns before anything is derived.
+        for name, arm in inner.items() if saidive else ():
             value = attributes.get(name)
             if isinstance(value, Mapping) and "u" in (arm.get("properties") or {}) \
                     and "u" not in value:
@@ -540,7 +548,7 @@ def _minted(schemer, attributes: dict, nonce, prior=None,
                 }
                 filled.append(f"a.{name}.u")
 
-    if block is None or "d" not in (block.get("properties") or {}):
+    if not saidive:
         # The non-breaking half, and the whole reason this is schema-directed: a schema that
         # declares no `d` is issued exactly as it was before @9qlhzd30, byte for byte. Measured
         # 2026-09-15 — a block closing `additionalProperties` without declaring `d` is refused at
@@ -555,8 +563,22 @@ def _minted(schemer, attributes: dict, nonce, prior=None,
     # 2026-09-15 by the whole-section conceal row, which is the only one that reads the section's
     # own `d` back. Appended rather than placed, because appending is what `acdcmap` does and the
     # value it writes afterwards then lands on the key already here, leaving the bytes identical.
-    if issuee is not None and "i" not in attributes:
-        attributes["i"] = issuee
+    #
+    # A caller who supplies `i` AND an `issuee=` that disagrees is refused rather than resolved
+    # (PR #11 review): leaving theirs derived the slot over one issuee while `acdcmap` put the
+    # other on the wire, which is the same defect from the other side. Refusing is the posture
+    # `_aggregated` already takes for an aggregate block carrying its own `i`; agreeing values are
+    # not a conflict, because naming the same party twice has said one thing twice.
+    if issuee is not None:
+        named = attributes.get("i")
+        if named is not None and named != issuee:
+            raise TypeError(
+                f"the attribute block names {named!r} as its issuee and issuee= names "
+                f"{issuee!r}. heti derives the block's SAID over what it is about to send, and "
+                "`acdcmap` would overwrite `i` with issuee= afterwards — so one of these would "
+                "ride a credential whose own `a.d` disagrees with it. Pass the issuee once."
+            )
+        attributes.setdefault("i", issuee)
 
     declared = attributes.get("d")
     if declared is not None and not isinstance(declared, str):

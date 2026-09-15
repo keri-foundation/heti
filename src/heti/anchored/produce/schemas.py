@@ -153,10 +153,16 @@ def _inner(block) -> dict:
     """Every sub-block of the attribute block that is itself compactable, by name (@9qlhzd30).
 
     A sub-block is compactable when its declaration offers the same two arms the section itself
-    does — its SAID as a string, or its contents as an object declaring a ``d``. That is the
+    does — its SAID as a string, *and* its contents as an object declaring a ``d``. That is the
     `award` and `sedi-id` pattern, and it is the only shape in which a holder can withhold part
     of an attribute section: what travels in a reduced form is the sub-block's SAID, so a
-    sub-block with nowhere to put one cannot be withheld at all.
+    sub-block whose schema will not validate a bare string cannot be withheld at all.
+
+    **Both** arms are required, and demanding only the object one was a real defect (PR #11
+    review). A property declared as a plain nested object that happens to carry an application
+    field called ``d`` satisfies the object half on its own — and heti would then have overwritten
+    that field with a SAID on the way out, and offered ``conceal`` over data that is not a
+    disclosure block. The string arm is what distinguishes a section from an object.
 
     Read from the schema rather than inferred from the caller's values, for :func:`_block`'s
     reason: the schema is what says which nested mappings are blocks and which are ordinary
@@ -166,10 +172,14 @@ def _inner(block) -> dict:
     for name, declared in (block.get("properties") or {}).items():
         if name in _ENVELOPE or not isinstance(declared, dict):
             continue
-        for shape in declared.get("oneOf", [declared]):
-            if isinstance(shape, dict) and "d" in (shape.get("properties") or {}):
-                found[name] = shape
-                break
+        arms = declared.get("oneOf")
+        if not isinstance(arms, list):
+            continue
+        compacted = any(isinstance(arm, dict) and arm.get("type") == "string" for arm in arms)
+        expanded = next((arm for arm in arms
+                         if isinstance(arm, dict) and "d" in (arm.get("properties") or {})), None)
+        if compacted and expanded is not None:
+            found[name] = expanded
     return found
 
 

@@ -34,7 +34,7 @@ BODY = {"awardName": "Widget of the Year"}
 
 
 def _raw(*, slot: bool = True, demand: bool = False, nested: bool = False,
-         nonce: bool = True) -> bytes:
+         nonce: bool = True, inner_demand: bool = True) -> bytes:
     """A schema over the attribute form, varying only what its ``a`` arm declares.
 
     ``slot`` declares ``d`` on the expanded arm — the thing that makes heti fill it. ``demand``
@@ -43,7 +43,8 @@ def _raw(*, slot: bool = True, demand: bool = False, nested: bool = False,
     ``oneOf`` of its SAID and its contents, which is the award/`sedi-id` pattern and the only
     shape in which the most-compact rule is observable.
     """
-    inner = {"type": "object", "required": ["d", "u"],
+    inner = {"type": "object",
+             "required": ["d", "u"] if inner_demand else [],
              "properties": {"d": {"type": "string"}, "u": {"type": "string"},
                             "recipientName": {"type": "string"},
                             "citation": {"type": "string"}}}
@@ -386,3 +387,82 @@ async def test_the_block_said_is_not_reported_as_a_nonce(box, registry):
     assert _derives(attrs) is False, "the section's own said commits to its compact form"
     assert attrs["details"]["d"], "and the nested block addresses itself"
     assert nonced == ("u", "a.u", "a.details.u"), "every nonce, and only the nonces"
+
+
+# --- what PR #11's review found: three ways the slot could commit to the wrong block ---
+
+
+async def test_an_issuee_that_contradicts_the_block_is_refused(box, registry, holder):
+    """A caller passing BOTH `issuee=` and an `i` in `attributes` was building two credentials.
+
+    `_minted` left the caller's `i` in place and derived the block SAID over it; `acdcmap` then
+    overwrote `i` with `iseaid` afterwards. The wire carried one issuee and `a.d` committed to
+    another, so the block SAID verified against nothing — the same defect as deriving before the
+    injection, reached from the other side. Refused rather than silently preferring one, which is
+    the posture `_aggregated` already takes for an aggregate block carrying its own `i`.
+    """
+    schema = box.learn_schema(raw=_raw())
+
+    with pytest.raises(TypeError, match="issuee"):
+        await registry.issue(schema=schema, issuee=holder.aid,
+                             attributes=dict(BODY, i="E" + "A" * 43))
+
+
+async def test_an_issuee_matching_the_block_is_not_a_conflict(box, registry, holder):
+    """Only a DISAGREEMENT is refused. A caller who names the same party twice has said one
+    thing twice, and heti does not make them choose which spelling to drop."""
+    schema = box.learn_schema(raw=_raw())
+
+    issuance = await registry.issue(schema=schema, issuee=holder.aid,
+                                    attributes=dict(BODY, i=holder.aid))
+
+    block = _sad(issuance.acdc)["a"]
+    assert block["i"] == holder.aid
+    assert block["d"] and _derives(block), "and the slot commits to the block as it ships"
+
+
+async def test_a_schema_with_no_d_gets_no_nested_nonce_either(box, registry):
+    """The byte-for-byte promise, which the nested nonce was quietly breaking.
+
+    A nested block's nonce exists to protect it once WITHHELD, and a section that cannot compact
+    can never withhold one — so on a schema declaring no `a.d` the nonce buys nothing and its
+    only effect is to change bytes for a schema that asked for none of this. Worse, `_minted`
+    returned before deriving any `d`, so the nested block got a nonce and no SAID at all.
+
+    The sub-block is optional here because the demanding variant is a schema contradicting
+    itself — a compactable sub-block inside a section that cannot compact — and the validator
+    refuses it outright, which is its own correct answer rather than this row's subject.
+    """
+    schema = box.learn_schema(raw=_raw(slot=False, nested=True, inner_demand=False))
+
+    issuance = await registry.issue(schema=schema,
+                                    attributes=dict(BODY, details=dict(DETAILS)))
+
+    block = _sad(issuance.acdc)["a"]
+    assert "d" not in block, "the section declares no slot and gets none"
+    assert "u" not in block["details"], "so the nested block gets no nonce either"
+    assert "d" not in block["details"], "and certainly no half-filled envelope"
+
+
+async def test_a_plain_nested_object_is_not_treated_as_a_disclosure_block(box, registry):
+    """`_inner` accepted any object whose properties mention `d`, which is not what makes a block
+    compactable — the two ARMS are. A schema with an ordinary nested object that happens to carry
+    an application field called `d` would have had that value overwritten with a SAID, and
+    `conceal` would have offered to hide data that is not a disclosure block at all.
+    """
+    from heti.anchored.produce import schemas
+
+    both_arms = {"oneOf": [{"type": "string"},
+                           {"type": "object",
+                            "properties": {"d": {"type": "string"}}}]}
+    object_only = {"type": "object",
+                   "properties": {"d": {"type": "string"}, "note": {"type": "string"}}}
+    # Two arms, but neither is a disclosure block: an ordinary field that may be given as a
+    # string or spelled out as an object. The `oneOf` alone must not make it compactable.
+    two_armed_but_plain = {"oneOf": [{"type": "string"},
+                                     {"type": "object",
+                                      "properties": {"note": {"type": "string"}}}]}
+    block = {"properties": {"d": {"type": "string"}, "real": both_arms,
+                            "plain": object_only, "either": two_armed_but_plain}}
+
+    assert list(schemas._inner(block)) == ["real"], "only the two-armed declaration is a block"
