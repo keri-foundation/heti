@@ -17,7 +17,7 @@ import json
 import pytest
 from keri.acdc.regeventing import vet
 from keri import kering
-from keri.core import Counter, Noncer, scheming, serdering
+from keri.core import Counter, Noncer, coring, scheming, serdering
 from keri.core.mapping import Aggor
 from keri.kering import Kinds, Version
 
@@ -32,13 +32,18 @@ BLOCKS = ({"ageOver18": True}, {"ageOver21": True}, {"ageOver65": False})
 """Three threshold claims, the sedi-age shape: booleans a holder reveals one of."""
 
 
-def _raw(*, demand_issuee: bool) -> bytes:
+def _raw(*, demand_issuee: bool = False, demand: str | None = None) -> bytes:
     """A schema over the aggregate form.
 
     ``demand_issuee`` writes the requirement @4trv8p9d puts on a TARGETED aggregate's schema: a
     disclosure that withholds element 1 must fail validation before targeting is ever considered,
     because ``iseaid`` cannot tell a withheld issuee from an absent one. Expressed with
     ``prefixItems``, which is how draft 2020-12 says "the second element, specifically".
+
+    ``demand`` names a section — ``"e"`` or ``"r"`` — the schema requires to have CONTENTS, the
+    posture the published `sedi-age` takes. An ``acg`` always carries both keys, so a schema that
+    merely listed them in ``required`` would be satisfied by the empty map keripy emits; these
+    demand the shape inside, which is what makes the row about content rather than presence.
     """
     block = {"type": "object", "required": ["d", "u", "i"],
              "properties": {"d": {"type": "string"}, "u": {"type": "string"},
@@ -46,13 +51,39 @@ def _raw(*, demand_issuee: bool) -> bytes:
     aggregate = {"type": "array", "minItems": 2}
     if demand_issuee:
         aggregate["prefixItems"] = [{"type": "string"}, block]
+    properties, required = {"A": aggregate}, ["A"]
+    if demand == "e":
+        properties["e"] = {"type": "object", "required": ["d", "identity"]}
+        required.append("e")
+    elif demand == "r":
+        properties["r"] = {"type": "string"}
+        required.append("r")
     return scheming.Schemer(sed={
         "$id": "",
         "title": "What the aggregate suite issues about",
         "type": "object",
-        "properties": {"A": aggregate},
-        "required": ["A"],
+        "properties": properties,
+        "required": required,
     }).raw
+
+
+EDGE = {"identity": {"n": "E" + "A" * 43, "s": "E" + "B" * 43, "o": "E1E"}}
+"""One E1E identity edge, the `sedi-age` shape: content only, because heti fills the structure.
+
+The far node is a literal rather than a real credential's SAID. heti resolves no far node and
+says so (@7glgxqpp), so a row that minted a real one would be asserting a binding nothing checks.
+"""
+
+
+def _edged(acdc: bytes) -> dict:
+    return _sad(acdc)["e"]
+
+
+def _derives(block: dict) -> bool:
+    """Whether a block's own ``d`` is the SAID of the block, recomputed from scratch."""
+    probe = dict(block)
+    probe["d"] = ""
+    return coring.Saider.saidify(sad=probe, label="d", kind=Kinds.json)[0].qb64 == block["d"]
 
 
 @pytest.fixture
@@ -101,15 +132,17 @@ def _events(pinned: bytes) -> list[bytes]:
 # --- issuance: the shape, and what choosing acm over acg bought ---
 
 
-async def test_an_aggregate_issues_as_an_acm_that_vets_to_issued(box, issuer, registry, holder,
+async def test_an_aggregate_issues_as_an_acg_that_vets_to_issued(box, issuer, registry, holder,
                                                                  schema):
-    """@4trv8p9d's shape, end to end. ``acm`` rather than ``acg`` so ``rd`` is present and the
-    credential rides a registry; the issuee block at element 1 so the fork can read it."""
+    """@3fp05p2f's shape, end to end. ``acg`` is the ilk the published `sedi-age` pins with a
+    ``const``, and all ten fixed fields ride along because ``acg`` has no optional fields at all;
+    the issuee block sits at element 1 so the fork can read it."""
     issuance = await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid)
 
     serder = _serder(issuance.acdc)
-    assert serder.ilk == "acm" and serder.kind == "JSON"
-    assert serder.sad["rd"] == registry.regid
+    assert serder.ilk == "acg" and serder.kind == "JSON"
+    assert tuple(serder.sad) == ("v", "t", "d", "u", "i", "rd", "s", "A", "e", "r"), \
+        "acg is fixed-field: every field, in the field domain's order, on every instance"
     assert "a" not in serder.sad, "a and A are an alternate pair; an aggregate has no attributes"
     assert serder.iseaid == holder.aid, "the fork resolves the issuee, positionally at A[1]"
     assert serder.sad["A"][1]["i"] == holder.aid
@@ -117,6 +150,51 @@ async def test_an_aggregate_issues_as_an_acm_that_vets_to_issued(box, issuer, re
     rip, upd = _events(issuance.chain)
     record = vet(rip, [upd], db=box._hby.db, acdc=issuance.acdc[len(GENUS):])
     assert record.state == "issued" and record.acdc == serder.said
+
+
+async def test_an_acg_carries_rd_which_is_what_4trv8p9d_got_wrong(registry, holder, schema):
+    """@4trv8p9d chose ``acm`` to "keep ``rd``", believing an ``acg`` would sacrifice it and leave
+    expiry as the only control. ``rd`` is not merely permitted on an ``acg`` — it is REQUIRED,
+    because the ilk is fixed-field with an empty ``opts`` (keripy serdering.py:512, :53). This row
+    exists so the correction has an oracle rather than living only in @3fp05p2f's prose: delete
+    the ``regid`` from the builder call and it goes red."""
+    issuance = await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid)
+
+    serder = _serder(issuance.acdc)
+    assert serder.sad["rd"] == registry.regid
+    assert serder.regid == registry.regid, "and the fork reads it back as the registry it names"
+
+
+async def test_the_always_present_sections_are_empty_rather_than_absent(registry, holder, schema):
+    """An ``acg`` always carries ``e`` and ``r``; unsupplied, the fork spells them as empty maps
+    (spec-body.md:3018), never as missing keys. @4czy0v2y fixed the mirror of this on the verify
+    side — presence was the wrong question — and the produce side must not re-learn it."""
+    issuance = await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid)
+
+    sad = _sad(issuance.acdc)
+    assert sad["e"] == {} and sad["r"] == {}
+
+
+@pytest.mark.parametrize("demand", ["e", "r"])
+async def test_a_schema_demanding_a_sections_contents_refuses_the_empty_map(box, issuer, holder,
+                                                                           demand, raises_code):
+    """Fails closed, and before anything anchors. The empty map an ``acg`` carries satisfies a
+    schema that merely lists the key; it does not satisfy one that demands the shape inside, which
+    is the posture the published `sedi-age` takes for ``e``. An issuer that cannot validate its
+    own credential must not commit to it."""
+    registry = await issuer.create_registry()
+    schema = box.learn_schema(raw=_raw(demand=demand))
+
+    with raises_code(errors.SCHEMA_MISMATCH):
+        await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid)
+
+
+async def test_the_issued_aggregate_verifies_as_a_disclosure(registry, holder, schema):
+    """Criterion 2. The element list heti builds is one the fork's own aggregator accepts: the
+    agid at element 0 recomputes from the blocks behind it."""
+    issuance = await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid)
+
+    assert Aggor.verifyDisclosure(ael=_sad(issuance.acdc)["A"], kind=Kinds.json)
 
 
 async def test_every_block_is_nonced_whatever_the_schema_says(box, registry, holder, schema):
@@ -143,9 +221,11 @@ async def test_a_caller_supplied_block_nonce_is_honoured(box, registry, holder, 
 
 
 async def test_an_issued_aggregate_can_be_revoked(box, registry, holder, schema):
-    """The row that pays for choosing ``acm`` over ``acg``. An aggregate anchored directly has no
-    registry and can never be revoked, which left arf-interop with expiry as its only control
-    (@o2rwvtrb); this one rides a TEL like every other heti credential."""
+    """Revocability survived the move to ``acg``, because it was never what ``acm`` bought.
+    @4trv8p9d believed an aggregate issued as an ``acg`` could never be revoked and that expiry
+    would be the only control — the residue arf-interop recorded at @o2rwvtrb. ``rd`` is
+    mandatory on an ``acg``, so this credential rides a TEL exactly as the ``acm`` one did, and
+    this row is the demonstration rather than the argument (@3fp05p2f)."""
     issuance = await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid)
 
     revocation = await registry.revoke(said=_serder(issuance.acdc).said)
@@ -153,6 +233,105 @@ async def test_an_issued_aggregate_can_be_revoked(box, registry, holder, schema)
     rip, issued, revoked = _events(revocation.chain)
     record = vet(rip, [issued, revoked], db=box._hby.db)
     assert record.state == "revoked"
+
+
+# --- the edge door: heti supplies the structure, the caller supplies the content (@3fp05p2f) ---
+
+
+async def test_heti_derives_both_edge_saids_because_nothing_else_will(registry, holder, schema):
+    """The core of the edge door. ``acdcagg`` passes ``edge=`` through VERBATIM and leaves ``d``
+    exactly as handed over, and `sedi-age` declares that ``d`` as a bare string an empty value
+    satisfies — so a credential carrying an underived edge SAID would validate, anchor and
+    convey. keripy's own worked example builds its edge with ``d=''`` and never fills it
+    (tests/acdc/test_clc_disclosure.py:544), so the upstream precedent argues the wrong way."""
+    issuance = await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid,
+                                    edge=EDGE)
+
+    section = _edged(issuance.acdc)
+    assert section["d"] and section["identity"]["d"], "neither slot may travel empty"
+    assert _derives(section["identity"]), "the inner edge's d is the SAID of the edge alone"
+
+
+async def test_the_edge_sections_said_commits_to_its_compact_form(registry, holder, schema):
+    """The rule that makes an edge disclosable at all: the section's ``d`` is derived over the
+    COMPACT form, where each edge is its bare SAID. Pinned so a later refactor cannot quietly
+    re-derive it over the expanded form, which would produce a section whose SAID changes the
+    moment a holder compacts one edge — and break the disclosure the compaction exists for."""
+    issuance = await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid,
+                                    edge=EDGE)
+
+    section = _edged(issuance.acdc)
+    compact = {"d": "", "u": section["u"], "identity": section["identity"]["d"]}
+    assert coring.Saider.saidify(sad=compact, label="d", kind=Kinds.json)[0].qb64 == section["d"]
+    assert not _derives(section), "and therefore NOT the said of the expanded section"
+
+
+async def test_every_edge_is_nonced_whatever_the_schema_says(registry, holder, schema):
+    """Unconditional, for the reason aggregate blocks are. Both the section and each edge inside
+    it offer a ``oneOf`` admitting a bare SAID, so a withheld edge travels as its digest; without
+    a nonce its far node and its operator are recoverable by anyone who can guess them."""
+    issuance = await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid,
+                                    edge=EDGE)
+
+    section = _edged(issuance.acdc)
+    assert Noncer(qb64=section["u"]).qb64 == section["u"]
+    assert Noncer(qb64=section["identity"]["u"]).qb64 == section["identity"]["u"]
+    assert section["u"] != section["identity"]["u"], "one nonce per block, not one for the pair"
+
+
+async def test_a_caller_supplied_edge_nonce_is_honoured(registry, holder, schema):
+    """heti reports what it filled and never overwrites what the caller brought (@8znj834r)."""
+    mine = Noncer().qb64
+
+    issuance = await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid,
+                                    edge={"identity": {**EDGE["identity"], "u": mine}})
+
+    assert _edged(issuance.acdc)["identity"]["u"] == mine
+
+
+async def test_an_attribute_credential_takes_edges_too(box, issuer, holder):
+    """The door opens on both arms. ``acdcmap`` takes ``edge=`` just as ``acdcagg`` does, so
+    confining the parameter to the aggregate arm would refuse an attribute credential with edges
+    for no reason but the order this work arrived in."""
+    registry = await issuer.create_registry()
+    schema = box.learn_schema(raw=scheming.Schemer(sed={
+        "$id": "", "title": "An attribute credential that chains", "type": "object",
+        "properties": {"a": {"type": "object"}}, "required": ["a"],
+    }).raw)
+
+    issuance = await registry.issue(schema=schema, attributes={"name": "Zork"},
+                                    issuee=holder.aid, edge=EDGE)
+
+    section = _edged(issuance.acdc)
+    assert section["d"] and _derives(section["identity"])
+
+
+async def test_nonce_false_with_an_edge_is_refused_by_name(registry, holder, schema):
+    """Same reasoning as the aggregate refusal, in the section next door: suppression would
+    produce a credential whose withheld edges are not withheld."""
+    with pytest.raises(TypeError, match="withheld"):
+        await registry.issue(schema=schema, attributes={"name": "Zork"}, issuee=holder.aid,
+                             edge=EDGE, nonce=False)
+
+
+async def test_an_edge_may_not_arrive_with_its_own_said(registry, holder, schema):
+    """heti derives that slot, so a caller who fills it has mistaken what they hold — and heti
+    will not silently correct them into issuing against a belief nobody checked. The same posture
+    ``_ruled`` takes for a rules block whose declared ``d`` disagrees with its text, and the same
+    refusal ``_aggregated`` makes for a claim block carrying ``i``."""
+    for wrong in ({"identity": {**EDGE["identity"], "d": "EAAA"}},
+                  {"d": "EAAA", "identity": dict(EDGE["identity"])}):
+        # `match` rather than a bare TypeError, because a bare one would have passed vacuously
+        # before `edge=` existed at all — an unknown keyword raises TypeError too. Caught on the
+        # red run, and pinned so a later signature change cannot make these rows silent again.
+        with pytest.raises(TypeError, match="derives"):
+            await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid, edge=wrong)
+
+
+async def test_edge_must_be_a_mapping_of_named_edge_blocks(registry, holder, schema):
+    for bad in ("identity", ({"n": "EAAA"},), {"identity": "not a block"}, {}):
+        with pytest.raises(TypeError, match="block"):
+            await registry.issue(schema=schema, aggregate=BLOCKS, issuee=holder.aid, edge=bad)
 
 
 # --- issuance: the refusals ---

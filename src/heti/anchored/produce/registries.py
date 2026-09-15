@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from keri.acdc import messaging
 from keri.core import Counter, Noncer, Number, coring
-from keri.core.mapping import Aggor
+from keri.core.mapping import Aggor, Compactor
 from keri.core.signing import Salter
 from keri.help import nowIso8601
 from keri.kering import Ilks, Kinds, Version
@@ -199,25 +199,40 @@ class Registry:
         return _pinned(b"".join(events))
 
     async def issue(self, *, schema: str, attributes=None, aggregate=None,
-                    issuee: str | None = None, rules=None, compact_rules: bool = False,
-                    nonce: str | bool | None = None,
+                    issuee: str | None = None, edge=None, rules=None,
+                    compact_rules: bool = False, nonce: str | bool | None = None,
                     timeout: float | None = None) -> Issuance:
         """Issue a credential: build the ACDC, validate it, anchor the upd, hand back the bytes.
 
-        The ACDC is an acm/JSON field map with ``rd`` always present (@2ce9tr0y, @89kk7cft),
-        validated against the named schema **before anything anchors** — an issuer that cannot
-        validate its own credential must not commit to it. The schema is named by SAID and must
-        already be in the lockbox's immutable tier (:meth:`Lockbox.learn_schema`).
+        The ACDC is JSON with ``rd`` always present (@2ce9tr0y, @89kk7cft), validated against the
+        named schema **before anything anchors** — an issuer that cannot validate its own
+        credential must not commit to it. The schema is named by SAID and must already be in the
+        lockbox's immutable tier (:meth:`Lockbox.learn_schema`).
 
         A credential carries ``attributes`` or ``aggregate``, exactly one — ``a`` and ``A`` are an
-        alternate pair and ``acdcmap`` refuses both or neither, so heti mirrors that rule rather
-        than inventing a second one. An ``aggregate`` is a sequence of claim blocks, each of which
-        heti saidifies and nonces, behind an issuee block heti places at element 1 because
-        ``SerderACDC.iseaid`` reads that position and no other (@4trv8p9d, @u75gb3uv). Issued as
-        an ``acm`` rather than an ``acg`` so ``rd`` is present and the credential can be revoked.
-        A caller block may not carry ``i``: the issuee comes from ``issuee=`` or the credential is
-        an affidavit, and a block naming a party anywhere else produces a credential every keripy
-        reader calls untargeted (tick ``4gnp``).
+        alternate pair and the fork's builders refuse both or neither, so heti mirrors that rule
+        rather than inventing a second one. ``attributes`` builds an ``acm``; an ``aggregate``
+        builds an ``acg`` (@3fp05p2f), which is the ilk the published `sedi-age` pins with a
+        ``const`` and the ilk every aggregate-bearing ACDC in the corpus uses. ``rd`` survives
+        that: ``acg`` is fixed-field with no optional fields at all, so ``rd`` is required rather
+        than permitted, and the revocability @4trv8p9d chose ``acm`` to protect was never at risk.
+
+        An ``aggregate`` is a sequence of claim blocks, each of which heti saidifies and nonces,
+        behind an issuee block heti places at element 1 because ``SerderACDC.iseaid`` reads that
+        position and no other (@4trv8p9d, @u75gb3uv). A caller block may not carry ``i``: the
+        issuee comes from ``issuee=`` or the credential is an affidavit, and a block naming a
+        party anywhere else produces a credential every keripy reader calls untargeted (tick
+        ``4gnp``).
+
+        ``edge`` is the credential's edge section as a mapping of named edge blocks — each
+        naming its far node, that node's schema, and the operator — and heti fills the structure
+        around them: every ``d`` derived through the fork's own ``Compactor``, every ``u`` minted.
+        It has to, because the fork's builders pass ``edge=`` through verbatim and a schema
+        declaring the edge's ``d`` as a bare string accepts the empty one they leave. An edge
+        arriving with its own ``d`` is refused rather than silently corrected. Both arms take
+        edges, because both fork builders do. Note what an edge costs on the far side: heti's own
+        verify path accepts only ``E1E`` and surfaces it **unwalked** (@7glgxqpp), so a credential
+        chained with any other operator is one heti will mint and refuse to verify.
 
         ``rules`` is the credential's rules section in whichever of its two forms the caller
         holds, because the schema is what says which one it will accept and heti's job is to
@@ -274,7 +289,7 @@ class Registry:
         # and a str reaches `_built` as a str, which is what keeps a compacted section from being
         # coerced into a mapping on the retry and silently building a different credential.
         built = dict(schema=schema, schemer=schemer, attributes=attributes, aggregate=aggregate,
-                     issuee=issuee, rule=rule, nonce=nonce)
+                     issuee=issuee, edge=edge, rule=rule, nonce=nonce)
         acdc, nonced = self._built(**built)
         try:
             schemer.verify(raw=acdc.raw)
@@ -321,7 +336,8 @@ class Registry:
         lockbox._drain()
         return self._retained(_pinned(acdc.raw), facet, nonced)
 
-    def _built(self, *, schema, schemer, attributes, aggregate, issuee, rule, nonce, prior=None):
+    def _built(self, *, schema, schemer, attributes, aggregate, issuee, rule, nonce, edge=None,
+               prior=None):
         """The candidate ACDC and the nonce slots heti filled building it.
 
         ``prior`` is a previously issued credential's field map, supplied only on the resume path,
@@ -330,14 +346,26 @@ class Registry:
 
         ``rule`` arrives resolved by :func:`_ruled` — a str, a mapping, or None — and is passed to
         ``acdcmap`` unchanged, so nothing here decides anything about the rules section.
+
+        The aggregate arm builds through ``acdcagg`` and emits an ``acg`` (@3fp05p2f). ``rd`` is
+        not lost by that — ``acg`` is fixed-field with no optional fields, so ``rd`` is required
+        rather than merely permitted, and the registry binding @4trv8p9d thought it was
+        protecting was never at risk.
+
+        The edge section is resolved BEFORE either arm, so a ``nonce=False`` alongside an edge
+        refuses on the edge's terms rather than being swallowed by the attribute path's early
+        return.
         """
+        edges, edged = _edged(edge, nonce, prior) if edge is not None else (None, ())
         if aggregate is not None:
             uuid, section, nonced = _aggregated(schemer, aggregate, issuee, nonce, prior)
-            return messaging.acdcmap(israid=self._aid, regid=self._regid, schema=schema,
-                                     uuid=uuid, aggregate=section, rule=rule), nonced
+            return messaging.acdcagg(israid=self._aid, regid=self._regid, schema=schema,
+                                     uuid=uuid, aggregate=section, edge=edges,
+                                     rule=rule), nonced + edged
         uuid, attrs, nonced = _minted(schemer, dict(attributes), nonce, prior)
         return messaging.acdcmap(israid=self._aid, regid=self._regid, schema=schema, uuid=uuid,
-                                 attribute=attrs, iseaid=issuee, rule=rule), nonced
+                                 attribute=attrs, iseaid=issuee, edge=edges,
+                                 rule=rule), nonced + edged
 
     async def revoke(self, *, said: str, timeout: float | None = None) -> Revocation:
         """Revoke the credential this registry currently attests, by its SAID.
@@ -545,6 +573,77 @@ def _aggregated(schemer, blocks, issuee, nonce, prior=None) -> tuple[str | None,
         uuid = prior.get("u") or Noncer().qb64
         filled.insert(0, "u")
     return uuid, Aggor(ael=ael, makify=True, kind=Kinds.json).ael, tuple(filled)
+
+
+def _edged(edges, nonce, prior=None) -> tuple[dict, tuple[str, ...]]:
+    """The ``e`` section a credential carries, saidified and nonced (@3fp05p2f).
+
+    The caller supplies each edge's CONTENTS — its far node, that node's schema, the operator —
+    and heti supplies the structure, the same division ``_aggregated`` makes for aggregate claim
+    blocks. It has to: ``acdcagg`` and ``acdcmap`` pass ``edge=`` through verbatim, and a schema
+    declaring the edge's ``d`` as a bare string is satisfied by the empty one they leave behind,
+    so a credential carrying an underived edge SAID would validate, anchor and convey. keripy's
+    own worked example leaves it empty, so the upstream precedent is not followed here.
+
+    Both SAIDs come from the fork's ``Compactor`` rather than from a walk written here — the
+    nested-section sibling of the ``Aggor`` the aggregate path already uses, so @4zqk7d's rule
+    against a second implementation of event construction holds. The order matters and is the
+    spec's, not a preference: each edge's ``d`` is the SAID of that edge alone, and the section's
+    ``d`` is derived over the COMPACT form, where every edge is its bare SAID. That is what lets
+    a holder withhold one edge without changing the section's identity.
+
+    Every block is nonced, unconditionally, for the reason aggregate blocks are: the section and
+    each edge inside it both offer a ``oneOf`` admitting a bare SAID, so a withheld edge travels
+    as its digest and an unnonced one has its far node and operator recoverable by anyone who can
+    guess them. ``nonce=False`` therefore refuses here rather than obeying.
+    """
+    if nonce is False:
+        raise TypeError(
+            "nonce=False cannot apply to an edge section: an edge travels as its bare SAID when "
+            "it is withheld, so an unnonced edge discloses everything it withholds. Suppression "
+            "is for the attribute section, where a nonce is a defence rather than the structure."
+        )
+    if not isinstance(edges, Mapping):
+        raise TypeError(f"edge is a mapping of named edge blocks, not {type(edges).__name__}")
+    named = {name: block for name, block in edges.items() if name not in ("d", "u")}
+    if not named:
+        raise TypeError("an edge section with no edge blocks chains to nothing; pass at least one.")
+    prior = prior if isinstance(prior, Mapping) else {}
+    before = prior.get("e") if isinstance(prior.get("e"), Mapping) else {}
+
+    def reused(name: str | None) -> str | None:
+        """The nonce the prior act put on this block, when there was one."""
+        block = before if name is None else before.get(name)
+        return block.get("u") if isinstance(block, Mapping) else None
+
+    if edges.get("d"):
+        raise TypeError(
+            "an edge section may not arrive with its own `d`: heti derives that slot from the "
+            "section's contents, and a caller who filled it has mistaken which section they "
+            "hold. Leave it empty or drop it."
+        )
+    mad = {"d": "", "u": edges.get("u") or reused(None) or Noncer().qb64}
+    for name, block in named.items():
+        if not isinstance(block, Mapping):
+            raise TypeError(f"each edge block is a mapping, not {type(block).__name__}")
+        if block.get("d"):
+            raise TypeError(
+                f"the edge {name!r} may not arrive with its own `d`: heti derives that slot from "
+                "the edge's contents. Leave it empty or drop it."
+            )
+        mad[name] = {"d": "", "u": block.get("u") or reused(name) or Noncer().qb64,
+                     **{label: value for label, value in block.items() if label not in ("d", "u")}}
+
+    compactor = Compactor(mad=mad, makify=True, kind=Kinds.json)
+    compactor.compact()
+    # `compact()` leaves the section's own `d` derived over the compact form and every edge
+    # reduced to its bare SAID; the leaves hold each edge expanded with that same SAID in place.
+    # Reassembling from both is what produces the expanded section whose `d` a later compaction
+    # will still agree with.
+    section = dict(compactor.mad)
+    for name in named:
+        section[name] = dict(compactor.leaves[f".{name}"].mad)
+    return section, ("e",)
 
 
 async def create(*, facet, alias, nonce, timeout) -> Registry:
