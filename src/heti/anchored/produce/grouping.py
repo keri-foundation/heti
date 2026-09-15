@@ -2086,8 +2086,13 @@ def propose_registry(*, facet, nonce, stamp, alias) -> bytes:
     return _artifact(RITES[REGISTRY], draft, roster=(), rotators=(), sn=draft.sn)
 
 
-def propose_issuance(*, registry, schema, attributes, issuee, rules, stamp) -> bytes:
+def propose_issuance(*, registry, schema, attributes, issuee, rules, compact_rules,
+                     stamp) -> bytes:
     """Build this member's copy of a joint issuance, anchor it, and return the bytes."""
+    # Imported here rather than at module scope because `registries` reaches back into this module
+    # from inside its own methods, and the deferral is what keeps that from being a cycle.
+    from .registries import _demand_compact_flag, _ruled
+
     lockbox = registry._lockbox
     lockbox._open_or_raise()
     facet = _group_or_raise(lockbox, registry, verb="propose_issuance")
@@ -2095,13 +2100,15 @@ def propose_issuance(*, registry, schema, attributes, issuee, rules, stamp) -> b
     _demand_ours(lockbox, facet.aid, registry.regid)
     if not isinstance(attributes, Mapping):
         raise TypeError(f"attributes must be a mapping, not {type(attributes).__name__}")
-    if rules is not None and not isinstance(rules, Mapping):
-        raise TypeError(f"rules must be a mapping or None, not {type(rules).__name__}")
+    # Both rules doors, resolved by the same function the solo path uses (@6lqnrpkh). A group that
+    # could not jointly issue what a single issuer can is the gap @9fnfvyhh names, and one copy of
+    # the resolution is what keeps the two verbs from drifting apart over it.
+    _demand_compact_flag(compact_rules)
+    rule = _ruled(rules, compact_rules)
     schemer = lockbox._schema(schema)
 
     acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema,
-                             attribute=dict(attributes), iseaid=issuee,
-                             rule=dict(rules) if rules is not None else None)
+                             attribute=dict(attributes), iseaid=issuee, rule=rule)
     try:
         # Before anything is ingested or anchored: an issuer that cannot validate its own
         # credential must not commit to it, and must not ask anybody else to (@7wd9j4m4).

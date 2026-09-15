@@ -45,6 +45,7 @@ from heti.anchored.produce import errors
 from .test_grouping import ceremony, first, members, pool, second, third  # noqa: F401
 from heti.anchored.produce.pending import MULTISIG_ANCHOR, MULTISIG_ROTATION
 from .test_registries import ATTRS, SCHEMA_RAW
+from .test_rules import RULES, RULES_SAID
 
 A_DIGEST = "EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z"
 """A well-formed SAID that names nothing in any registry here."""
@@ -525,6 +526,48 @@ async def test_both_members_derive_the_same_credential(first, second, pool):
     assert ga.review_group(proposal=proposal).said == gb.review_group(proposal=signature).said
 
 
+async def test_the_group_path_opens_the_same_two_rules_doors(first, second, pool):
+    """@6lqnrpkh's second half. ``grouping.propose_issuance`` carried the identical Mapping guard
+    that ``Registry.issue`` did, so a group could not jointly issue what a single issuer now can.
+    heti issuing `sedi-age` alone but not together is the adjudicated-requirement-never-implemented
+    gap @9fnfvyhh names, arrived at by omission rather than by anybody deciding it.
+
+    One proposal, through the door that derives rather than the one that is told, because a
+    second ``propose_issuance`` from the same registry is refused as a diverged act — two events
+    at one point in the group's key history, which `test_two_acts_of_different_kinds_at_one_slot`
+    covers. Deriving is the stronger row of the two anyway: reaching ``RULES_SAID`` from the text
+    proves the group path resolves through the same ``_ruled`` the solo path does, and the
+    convergence of the two doors is pinned on the solo path where both can be built.
+    """
+    ga, gb, _ = await grouped(pool, first, second)
+    schema = first.learn_schema(raw=SCHEMA_RAW)
+    second.learn_schema(raw=SCHEMA_RAW)
+    registry = await registry_of(ga, gb)
+
+    proposal = registry.propose_issuance(schema=schema, attributes=ATTRS, rules=dict(RULES),
+                                         compact_rules=True)
+    issuance = await jointly(ga, gb, proposal)
+
+    assert serdering.SerderACDC(raw=_bare(issuance.acdc)).sad["r"] == RULES_SAID
+
+
+async def test_the_group_path_refuses_a_rules_said_that_is_not_a_digest(first, second, pool,
+                                                                        raises_code):
+    """The fail-closed half reaches the ceremony too, and one artifact earlier than it would on
+    the solo path: a group never circulates a proposal its own members would have to reject."""
+    ga, gb, _ = await grouped(pool, first, second)
+    schema = first.learn_schema(raw=SCHEMA_RAW)
+    registry = await registry_of(ga, gb)
+
+    with raises_code(errors.MALFORMED_RULES):
+        registry.propose_issuance(schema=schema, attributes=ATTRS, rules="not a said")
+    with raises_code(errors.MISSAIDED_RULES):
+        registry.propose_issuance(schema=schema, attributes=ATTRS,
+                                  rules={**RULES, "d": A_DIGEST}, compact_rules=True)
+
+    assert registry.chain().count(b'"upd"') == 0, "neither refusal ingested anything"
+
+
 async def test_issuance_against_a_schema_this_member_does_not_know_is_refused(
         first, second, pool, raises_code):
     """I3. A member that cannot validate what it is being asked to endorse must not endorse it.
@@ -907,8 +950,15 @@ async def test_the_proposing_verbs_refuse_arguments_of_the_wrong_shape(first, se
         with pytest.raises(TypeError):
             ga.propose_registry(stamp=wrong)
 
+    # A str is no longer the wrong shape (@6lqnrpkh) — it is the compacted rules section — so what
+    # stays a TypeError here is a type that is neither door, and a compact_rules that is not a
+    # bool. A str that is not a digest is refused too, but by name rather than as a programmer
+    # error, and `test_the_group_path_refuses_a_rules_said_that_is_not_a_digest` is where that is.
     with pytest.raises(TypeError):
-        registry.propose_issuance(schema=schema, attributes=ATTRS, rules="not a mapping")
+        registry.propose_issuance(schema=schema, attributes=ATTRS, rules=[("usage", "binding")])
+    with pytest.raises(TypeError):
+        registry.propose_issuance(schema=schema, attributes=ATTRS, rules=dict(RULES),
+                                  compact_rules="yes")
 
     assert ga.registries() == (registry,) or [r.regid for r in ga.registries()] == [registry.regid]
 

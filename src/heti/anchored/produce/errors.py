@@ -423,6 +423,41 @@ SCHEMA_MISMATCH = ErrorCode(
          "anchors.",
 )
 
+# --- the rules section, in either of the two forms it travels in (@6lqnrpkh) ---
+#
+# Two codes rather than one, because the two doors fail in different directions and a caller can
+# act on the difference. A str is a SAID heti was TOLD, and all heti can check is that it is a
+# digest at all; a mapping is text heti DERIVES from, and there the check is that the caller's own
+# `d` agrees with what the text says. Neither is a SCHEMA_MISMATCH: the schema is satisfied in
+# both cases — `"type": "string"` accepts "not a said" — which is exactly why these exist.
+
+MALFORMED_RULES = ErrorCode(
+    "e.input.format.rules.f",
+    "That rules value is not a SAID, so I won't issue a credential that points at it.",
+    detail="A rules section given as text is the SAID of a rule block, and {rules} is not a "
+           "digest keripy can read ({cause}).",
+    args=("rules", "cause"),
+    hint="I can't check what a SAID names — a governing framework lives somewhere I haven't "
+         "looked — so checking that it IS one is the whole of what I can do, and the schema "
+         "won't do it for me: a schema saying only \"type\": \"string\" accepts anything. Pass "
+         "the rules block itself with compact_rules=True and I'll derive the SAID instead.",
+)
+
+MISSAIDED_RULES = ErrorCode(
+    # Under `e.proof.` with MISNAMED_SCHEMA rather than beside MALFORMED_RULES, and the dot passes
+    # @jqffos's IS-A test: this IS-A rules proof failure — a block that does not prove to be the
+    # section it names itself — where MALFORMED_RULES is about the shape of an argument.
+    "e.proof.rules.said.f",
+    "That rules block doesn't address itself, so I stopped rather than quietly relabelling it.",
+    detail="The rules block carries {declared} as its own `d`, but its text derives {derived}. "
+           "A block whose SAID is not what its contents say means one of the two is not the "
+           "document you think you are holding.",
+    args=("declared", "derived"),
+    hint="keripy's Saider would overwrite the `d` without a word, which would issue a credential "
+         "against a belief nobody checked. Leave `d` empty or drop it and I'll fill the slot; "
+         "supply it and I'll hold you to it.",
+)
+
 ALREADY_REVOKED = ErrorCode(
     "e.state.conflict.revoked.f",
     "That credential is already revoked, and revoking it again would add nothing but noise.",
