@@ -7,11 +7,17 @@ requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Bakobo" }]
 dependencies = [
-    # feat/keyalg-on-stack: bakobo/stack (the ACDC v2 registry work heti already depended on)
-    # plus the fix that carries a facet's signing algorithm across rotation. Before it, an
-    # identifier minted on P-256 silently reverted to Ed25519 at its first rotation, which is
-    # what @xln7d5dw's knob would otherwise have been resting on.
-    "keri @ git+https://github.com/bakobo/keripy@a1f2f32bcf710b99878fa8457b8884ea6c3e2f5e",
+    # feat/decls-on-keyalg: feat/keyalg-on-stack — bakobo/stack (the ACDC v2 registry work heti
+    # already depended on) plus the fix that carries a facet's signing algorithm across rotation,
+    # before which an identifier minted on P-256 silently reverted to Ed25519 at its first
+    # rotation — with the self-declaration work on top. That is what lets a witness say it is
+    # laboratory infrastructure and heti believe it (@0uq4v4fg): the `/decl/tags` reply route, its
+    # dissemination through OOBI, and the third commit that puts a declaration on the declarer's
+    # OWN oobi, without which heti learns nothing from the only address it has for a witness it is
+    # about to designate. The first two are cherry-picked rather than merged, because the branch
+    # they landed on carries 125 commits of upstream churn through coring, counting and structing,
+    # and heti's golden fixtures pin bytes that churn could move.
+    "keri @ git+https://github.com/bakobo/keripy@698cc439adc44717c15f70557dbb9dd485f495c0",
     "httpx>=0.27",
     # The vanilla RFC-9421 dialect is a translation layer over this now (@4n9m4xfz); heti no
     # longer owns an RFC-9421 implementation of its own. Pinned by commit for the same reason

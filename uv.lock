@@ -356,7 +356,7 @@ requires-dist = [
     { name = "entviz", marker = "extra == 'tui'", specifier = ">=0.18.3" },
     { name = "fiki", git = "https://github.com/bakobo/fiki?subdirectory=py&rev=9ccc07f" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "keri", git = "https://github.com/bakobo/keripy?rev=a1f2f32bcf710b99878fa8457b8884ea6c3e2f5e" },
+    { name = "keri", git = "https://github.com/bakobo/keripy?rev=698cc439adc44717c15f70557dbb9dd485f495c0" },
     { name = "prompt-toolkit", marker = "extra == 'tui'", specifier = ">=3" },
     { name = "pyzipper", specifier = ">=0.4" },
     { name = "rich", marker = "extra == 'tui'", specifier = ">=13" },
@@ -525,7 +525,7 @@ wheels = [
 [[package]]
 name = "keri"
 version = "2.1.0.dev0"
-source = { git = "https://github.com/bakobo/keripy?rev=a1f2f32bcf710b99878fa8457b8884ea6c3e2f5e#a1f2f32bcf710b99878fa8457b8884ea6c3e2f5e" }
+source = { git = "https://github.com/bakobo/keripy?rev=698cc439adc44717c15f70557dbb9dd485f495c0#698cc439adc44717c15f70557dbb9dd485f495c0" }
 dependencies = [
     { name = "apispec" },
     { name = "blake3" },
