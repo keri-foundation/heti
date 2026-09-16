@@ -2750,6 +2750,26 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
 
 
             Tradeoff, and heti should not pretend it away: heti now hands back a verdict on a credential it has NOT fully judged, where before it refused outright, and a consumer that ignores the field name and the caveat is worse off than one that got an exception. That risk is accepted on two grounds. The refusal it replaces was not protecting anyone — it was blocking the only consumer heti has — and arf-interop's own posture is fail-closed, so refusing on an unjudged chain stays available to it as a policy choice at its own layer, which is where the policy belongs (@3pszqp, @89kk7cft). What stays unbuilt and is tracked rather than solved: heti resolves no far node, applies no operator rule, and detects no cycle, so a credential whose edge names a revoked, forged, or nonexistent far node verifies here exactly as one whose edge is sound. 673b remains the tick for actually verifying a chain, and this node is not a down payment on it.
+          children:
+            The terminal says when a chain went unwalked = decision:
+              nid: 8msd40ht
+              why: >-
+                The terminal says when a chain went unwalked, and not only the verdict object. @7glgxqpp put the caveat in the NAME of `AcdcVerdict.unwalked_edges`, reasoning that a caller cannot read the attribute without reading the limit. That works for a program and not at all for a person: `_standing` (tui/commands.py) rendered `verdict.state` alone, so a human at the terminal was told `Standing, checked just now: issued` about a credential whose chain heti had deliberately not followed, and the field name they never see did nothing for them.
+
+
+                THE NARROWING MADE THE HUMAN'S POSITION WORSE, WHICH IS THE OPPOSITE OF WHAT @7glgxqpp INTENDED. Before it, an edge-bearing credential REFUSED, and a refusal is information: the operator learned that something about this artifact was beyond what heti handles. After it, they got a clean line and learned nothing. So for this one surface the change traded a loud unknown for a quiet one, and that is exactly the shape heti's fail-closed posture exists to prevent. Every other consumer gained; the person at the keyboard lost.
+
+
+                Chose the sentence over the section. The terminal surfaces MEANING and not JSON (@52lcyt3r's posture for the whois line, and @3pszqp's for what a screen may interpret), and a human does not need the far node's SAID to act on this — what they need is that the chain was not followed, said in words. So the line states what heti did not do, and a caller wanting the edges themselves reads the verdict.
+
+
+                Rejected leaving it on tick `52kr`, which is where it sat when this node was written. Two independent non-Claude security reviewers rated it high, and the panel's maintainability lens independently found the second site, so the judgement that a name-shaped caveat was sufficient was one only its author held. A limit @7glgxqpp calls unmissable cannot be visible solely where programs look.
+
+
+                THE ASYMMETRY WITH RULES IS DELIBERATE AND IS NOT AN INCONSISTENCY TO CLEAN UP LATER. The terminal does not surface `verdict.rules` either, and that stays true. A rules section is INFORMATION the credential carries and a reader may want; an unwalked edge is a LIMIT ON WHAT HETI CHECKED. Treating them alike is what produced the gap — the rules precedent was reached for once already, in @7glgxqpp, and it is the wrong sibling. Anything that bounds the verdict's own authority belongs on the screen; anything the credential merely says does not.
+
+
+                Tradeoff: every credential carrying an edge now costs a second line at a screen most heti users will never reach, since `sedi-age` is one family in one deployment. Accepted because the cost falls on the common case and the benefit falls on the case where being wrong matters. What this does NOT do is verify anything — the chain is still unwalked, tick `673b` still holds the real work, and a terminal that says so plainly is the most honest thing available until it lands.
         heti fills the attribute block's d, and a holder conceals a named sub-block = decision:
           nid: 9qlhzd30
           why: >-
