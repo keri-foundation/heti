@@ -71,39 +71,53 @@ says both. Nobody types an alias: heti asks what the identifier is for and
 composes the name from the answer, so each of these reads `me-…` — the
 convention's word for an identifier of one's own. The parts sit side by side with
 no word between them, which is the same in every language COIA speaks: `who`,
-then the role, then the context when there is one. `--test` adds the `6` flag,
-which says this belongs to a demo with no real-world consequences; an identifier
-that did not say so would be teaching the wrong lesson.
+then the role, then the context when there is one. Nobody asks for the `6` flag
+either: these witnesses die when the demo does, they say so about themselves in a
+message they sign, and an identifier inherits that from any witness that says it.
+So each name carries `6` — this belongs to a demo with no real-world
+consequences — and it will still say so wherever it travels.
 
-[alice] heti> mint --role secretary --test --witness «witness 0» --witness «witness 1» --toad 2
+[alice] heti> mint --role secretary --witness «witness 0» --witness «witness 1» --toad 2
 me-secretary,6 — your own identifier.
 «whois alice's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
+This identifier designates witnesses that say they belong to a test environment, and an identifier inherits that from any witness that says it:
+«witness 0»
+«witness 1»
+So its name carries COIA's test flag from here on. Nothing clears that — a test identifier does not become a production one — and it stays on the name even if those witnesses later say otherwise.
 
 [alice] heti> use me-secretary,6
 Acting as me-secretary,6.
 
-[bob] heti> mint --role member --test --witness «witness 0» --witness «witness 1» --toad 2
+[bob] heti> mint --role member --witness «witness 0» --witness «witness 1» --toad 2
 me-member,6 — your own identifier.
 «whois bob's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
+This identifier designates witnesses that say they belong to a test environment, and an identifier inherits that from any witness that says it:
+«witness 0»
+«witness 1»
+So its name carries COIA's test flag from here on. Nothing clears that — a test identifier does not become a production one — and it stays on the name even if those witnesses later say otherwise.
 
 [bob] heti> use me-member,6
 Acting as me-member,6.
 
-[carol] heti> mint --role auditor --test --witness «witness 0» --witness «witness 1» --toad 2
+[carol] heti> mint --role auditor --witness «witness 0» --witness «witness 1» --toad 2
 me-auditor,6 — your own identifier.
 «whois carol's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
+This identifier designates witnesses that say they belong to a test environment, and an identifier inherits that from any witness that says it:
+«witness 0»
+«witness 1»
+So its name carries COIA's test flag from here on. Nothing clears that — a test identifier does not become a production one — and it stays on the name even if those witnesses later say otherwise.
 
 [carol] heti> use me-auditor,6
 Acting as me-auditor,6.
@@ -115,82 +129,110 @@ Acting as me-auditor,6.
 Resolving an address is what turns a stranger into a contact. Until it happens,
 one party cannot name another in any command at all.
 Each of them names the others for themselves — Alice's entry for Bob reads
-`bob-member`, not the `me-member` Bob calls himself. And each carries the
+`bob-member`, not the `me-member` Bob calls himself. Each carries the
 `0` flag, because resolving proves an identifier's key history and nothing about
 who is holding the keys; nobody here says the address arrived over a channel they
-already trusted, so the doubt stays on the name where it travels.
+already trusted, so the doubt stays on the name where it travels. And each carries
+`6` as well, arrived at the same way the minters' own names did: the witnesses
+these identifiers designate say they are laboratory infrastructure, and that is a
+thing a party can learn about somebody else's identifier rather than only about
+its own.
 
 [alice] heti> resolve http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0» --who Bob --role member
-bob-member,0 — somebody else's identifier, not yet confirmed.
+bob-member,60 — somebody else's identifier, not yet confirmed.
 «whois bob's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
+This identifier designates witnesses that say they belong to a test environment, and an identifier inherits that from any witness that says it:
+«witness 0»
+«witness 1»
+So its name carries COIA's test flag from here on. Nothing clears that — a test identifier does not become a production one — and it stays on the name even if those witnesses later say otherwise.
 Resolving proves that this identifier's key events hang together and that it designated those addresses. It proves nothing about who is behind it.
 Saying this came over a trusted channel means you are satisfied that this identifier is Bob, acting as member — not only that it reached you unaltered.
 Type trusted if it came to you over a channel you already knew was theirs: 
-Left unconfirmed, which is what bob-member,0 says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
+Left unconfirmed, which is what bob-member,60 says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
 
 [alice] heti> resolve http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0» --who Carol --role auditor
-carol-auditor,0 — somebody else's identifier, not yet confirmed.
+carol-auditor,60 — somebody else's identifier, not yet confirmed.
 «whois carol's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
+This identifier designates witnesses that say they belong to a test environment, and an identifier inherits that from any witness that says it:
+«witness 0»
+«witness 1»
+So its name carries COIA's test flag from here on. Nothing clears that — a test identifier does not become a production one — and it stays on the name even if those witnesses later say otherwise.
 Resolving proves that this identifier's key events hang together and that it designated those addresses. It proves nothing about who is behind it.
 Saying this came over a trusted channel means you are satisfied that this identifier is Carol, acting as auditor — not only that it reached you unaltered.
 Type trusted if it came to you over a channel you already knew was theirs: 
-Left unconfirmed, which is what carol-auditor,0 says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
+Left unconfirmed, which is what carol-auditor,60 says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
 
 [bob] heti> resolve http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0» --who Alice --role secretary
-alice-secretary,0 — somebody else's identifier, not yet confirmed.
+alice-secretary,60 — somebody else's identifier, not yet confirmed.
 «whois alice's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
+This identifier designates witnesses that say they belong to a test environment, and an identifier inherits that from any witness that says it:
+«witness 0»
+«witness 1»
+So its name carries COIA's test flag from here on. Nothing clears that — a test identifier does not become a production one — and it stays on the name even if those witnesses later say otherwise.
 Resolving proves that this identifier's key events hang together and that it designated those addresses. It proves nothing about who is behind it.
 Saying this came over a trusted channel means you are satisfied that this identifier is Alice, acting as secretary — not only that it reached you unaltered.
 Type trusted if it came to you over a channel you already knew was theirs: 
-Left unconfirmed, which is what alice-secretary,0 says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
+Left unconfirmed, which is what alice-secretary,60 says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
 
 [bob] heti> resolve http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0» --who Carol --role auditor
-carol-auditor,0 — somebody else's identifier, not yet confirmed.
+carol-auditor,60 — somebody else's identifier, not yet confirmed.
 «whois carol's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«carol's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
+This identifier designates witnesses that say they belong to a test environment, and an identifier inherits that from any witness that says it:
+«witness 0»
+«witness 1»
+So its name carries COIA's test flag from here on. Nothing clears that — a test identifier does not become a production one — and it stays on the name even if those witnesses later say otherwise.
 Resolving proves that this identifier's key events hang together and that it designated those addresses. It proves nothing about who is behind it.
 Saying this came over a trusted channel means you are satisfied that this identifier is Carol, acting as auditor — not only that it reached you unaltered.
 Type trusted if it came to you over a channel you already knew was theirs: 
-Left unconfirmed, which is what carol-auditor,0 says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
+Left unconfirmed, which is what carol-auditor,60 says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
 
 [carol] heti> resolve http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0» --who Alice --role secretary
-alice-secretary,0 — somebody else's identifier, not yet confirmed.
+alice-secretary,60 — somebody else's identifier, not yet confirmed.
 «whois alice's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«alice's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
+This identifier designates witnesses that say they belong to a test environment, and an identifier inherits that from any witness that says it:
+«witness 0»
+«witness 1»
+So its name carries COIA's test flag from here on. Nothing clears that — a test identifier does not become a production one — and it stays on the name even if those witnesses later say otherwise.
 Resolving proves that this identifier's key events hang together and that it designated those addresses. It proves nothing about who is behind it.
 Saying this came over a trusted channel means you are satisfied that this identifier is Alice, acting as secretary — not only that it reached you unaltered.
 Type trusted if it came to you over a channel you already knew was theirs: 
-Left unconfirmed, which is what alice-secretary,0 says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
+Left unconfirmed, which is what alice-secretary,60 says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
 
 [carol] heti> resolve http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0» --who Bob --role member
-bob-member,0 — somebody else's identifier, not yet confirmed.
+bob-member,60 — somebody else's identifier, not yet confirmed.
 «whois bob's identifier»
 Reachable at:
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 0»
 http://127.0.0.1:«port»/oobi/«bob's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
+This identifier designates witnesses that say they belong to a test environment, and an identifier inherits that from any witness that says it:
+«witness 0»
+«witness 1»
+So its name carries COIA's test flag from here on. Nothing clears that — a test identifier does not become a production one — and it stays on the name even if those witnesses later say otherwise.
 Resolving proves that this identifier's key events hang together and that it designated those addresses. It proves nothing about who is behind it.
 Saying this came over a trusted channel means you are satisfied that this identifier is Bob, acting as member — not only that it reached you unaltered.
 Type trusted if it came to you over a channel you already knew was theirs: 
-Left unconfirmed, which is what bob-member,0 says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
+Left unconfirmed, which is what bob-member,60 says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
 
 ════════════════════════════════════════════════════════════════════════
   A schema, because a credential has to be about something
@@ -267,7 +309,7 @@ asks how many first, and the path in each prompt says where you are. `<NOW>` and
 `<ME>` are macros; `?` at any prompt says what the field is. Nothing anchors until
 the review at the end, so a wrong answer costs a re-run and nothing else.
 
-[alice] heti> issue «the schema» --to bob-member,0
+[alice] heti> issue «the schema» --to bob-member,60
 grade (gold/silver/bronze): gold
 since: <NOW>
 sponsor: <ME>
@@ -287,7 +329,7 @@ me-secretary,6 issued a credential under Club Membership, and keeps a copy of it
 Club Membership — a credential me-secretary,6 issued.
 «whois the gold credential»
 Issued by me-secretary,6  «pill alice's identifier»
-Issued to bob-member,0  «pill bob's identifier»
+Issued to bob-member,60  «pill bob's identifier»
 What it says:
   grade: gold
   since: «when»
@@ -302,16 +344,17 @@ Standing, checked just now: issued.
 heti carries nothing between parties. `grant` writes signed bytes into a file,
 and whatever moves that file is your own business — here, the demo moves it.
 
-[alice] heti> grant «the gold credential» --to bob-member,0 «the grant file»
-me-secretary,6 granted a credential to bob-member,0, and I wrote it to «the grant file» (2156 bytes).
+[alice] heti> grant «the gold credential» --to bob-member,60 «the grant file»
+me-secretary,6 granted a credential to bob-member,60, and I wrote it to «the grant file» (2156 bytes).
 heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
-Note that bob-member,0 carries a flag:
+Note that bob-member,60 carries a flag:
+  6  Test: this identifier belongs to a throwaway, test or demo setting and has no real-world consequence.
   0  Unverified: nobody has established that this identifier is controlled by the party named, acting in that capacity, in that context.
 That is a reminder rather than a verdict, and it changed nothing about what just happened.
 
 [bob] heti> admit «the grant file» --receipt «the receipt file»
 me-member,6 admitted a credential, and it verified.
-Presented by alice-secretary,0  «pill alice's identifier», proven against their key state as it is now.
+Presented by alice-secretary,60  «pill alice's identifier», proven against their key state as it is now.
 me-member,6 is its issuee, so it is kept here; `credentials --held` lists it.
 The signed receipt is in «the receipt file» (571 bytes). It is your non-repudiable word that you took this up; heti has no verb that reads one back yet, so it is for the other party's records rather than yours.
 
@@ -322,7 +365,7 @@ Club Membership  «pill the gold credential»  held
 [bob] heti> credential «the gold credential»
 Club Membership — a credential me-member,6 holds.
 «whois the gold credential»
-Issued by alice-secretary,0  «pill alice's identifier»
+Issued by alice-secretary,60  «pill alice's identifier»
 Issued to me-member,6  «pill bob's identifier»
 What it says:
   grade: gold
@@ -339,16 +382,17 @@ Carol is not the issuee, so admitting verifies and keeps nothing. A log of
 presentations received would be a correlation store aimed at other people, so
 heti does not keep one — and the screen says which of the two just happened.
 
-[bob] heti> grant «the gold credential» --to carol-auditor,0 «the presentation file»
-me-member,6 granted a credential to carol-auditor,0, and I wrote it to «the presentation file» (2156 bytes).
+[bob] heti> grant «the gold credential» --to carol-auditor,60 «the presentation file»
+me-member,6 granted a credential to carol-auditor,60, and I wrote it to «the presentation file» (2156 bytes).
 heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
-Note that carol-auditor,0 carries a flag:
+Note that carol-auditor,60 carries a flag:
+  6  Test: this identifier belongs to a throwaway, test or demo setting and has no real-world consequence.
   0  Unverified: nobody has established that this identifier is controlled by the party named, acting in that capacity, in that context.
 That is a reminder rather than a verdict, and it changed nothing about what just happened.
 
 [carol] heti> admit «the presentation file»
 me-auditor,6 admitted a credential, and it verified.
-Presented by bob-member,0  «pill bob's identifier», proven against their key state as it is now.
+Presented by bob-member,60  «pill bob's identifier», proven against their key state as it is now.
 me-auditor,6 is not its issuee, so nothing about it is kept — it was verified and forgotten.
 
 [carol] heti> credentials
@@ -375,7 +419,7 @@ Alice's own copy reads the revocation, because revoking grew the chain she retai
 Club Membership — a credential me-secretary,6 issued.
 «whois the gold credential»
 Issued by me-secretary,6  «pill alice's identifier»
-Issued to bob-member,0  «pill bob's identifier»
+Issued to bob-member,60  «pill bob's identifier»
 What it says:
   grade: gold
   since: «when»
@@ -388,7 +432,7 @@ Bob's does not, because nothing reached him:
 [bob] heti> credential «the gold credential»
 Club Membership — a credential me-member,6 holds.
 «whois the gold credential»
-Issued by alice-secretary,0  «pill alice's identifier»
+Issued by alice-secretary,60  «pill alice's identifier»
 Issued to me-member,6  «pill bob's identifier»
 What it says:
   grade: gold
@@ -407,10 +451,11 @@ gathers nothing and reaches no verdict, so refusing on your own policy never
 becomes a claim that the thing was invalid. You do not have to be able to verify
 something in order to say no to it.
 
-[alice] heti> grant «the gold credential» --to carol-auditor,0 «the second offer»
-me-secretary,6 granted a credential to carol-auditor,0, and I wrote it to «the second offer» (2631 bytes).
+[alice] heti> grant «the gold credential» --to carol-auditor,60 «the second offer»
+me-secretary,6 granted a credential to carol-auditor,60, and I wrote it to «the second offer» (2631 bytes).
 heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
-Note that carol-auditor,0 carries a flag:
+Note that carol-auditor,60 carries a flag:
+  6  Test: this identifier belongs to a throwaway, test or demo setting and has no real-world consequence.
   0  Unverified: nobody has established that this identifier is controlled by the party named, acting in that capacity, in that context.
 That is a reminder rather than a verdict, and it changed nothing about what just happened.
 
@@ -435,9 +480,9 @@ The signed refusal is in «the refusal file» (571 bytes) — your non-repudiabl
 me-secretary,6  «pill alice's identifier»  yours alone
 
 [alice] heti> contacts
-bob-member,0     «pill bob's identifier»  other, unconfirmed
-carol-auditor,0  «pill carol's identifier»  other, unconfirmed
-me-secretary,6   «pill alice's identifier»  own
+bob-member,60     «pill bob's identifier»  other, unconfirmed
+carol-auditor,60  «pill carol's identifier»  other, unconfirmed
+me-secretary,6    «pill alice's identifier»  own
 
 [alice] heti> registries
 The registries me-secretary,6 owns:
@@ -463,7 +508,7 @@ is not heti's to pick. The refusal names both and says how to settle it.
 me-secretary,6 owns a new registry, and can issue credentials in it.
 honours  «pill the honours registry»
 
-[alice] heti> issue «the schema» --to bob-member,0
+[alice] heti> issue «the schema» --to bob-member,60
 ERROR  e.state.conflict.registry.choice.f
   That identifier owns more than one registry, so I won't choose which to issue in.
   me-secretary,6 owns 2 registries: honours, membership. Which one a credential lives in is part of what a verifier checks, so it is not something to guess at.
@@ -472,7 +517,7 @@ ERROR  e.state.conflict.registry.choice.f
 
 Naming one settles it, and the credential is issued in the one you meant.
 
-[alice] heti> issue «the schema» --registry honours --to bob-member,0
+[alice] heti> issue «the schema» --registry honours --to bob-member,60
 grade (gold/silver/bronze): bronze
 since: <NOW>
 sponsor: 
@@ -485,7 +530,7 @@ me-secretary,6 issued a credential under Club Membership, and keeps a copy of it
 Club Membership — a credential me-secretary,6 issued.
 «whois the bronze credential»
 Issued by me-secretary,6  «pill alice's identifier»
-Issued to bob-member,0  «pill bob's identifier»
+Issued to bob-member,60  «pill bob's identifier»
 What it says:
   grade: bronze
   since: «when»
@@ -504,7 +549,7 @@ is not somebody acting in a role — so it has no parts, and heti will never wri
 flag onto it. The `6` is hers: a person may put a flag on a name of their own, and
 this identifier belongs to a demo like every other one here.
 
-[alice] heti> multisig propose the-board,6 «the board's proposal» --member me-secretary,6 --member bob-member,0 --threshold 2 --witness «witness 0» --witness «witness 1» --toad 2
+[alice] heti> multisig propose the-board,6 «the board's proposal» --member me-secretary,6 --member bob-member,60 --threshold 2 --witness «witness 0» --witness «witness 1» --toad 2
 Acting as me-secretary,6.
 A multisig identifier, proposed by me-secretary,6  «pill alice's identifier».
 Its keys would be held by 2 parties, me-secretary,6 among them. Reading this commits you to nothing; joining is what signs.
@@ -513,8 +558,8 @@ The identifier this configuration derives:
 «whois the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  me-secretary,6  «pill alice's identifier»  you                               keys unchanged
-  2.  bob-member,0    «pill bob's identifier»  a contact you have not confirmed  keys unchanged
+  1.  bob-member,60   «pill bob's identifier»  a contact you have not confirmed  keys unchanged
+  2.  me-secretary,6  «pill alice's identifier»  you                               keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -535,22 +580,22 @@ by whose move it is. A queue nobody looks at is the failure this replaces.
 [alice] heti> pending
 Waiting on somebody else:
   the-board,6  «pill the board's identifier»  its members' signatures  1 of 2
-      owed by bob-member,0  «pill bob's identifier»
+      owed by bob-member,60  «pill bob's identifier»
 
 Bob reads the whole configuration before he signs anything. This is the screen
 the ceremony exists for: every member as his own lockbox knows them, the weight
 bound to each, and whether anybody's keys have moved since it was made.
 
 [bob] heti> multisig review «the board's proposal»
-A multisig identifier, proposed by alice-secretary,0  «pill alice's identifier».
+A multisig identifier, proposed by alice-secretary,60  «pill alice's identifier».
 Its keys would be held by 2 parties, me-member,6 among them. Reading this commits you to nothing; joining is what signs.
 
 The identifier this configuration derives:
 «whois the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  alice-secretary,0  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
-  2.  me-member,6        «pill bob's identifier»  you                               keys unchanged
+  1.  me-member,6         «pill bob's identifier»  you                               keys unchanged
+  2.  alice-secretary,60  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -620,7 +665,7 @@ Wrote 1382 bytes to «the board's registry proposal».
 Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble the-board,6 <file> <signature-file>...`.
 
 [bob] heti> multisig review «the board's registry proposal»
-A multisig registry, proposed by alice-secretary,0  «pill alice's identifier».
+A multisig registry, proposed by alice-secretary,60  «pill alice's identifier».
 Opening it gives the-board,6 somewhere to record what it issues, and somewhere a revocation would later be recorded. Reading this commits you to nothing; joining is what signs.
 
 The registry this would open:
@@ -656,7 +701,7 @@ writes a proposal instead of a credential. What Bob reads before he signs is wha
 is being attested and under which schema — the group's name goes on it as much as
 hers.
 
-[alice] heti> multisig issue «the schema» «the board's issuance proposal» --to carol-auditor,0
+[alice] heti> multisig issue «the schema» «the board's issuance proposal» --to carol-auditor,60
 Acting as the-board,6.
 grade (gold/silver/bronze): silver
 since: <NOW>
@@ -674,7 +719,7 @@ The credential this would issue:
 
 Under Club Membership — the schema this lockbox holds as «the schema».
 Issued by the-board,6  «pill the board's identifier», in its registry the-board,6s-registry  «pill the board's registry».
-Issued to carol-auditor,0  «pill carol's identifier».
+Issued to carol-auditor,60  «pill carol's identifier».
 What it says:
   grade: silver
   since: «when»
@@ -684,7 +729,7 @@ Wrote 2102 bytes to «the board's issuance proposal».
 Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble the-board,6 <file> <signature-file>...`.
 
 [bob] heti> multisig review «the board's issuance proposal»
-A multisig issuance, proposed by alice-secretary,0  «pill alice's identifier».
+A multisig issuance, proposed by alice-secretary,60  «pill alice's identifier».
 Signing it puts the-board,6's name to the credential below — jointly, so it is your word as much as theirs. Reading this commits you to nothing; joining is what signs.
 
 The credential this would issue:
@@ -692,7 +737,7 @@ The credential this would issue:
 
 Under Club Membership — the schema this lockbox holds as «the schema».
 Issued by the-board,6  «pill the board's identifier», in its registry the-board,6s-registry  «pill the board's registry».
-Issued to carol-auditor,0  «pill carol's identifier».
+Issued to carol-auditor,60  «pill carol's identifier».
 What it says:
   grade: silver
   since: «when»
@@ -715,7 +760,7 @@ an interaction event carries no roster of its own to read.
 [alice] heti> pending
 Waiting on somebody else:
   the-board,6  «pill the board's identifier»  its members' signatures on a credential act  1 of 2
-      owed by bob-member,0  «pill bob's identifier»
+      owed by bob-member,60  «pill bob's identifier»
 
 [alice] heti> multisig assemble the-board,6 «the board's issuance proposal» «Bob's issuance signature»
 Acting as the-board,6.
@@ -725,7 +770,7 @@ The credential it issued:
 
 Under Club Membership — the schema this lockbox holds as «the schema».
 Issued by the-board,6  «pill the board's identifier», in its registry the-board,6s-registry  «pill the board's registry».
-Issued to carol-auditor,0  «pill carol's identifier».
+Issued to carol-auditor,60  «pill carol's identifier».
 What it says:
   grade: silver
   since: «when»
@@ -741,7 +786,7 @@ The credential it issued:
 
 Under Club Membership — the schema this lockbox holds as «the schema».
 Issued by the-board,6  «pill the board's identifier», in its registry the-board,6s-registry  «pill the board's registry».
-Issued to carol-auditor,0  «pill carol's identifier».
+Issued to carol-auditor,60  «pill carol's identifier».
 What it says:
   grade: silver
   since: «when»
@@ -782,22 +827,26 @@ Reachable at:
 «the board's address»
 http://127.0.0.1:«port»/oobi/«the board's identifier»/witness/«witness 1»
 An alias carries no security claim; compare the full value, never a piece of it.
+This identifier designates witnesses that say they belong to a test environment, and an identifier inherits that from any witness that says it:
+«witness 0»
+«witness 1»
+So its name carries COIA's test flag from here on. Nothing clears that — a test identifier does not become a production one — and it stays on the name even if those witnesses later say otherwise.
 Resolving proves that this identifier's key events hang together and that it designated those addresses. It proves nothing about who is behind it.
 Saying this came over a trusted channel means you are satisfied that this really is the identifier you mean by the-board,6 — not only that it reached you unaltered.
 Type trusted if it came to you over a channel you already knew was theirs: 
 Left unconfirmed, which is what the-board,6 says wherever it travels. `confirm` records it later, once you have compared the whole value over a channel you trust.
 
-[alice] heti> multisig grant «the board's credential» --to carol-auditor,0 «the board's grant proposal»
+[alice] heti> multisig grant «the board's credential» --to carol-auditor,60 «the board's grant proposal»
 Acting as the-board,6.
 A multisig grant, under the-board,6.
-Signing it puts the-board,6's name to handing the credential below to carol-auditor,0  «pill carol's identifier» — jointly, so it is your word as much as anybody's. Reading this commits you to nothing; joining is what signs.
+Signing it puts the-board,6's name to handing the credential below to carol-auditor,60  «pill carol's identifier» — jointly, so it is your word as much as anybody's. Reading this commits you to nothing; joining is what signs.
 
 The credential this would hand over:
 «whois the board's credential»
 
 Under Club Membership — the schema this lockbox holds as «the schema».
 Issued by the-board,6  «pill the board's identifier», in its registry the-board,6s-registry  «pill the board's registry».
-Issued to carol-auditor,0  «pill carol's identifier».
+Issued to carol-auditor,60  «pill carol's identifier».
 What it says:
   grade: silver
   since: «when»
@@ -808,14 +857,14 @@ Send that file to every other member. Each of them answers with `multisig join`,
 
 [bob] heti> multisig review «the board's grant proposal»
 A multisig grant, under the-board,6.
-Signing it puts the-board,6's name to handing the credential below to carol-auditor,0  «pill carol's identifier» — jointly, so it is your word as much as anybody's. Reading this commits you to nothing; joining is what signs.
+Signing it puts the-board,6's name to handing the credential below to carol-auditor,60  «pill carol's identifier» — jointly, so it is your word as much as anybody's. Reading this commits you to nothing; joining is what signs.
 
 The credential this would hand over:
 «whois the board's credential»
 
 Under Club Membership — the schema this lockbox holds as «the schema».
 Issued by the-board,6  «pill the board's identifier», in its registry the-board,6s-registry  «pill the board's registry».
-Issued to carol-auditor,0  «pill carol's identifier».
+Issued to carol-auditor,60  «pill carol's identifier».
 What it says:
   grade: silver
   since: «when»
@@ -834,7 +883,7 @@ Send that file to whoever is assembling — any member can, with `multisig assem
 [alice] heti> multisig assemble the-board,6 «the board's grant proposal» «Bob's grant signature» --out «the file Carol is sent»
 Acting as the-board,6.
 Wrote 2076 bytes to «the file Carol is sent».
-the-board,6 is handing that credential to carol-auditor,0  «pill carol's identifier», and the file is ready to send.
+the-board,6 is handing that credential to carol-auditor,60  «pill carol's identifier», and the file is ready to send.
 heti does not move it for you: send it however you already reach them, and they take it up with `admit`.
 
 And Carol takes it up. What she gets back names the BOARD as the party that
@@ -874,7 +923,7 @@ Wrote 1534 bytes to «the board's revocation proposal».
 Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble the-board,6 <file> <signature-file>...`.
 
 [bob] heti> multisig review «the board's revocation proposal»
-A multisig revocation, proposed by alice-secretary,0  «pill alice's identifier».
+A multisig revocation, proposed by alice-secretary,60  «pill alice's identifier».
 Signing it is the-board,6 saying in public that it no longer stands behind the credential below. It says nothing about why, and nothing about what the credential claimed. Reading this commits you to nothing; joining is what signs.
 
 The credential this would revoke:
@@ -916,7 +965,7 @@ here and now — which is the only reason the answer can have changed.
 Club Membership — a credential the-board,6 issued.
 «whois the board's credential»
 Issued by the-board,6  «pill the board's identifier»
-Issued to carol-auditor,0  «pill carol's identifier»
+Issued to carol-auditor,60  «pill carol's identifier»
 What it says:
   grade: silver
   since: «when»
@@ -946,22 +995,30 @@ That is not enough on its own, and the refusal below says why better than this
 narration could. Rotating changes what a person's OWN lockbox knows; everybody
 else still holds the key they last fetched. So each of them has to go and look.
 
-[alice] heti> multisig rotate the-board,6 «a proposal never written» --member me-secretary,6 --member bob-member,0 --threshold 2
+[alice] heti> multisig rotate the-board,6 «a proposal never written» --member me-secretary,6 --member bob-member,60 --threshold 2
 ERROR  e.state.pending.member-keys.r
   The members haven't rotated their own identifiers yet, so this one cannot change its keys.
   A multisig identifier's new keys are its members' current keys, and «the board's identifier» committed to the keys they promised to move to next — so until enough of them have rotated, there is nothing to move to. Still offering the key they contributed before: 1, starting with «bob's identifier».
   Retrying may help: this condition is transient.
   Each member named runs `rotate <alias>` on their own identifier, and everybody else runs `refresh <alias>` for them so the change is visible here. Then try this again.
 
-[alice] heti> refresh bob-member,0
-Refreshed bob-member,0: sequence number 0 → 1.
+[alice] heti> refresh bob-member,60
+Refreshed bob-member,60: sequence number 0 → 1.
 A refresh never changes whether the entry is confirmed: that records who is behind the identifier, not where it lives.
+That identifier designates witnesses that say they belong to a test environment, and an identifier inherits that from any witness that says it:
+«witness 0»
+«witness 1»
+So its name carries COIA's test flag from here on. Nothing clears that — a test identifier does not become a production one — and it stays on the name even if those witnesses later say otherwise.
 
-[bob] heti> refresh alice-secretary,0
-Refreshed alice-secretary,0: sequence number 3 → 6.
+[bob] heti> refresh alice-secretary,60
+Refreshed alice-secretary,60: sequence number 3 → 6.
 A refresh never changes whether the entry is confirmed: that records who is behind the identifier, not where it lives.
+That identifier designates witnesses that say they belong to a test environment, and an identifier inherits that from any witness that says it:
+«witness 0»
+«witness 1»
+So its name carries COIA's test flag from here on. Nothing clears that — a test identifier does not become a production one — and it stays on the name even if those witnesses later say otherwise.
 
-[alice] heti> multisig rotate the-board,6 «the board's rotation proposal» --member me-secretary,6 --member bob-member,0 --threshold 2
+[alice] heti> multisig rotate the-board,6 «the board's rotation proposal» --member me-secretary,6 --member bob-member,60 --threshold 2
 Acting as the-board,6.
 A multisig rotation, proposed by me-secretary,6  «pill alice's identifier».
 It changes who holds the-board,6 and what it takes to act as it. Reading this commits you to nothing; joining is what signs.
@@ -972,8 +1029,8 @@ The identifier this rotation changes:
 It is key event 4 in that identifier's key history, and it follows the event «the board's key event 3».
 
 Its members after this rotation, in the order this event fixes — the same members in another order are another event:
-  1.  me-secretary,6  «pill alice's identifier»  you                               keys unchanged  stays
-  2.  bob-member,0    «pill bob's identifier»  a contact you have not confirmed  keys unchanged  stays
+  1.  bob-member,60   «pill bob's identifier»  a contact you have not confirmed  keys unchanged  stays
+  2.  me-secretary,6  «pill alice's identifier»  you                               keys unchanged  stays
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys again takes 2 of the 2 members who keep rotation authority.
@@ -988,10 +1045,10 @@ the people it would change.
 [alice] heti> pending
 Waiting on somebody else:
   the-board,6  «pill the board's identifier»  its members' signatures on a key change  1 of 2
-      owed by bob-member,0  «pill bob's identifier»
+      owed by bob-member,60  «pill bob's identifier»
 
 [bob] heti> multisig review «the board's rotation proposal»
-A multisig rotation, proposed by alice-secretary,0  «pill alice's identifier».
+A multisig rotation, proposed by alice-secretary,60  «pill alice's identifier».
 It changes who holds the-board,6 and what it takes to act as it. Reading this commits you to nothing; joining is what signs.
 
 The identifier this rotation changes:
@@ -1000,8 +1057,8 @@ The identifier this rotation changes:
 It is key event 4 in that identifier's key history, and it follows the event «the board's key event 3».
 
 Its members after this rotation, in the order this event fixes — the same members in another order are another event:
-  1.  alice-secretary,0  «pill alice's identifier»  a contact you have not confirmed  keys unchanged  stays
-  2.  me-member,6        «pill bob's identifier»  you                               keys unchanged  stays
+  1.  me-member,6         «pill bob's identifier»  you                               keys unchanged  stays
+  2.  alice-secretary,60  «pill alice's identifier»  a contact you have not confirmed  keys unchanged  stays
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys again takes 2 of the 2 members who keep rotation authority.

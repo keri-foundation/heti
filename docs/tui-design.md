@@ -138,6 +138,18 @@ The rendering stack, in order of authority:
   the grounds — a mint marked `--test`, an abandonment, a duplicity finding — and none of the
   three is ever taken off again. Pairwise, second-hand and do-not-use are exactly what heti
   cannot observe, so `flags <alias> --set` is where a person records one.
+- **The test flag has a second seam, and it is about somebody else's identifier** (`@0uq4v4fg`).
+  A witness can declare that it is laboratory infrastructure, in a signed `/decl/tags` reply
+  that rides the OOBI rails heti already resolves, and an identifier inherits that from any
+  witness in its set. So `mint` writes the digit when a designated witness says so, and
+  `resolve` and `refresh` write it on a **contact** whose witness set does — which is the part
+  worth having, because heti had no way to tell a person that somebody else's identifier was a
+  test one. The union is monotone: one declaring witness is enough, no quorum of silent ones
+  excuses it, and there is deliberately no `production` tag to claim, so silence means "nothing
+  claimed" and must never be rendered as assurance. What a lockbox has once seen a witness
+  declare it never unsees — BADA keeps only the latest reply, so without a memory of its own a
+  laboratory witness could launder every identifier minted against it by re-declaring
+  (`@39j9vrt2`).
 - **A flag may change what a screen says and never what heti does** (`@77q4tzd9`). This is the
   bound on the whole design and the line it runs closest to: the day a digit decides an
   outcome is the day a nickname has become an input to evidence, which the AST quarantine

@@ -77,6 +77,14 @@ identifier minted against this one is bound for the rest of its life to somethin
 not exist tomorrow. Use it to see how the pieces fit, not to make an identifier you mean to
 keep. For that, run a witness that outlives the session and learn it with `witness <url>`.
 
+A throwaway witness says so about itself, in a message it signs, and heti reads it: anything
+minted against one gets COIA's `6` flag on its name — *this belongs to a test environment* —
+without your having to remember `--test`. The same holds for a witness somebody else runs. A
+witness can declare that it is laboratory infrastructure and nothing else, since there is no
+`production` tag to claim, and an identifier inherits the marking from any witness in its set.
+So `resolve` and `refresh` can tell you that *somebody else's* identifier is a test one. What a
+lockbox has once seen a witness declare, it never unsees.
+
 #### Naming your witnesses once, instead of on every line
 
 Once you have witnesses you mean to keep, write them down and stop typing them. heti reads one

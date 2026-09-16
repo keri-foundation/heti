@@ -32,6 +32,8 @@ from keri.app import configing, habbing, indirecting, storing
 from keri.core import signing
 from keri.help import helping
 
+from heti.anchored.produce import declaring
+
 __all__ = ["Witnesses", "free_port"]
 
 _HANDED_OUT: set[int] = set()
@@ -150,9 +152,14 @@ class Witnesses:
             mailbox = storing.Mailboxer(name=name, base=environment.base, temp=True)
             self._mailboxes.append(mailbox)
             self._doers(alias=name, environment=environment, mailbox=mailbox, port=port)
-            aid = environment.habByName(name).pre
-            self.aids.append(aid)
-            self.urls[aid] = url
+            hab = environment.habByName(name)
+            # A witness that dies with this process is laboratory infrastructure by
+            # construction, so it says so on the wire rather than leaving heti to know it out of
+            # band (@0uq4v4fg). Parsed through the witness's own parser, which is what stores the
+            # signed reply it will replay to anybody who resolves it.
+            hab.psr.parse(bytearray(hab.makeDeclTags(tags=[declaring.TESTNET])))
+            self.aids.append(hab.pre)
+            self.urls[hab.pre] = url
         self._doist = doing.Doist(tock=0.03125, doers=self._pending)
         with contextlib.redirect_stdout(self.chatter):
             self._doist.enter()

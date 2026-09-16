@@ -282,13 +282,15 @@ class _Demo:
             "composes the name from the answer, so each of these reads `me-…` — the\n"
             "convention's word for an identifier of one's own. The parts sit side by side with\n"
             "no word between them, which is the same in every language COIA speaks: `who`,\n"
-            "then the role, then the context when there is one. `--test` adds the `6` flag,\n"
-            "which says this belongs to a demo with no real-world consequences; an identifier\n"
-            "that did not say so would be teaching the wrong lesson."
+            "then the role, then the context when there is one. Nobody asks for the `6` flag\n"
+            "either: these witnesses die when the demo does, they say so about themselves in a\n"
+            "message they sign, and an identifier inherits that from any witness that says it.\n"
+            "So each name carries `6` — this belongs to a demo with no real-world\n"
+            "consequences — and it will still say so wherever it travels."
         )
         designated = " ".join(f"--witness {aid}" for aid in self.pool.aids)
         for who, role in (("alice", "secretary"), ("bob", "member"), ("carol", "auditor")):
-            await self.typed(who, f"mint --role {role} --test {designated} --toad 2")
+            await self.typed(who, f"mint --role {role} {designated} --toad 2")
             mine = f"me-{role},6"
             await self.typed(who, f"use {mine}")
             facet = self.reads(who, mine)
@@ -299,7 +301,7 @@ class _Demo:
             # reusing the minter's own label is the copy antipattern the convention names
             # (tick 34gd): `me-secretary` means something different in every lockbox, so
             # it is the one string that must not travel.
-            self.context[f"{who}_seen"] = f"{who}-{role},0"
+            self.context[f"{who}_seen"] = f"{who}-{role},60"
 
     async def introduce(self) -> None:
         self.act("Introductions, by resolving each other's addresses")
@@ -307,10 +309,14 @@ class _Demo:
             "Resolving an address is what turns a stranger into a contact. Until it happens,\n"
             "one party cannot name another in any command at all.\n"
             "Each of them names the others for themselves — Alice's entry for Bob reads\n"
-            "`bob-member`, not the `me-member` Bob calls himself. And each carries the\n"
+            "`bob-member`, not the `me-member` Bob calls himself. Each carries the\n"
             "`0` flag, because resolving proves an identifier's key history and nothing about\n"
             "who is holding the keys; nobody here says the address arrived over a channel they\n"
-            "already trusted, so the doubt stays on the name where it travels."
+            "already trusted, so the doubt stays on the name where it travels. And each carries\n"
+            "`6` as well, arrived at the same way the minters' own names did: the witnesses\n"
+            "these identifiers designate say they are laboratory infrastructure, and that is a\n"
+            "thing a party can learn about somebody else's identifier rather than only about\n"
+            "its own."
         )
         # Every direction that any later act needs. Bob granting onward to Carol means Bob
         # must know Carol, which the first run of this demo missed — a party can only name

@@ -263,5 +263,9 @@ def inherit(*, witnesses, fresh, held, reachable) -> Inherited:
             silent.append(aid)
         else:
             unasked.append(aid)
-    return Inherited(tags=tuple(sorted(collected)), declared=tuple(sorted(declared)),
-                     silent=tuple(sorted(silent)), unasked=tuple(sorted(unasked)))
+    # The tags are sorted because they are a set of names with no natural order. The three witness
+    # lists keep the order they were designated in, which is the order the person chose and the
+    # order every screen already shows a witness set in — and sorting them by AID instead made the
+    # demo transcript differ between runs, since the AIDs are fresh each time (found 2026-09-16).
+    return Inherited(tags=tuple(sorted(collected)), declared=tuple(declared),
+                     silent=tuple(silent), unasked=tuple(unasked))

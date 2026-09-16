@@ -582,7 +582,9 @@ def resolve_command(arguments: list[str], session: Session) -> int:
         raise errors.COMMAND_MALFORMED(cause=str(failure)) from failure
     if parts is not None:
         _name_from_parts(facet, session, **parts)
+    owed = _inherited(facet, session, "This identifier")
     session.console.out.write(_whois_screen(facet, session.console.style))
+    session.console.out.write(owed)
     session.console.out.write(
         "Resolving proves that this identifier's key events hang together and that it "
         "designated those addresses. It proves nothing about who is behind it.\n"
@@ -957,6 +959,9 @@ def refresh_command(arguments: list[str], session: Session) -> int:
         raise
     if facet.key_state.abandoned:
         _observed(facet, session, coia.FLAG_RETIRED)
+    # After the refresh rather than before it: a rotation can change the witness set, and a
+    # witness that has declared since the last look is exactly what a refresh is for.
+    owed = _inherited(facet, session, "That identifier")
     moved = (f"sequence number {before} → {after}" if after != before
              else f"sequence number unchanged at {after}")
     session.console.out.write(
@@ -964,6 +969,7 @@ def refresh_command(arguments: list[str], session: Session) -> int:
         "A refresh never changes whether the entry is confirmed: that records who is "
         "behind the identifier, not where it lives.\n"
     )
+    session.console.out.write(owed)
     return 0
 
 
@@ -1725,15 +1731,23 @@ def mint_command(arguments: list[str], session: Session) -> int:
         raise errors.COMMAND_MALFORMED(cause=str(failure)) from failure
     if parts is not None:
         _name_from_parts(facet, session, **parts)
-    if flags["test"]:
+    # Asked of the witnesses the mint actually designated rather than of the identifier, because
+    # the identifier's key state says the same thing and this is the set the person just chose.
+    inherited = box.inherited(witnesses=designated)
+    laboratory = produce.TESTNET in inherited.tags
+    if flags["test"] or laboratory:
         _observed(facet, session, coia.FLAG_TEST)
 
     console.out.write(_whois_screen(facet, console.style))
-    if flags["test"] and not facet.naming.parted:
-        # A label heti did not compose has nowhere to carry a digit, and somebody who asked
-        # for one should hear that rather than notice later that it never appeared.
+    if laboratory:
+        console.out.write(_laboratory(inherited, "This identifier"))
+    if (flags["test"] or laboratory) and not facet.naming.parted:
+        # A label heti did not compose has nowhere to carry a digit, and somebody who is owed
+        # one should hear that rather than notice later that it never appeared.
+        because = ("You said `--test`" if flags["test"]
+                   else "That witness says it is laboratory infrastructure")
         console.out.write(
-            "You said `--test`, and there is nowhere on that name to say so: heti writes "
+            f"{because}, and there is nowhere on that name to say so: heti writes "
             "flags onto the aliases it composed, and this one is a label of your own. "
             "`rename` with `--role` gives it parts, and the flag goes on with them.\n"
         )
@@ -4272,6 +4286,60 @@ def _flags_for(facet, session: Session, *, adding: str = "") -> str:
     else:
         carried.discard(coia.FLAG_UNFIT)
     return coia.canonical_flags("".join(carried))
+
+
+def _laboratory(inherited, subject: str) -> str:
+    """What the screen says when a witness has declared itself laboratory infrastructure.
+
+    Every automatic flag is announced where it happens (@9nk9w47r), and this one has to name the
+    witness as well as the digit: the fact belongs to the witness rather than to the identifier,
+    and the person's remedy — designate somebody else — is about the witness.
+    """
+    plural = len(inherited.declared) > 1
+    listed = "".join(f"{aid}\n" for aid in inherited.declared)
+    return (
+        f"{subject} designates "
+        f"{'witnesses that say they belong' if plural else 'a witness that says it belongs'} "
+        "to a test environment, and an identifier inherits that from any witness that says it:\n"
+        f"{listed}"
+        "So its name carries COIA's test flag from here on. Nothing clears that — a test "
+        "identifier does not become a production one — and it stays on the name even if "
+        f"{'those witnesses later say' if plural else 'that witness later says'} otherwise.\n"
+    )
+
+
+def _unasked(inherited, subject: str) -> str:
+    """What the screen says when heti reached some of a witness set and not the rest.
+
+    Only ever printed when nothing was declared, because the union is monotone: once a tag is
+    found, a witness heti could not reach cannot change the answer. When nothing was found, the
+    difference between "they said nothing" and "heti never asked" is the whole difference between
+    a weak signal and none at all, and silence must never read as assurance (@0uq4v4fg).
+    """
+    plural = len(inherited.unasked) > 1
+    listed = "".join(f"{aid}\n" for aid in inherited.unasked)
+    return (
+        f"I hold no address for {'these witnesses' if plural else 'this witness'} {subject} "
+        f"designates, so I have not been able to ask "
+        f"{'whether they are' if plural else 'whether it is'} laboratory infrastructure:\n"
+        f"{listed}"
+        "That is not the same as being told no. Resolving their OOBIs would let me ask.\n"
+    )
+
+
+def _inherited(facet, session: Session, subject: str) -> str:
+    """Write the flag a facet's witness set calls for, and hand back what the screen owes.
+
+    Two steps in one call because they must not come apart: the flag goes on before the screen
+    that prints the name, and the sentence explaining it goes after. Returning the text rather
+    than writing it lets the caller put it in the right place without being able to skip the
+    write.
+    """
+    inherited = facet.inherited
+    if produce.TESTNET in inherited.tags:
+        _observed(facet, session, coia.FLAG_TEST)
+        return _laboratory(inherited, subject)
+    return _unasked(inherited, subject) if inherited.unasked else ""
 
 
 def _observed(facet, session: Session, digit: str) -> None:
