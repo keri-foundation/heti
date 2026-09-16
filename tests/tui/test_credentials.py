@@ -243,6 +243,42 @@ async def test_credential_shows_one_whole_with_its_standing_rechecked(box, club,
     )
 
 
+async def test_a_credential_whose_chain_went_unwalked_says_so_on_the_screen(
+        box, club, member, registry, console_factory):
+    """@8msd40ht. The caveat @7glgxqpp carries in the NAME of `unwalked_edges` reaches a program
+    and never reached a person: this screen rendered `verdict.state` alone, so a credential whose
+    chain heti deliberately did not follow read exactly like one with no edges.
+
+    Before @7glgxqpp such a credential REFUSED here, and a refusal is information — the operator
+    learned something was beyond what heti handles. A clean standing line was strictly less than
+    they had. The sentence states what heti did not do; a caller wanting the edges themselves
+    reads the verdict, because a terminal surfaces meaning and not JSON."""
+    chained = await registry.issue(schema=SCHEMA_SAID, attributes=ATTRS, issuee=member.aid,
+                                   edge={"identity": {"n": "E" + "A" * 43, "s": SCHEMA_SAID,
+                                                      "o": "E1E"}})
+    await _admitted(club, member, chained)
+
+    status, out, err = await _typed(f"credential {_said(chained)}",
+                                    _session(console_factory, box, member))
+
+    assert (status, err) == (0, "")
+    assert "Standing, checked just now: issued." in out
+    assert "did not follow" in out, "the screen must say the chain went unwalked"
+
+
+async def test_a_credential_with_no_edges_says_nothing_about_chains(box, club, member, issuance,
+                                                                    console_factory):
+    """The other half: the caveat appears only where it is true. A line that showed up on every
+    credential would be noise, and noise is how a real caveat stops being read."""
+    await _admitted(club, member, issuance)
+
+    status, out, err = await _typed(f"credential {_said(issuance)}",
+                                    _session(console_factory, box, member))
+
+    assert (status, err) == (0, "")
+    assert "did not follow" not in out
+
+
 async def test_the_issuers_own_screen_says_it_issued_it(box, club, issuance, console_factory):
     status, out, err = await _typed(f"credential {_said(issuance)}",
                                     _session(console_factory, box, club))
