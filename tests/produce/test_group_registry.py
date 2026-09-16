@@ -1074,3 +1074,28 @@ async def test_a_group_tel_act_in_flight_gets_its_own_row(pool, first, second):
     assert (row.held, row.needed) == (1, 2), "one member has signed, two are needed"
     assert row.missing == (bob.aid,), "and the queue names who still owes one"
     assert row.waiting_on_me is False, "deriving the act is what signed it (@7eqlgph8)"
+
+
+async def test_a_jointly_issued_credential_gets_the_envelope_a_lone_issuer_fills(
+        pool, first, second):
+    """@9qlhzd30. This path called ``acdcmap`` directly and never went through ``_minted``, so a
+    jointly issued credential received no nonces AT ALL — @8znj834r's schema-directed rule had
+    never reached a group, and nothing said so. The block SAID would have arrived the same way.
+
+    Both halves are asserted here because both were missing, and against the SAME schema a lone
+    issuer is held to, so the row fails if the two paths drift apart again rather than only if
+    this one regresses.
+    """
+    from .test_compaction import _derives, _raw
+
+    ga, gb, _ = await grouped(pool, first, second)
+    registry = await registry_of(ga, gb)
+    schema = first.learn_schema(raw=_raw())
+    second.learn_schema(raw=_raw())
+
+    issuance = await jointly(ga, gb, registry.propose_issuance(
+        schema=schema, attributes={"awardName": "Widget of the Year"}))
+
+    block = serdering.SerderACDC(raw=_bare(issuance.acdc)).sad["a"]
+    assert block["u"], "the nonce the schema offers a slot for"
+    assert block["d"] and _derives(block), "and the block SAID, derived from its contents"

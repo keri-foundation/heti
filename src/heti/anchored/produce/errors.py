@@ -458,6 +458,32 @@ MISSAIDED_RULES = ErrorCode(
          "supply it and I'll hold you to it.",
 )
 
+MISSAIDED_ATTRIBUTES = ErrorCode(
+    # MISSAIDED_RULES's sibling, one section over, and under `e.proof.` for the same reason: this
+    # IS-A attribute-section proof failure — a block that does not prove to be the section it
+    # names itself — rather than a complaint about an argument's shape.
+    "e.proof.attributes.said.f",
+    "That attribute block doesn't address itself, so I stopped rather than quietly relabelling it.",
+    detail="The block at {path} carries {declared} as its own `d`, but its contents derive "
+           "{derived}. A block whose SAID is not what its contents say means one of the two is "
+           "not the credential you think you are issuing.",
+    args=("path", "declared", "derived"),
+    hint="Leave `d` empty or drop it and I'll fill the slot from the block's contents; supply it "
+         "and I'll hold you to it. Note the slot commits to the block's MOST COMPACT form, so a "
+         "SAID derived over a block whose sub-blocks are still expanded will not match.",
+)
+
+NOTHING_TO_CONCEAL = ErrorCode(
+    "e.state.missing.conceal.f",
+    "There is nothing at that path to conceal, so I won't hand back a disclosure that hid nothing.",
+    detail="The credential {said} carries nothing at {path}. Returning the bytes unchanged would "
+           "leave you believing you had withheld something.",
+    args=("said", "path"),
+    hint="`conceal` names paths into the attribute section — `a` for the whole section, "
+         "`a/<label>` for one sub-block. An aggregate credential is reduced by `reveal` instead, "
+         "which names wire indices, because an aggregate withholds unless a block is revealed.",
+)
+
 ALREADY_REVOKED = ErrorCode(
     "e.state.conflict.revoked.f",
     "That credential is already revoked, and revoking it again would add nothing but noise.",

@@ -414,6 +414,11 @@ surface (`@895yr58n`); the verify side still meets `bup` chains through the fork
 owns every registry judgment (`@6sky0f0s`).
 
 ```python
+# module level: the holder's own act on bytes it already holds — neither issuance nor
+# verification (`@4wyvymuw`, `@9qlhzd30`). No lockbox, no keys, no network.
+def disclose(*, acdc: bytes, reveal: Sequence[int] = (),
+             conceal: Sequence[str] = ()) -> bytes: ...  # `A` by index; `a` by path
+
 class Lockbox:
     def learn_schema(self, *, raw: bytes) -> str: ...   # immutable tier: SAID-keyed, self-addressing, idempotent
     async def verify_acdc(self, *, acdc, tel=None, recency, timeout=None) -> AcdcVerdict: ...
@@ -531,6 +536,23 @@ Six things worth reading twice, each of which cost a design argument:
   it — and a mapping whose own `d` disagrees with what its text derives is refused rather than
   silently corrected. Either form rides the ACDC under the credential's own SAID discipline,
   surfaced by every verdict as text and interpreted nowhere (`@89kk7cft`, `@3pszqp`).
+- **heti fills the attribute block's `d`, and a holder conceals a sub-block** (`@9qlhzd30`). Where
+  the schema's expanded `a` arm declares a `d`, heti derives it and fills the slot — schema-directed
+  for the same measured reason the nonce is, since a block closing `additionalProperties` without
+  declaring one is refused at validation before anything anchors. This is what makes a credential
+  compactable at all, and it is not cosmetic: a schema that *requires* `a.d` — most of
+  `bakobo/schema`'s published corpus — could not be issued before, refused as `'d' is a required
+  property`. The slot commits to the block's **most compact** form, where every nested sub-block is
+  its bare SAID, which is what lets one be withheld without changing the credential's identity; a
+  flat `Saider.saidify` over the expanded block derives a different value and is right only when
+  nothing is nested. The block SAID is deliberately absent from `Issuance.nonced`, which reports
+  which *nonce* slots heti minted into — a SAID anyone can read off `a.d` and recompute is not one.
+  The holder's half is `disclose(acdc=..., conceal=("a/details",))`: `a` names the whole section
+  and `a/<label>` one sub-block, matched exactly so `/a` or `a/` are refused rather than read
+  charitably. Paths rather than the aggregate arm's wire indices because label-based pathing is the
+  attributive form's one advantage over an aggregate. The two polarities are deliberate and do not
+  mix — an aggregate withholds unless a block is `reveal`ed, an attribute section travels whole
+  unless something is `conceal`ed — and naming both in one call is refused.
 - **Registry mutators obey settle-then-stop** (`@0jqunqv7`): a prior act short of toad is resumed,
   never doubled — a retry of the same act gets the artifact the settled act committed to, and a
   verb that finds *somebody else's* act pending settles it and refuses by name, retryably.
@@ -591,6 +613,8 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.proof.schema.f` | The ACDC fails validation against the schema it names. |
 | `e.input.format.rules.f` | A `rules` str that is not a digest — heti cannot check what a SAID names, only that it is one (`@6lqnrpkh`). |
 | `e.proof.rules.said.f` | A `rules` block whose own `d` is not what its text derives; `Saider` would overwrite it silently, so heti stops. |
+| `e.proof.attributes.said.f` | A caller-supplied attribute-block `d` that disagrees with what the block's contents derive (`@9qlhzd30`). |
+| `e.state.missing.conceal.f` | `conceal` named a path this credential carries nothing at — a malformed path, an absent sub-block, or a credential whose `a` heti never saidified. |
 | `e.proof.binding.f` | A binding equality failed (`td != acdc.d`, `rd != rip.d`) — the substitution refusal (`@89kk7cft`). |
 | `e.proof.anchor.f` | The only seal sits in somebody else's KEL: an endorsement, not a commitment. |
 | `e.state.pending.anchor.r` | No anchoring seal in the issuer's KEL as held — the anchor may be in flight, so nothing is established. |
