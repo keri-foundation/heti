@@ -60,7 +60,7 @@ _SHAPE = re.compile(rf"^{_SEGMENT}(?:\.{_SEGMENT})*$")
 TAGS = "tags"
 """Which kind of declaration this module reads. Witnesses also declare key/value *attributes*,
 which no AID inherits — union is defined for a set of names and undefined for pairs, since three
-witnesses reporting three regions have no natural merge."""
+witnesses reporting three regions have no natural merge. Nothing in heti reads one yet (~3mk6)."""
 
 MEMORY_FILE = "declarations.json"
 """Where a lockbox keeps what it has seen its witnesses declare.
@@ -140,7 +140,7 @@ def declared_in(*, db, aid: str) -> tuple[str, ...]:
     replaces an earlier one, so this answers what the witness says *today*. What it said before is
     the memory's job, and :func:`inherit` reads both.
     """
-    record = db.decls.get(keys=(aid, TAGS))
+    record = db.decls.get(keys=(aid, TAGS))  # ~53fn
     return admitted(tags=None if record is None else record.tags)
 
 
