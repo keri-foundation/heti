@@ -43,8 +43,8 @@ from keri.help import helping
 from heti.anchored.consume.resolve import establishes, genusify, read_key_state
 
 from . import archive as archiving
-from . import (algorithms, credentials, designation, errors, escrow, grouping, pending, schemas,
-               witnessing)
+from . import (algorithms, credentials, declaring, designation, errors, escrow, grouping, pending,
+               schemas, witnessing)
 from .algorithms import Algorithm
 from .bridge import Bridge
 from .facets import OtherFacet, OwnFacet
@@ -429,6 +429,36 @@ class Lockbox:
         if not _endpoints(self._hby.db, named):
             raise errors.NO_ENDPOINT(aid=named)
         return named
+
+    def inherited(self, *, witnesses) -> declaring.Inherited:
+        """What an identifier designating ``witnesses`` inherits from them (`this.i` @0uq4v4fg).
+
+        A witness can declare that it is laboratory infrastructure, and an AID witnessed by one
+        inherits that. The union is monotone: one declaring witness is enough, and no quorum of
+        silent ones excuses it, because a witness set is only as production-ready as its least
+        production-ready member.
+
+        **Observing is recording, and this call writes.** @dhh2gnvv leaves monotonicity to the
+        consumer and keeps the derivation pure, and it has to: BADA keeps only a declarer's latest
+        reply, so a witness that re-declares with an empty tag list overwrites what keripy holds —
+        and this lockbox re-resolves its standing witnesses at every mint. Without a record of its
+        own, a laboratory witness would launder every identifier minted against it afterwards
+        simply by re-declaring. So what is seen here goes into the lockbox's memory, union only,
+        and nothing ever takes a tag back out.
+
+        Silence is never assurance, and ``Inherited`` keeps the two kinds of not-knowing apart:
+        a witness reached that said nothing is ``silent``, and one this lockbox has no address for
+        is ``unasked``.
+        """
+        self._open_or_raise()
+        asked = tuple(dict.fromkeys(witnesses))
+        fresh = {aid: declaring.declared_in(db=self._hby.db, aid=aid) for aid in asked}
+        with self._locks.environment:
+            declaring.remember(home=self._path,
+                               seen={aid: tags for aid, tags in fresh.items() if tags})
+            held = declaring.remembered(home=self._path)
+        return declaring.inherit(witnesses=asked, fresh=fresh, held=held,
+                                 reachable=lambda aid: bool(_endpoints(self._hby.db, aid)))
 
     async def add_other(self, *, oobi: str, alias: str | None = None,
                         timeout: float = 10.0) -> OtherFacet:

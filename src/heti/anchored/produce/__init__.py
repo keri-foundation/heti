@@ -15,6 +15,7 @@ from .algorithms import Algorithm
 from .archive import CONTACT, WITNESS, Backup, Reresolution, Restoration
 from .courier import CREDENTIAL, DELEGATE, MULTISIG, Courier, Delivery
 from .credentials import HELD, ISSUED, CredentialEntry
+from .declaring import TESTNET, Inherited
 from .disclosing import disclose
 from .facets import Facet, OtherFacet, OwnFacet
 from .grouping import (GroupFacet, GroupGrant, GroupMember, GroupProposal,
@@ -29,7 +30,7 @@ from .verifying import AcdcVerdict, Observation
 __all__ = ["AcdcVerdict", "AdmitResult", "Algorithm", "Backup", "CONTACT", "CREDENTIAL", "Courier",
            "CredentialEntry", "DELEGATE", "Delivery", "Facet", "disclose",
            "GroupFacet", "GroupGrant", "GroupMember", "GroupProposal", "GroupRotation",
-           "HELD", "HeldGrant", "ISSUED", "JointGrant",
+           "HELD", "HeldGrant", "ISSUED", "Inherited", "JointGrant",
            "Issuance", "Lockbox", "MULTISIG", "Observation", "OtherFacet", "OwnFacet", "Pending",
            "Registry", "Reresolution", "Restoration", "Revocation", "SchemaEntry", "SchemaField",
-           "WITNESS"]
+           "TESTNET", "WITNESS"]

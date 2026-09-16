@@ -23,7 +23,7 @@ from heti.anchored.consume.resolve import read_key_state
 
 from heti.anchored.consume.types import KelEvent, KeyState
 
-from . import algorithms, designation, errors, witnessing
+from . import algorithms, declaring, designation, errors, witnessing
 from .naming import Naming
 
 
@@ -97,6 +97,21 @@ class Facet:
         """
         keys = self.key_state.keys
         return algorithms.of_key(keys[0]) if keys else None
+
+    @property
+    def inherited(self) -> declaring.Inherited:
+        """What this identifier's witness set says about it (`this.i` @0uq4v4fg).
+
+        Nothing at all for an identifier whose key state this lockbox has never learned. A contact
+        written down rather than resolved (@93zcwvcs) has no witness list to read, and an answer
+        derived from an absent one would be a statement about heti's own ignorance wearing the
+        identifier's name.
+        """
+        try:
+            state = self.key_state
+        except KeyError:
+            return declaring.Inherited(tags=(), declared=(), silent=(), unasked=())
+        return self._lockbox.inherited(witnesses=state.witnesses)
 
     @property
     def naming(self) -> Naming:

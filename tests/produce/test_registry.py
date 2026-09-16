@@ -64,7 +64,7 @@ _MINTED_HERE = {
     "UNSEALED_PROPOSAL", "REGISTRY_EXISTS", "DIVERGED_ACT", "WRONG_REGISTRY",
     "JOINTLY_CONTROLLED", "SINGLY_CONTROLLED",
     "NO_MAILBOX", "MAILBOX_UNANSWERED", "MALFORMED_DELIVERY", "NOT_MINE_TO_SEND", "CLOCK_SKEWED",
-    "MUST_BE_PROPOSED",
+    "MUST_BE_PROPOSED", "DECLARATIONS_UNREADABLE",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -242,6 +242,7 @@ RAISED_BY = {
     "CLOCK_SKEWED": "test_courier.py",
     "MUST_BE_PROPOSED": "test_group_grant.py",
     "UNKNOWN_ALGORITHM": "test_algorithm.py",
+    "DECLARATIONS_UNREADABLE": "test_declarations.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 

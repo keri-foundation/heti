@@ -310,6 +310,19 @@ class Pool:
         self.relays[aid].stamp = stamp
         self.relays[aid].fail_after = fail_after
 
+    def declare(self, aid: str, tags) -> None:
+        """Have one witness sign a ``/decl/tags`` declaration about itself.
+
+        Through the witness's own parser rather than by writing its database, because that is the
+        path a real declaration takes: the reply is signed, verified against the witness's own
+        key and stored under BADA, and only then does the witness have anything to replay to
+        whoever resolves it. Writing the record directly would prove that heti can read a store
+        rather than that a witness can make a statement.
+        """
+        environment = next(held for held in self._closers if aid in held.habs)
+        hab = environment.habs[aid]
+        hab.psr.parse(bytearray(hab.makeDeclTags(tags=list(tags))))
+
     def receipts_seen_by(self, aid: str, *, controller: str) -> int:
         """How many of ``controller``'s events this witness accepted, from its own database.
 

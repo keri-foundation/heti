@@ -1161,3 +1161,23 @@ MUST_BE_PROPOSED = ErrorCode(
     hint="The capability exists one verb along. This is not an act heti cannot perform as this "
          "identifier — it is one that other people have to agree to.",
 )
+
+
+# --- what a witness declared about itself (@39j9vrt2) ---
+#
+# One code, and it is here rather than beside FILESYSTEM_REFUSED because the obstacle is not the
+# filesystem: the file opened and what came out of it is not what heti writes. The disposition is
+# `.f` because a retry reads the same bytes.
+
+DECLARATIONS_UNREADABLE = ErrorCode(
+    "e.self.corrupt.declarations.f",
+    "I can't read my own record of what this lockbox's witnesses have declared, so I stopped.",
+    detail="The record at {path} is not one I can make sense of: {cause}. I won't carry on "
+           "without it, because a witness that has once said it is laboratory infrastructure "
+           "must go on saying so here whatever it says later, and forgetting that silently is "
+           "the one failure this record exists to prevent.",
+    args=("path", "cause"),
+    hint="Delete the file to start the record over. That loses what this lockbox had seen, so any "
+         "witness that has since stopped declaring will read as though it never did — which is "
+         "why I am telling you rather than doing it.",
+)
