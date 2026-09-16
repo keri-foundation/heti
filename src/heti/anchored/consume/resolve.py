@@ -537,7 +537,11 @@ def verify(*, aid: str, data: bytes, signature, evidence, as_of=None, threshold:
 
 
 def satisfied_by(key_state, data, signature) -> list[int]:
-    """Which of the key state's key positions actually signed this data.
+    """Which of the key state's key positions actually signed this data, each at most once.
+
+    Deduplicated and ordered, because the answer is a SET of positions: presenting one signature
+    twice does not make two keys sign. See the comment at the return for why that is a security
+    property and not a nicety.
 
     Split out of :func:`_check_signature` when ``admit`` learned to wait (@029hw48g). Two callers
     now need the difference between *nothing here verifies* and *not enough of it does*: a grant
@@ -562,7 +566,15 @@ def satisfied_by(key_state, data, signature) -> list[int]:
             qb64=key_state.keys[siger.index]
         ).verify(siger.raw, data):
             satisfied.append(siger.index)
-    return satisfied
+    # A SET of positions, because that is the question this function answers — which keys signed,
+    # not how many signatures arrived. Deduplicating is load-bearing rather than tidy: keripy's
+    # numeric `Tholder.satisfy` decides on the list's LENGTH (measured, `Tholder('2').satisfy([0,0])`
+    # is True), so a repeated list let a holder of ONE key in a numeric m-of-n satisfy the whole
+    # threshold by presenting their own signature m times — reachable from `verify`, from
+    # `session.verify`, and from `ipex.admit`. Weighted thresholds deduplicate inside keripy and
+    # were never exposed, which is why the hole was invisible to every group that used one.
+    # Found by the adversarial panel, 2026-09-15.
+    return sorted(set(satisfied))
 
 
 def meets_threshold(key_state, satisfied) -> bool:
