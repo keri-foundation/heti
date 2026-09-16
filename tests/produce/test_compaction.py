@@ -466,3 +466,67 @@ async def test_a_plain_nested_object_is_not_treated_as_a_disclosure_block(box, r
                             "plain": object_only, "either": two_armed_but_plain}}
 
     assert list(schemas._inner(block)) == ["real"], "only the two-armed declaration is a block"
+
+
+async def test_a_nested_said_that_disagrees_is_refused_like_the_sections_own(box, registry,
+                                                                            raises_code):
+    """`_saidified` reset every nested `d` to empty and re-derived it, so a caller's stale or
+    wrong sub-block SAID was silently replaced and the credential issued for data other than what
+    they thought they were claiming. The section's own `d`, the rules block and the edge section
+    all fail closed on a supplied mismatch; the nested block was the one that did not.
+    """
+    schema = box.learn_schema(raw=_raw(nested=True))
+
+    with raises_code(errors.MISSAIDED_ATTRIBUTES) as caught:
+        await registry.issue(schema=schema,
+                             attributes=dict(BODY, details=dict(DETAILS, d="E" + "A" * 43)))
+    assert "a/details" in caught.value.detail, "and it names which block disagreed"
+
+
+async def test_a_nested_said_that_agrees_is_honoured(box, registry):
+    """The other half, as for the section: a caller who derived it correctly is not refused for
+    having done heti's work."""
+    schema = box.learn_schema(raw=_raw(nested=True))
+    first = await registry.issue(schema=schema, attributes=dict(BODY, details=dict(DETAILS)))
+    inner = _sad(first.acdc)["a"]["details"]
+
+    # The whole block back, nonce and all — which is what a holder re-issuing from a credential
+    # it already has actually holds. Its `u` is the caller's now, so heti mints none over it, and
+    # the `d` it carries is exactly what these contents derive.
+    second = await registry.issue(schema=schema,
+                                  attributes=dict(BODY, details=dict(inner)))
+
+    assert _sad(second.acdc)["a"]["details"]["d"] == inner["d"]
+
+
+async def test_a_non_string_nested_said_is_a_type_error(box, registry):
+    """Same posture as the section's: heti does not decide what a malformed `d` meant."""
+    schema = box.learn_schema(raw=_raw(nested=True))
+
+    with pytest.raises(TypeError, match="a/details"):
+        await registry.issue(schema=schema,
+                             attributes=dict(BODY, details=dict(DETAILS, d=7)))
+
+
+async def test_disclosing_an_attribute_credential_naming_nothing_is_refused(box, registry,
+                                                                            holder):
+    """A call that asks for nothing is refused by name, and the refusal says which verb applies.
+
+    Before, it fell through to the aggregate arm and complained that the credential carried no
+    `A` section — true, unhelpful, and describing a shape the caller never mentioned. Returning
+    the credential whole would be worse: this module refuses what it cannot reduce precisely
+    because a caller who asked for a disclosure and got everything back cannot tell.
+    """
+    schema = box.learn_schema(raw=_raw(nested=True))
+    issuance = await registry.issue(schema=schema, issuee=holder.aid,
+                                    attributes=dict(BODY, details=dict(DETAILS)))
+
+    with pytest.raises(TypeError, match="conceal"):
+        produce.disclose(acdc=issuance.acdc)
+
+    # And once the section IS compacted there is no `a` mapping left to recognise, so the same
+    # empty call falls to the aggregate wording. A holder re-reducing something already reduced
+    # is the realistic way here: the credential is genuinely as small as this verb can make it.
+    already = produce.disclose(acdc=issuance.acdc, conceal=("a",))
+    with pytest.raises(TypeError, match="aggregate section"):
+        produce.disclose(acdc=already)

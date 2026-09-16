@@ -464,10 +464,10 @@ MISSAIDED_ATTRIBUTES = ErrorCode(
     # names itself — rather than a complaint about an argument's shape.
     "e.proof.attributes.said.f",
     "That attribute block doesn't address itself, so I stopped rather than quietly relabelling it.",
-    detail="The attribute block carries {declared} as its own `d`, but its contents derive "
+    detail="The block at {path} carries {declared} as its own `d`, but its contents derive "
            "{derived}. A block whose SAID is not what its contents say means one of the two is "
            "not the credential you think you are issuing.",
-    args=("declared", "derived"),
+    args=("path", "declared", "derived"),
     hint="Leave `d` empty or drop it and I'll fill the slot from the block's contents; supply it "
          "and I'll hold you to it. Note the slot commits to the block's MOST COMPACT form, so a "
          "SAID derived over a block whose sub-blocks are still expanded will not match.",

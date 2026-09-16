@@ -8,8 +8,10 @@ opposite. An AGGREGATE withholds unless a block is named, so ``reveal`` names wi
 holder who names nothing discloses nothing; the verifier re-derives the AGID from what it
 received and refuses a disclosure whose zeroth element disagrees (``verifying._aggregated``,
 ~26iw). An ATTRIBUTE section travels whole unless something is taken away, so ``conceal`` names
-paths — ``a`` for the section, ``a/<label>`` for one sub-block — and a holder who names nothing
-discloses everything (@9qlhzd30).
+paths — ``a`` for the section, ``a/<label>`` for one sub-block (@9qlhzd30). Naming nothing is
+not "disclose everything": it is refused, because the credential a holder already has IS the full
+disclosure, and a verb that returned it unchanged would be indistinguishable from one that
+withheld what it was asked to.
 
 Neither reduction changes the credential's SAID. An ACDC's ``d`` commits to its most compact
 form, where the aggregate section *is* the agid and a section's own ``d`` already stands for its
@@ -46,7 +48,9 @@ def disclose(*, acdc: bytes, reveal: Sequence[int] = (),
     inconsistency (@9qlhzd30). An **aggregate** withholds unless a block is revealed, so
     ``reveal`` names wire indices and a holder who names nothing discloses nothing. An
     **attribute** section is the opposite — it travels whole unless something is reduced — so
-    ``conceal`` names what to take away and a holder who names nothing discloses everything.
+    ``conceal`` names what to take away, and naming nothing is refused rather than treated as
+    "disclose everything": the credential a holder already has IS the full disclosure, and a call
+    that returned it unchanged could not be told from one that withheld what it was asked to.
     Naming both is refused: they reduce different sections and a call asking for both is asking
     for two different credentials.
 
@@ -114,6 +118,18 @@ def disclose(*, acdc: bytes, reveal: Sequence[int] = (),
 
     section = serder.sad.get("A")
     if not isinstance(section, list) or len(section) < 2:
+        # An attribute credential reaching here was called with neither parameter, so it asked
+        # for no reduction at all. Refused rather than returned whole, which is this module's
+        # standing posture — a caller who asked for a disclosure and got the whole credential
+        # back has no way to tell — and named for what it is rather than complaining about a
+        # missing `A` section the caller never mentioned (PR #11 review).
+        if isinstance(serder.sad.get("a"), Mapping):
+            raise TypeError(
+                "this is an attribute credential and `conceal` named nothing, so there is no "
+                "reduction to make. Name what to withhold — `a` for the whole section, "
+                "`a/<label>` for one sub-block — or don't call disclose at all: the credential "
+                "you already hold IS the full disclosure."
+            )
         raise TypeError(
             "this credential carries no aggregate section to reduce. Reducing an attribute "
             "section is `conceal=`, which names paths rather than indices."

@@ -589,7 +589,8 @@ def _minted(schemer, attributes: dict, nonce, prior=None,
         )
     attributes = _saidified(attributes, inner)
     if declared and declared != attributes["d"]:
-        raise errors.MISSAIDED_ATTRIBUTES(declared=declared, derived=attributes["d"])
+        raise errors.MISSAIDED_ATTRIBUTES(path="a", declared=declared,
+                                          derived=attributes["d"])
     # NOT added to `filled`. That tuple becomes `Issuance.nonced`, whose whole subject is which
     # NONCE slots heti minted into — the slots whose absence a caller needs told about, because a
     # missing nonce is invisible on the wire and leaves the credential's `td` confirmable by
@@ -615,11 +616,30 @@ def _saidified(attributes: dict, inner: dict) -> dict:
 
     ``d`` goes first at every level, because field order is part of what a SAID commits to and
     ``d``-first is the shape the spec, keripy and `bakobo/schema`'s own documents all write.
+
+    A sub-block arriving with its own ``d`` is held to it, exactly as the section is. Emptying it
+    and re-deriving without looking was a real defect (PR #11 review): a stale or wrong sub-block
+    SAID was replaced in silence, and the credential then asserted something other than what the
+    caller believed they were claiming — while the section's own ``d``, the rules block and the
+    edge section all fail closed on the same mistake. ``_edged`` refuses a supplied ``d`` outright
+    instead; the attribute section validates rather than refuses, because a holder re-issuing from
+    a block it already holds legitimately has one, and the section's own slot already works that
+    way.
     """
     mad = {"d": "", **{name: value for name, value in attributes.items() if name != "d"}}
+    claimed = {}
     for name in inner:
         value = mad.get(name)
         if isinstance(value, Mapping):
+            asserted = value.get("d")
+            if asserted is not None and not isinstance(asserted, str):
+                raise TypeError(
+                    f"the block at a/{name} carries a `d` that is a {type(asserted).__name__} "
+                    f"({asserted!r}). A block's `d` is its SAID, so it is a str — leave it empty "
+                    "or drop it and heti fills the slot."
+                )
+            if asserted:
+                claimed[name] = asserted
             mad[name] = {"d": "", **{label: held for label, held in value.items()
                                      if label != "d"}}
     compactor = Compactor(mad=json.loads(json.dumps(mad)), makify=True, kind=Kinds.json)
@@ -629,6 +649,9 @@ def _saidified(attributes: dict, inner: dict) -> dict:
         leaf = compactor.leaves.get(f".{name}")
         if leaf is not None:
             section[name] = dict(leaf.mad)
+            if name in claimed and claimed[name] != section[name]["d"]:
+                raise errors.MISSAIDED_ATTRIBUTES(path=f"a/{name}", declared=claimed[name],
+                                                  derived=section[name]["d"])
     return section
 
 
