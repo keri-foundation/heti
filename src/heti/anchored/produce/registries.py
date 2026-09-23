@@ -604,7 +604,8 @@ def _minted(schemer, attributes: dict, nonce, prior=None,
     filled = []
     uuid = None if nonce is False else nonce
     block = schemas._block(sed)
-    inner = schemas._inner(block) if block is not None else {}
+    inner = ({**schemas._inner(block), **schemas._fixed_inner(block)}
+             if block is not None else {})
 
     saidive = block is not None and "d" in (block.get("properties") or {})
 
@@ -719,11 +720,18 @@ def _saidified(attributes: dict, inner: dict) -> dict:
     a block it already holds legitimately has one, and the section's own slot already works that
     way.
     """
-    # A fixed-expanded schema can require nested blocks without offering a compact-string arm.
-    # Their caller-supplied d slots still make them Compactor leaves, and they must be restored
-    # after compact() just like the blocks discovered through the schema's oneOf arms.
-    names = tuple(dict.fromkeys((*inner, *(name for name, value in attributes.items()
-                                         if isinstance(value, Mapping) and "d" in value))))
+    # The fork's Compactor treats EVERY nested mapping with d as a SAID leaf, regardless of its
+    # schema. Such an ordinary application field would be omitted from the section's commitment.
+    # Refuse it before invoking the wire algorithm; only declarations in inner grant leaf status.
+    names = tuple(inner)
+    pending = [(f"a/{name}", value) for name, value in attributes.items()
+               if isinstance(value, Mapping)]
+    while pending:
+        path, value = pending.pop()
+        if "d" in value and path[2:] not in inner:
+            raise errors.UNDECLARED_ATTRIBUTE_SAID(path=path)
+        pending.extend((f"{path}/{name}", child) for name, child in value.items()
+                       if isinstance(child, Mapping))
     mad = {"d": "", **{name: value for name, value in attributes.items() if name != "d"}}
     claimed = {}
     for name in names:

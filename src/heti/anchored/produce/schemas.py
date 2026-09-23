@@ -183,6 +183,29 @@ def _inner(block) -> dict:
     return found
 
 
+def _fixed_inner(block) -> dict:
+    """Sam-style fixed expanded blocks, identified by declaration rather than caller data.
+
+    These cannot be concealed because they lack a compact string arm, but the wire compactor
+    still derives their SAIDs. Their required ``d``, ``u`` and ``value`` fields distinguish them
+    from an ordinary object with an application field called ``d``.
+    """
+    found = {}
+    for name, declared in (block.get("properties") or {}).items():
+        if name in _ENVELOPE or not isinstance(declared, dict) \
+                or declared.get("type") != "object":
+            continue
+        properties = declared.get("properties")
+        required = declared.get("required")
+        if isinstance(properties, dict) and isinstance(required, list) \
+                and {"d", "u", "value"} <= set(required) \
+                and "value" in properties \
+                and all(isinstance(properties.get(key), dict)
+                        and properties[key].get("type") == "string" for key in ("d", "u")):
+            found[name] = declared
+    return found
+
+
 def _shape(sed) -> tuple[SchemaField, ...]:
     """Every field the attribute block declares, walked all the way down."""
     block = _block(sed)

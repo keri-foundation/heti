@@ -473,6 +473,16 @@ MISSAIDED_ATTRIBUTES = ErrorCode(
          "SAID derived over a block whose sub-blocks are still expanded will not match.",
 )
 
+UNDECLARED_ATTRIBUTE_SAID = ErrorCode(
+    "e.input.format.nested-said.f",
+    "This nested `d` cannot be issued safely under its schema.",
+    detail="The object at {path} has a `d` field, but its schema does not declare a credential "
+           "block there. The wire compactor would treat that field as a SAID and leave its "
+           "application value outside the credential's commitment.",
+    args=("path",),
+    hint="Use a schema-declared credential block for this field, or rename the application field.",
+)
+
 NOTHING_TO_CONCEAL = ErrorCode(
     "e.state.missing.conceal.f",
     "There is nothing at that path to conceal, so I won't hand back a disclosure that hid nothing.",
