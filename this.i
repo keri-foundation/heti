@@ -25,6 +25,21 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
     imbu's authority/Decision layer never leaks down into it.
   children:
 
+    A county presentation is a holder-issued registry credential resting on disclosed sources = decision:
+      id: ps3ldxjr
+      why: >-
+        The holder issues a fresh sedi-present-county ACDC to the verifier into the holder's
+        presentation registry. Its two I2I edges name the holder's Core and Residence copies;
+        the Residence reaches Core and Core reaches the State's real agency credential. The
+        grant signs the presentation as its root and names each source ACDC and TEL in a.far,
+        so admit can verify the entire graph before signing a receipt. The root remains the
+        one-item a.o required by the pinned IPEX builder; the far manifest is how multiple
+        sources travel with it. Rejected silently accepting a county claim with a missing
+        source: the edge walker must reach and verify both named credentials and their TELs.
+        The schema's rd is required, because a registry-held presentation must bind to its
+        own TEL and be independently revocable. The provisional test schema is replaced by
+        the published presentation-rd SAID when the schema owner finishes that change.
+
     A disclosed blinder is verified by the registry core before any credential verdict = decision:
       id: cn6jxxw2
       why: >-
