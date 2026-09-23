@@ -1,7 +1,7 @@
 """A blinded TEL head requires its disclosed state before heti can judge it."""
 
 import pytest
-from keri.acdc import messaging
+from keri.acdc import messaging, regeventing
 from keri.core import Blinder, Salter
 
 from heti.anchored import produce
@@ -46,6 +46,9 @@ async def test_disclosed_blind_verifies_and_missing_or_wrong_blind_refuses(
     verdict = await box.verify_acdc(acdc=acdc, tel=tel, recency=60,
                                     blinder=blinder.qb64)
     assert verdict.state == "issued"
+    as_bytes = await box.verify_acdc(acdc=acdc, tel=tel, recency=60,
+                                     blinder=blinder.qb64.encode())
+    assert as_bytes.said == verdict.said
 
 
 async def test_admit_uses_presented_blinder_and_does_not_receipt_bad_state(
@@ -78,3 +81,17 @@ async def test_a_blinder_with_no_blinded_registry_head_is_refused(box, blind_iss
     with raises_code(errors.UNVERIFIED_BLIND):
         await box.verify_acdc(acdc=issued.acdc, tel=issued.chain,
                               recency=60, blinder=blinder)
+
+
+async def test_a_fork_record_without_disclosed_blinded_state_is_refused(
+        box, blind_issue, monkeypatch, raises_code):
+    """No caller may receive an issued verdict when the fork returns no state."""
+    _, _, acdc, tel, blinder = blind_issue
+    original = regeventing.vet
+
+    def no_state(*args, **kwargs):
+        return original(*args, **kwargs)._replace(state=None)
+
+    monkeypatch.setattr(regeventing, "vet", no_state)
+    with raises_code(errors.UNVERIFIED_BLIND):
+        await box.verify_acdc(acdc=acdc, tel=tel, recency=60, blinder=blinder)

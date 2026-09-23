@@ -8,10 +8,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from keri.core import Noncer
+from keri.core import Noncer, serdering
 
 from heti.anchored import produce
-from heti.anchored.produce import ipex, verifying
+from heti.anchored.produce import errors, ipex, verifying
 
 from .test_sam_credential_vectors import RULES, _attributes
 from .test_verify_acdc import _witness_oobi
@@ -24,6 +24,7 @@ CORE_RAW = (FIXTURES / "current-core.schema.json").read_bytes()
 AGE_RAW = (FIXTURES / "current-age.schema.json").read_bytes()
 RESIDENCE_RAW = (FIXTURES / "current-residence.schema.json").read_bytes()
 COUNTY_RAW = (FIXTURES / "current-county.schema.json").read_bytes()
+AGE_PORTRAIT_RAW = (FIXTURES / "current-age-portrait.schema.json").read_bytes()
 NONE = {"witnesses": (), "toad": 0}
 CORE_HIDDEN = ("givenName", "middleName", "familyName", "birthDate",
                "facialImageProof", "legalPresenceStatus", "issuedDate",
@@ -32,7 +33,11 @@ RESIDENCE_HIDDEN = ("street", "city", "state", "postcode", "country",
                     "issuedDate", "expirationDate")
 
 
-async def _graph(box, verifier_aid, *, witness=None):
+_SAME = object()
+
+
+async def _graph(box, verifier_aid, *, witness=None, core_rd=_SAME,
+                 residence_rd=_SAME):
     """Issue the Utah -> Sue -> copy holder -> county graph with real ACDCs."""
     opts = NONE if witness is None else {"witnesses": (witness,), "toad": 1}
     utah, sue, holder = [await box.mint(**opts) for _ in range(3)]
@@ -52,6 +57,11 @@ async def _graph(box, verifier_aid, *, witness=None):
         ("facialImageProof", "EIQw_2CqmmC96YYUFXTW8XSkLQU2-v9bDCyItazmKhTW"),
         ("legalPresenceStatus", "citizen"), ("issuedDate", "2020-08-22T00:00:00+00:00"),
         ("expirationDate", "2028-09-01T00:00:00+00:00"))))
+    if core_rd is not _SAME:
+        if core_rd is None:
+            core_attrs.pop("rd")
+        else:
+            core_attrs["rd"] = core_rd
     core = await (await sue.create_registry()).issue(
         schema=core_schema, attributes=core_attrs, issuee=holder.aid,
         edge={"u": ues[10], "utahAgent": {"u": ues[11], "n": agent.said,
@@ -71,6 +81,11 @@ async def _graph(box, verifier_aid, *, witness=None):
         ("state", "Utah"), ("postcode", "84713"),
         ("country", "United States"), ("issuedDate", "2020-08-22T00:00:00+00:00"),
         ("expirationDate", "2028-09-01T00:00:00+00:00"))))
+    if residence_rd is not _SAME:
+        if residence_rd is None:
+            residence_attrs.pop("rd")
+        else:
+            residence_attrs["rd"] = residence_rd
     residence = await (await sue.create_registry()).issue(
         schema=residence_schema, attributes=residence_attrs, issuee=holder.aid,
         edge={"u": ues[21], "coreIdentity": {"u": ues[22], "n": core.said,
@@ -132,6 +147,87 @@ async def test_holder_issues_county_presentation_and_grant_carries_all_sources(h
         assert admitted.verdict.state == "issued"
         assert set(admitted.verdict.walked) == \
             {graph.core.said, graph.residence.said, graph.agent.said}
+
+
+@pytest.mark.parametrize("source,rd", (("core", None), ("core", "other"),
+                                       ("residence", None), ("residence", "other")))
+async def test_county_requires_each_identity_source_to_name_the_presentation_registry(
+        home, passcode, raises_code, source, rd):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        verifier = await box.mint(**NONE)
+        supplied = Noncer().qb64 if rd == "other" else None
+        graph = await _graph(box, verifier.aid, **{f"{source}_rd": supplied})
+        with raises_code(errors.PRESENTATION_REGISTRY_MISMATCH) as caught:
+            await box.verify_acdc(acdc=graph.presentation.acdc,
+                                  tel=graph.presentation.chain, far=graph.far, recency=60)
+        assert getattr(graph, source).said in caught.value.detail
+
+
+async def test_county_refuses_a_core_whose_registry_name_is_withheld(
+        home, passcode, raises_code):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        verifier = await box.mint(**NONE)
+        graph = await _graph(box, verifier.aid)
+        compact_core = produce.disclose(acdc=graph.core.acdc, conceal=("a",))
+        far = ((graph.residence_county, graph.residence.chain),
+               (graph.agent.acdc, graph.agent.chain),
+               (compact_core, graph.core.chain))
+        with raises_code(errors.PRESENTATION_REGISTRY_MISMATCH) as caught:
+            await box.verify_acdc(acdc=graph.presentation.acdc,
+                                  tel=graph.presentation.chain, far=far, recency=60)
+        assert graph.core.said in caught.value.detail
+
+
+async def test_county_still_names_a_missing_core_far_node(home, passcode, raises_code):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        verifier = await box.mint(**NONE)
+        graph = await _graph(box, verifier.aid)
+        far = ((graph.residence_county, graph.residence.chain),
+               (graph.agent.acdc, graph.agent.chain))
+        with raises_code(errors.FAR_NODE_MISSING):
+            await box.verify_acdc(acdc=graph.presentation.acdc,
+                                  tel=graph.presentation.chain, far=far, recency=60)
+
+
+async def test_county_still_names_a_withheld_edge_section(home, passcode, raises_code):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        verifier = await box.mint(**NONE)
+        graph = await _graph(box, verifier.aid)
+        full = verifying._acdc(graph.presentation.acdc)
+        hidden_edges = serdering.SerderACDC(
+            sad={**full.sad, "e": full.sad["e"]["d"]}, makify=True)
+        assert hidden_edges.said == full.said
+        with raises_code(errors.EDGE_UNDECIDABLE):
+            await box.verify_acdc(acdc=hidden_edges.raw, tel=graph.presentation.chain,
+                                  far=graph.far, recency=60)
+
+
+@pytest.mark.parametrize("core_rd", (_SAME, None, "other"),
+                         ids=("matching-core", "missing-core-rd", "different-core-rd"))
+async def test_age_portrait_binds_core_registry_but_not_the_age_far_node(
+        home, passcode, raises_code, core_rd):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        verifier = await box.mint(**NONE)
+        bound = Noncer().qb64 if core_rd == "other" else core_rd
+        graph = await _graph(box, verifier.aid, core_rd=bound)
+        schema = box.learn_schema(raw=AGE_PORTRAIT_RAW)
+        portrait = await graph.presentation_registry.issue(
+            schema=schema, attributes={"ageOver21": True}, issuee=verifier.aid,
+            edge={"identity": {"n": graph.core.said, "s": box.learn_schema(raw=CORE_RAW),
+                               "o": "I2I"},
+                  "age": {"n": graph.age.said, "s": box.learn_schema(raw=AGE_RAW),
+                          "o": "I2I"}},
+            rules=RULES["d"])
+        far = ((graph.age_disclosed, graph.age.chain),
+               (graph.core_hidden, graph.core.chain),
+               (graph.agent.acdc, graph.agent.chain))
+        grant = graph.holder.grant(issuance=portrait, recipient=verifier.aid, far=far)
+        if core_rd is _SAME:
+            assert (await verifier.admit(grant=grant, recency=60)).verdict.state == "issued"
+        else:
+            with raises_code(errors.PRESENTATION_REGISTRY_MISMATCH) as caught:
+                await verifier.admit(grant=grant, recency=60)
+            assert graph.core.said in caught.value.detail
 
 
 @pytest.fixture

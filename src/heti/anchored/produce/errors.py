@@ -719,6 +719,16 @@ MISBOUND = ErrorCode(
          "credential's state, not this one's.",
 )
 
+PRESENTATION_REGISTRY_MISMATCH = ErrorCode(
+    "e.proof.binding.presentation-registry.f",
+    "The presentation registry disagrees with an identity source, so I refuse the presentation.",
+    detail="The identity source {far} names {found} in a.rd, while the presentation names "
+           "{expected} in rd. Those registry names must agree.",
+    args=("far", "found", "expected"),
+    hint="Present Core and, for a county presentation, Residence with an expanded a.rd naming "
+         "the same registry as the holder's presentation.",
+)
+
 MISANCHORED = ErrorCode(
     "e.proof.anchor.f",
     "The only seal for that artifact sits in somebody else's key history, and an endorsement "

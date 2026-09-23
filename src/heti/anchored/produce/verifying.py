@@ -64,6 +64,12 @@ Nothing in :func:`verify` reads the attribute section, so admitting ``acg`` is t
 up with the spec rather than a second verification path. What the aggregate form does add is one
 check keripy does not make, in :func:`_aggregated`."""
 
+_PRESENTATION_IDENTITY_EDGES = {
+    "SEDI_CountyPresentation": ("identity", "residence"),
+    "SEDI_AgePortraitPresentation": ("identity",),
+}
+"""Identity sources whose a.rd must name the holder's presentation registry (@c756vyth)."""
+
 
 @dataclass(frozen=True)
 class Observation:
@@ -283,6 +289,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
         if aid not in {seen.aid for seen in observed}:
             observed.append(await _observe(lockbox, aid, recency, timeout))
         standings[said] = _standing(database, far, evidence)
+    _presentation_registry(lockbox, serder, table)
 
     try:
         verdict = edging.verifyEdges(
@@ -300,6 +307,32 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
                                        cause="no edge of it, or of any far node it rests on, "
                                              "reaches that credential")
     return reached, tuple(observed)
+
+
+def _presentation_registry(lockbox, serder, table) -> None:
+    """Bind a holder's presentation registry to each identity source it directly edges to."""
+    profile = _PRESENTATION_IDENTITY_EDGES.get(
+        lockbox._schema(serder.sad["s"]).sed.get("credentialType"))
+    if profile is None:
+        return
+    try:
+        targets = tuple(serder.sad["e"][label]["n"] for label in profile)
+    except (KeyError, TypeError):
+        # The fork will name a malformed or withheld edge. No identity source can be bound
+        # until the presentation discloses that edge's target.
+        return
+    if any(target not in table for target in targets):
+        # The fork reports the missing node by SAID; never turn it into a KeyError here.
+        return
+    expected = serder.sad["rd"]
+    for target in targets:
+        far = table[target]
+        attributes = far.sad.get("a")
+        found = attributes.get("rd") if isinstance(attributes, Mapping) else None
+        if found != expected:
+            raise errors.PRESENTATION_REGISTRY_MISMATCH(
+                far=far.said, found=found if found is not None else "no registry",
+                expected=expected)
 
 
 def _standing(database, far, evidence):
