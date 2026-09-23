@@ -1854,6 +1854,19 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
           nid: 32yncev5
           why: >-
             The pin moves from 698cc439 (feat/decls-on-keyalg, @39j9vrt2) to bcfaa7c4 on bakobo/keripy's sedi-substrate branch. That commit is 698cc439 merged with upstream WebOfTrust/keripy main at ec307cd7 (which carries #1643, the node-only IPEX grant @2ezf0mns ports to) and with WebOfTrust/keripy#1576's head e85a924f (pre-created-registry bulk issuance), then a reconciliation of regeventing.py as the union of the fork's verifier side (upd, vetRegistries, Rever) and upstream's issuer-side _RegEventer and issuer binding, then the edge-verify work (keri.acdc.chaining and keri.acdc.edging) that @7x58x34w's far-node walk calls, then the bakobo/hio pin restored: upstream's setup.py swapped it for hio 0.7.20 from PyPI, which lacks ioflo/hio#162's temp-root cleanup, and heti's two pool-cleanup tests failed on it until the pin came back. heti cannot land @7x58x34w on any older pin, because edging.py exists nowhere else. REVERSES @39j9vrt2's REASON FOR CHERRY-PICKING. That node took the declaration commits by cherry-pick because the branch they landed on carried 125 commits of upstream churn through coring, counting and structing, and heti's golden fixtures pin bytes that churn could move. Measured on this substrate, the worry did not materialise: after @2ezf0mns's port the full suite passes at 100% branch coverage, and the regenerated demo transcript differs only by the list brackets @2ezf0mns put around a.o. So merging upstream is now the cheaper way to stay current, and heti takes it. WHAT heti INHERITS BY IT: #1643's grant framing (@2ezf0mns, which gives up stock admit of a heti grant), and a stricter vetRegistries that now refuses an ACDC whose issuer is not the AID that incepted the committing registry; heti's suite passed unchanged under that, so nothing here relied on the looser rule. Rejected pinning edge-verify's own tip (c70e70f1), which sits on the unreconciled trial merge where regeventing lacked upstream's _RegEventer and 51 keripy tests failed, and whose commits were reworded before anything was pushed, so it is on no branch GitHub serves. Rejected waiting for upstream to merge #1576, whose timeline is not Bakobo's. Tradeoff: the pin names a commit on a demo branch rather than on the fork's main, so that branch must never be rewritten or deleted until the commit is reachable from main, or GitHub may stop serving it; and imbu, which reaches keripy only through heti, must re-pin after heti does.
+          children:
+
+            Schema pins judge parsed far-node fields in the substrate = decision:
+              id: wtpejdie
+              why: >-
+                Move the two tested keripy edge-verifier commits onto sedi-substrate and pin
+                their resulting tip, so both SAID-named and inline schema pins judge a CBOR or
+                MGPK far node's parsed fields. Schemer reads JSON, while a far credential may
+                arrive in any supported kind; handing it raw bytes falsely refuses an honest
+                pinned edge. Rejected retaining heti's _Fields wrapper because it fixes only
+                SAID-named pins and duplicates the format conversion at one call site. The
+                fork's edging.pinned owns both pin forms, so the correction belongs there.
+                The new pin also makes this one behavior reproducible for heti's verifier.
 
     heti's public API is async; hio is an internal, boundary-confined driver = decision:
       id: y3f6nk
