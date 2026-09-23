@@ -30,8 +30,9 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
       why: >-
         A wire-level conceal check can pass while a parser, escrow, or credential cache writes
         the original value to the verifier's database. The M4 falsifier therefore uses a
-        separate verifier lockbox, resolves issuers over witnessed OOBIs, admits each
-        progressively disclosed grant, and scans every data.mdb byte stream after each step
+        separate verifier lockbox, resolves issuers over witnessed OOBIs, admits the over-21
+        aggregate, photo-only Core, and county presentation grants, and scans every data.mdb
+        byte stream after each step
         for the values still withheld. Reading the whole file includes stale pages, so it is
         stricter than asking the current API to list live records. The check is for plaintext
         attribute values the verifier had no right to receive, not a proof that no encoding
