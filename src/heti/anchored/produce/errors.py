@@ -572,9 +572,79 @@ EDGE_BEARING = ErrorCode(
            "far node and apply no operator rule, so an edge that constrains the issuer asserts "
            "a delegation I never checked, and surfacing it would bless a graph I never walked.",
     args=("said", "cause"),
-    hint="An E1E identity edge is accepted and surfaced on the verdict as `unwalked_edges`, "
-         "because it constrains the issuee rather than the issuer. Walking a chain at all is "
-         "still deferred whole (tick 673b).",
+    hint="Present the credentials its edges rest on with far= and I will walk the chain. "
+         "Without them, an E1E identity edge is accepted and surfaced on the verdict as "
+         "`unwalked_edges`, because it constrains the issuee rather than the issuer.",
+)
+
+# --- verify_acdc with far nodes presented: the walked chain (@7x58x34w) ---
+#
+# The operator judgment is the fork's (keri.acdc.edging); these leaves say which part of the
+# chain failed. A far node's own refusals are not re-minted here: a far node that is unanchored
+# or misbound raises the same code the near credential would, naming the far node.
+
+TOO_MANY_FAR_NODES = ErrorCode(
+    "e.input.range.farnodes.f",
+    "You handed me more far nodes than I will verify for one credential.",
+    detail="You presented {count} far nodes and I verify at most {limit}. Each one costs a "
+           "key-history gather and a registry check, so the bound is set before any is read.",
+    args=("count", "limit"),
+    hint="Present only the credentials this one's edges actually rest on.",
+)
+
+FAR_NODE_UNNEEDED = ErrorCode(
+    "e.input.format.farnode.unneeded.f",
+    "You presented a far node the credential does not rest on, so I refuse the bundle.",
+    detail="The far node {far} was presented with {said}, and {cause}.",
+    args=("said", "far", "cause"),
+    hint="Present each credential the edges reach, once. Evidence nobody asked for is either "
+         "a mistake or a probe, and I will not guess which.",
+)
+
+FAR_NODE_MISSING = ErrorCode(
+    "e.input.missing.evidence.farnode.f",
+    "That credential rests on another you did not present, so I cannot judge its edges.",
+    detail="The ACDC {said} has an edge whose far node was not presented: {missing}. An edge "
+           "is a claim about that credential, and I will not accept the claim without it.",
+    args=("said", "missing"),
+    hint="Present the far node with its registry evidence, as (acdc, tel), alongside the "
+         "others. A far node's own edges need their far nodes too.",
+)
+
+FAR_NODE_REVOKED = ErrorCode(
+    "e.state.conflict.acdc.revoked.farnode.f",
+    "That credential rests on one that has been revoked, so I refuse it.",
+    detail="The ACDC {said} rests through an edge on {far}, which the registry {regid} records "
+           "as revoked at its verified head.",
+    args=("said", "far", "regid"),
+    hint="The credential itself may be unrevoked; what it depends on is not. Only the far "
+         "node's issuer issuing again could change this.",
+)
+
+EDGE_UNSATISFIED = ErrorCode(
+    "e.proof.chain.edge.f",
+    "An edge in that credential's chain does not hold, so I refuse it.",
+    detail="The ACDC {said} does not satisfy its edges: {cause}.",
+    args=("said", "cause"),
+    hint="The far nodes were read and judged; the relation the edge's operator or schema pin "
+         "demands is not there. Presenting the same evidence again will not change it.",
+)
+
+EDGE_UNDECIDABLE = ErrorCode(
+    "e.feature.unsupported.acdc.edges.operator.f",
+    "That credential's chain uses a rule I cannot evaluate, so I won't pretend it holds.",
+    detail="The ACDC {said} has an edge I could not decide: {cause}.",
+    args=("said", "cause"),
+    hint="An operator nobody reduces, an edge withheld as a SAID, or a registry state outside "
+         "issued and revoked leaves the edge undecided, and undecided is not accepted.",
+)
+
+EDGE_MALFORMED = ErrorCode(
+    "e.input.format.acdc.edges.f",
+    "That credential's edge section is not shaped like one, so I refuse it.",
+    detail="The ACDC {said} has an edge section I cannot read: {cause}.",
+    args=("said", "cause"),
+    hint="A malformed shape is refused whatever the operators around it would have said.",
 )
 
 MISFIT_ACDC = ErrorCode(
