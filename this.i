@@ -54,6 +54,26 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         own TEL and be independently revocable. The schema owner published this shape on
         presentation-rd at f536bba: county EOkso5ZxAnIOO4j8D8zsfxx2ECn0MB0Ml8A0sZx-6qT0
         and compactable Residence EDg5tBqnVFoGILBgIknKs-0CHv3au4GczuPgjf4jx1X2.
+      children:
+        The presentation registry must be the registry each identity source named = decision:
+          id: c756vyth
+          why: >-
+            Core and Residence put the holder's chosen presentation-registry SAID in their
+            attribute a.rd, while the holder's county or age-portrait presentation puts its
+            actual registry SAID at the top-level rd. The schemas leave source a.rd optional
+            to preserve Sam's published credential shape, so schema validation alone cannot
+            bind these facts. Once the ordinary far-node walk resolves edges and verifies standing,
+            the verifier requires the presentation rd to equal a.rd on its identity edge's
+            Core, and on its residence edge's Residence for county. A missing, withheld, or
+            different a.rd refuses with one named proof error, after far-node standing is
+            checked but before edge predicates are judged, so a withheld a.rd gets that
+            named refusal even though it also hides the issuee an I2I predicate needs.
+            The age credential on an
+            age-portrait's age edge is not an identity source and has no such requirement.
+            The schema's credentialType selects these two SEDI presentation profiles, so a
+            future revision with the same declared type retains the rule without a SAID list.
+            Rejected comparing a source's top-level rd: that is the State's issuance registry,
+            not the holder's presentation registry the source committed to.
 
     A disclosed blinder is verified by the registry core before any credential verdict = decision:
       id: cn6jxxw2
