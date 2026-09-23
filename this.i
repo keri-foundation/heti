@@ -37,8 +37,9 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         sources travel with it. Rejected silently accepting a county claim with a missing
         source: the edge walker must reach and verify both named credentials and their TELs.
         The schema's rd is required, because a registry-held presentation must bind to its
-        own TEL and be independently revocable. The provisional test schema is replaced by
-        the published presentation-rd SAID when the schema owner finishes that change.
+        own TEL and be independently revocable. The schema owner published this shape on
+        presentation-rd at f536bba: county EOkso5ZxAnIOO4j8D8zsfxx2ECn0MB0Ml8A0sZx-6qT0
+        and compactable Residence EDg5tBqnVFoGILBgIknKs-0CHv3au4GczuPgjf4jx1X2.
 
     A disclosed blinder is verified by the registry core before any credential verdict = decision:
       id: cn6jxxw2
