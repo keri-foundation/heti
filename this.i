@@ -2825,8 +2825,10 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             far ACDC SAID and ordered TEL SAIDs in the signed exchange body. Admit checks the
             complete sequence of nested artifacts against those names before gathering or signing,
             then passes the recovered pairs to verify_acdc's one judgment path. The far evidence
-            follows the same count and per-part byte bounds as verify_acdc, and no uncommitted
-            extra nest is accepted. Absent far evidence keeps the old grant shape and old unwalked
+            follows the same count and per-part byte bounds as verify_acdc; the whole grant is
+            capped at nine MiB before its parser runs, allowing sixteen 256 KiB ACDC/TEL pairs
+            plus one MiB for the near artifact and exchange. No uncommitted extra nest is
+            accepted. Absent far evidence keeps the old grant shape and old unwalked
             verdict for callers that have not opted into chain judgment. AdmitResult returns the
             verified pairs so a holder can regrant the same chain without reconstructing it.
             Chose explicit evidence over fetching by edge SAID because the grant is an offline
