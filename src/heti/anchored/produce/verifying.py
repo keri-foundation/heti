@@ -30,7 +30,7 @@ from keri.kering import Ilks, Version
 from . import errors
 from .registries import REVOKED
 
-__all__ = ["AcdcVerdict", "Observation"]
+__all__ = ["AcdcVerdict", "Observation", "WardAuthorizationEvidence"]
 
 FAR_LIMIT = 16
 """The most far nodes one verify will take (@7x58x34w). Each costs a KEL gather and a registry
@@ -76,6 +76,10 @@ _PRESENTATION_CLAIMS = {
 }
 """The holder's summary claim and the source edge that must disclose its counterpart."""
 
+_WARD_CORE_TYPE = "SEDI_Ward_Core_ACDC_acm_message"
+_WARD_AUTHZ_TYPE = "SEDI_Ward_AuthZ"
+"""The trusted schemas' profile types, with no hard-coded identifier or witness (@xhbryb24)."""
+
 
 @dataclass(frozen=True)
 class Observation:
@@ -94,6 +98,18 @@ class Observation:
     omission caveat, carried as data the way ``Agreement.silent`` carries it (@oiuds2). What a
     silent witness might be withholding is exactly what heti cannot see, so it is named rather
     than smoothed over."""
+
+
+@dataclass(frozen=True)
+class WardAuthorizationEvidence:
+    """Authenticated facts for the caller's ward-action policy; no decision is made here."""
+
+    guardian: str
+    ward_core: str
+    ward: str
+    scope: tuple[str, ...]
+    powers: tuple[str, ...]
+    routes: tuple[tuple[str, tuple[str, ...]], ...]
 
 
 @dataclass(frozen=True)
@@ -166,6 +182,11 @@ class AcdcVerdict:
     presented them (@7x58x34w); ``None`` when it did not, which is not the same as ``()``: an
     empty walk means the credential rests on nothing, ``None`` means nobody asked."""
 
+    ward_authorization: WardAuthorizationEvidence | None = None
+    """Guardian and AuthZ fields verified through a Ward AuthZ graph, or ``None`` for other
+    credentials. The verifier's own policy maps a requested action to scope, route and capability
+    and decides it against these facts; a graph verdict alone grants no action (@xhbryb24)."""
+
 
 async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None):
     """The body of :meth:`Lockbox.verify_acdc`, kept beside the types it returns."""
@@ -214,12 +235,13 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
                 cause="a direct credential has no blinded registry head")
         if couple is None:
             raise errors.UNANCHORED(said=serder.said)
-        walked, observed = await _walked(lockbox, serder, presented, observation,
-                                         recency=recency, timeout=timeout)
+        walked, observed, ward = await _walked(lockbox, serder, presented, observation,
+                                               recency=recency, timeout=timeout)
         return AcdcVerdict(
             said=serder.said, schema=schema, state=ANCHORED, registry=None,
             head_sn=None, head_said=None, anchored_at=couple, binding=None,
             observed=observed, rules=rules, unwalked_edges=edges, walked=walked,
+            ward_authorization=ward,
         )
 
     rip, updates = chain
@@ -228,13 +250,13 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
     record = _vetted(rip, updates, database=database, acdc=serder, blinder=blinder)
     if record.state == REVOKED:
         raise errors.ACDC_REVOKED(said=serder.said, regid=record.regid)
-    walked, observed = await _walked(lockbox, serder, presented, observation,
-                                     recency=recency, timeout=timeout)
+    walked, observed, ward = await _walked(lockbox, serder, presented, observation,
+                                           recency=recency, timeout=timeout)
     return AcdcVerdict(
         said=serder.said, schema=schema, state=record.state, registry=record.regid,
         head_sn=record.sn, head_said=record.said, anchored_at=record.anchors[-1],
         binding=record.binding, observed=observed, rules=rules,
-        unwalked_edges=edges, walked=walked,
+        unwalked_edges=edges, walked=walked, ward_authorization=ward,
     )
 
 
@@ -272,7 +294,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
     verdict is translated into a named refusal or accepted (@7x58x34w).
     """
     if presented is None:
-        return None, (observation,)
+        return None, (observation,), None
     nodes = {}
     for raw, evidence in presented:
         far = _acdc(raw)
@@ -296,6 +318,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
             observed.append(await _observe(lockbox, aid, recency, timeout))
         standings[said] = _standing(database, far, evidence)
     _presentation_registry(lockbox, serder, table)
+    ward = _ward_bindings(lockbox, serder, reached, table)
 
     try:
         verdict = edging.verifyEdges(
@@ -313,7 +336,60 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
                                        cause="no edge of it, or of any far node it rests on, "
                                              "reaches that credential")
     _presentation_claims(lockbox, serder, table)
-    return reached, tuple(observed)
+    return reached, tuple(observed), ward
+
+
+def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence | None:
+    """Check SEDI ward equalities the edge operators do not express (@xhbryb24)."""
+    for node in (serder, *(table[said] for said in reached)):
+        if lockbox._schema(node.sad["s"]).sed.get("credentialType") != _WARD_CORE_TYPE:
+            continue
+        edge = node.sad.get("e")
+        guardian_edge = edge.get("guardian") if isinstance(edge, Mapping) else None
+        if not isinstance(guardian_edge, Mapping):
+            continue  # the fork names a withheld or malformed edge
+        guardian = table.get(guardian_edge.get("n"))
+        if guardian is None:
+            continue  # the fork names a missing far node
+        attributes = guardian.sad.get("a")
+        ward = attributes.get("ward") if isinstance(attributes, Mapping) else None
+        found = ward.get("i") if isinstance(ward, Mapping) else None
+        core_attrs = node.sad.get("a")
+        expected = core_attrs.get("i") if isinstance(core_attrs, Mapping) else None
+        if not isinstance(found, str) or not found or found != expected:
+            raise errors.WARD_ISSUEE_MISMATCH(
+                core=node.said, found=found if found is not None else "no disclosed ward",
+                expected=expected if expected is not None else "no disclosed issuee")
+
+    if lockbox._schema(serder.sad["s"]).sed.get("credentialType") != _WARD_AUTHZ_TYPE:
+        return None
+    section = serder.sad.get("e")
+    authority = section.get("authority") if isinstance(section, Mapping) else None
+    subject = section.get("subject") if isinstance(section, Mapping) else None
+    if not isinstance(authority, Mapping) or not isinstance(subject, Mapping):
+        return None  # the fork names a withheld or malformed edge
+    core = table.get(subject.get("n"))
+    if core is None:
+        return None  # the fork names a missing far node
+    core_edges = core.sad.get("e")
+    guardian_edge = core_edges.get("guardian") if isinstance(core_edges, Mapping) else None
+    if not isinstance(guardian_edge, Mapping):
+        return None  # the fork names a withheld or malformed edge
+    named, linked = authority.get("n"), guardian_edge.get("n")
+    if named != linked:
+        raise errors.WARD_AUTHORITY_MISMATCH(
+            authorization=serder.said, named=named, core=core.said, linked=linked)
+    guardian = table.get(named)
+    guardian_attrs = guardian.sad.get("a") if guardian is not None else None
+    authz_attrs = serder.sad.get("a")
+    if not isinstance(guardian_attrs, Mapping) or not isinstance(authz_attrs, Mapping):
+        return None  # the graph may verify, but no action facts were disclosed
+    return WardAuthorizationEvidence(
+        guardian=guardian.said, ward_core=core.said, ward=core.sad["a"]["i"],
+        scope=tuple(guardian_attrs["scope"]), powers=tuple(guardian_attrs["powers"]),
+        routes=tuple((row["route"], tuple(row["caps"]))
+                     for row in authz_attrs["authz"]["rc"]),
+    )
 
 
 def _presentation_registry(lockbox, serder, table) -> None:

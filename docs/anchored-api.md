@@ -474,6 +474,15 @@ class Observation:
     silent: tuple[str, ...]          # designated witnesses asked during it that gave nothing (`@oiuds2`)
 
 @dataclass(frozen=True)
+class WardAuthorizationEvidence:
+    guardian: str                    # verified Guardian credential SAID
+    ward_core: str                   # verified Ward Core credential SAID
+    ward: str                        # the ward AID both credentials name
+    scope: tuple[str, ...]           # Guardian's statutory categories
+    powers: tuple[str, ...]          # Guardian's delegable capabilities
+    routes: tuple[tuple[str, tuple[str, ...]], ...]  # AuthZ route and capability grants
+
+@dataclass(frozen=True)
 class AcdcVerdict:
     said: str
     schema: str
@@ -485,6 +494,7 @@ class AcdcVerdict:
     binding: str | None              # 'mutual' | 'oneway' (rd-less, registry→ACDC only) | None (direct)
     observed: tuple[Observation, ...]
     rules: str | None                # the rules section as text: surfaced, never interpreted (`@3pszqp`)
+    ward_authorization: WardAuthorizationEvidence | None  # authenticated MG facts, no action decision
 
 @dataclass(frozen=True)
 class AdmitResult:
@@ -541,6 +551,13 @@ Six things worth reading twice, each of which cost a design argument:
   and a county presentation must also match Residence's `a.rd`. Missing, withheld, or different
   source names refuse under `e.proof.binding.presentation-registry.f`. The age credential on
   an age-portrait's `age` edge does not carry this identity-source requirement.
+- **Ward graphs bind one named ward and one guardianship** (`@xhbryb24`). A Ward Core's
+  issuee must equal its Guardian's disclosed `a.ward.i`; a Ward AuthZ must name that same Guardian
+  on its authority edge. Missing, withheld, or different bindings refuse by name. For a verified
+  Ward AuthZ, `ward_authorization` exposes the Guardian's `scope` and `powers` and the AuthZ
+  route/capability rows as immutable facts. The caller decides whether its requested action is
+  authorized; heti does not map an application route to statutory scope. Standard edge validity
+  means revoking Guardian invalidates an old guardian-edged Ward Core and any AuthZ resting on it.
 - **Disclosed blinded state is an input to judgment** (`@3zy8whss`). Pass `blinder=` to
   `verify_acdc` or `admit` when a TEL has a blinded head; heti bounds the value and hands it
   to the fork's `vet`. A missing blinder raises `e.input.missing.blinder.f`; a supplied
@@ -640,6 +657,8 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.state.missing.conceal.f` | `conceal` named a path this credential carries nothing at — a malformed path, an absent sub-block, or a credential whose `a` heti never saidified. |
 | `e.proof.binding.f` | A binding equality failed (`td != acdc.d`, `rd != rip.d`) — the substitution refusal (`@89kk7cft`). |
 | `e.proof.binding.presentation-registry.f` | A holder-issued presentation's `rd` differs from an identity source's `a.rd`, or that source withheld or omitted `a.rd`. |
+| `e.proof.binding.ward-issuee.f` | Guardian `a.ward.i` is missing, withheld, or differs from Ward Core's issuee. |
+| `e.proof.binding.ward-authority.f` | Ward AuthZ and its Ward Core name different Guardian credentials. |
 | `e.proof.blind.f` | A blinded registry head has no verifiable disclosed state, or the presented blinder does not match it. |
 | `e.input.missing.blinder.f` | A blinded registry head was presented without its disclosed state. |
 | `e.input.range.blinder.f` | The disclosed blinded state exceeds the input byte limit. |

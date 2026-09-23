@@ -1,0 +1,322 @@
+"""MG: official SEDI guardian, ward Core and ward authorization as one live graph.
+
+The fixtures are byte copies of bakobo/schema main 44c568a. The action's scope is
+chosen by the verifier's policy; the route and capability are checked against the
+verified credentials, never inferred from the route string.
+"""
+
+import copy
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from keri.core import Noncer, scheming, serdering
+
+from heti.anchored import produce
+from heti.anchored.produce import errors, verifying
+
+from .test_sam_credential_vectors import RULES, _attributes
+from .test_verify_acdc import _witness_oobi
+from .test_verify_chain import AGENCY, AGENCY_RAW
+from .witnesses import Pool
+
+
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "sedi"
+CORE_RAW = (FIXTURES / "current-core.schema.json").read_bytes()
+GUARDIAN_RAW = (FIXTURES / "current-guardian.schema.json").read_bytes()
+WARD_CORE_RAW = (FIXTURES / "current-ward-core.schema.json").read_bytes()
+WARD_AUTHZ_RAW = (FIXTURES / "current-ward-authz.schema.json").read_bytes()
+NONE = {"witnesses": (), "toad": 0}
+CLAIMS = (("givenName", "Wyn"), ("middleName", ""), ("familyName", "Brown"),
+          ("birthDate", "2015-08-22T00:00:00+00:00"),
+          ("facialImageProof", "EIQw_2CqmmC96YYUFXTW8XSkLQU2-v9bDCyItazmKhTW"),
+          ("legalPresenceStatus", "citizen"),
+          ("issuedDate", "2026-09-23T00:00:00+00:00"),
+          ("expirationDate", "2028-09-01T00:00:00+00:00"))
+
+
+def _pair(issuance, chain=None):
+    return issuance.acdc, issuance.chain if chain is None else chain
+
+
+def _hide_edge(acdc, label):
+    full = verifying._acdc(acdc)
+    edges = copy.deepcopy(full.sad["e"])
+    edges[label] = edges[label]["d"]
+    hidden = serdering.SerderACDC(sad={**full.sad, "e": edges}, makify=True)
+    assert hidden.said == full.said
+    return hidden.raw
+
+
+def _guardian_attrs(ward, *, powers=("read", "message")):
+    return {"basis": "courtGuardianMinor", "ward": {"i": ward},
+            "scope": ["healthCare", "personalRecords"], "powers": list(powers),
+            "fiduciary": "bestInterest",
+            "recognition": {"authorityType": "court", "appointingState": "US-UT",
+                            "registrationStatus": "native"},
+            "effectiveDate": "2026-09-01"}
+
+
+def _action_allowed(facts, *, scope, route, capability):
+    """A sample consuming policy over authenticated facts, never a heti verdict."""
+    return (scope in facts.scope
+            and all(cap in facts.powers for _, caps in facts.routes for cap in caps)
+            and capability in dict(facts.routes).get(route, ()))
+
+
+async def _graph(box, *, guardian_ward=None, authz_powers=("read", "message"),
+                 authz_guardian=None, witness=None):
+    opts = NONE if witness is None else {"witnesses": (witness,), "toad": 1}
+    utah, sue, gal, wyn, court = [await box.mint(**opts) for _ in range(5)]
+    agency_schema = box.learn_schema(raw=AGENCY_RAW)
+    core_schema = box.learn_schema(raw=CORE_RAW)
+    guardian_schema = box.learn_schema(raw=GUARDIAN_RAW)
+    ward_core_schema = box.learn_schema(raw=WARD_CORE_RAW)
+    ward_authz_schema = box.learn_schema(raw=WARD_AUTHZ_RAW)
+    assert scheming.Schemer(raw=GUARDIAN_RAW).said == \
+        "EMQmtKXdW2bAgtzn9sUJ8VcWwasXvkL5JneYwU83m6Eh"
+    assert scheming.Schemer(raw=WARD_CORE_RAW).said == \
+        "EHM6a9atXNYYta67ZKp8VknJ0KiQ8m5BU6RkMWoK5_1Y"
+    assert scheming.Schemer(raw=WARD_AUTHZ_RAW).said == \
+        "EPtKrKbreCiM9b0pY5aKk3d8qfRwCq7x7wVc2A70jKVF"
+
+    agent = await (await utah.create_registry()).issue(
+        schema=agency_schema, attributes=AGENCY, issuee=sue.aid)
+    instrument = await (await court.create_registry()).issue(
+        schema=agency_schema, attributes={"agency": "Court appointment"}, issuee=utah.aid)
+    ues = [Noncer().qb64 for _ in range(24)]
+    gal_attrs = _attributes(gal.aid, "", ues, (1, CLAIMS))
+    gal_core = await (await sue.create_registry()).issue(
+        schema=core_schema, attributes=gal_attrs, issuee=gal.aid,
+        edge={"utahAgent": {"n": agent.said, "s": agency_schema, "o": "I2I"}},
+        rules=RULES)
+    guardian_registry = await utah.create_registry()
+    guardian = await guardian_registry.issue(
+        schema=guardian_schema,
+        attributes=_guardian_attrs(wyn.aid if guardian_ward is None else guardian_ward),
+        issuee=gal.aid,
+        edge={"citizen": {"n": gal_core.said, "s": core_schema, "o": "E1E"},
+              "authorization": {"n": instrument.said, "s": agency_schema, "o": "I2I"}},
+        rules=RULES["d"])
+    ward_core_registry = await sue.create_registry()
+    ward_attrs = _attributes(wyn.aid, "", ues, (12, CLAIMS))
+    ward_core = await ward_core_registry.issue(
+        schema=ward_core_schema, attributes=ward_attrs, issuee=wyn.aid,
+        edge={"utahAgent": {"n": agent.said, "s": agency_schema, "o": "I2I"},
+              "guardian": {"n": guardian.said, "s": guardian_schema, "o": "NI2I"}},
+        rules=RULES)
+    alternate = None
+    if authz_guardian == "alternate":
+        alternate = await (await utah.create_registry()).issue(
+            schema=guardian_schema, attributes=_guardian_attrs(wyn.aid), issuee=gal.aid,
+            edge={"citizen": {"n": gal_core.said, "s": core_schema, "o": "E1E"},
+                  "authorization": {"n": instrument.said, "s": agency_schema, "o": "I2I"}},
+            rules=RULES["d"])
+    authority = alternate or guardian
+    authz_registry = await gal.create_registry()
+    authz = await authz_registry.issue(
+        schema=ward_authz_schema, issuee=wyn.aid,
+        attributes={"authz": {"rc": [{"route": "health/records",
+                                       "caps": list(authz_powers)}]},
+                    "issuedAt": "2026-09-23T12:00:00+00:00"},
+        edge={"authority": {"n": authority.said, "s": guardian_schema, "o": "I2I"},
+              "subject": {"n": ward_core.said, "s": ward_core_schema, "o": "E1E"}},
+        rules=RULES["d"])
+    far = (_pair(ward_core), _pair(guardian), _pair(gal_core),
+           _pair(instrument), _pair(agent))
+    if alternate is not None:
+        far += (_pair(alternate),)
+    return SimpleNamespace(utah=utah, sue=sue, gal=gal, wyn=wyn, court=court,
+                           agency_schema=agency_schema, core_schema=core_schema,
+                           guardian_schema=guardian_schema, ward_core_schema=ward_core_schema,
+                           ward_authz_schema=ward_authz_schema, agent=agent,
+                           instrument=instrument, gal_core=gal_core, guardian=guardian,
+                           guardian_registry=guardian_registry, ward_core=ward_core,
+                           ward_core_registry=ward_core_registry, alternate=alternate,
+                           authz=authz, authz_registry=authz_registry, far=far)
+
+
+@pytest.fixture
+def box(home, passcode):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+        yield opened
+
+
+@pytest.fixture
+async def pool():
+    running = await Pool(count=1).start()
+    try:
+        yield running
+    finally:
+        await running.stop()
+
+
+async def test_official_ward_graph_verifies_with_real_issuers_and_registries(box):
+    graph = await _graph(box)
+    verdict = await box.verify_acdc(acdc=graph.authz.acdc, tel=graph.authz.chain,
+                                    far=graph.far, recency=60)
+    assert verdict.state == "issued"
+    assert set(verdict.walked) == {node.said for node in
+                                   (graph.ward_core, graph.guardian, graph.gal_core,
+                                    graph.instrument, graph.agent)}
+    facts = verdict.ward_authorization
+    assert facts.guardian == graph.guardian.said
+    assert facts.ward_core == graph.ward_core.said
+    assert facts.ward == graph.wyn.aid
+    assert facts.scope == ("healthCare", "personalRecords")
+    assert facts.powers == ("read", "message")
+    assert facts.routes == (("health/records", ("read", "message")),)
+
+    assert _action_allowed(facts, scope="healthCare", route="health/records",
+                           capability="read")
+    assert not _action_allowed(facts, scope="education", route="health/records",
+                               capability="read")
+    assert not _action_allowed(facts, scope="healthCare", route="school/records",
+                               capability="read")
+    assert not _action_allowed(facts, scope="healthCare", route="health/records",
+                               capability="purchase")
+
+
+async def test_consumer_rejects_an_overdelegated_capability(box):
+    graph = await _graph(box, authz_powers=("read", "purchase"))
+    verdict = await box.verify_acdc(acdc=graph.authz.acdc, tel=graph.authz.chain,
+                                    far=graph.far, recency=60)
+    assert verdict.state == "issued", "heti verifies evidence without deciding policy"
+    assert not _action_allowed(verdict.ward_authorization, scope="healthCare",
+                               route="health/records", capability="read")
+
+
+async def test_gal_presents_ward_authz_to_a_separate_verifier(
+        home, tmp_path, passcode, pool):
+    with (produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as issuer_box,
+          produce.Lockbox.create(path=str(tmp_path / "verifier"), passcode=passcode,
+                                 timeout=8.0) as verifier_box):
+        witness = await issuer_box.learn_witness(oobi=pool.oobi(pool.aids[0]))
+        await verifier_box.learn_witness(oobi=pool.oobi(pool.aids[0]))
+        verifier = await verifier_box.mint(**NONE)
+        graph = await _graph(issuer_box, witness=witness)
+        for raw in (AGENCY_RAW, CORE_RAW, GUARDIAN_RAW, WARD_CORE_RAW, WARD_AUTHZ_RAW):
+            verifier_box.learn_schema(raw=raw)
+        for party in (graph.utah, graph.sue, graph.gal, graph.court):
+            await verifier_box.add_other(oobi=_witness_oobi(pool, party.aid, witness))
+
+        grant = graph.gal.grant(issuance=graph.authz, recipient=verifier.aid,
+                                far=graph.far)
+        accepted = await verifier.admit(grant=grant, recency=60)
+        assert accepted.presenter == graph.gal.aid
+        assert accepted.verdict.ward_authorization.guardian == graph.guardian.said
+        assert accepted.verdict.ward_authorization.ward == graph.wyn.aid
+
+
+async def test_ward_core_refuses_a_guardian_that_names_another_ward(box, raises_code):
+    graph = await _graph(box, guardian_ward=Noncer().qb64)
+    with raises_code(errors.WARD_ISSUEE_MISMATCH):
+        await box.verify_acdc(acdc=graph.ward_core.acdc, tel=graph.ward_core.chain,
+                              far=(_pair(graph.guardian), _pair(graph.gal_core),
+                                   _pair(graph.instrument), _pair(graph.agent)), recency=60)
+
+
+async def test_authz_refuses_a_different_guardian_than_ward_core(box, raises_code):
+    graph = await _graph(box, authz_guardian="alternate")
+    with raises_code(errors.WARD_AUTHORITY_MISMATCH):
+        await box.verify_acdc(acdc=graph.authz.acdc, tel=graph.authz.chain,
+                              far=graph.far, recency=60)
+
+
+async def test_ward_core_requires_the_disclosed_ward_aid(box, raises_code):
+    graph = await _graph(box)
+    hidden = produce.disclose(acdc=graph.guardian.acdc, conceal=("a/ward",))
+    with raises_code(errors.WARD_ISSUEE_MISMATCH):
+        await box.verify_acdc(acdc=graph.ward_core.acdc, tel=graph.ward_core.chain,
+                              far=((hidden, graph.guardian.chain), _pair(graph.gal_core),
+                                   _pair(graph.instrument), _pair(graph.agent)), recency=60)
+
+
+async def test_ward_core_missing_guardian_keeps_the_named_far_node_refusal(box, raises_code):
+    graph = await _graph(box)
+    with raises_code(errors.FAR_NODE_MISSING):
+        await box.verify_acdc(acdc=graph.ward_core.acdc, tel=graph.ward_core.chain,
+                              far=(_pair(graph.agent),), recency=60)
+
+
+async def test_ward_authz_missing_core_keeps_the_named_far_node_refusal(box, raises_code):
+    graph = await _graph(box)
+    with raises_code(errors.FAR_NODE_MISSING):
+        await box.verify_acdc(acdc=graph.authz.acdc, tel=graph.authz.chain,
+                              far=(_pair(graph.guardian), _pair(graph.gal_core),
+                                   _pair(graph.instrument), _pair(graph.agent)), recency=60)
+
+
+async def test_withheld_authority_edge_remains_undecidable(box, raises_code):
+    graph = await _graph(box)
+    hidden = _hide_edge(graph.authz.acdc, "authority")
+    with raises_code(errors.EDGE_UNDECIDABLE):
+        await box.verify_acdc(acdc=hidden, tel=graph.authz.chain,
+                              far=graph.far, recency=60)
+
+
+async def test_withheld_ward_core_guardian_edge_remains_undecidable(box, raises_code):
+    graph = await _graph(box)
+    hidden = _hide_edge(graph.ward_core.acdc, "guardian")
+    far = ((hidden, graph.ward_core.chain), *graph.far[1:])
+    with raises_code(errors.EDGE_UNDECIDABLE):
+        await box.verify_acdc(acdc=graph.authz.acdc, tel=graph.authz.chain,
+                              far=far, recency=60)
+
+
+async def test_a_compact_authz_cannot_supply_issuee_or_action_facts(box, raises_code):
+    graph = await _graph(box)
+    hidden = produce.disclose(acdc=graph.authz.acdc, conceal=("a",))
+    with raises_code(errors.EDGE_UNSATISFIED):
+        await box.verify_acdc(acdc=hidden, tel=graph.authz.chain,
+                              far=graph.far, recency=60)
+
+
+async def test_revoked_guardian_invalidates_old_authz_and_ward_core_but_new_core_verifies(
+        box, raises_code):
+    graph = await _graph(box)
+    revoked = await graph.guardian_registry.revoke(said=graph.guardian.said)
+    far = tuple((raw, revoked.chain if raw == graph.guardian.acdc else chain)
+                for raw, chain in graph.far)
+    with raises_code(errors.FAR_NODE_REVOKED):
+        await box.verify_acdc(acdc=graph.authz.acdc, tel=graph.authz.chain,
+                              far=far, recency=60)
+    with raises_code(errors.FAR_NODE_REVOKED):
+        await box.verify_acdc(acdc=graph.ward_core.acdc, tel=graph.ward_core.chain,
+                              far=((graph.guardian.acdc, revoked.chain),
+                                   _pair(graph.gal_core), _pair(graph.instrument),
+                                   _pair(graph.agent)), recency=60)
+
+    new_guardian = await (await graph.utah.create_registry()).issue(
+        schema=graph.guardian_schema, attributes=_guardian_attrs(graph.wyn.aid),
+        issuee=graph.gal.aid,
+        edge={"citizen": {"n": graph.gal_core.said, "s": graph.core_schema, "o": "E1E"},
+              "authorization": {"n": graph.instrument.said,
+                                "s": graph.agency_schema, "o": "I2I"}},
+        rules=RULES["d"])
+    new_core = await (await graph.sue.create_registry()).issue(
+        schema=graph.ward_core_schema, issuee=graph.wyn.aid,
+        attributes=_attributes(graph.wyn.aid, "", [Noncer().qb64 for _ in range(12)],
+                               (1, CLAIMS)),
+        edge={"utahAgent": {"n": graph.agent.said, "s": graph.agency_schema, "o": "I2I"},
+              "guardian": {"n": new_guardian.said,
+                           "s": graph.guardian_schema, "o": "NI2I"}},
+        rules=RULES)
+    verdict = await box.verify_acdc(
+        acdc=new_core.acdc, tel=new_core.chain, recency=60,
+        far=(_pair(new_guardian), _pair(graph.gal_core), _pair(graph.instrument),
+             _pair(graph.agent)))
+    assert verdict.state == "issued"
+    assert verdict.said != graph.ward_core.said
+
+
+async def test_revoked_authz_refuses_action_but_leaves_guardianship_live(box, raises_code):
+    graph = await _graph(box)
+    revoked = await graph.authz_registry.revoke(said=graph.authz.said)
+    with raises_code(errors.ACDC_REVOKED):
+        await box.verify_acdc(acdc=graph.authz.acdc, tel=revoked.chain,
+                              far=graph.far, recency=60)
+    verdict = await box.verify_acdc(
+        acdc=graph.guardian.acdc, tel=graph.guardian.chain, recency=60,
+        far=(_pair(graph.gal_core), _pair(graph.instrument), _pair(graph.agent)))
+    assert verdict.state == "issued"
