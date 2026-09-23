@@ -27,7 +27,7 @@ import dataclasses
 import pytest
 from keri import Vrsn_2_0
 from keri.acdc import ipexing
-from keri.acdc.messaging import acdcagg
+from keri.acdc.messaging import acdcagg, acdcmap
 from keri.core import Noncer, Parser, exchange, messagize, serdering
 from keri.core.mapping import Aggor
 from keri.kering import Kinds
@@ -37,6 +37,7 @@ from heti.anchored.produce import errors
 
 from .test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw, _events
 from .test_verify_acdc import _aggregate_schema, _ael, _manual_issue
+from .test_verify_chain import AGENCY, Sedi, _pair
 from .witnesses import Pool
 
 NONE = dict(witnesses=(), toad=0)
@@ -96,6 +97,94 @@ def _crafted(hab, *, recipient, attrs, artifacts=()):
 
 
 # --- I1: issuer grants, issuee admits, and the admit verifies end to end ---
+
+
+async def test_a_core_grant_carries_and_verifies_its_far_evidence(box):
+    sedi = await Sedi.issue(box)
+    pair = _pair(sedi.agent)
+    wire = sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid, far=[pair])
+    dom = _parsed(wire)
+    far_said = serdering.SerderACDC(raw=_acdc_raw(sedi.agent)).said
+    far_chain = [serdering.SerderACDC(raw=event).said for event in _events(pair[1])]
+    assert dom.serder.ked["a"]["far"] == [{"acdc": far_said, "tel": far_chain}]
+    assert [nest.serder.said for nest in dom.nests][-1 - len(far_chain):] == [far_said] + far_chain
+
+    admitted = await sedi.guy.admit(grant=wire, recency=60)
+    assert admitted.verdict.walked == (far_said,)
+    assert admitted.far == (pair,)
+    regranted = sedi.guy.grant(acdc=admitted.acdc, tel=admitted.tel,
+                               far=admitted.far, recipient=sedi.gal.aid)
+    presented = await sedi.gal.admit(grant=regranted, recency=60)
+    assert presented.verdict.walked == (far_said,)
+
+
+async def test_far_nests_are_bound_before_receipt_or_gather(box, raises_code):
+    sedi = await Sedi.issue(box)
+    wire = sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid,
+                          far=[_pair(sedi.agent)])
+    dom = _parsed(wire)
+    nests = [ipexing._normalizeNestedStream(bytes(nest.serder.raw)) for nest in dom.nests]
+    variants = (nests[:-1], nests[:-2] + [nests[-1], nests[-2]], nests + nests[-1:])
+    for variant in variants:
+        tampered = GENUS + bytes(messagize(serder=dom.serder, tsgs=dom.tsgs,
+                                          nests=variant, framed=False, gvrsn=Vrsn_2_0))
+        with raises_code(errors.MALFORMED_GRANT):
+            await sedi.guy.admit(grant=tampered, recency=60)
+    assert sedi.guy.credentials(role="held") == ()
+
+
+async def test_a_direct_far_credential_rides_without_a_tel(box):
+    sedi = await Sedi.issue(box)
+    direct = acdcmap(israid=sedi.utah.aid, schema=sedi.agency_schema,
+                     attribute=dict(AGENCY, i=sedi.sue.aid))
+    await sedi.utah.anchor(seals=({"d": direct.said},))
+    core = await sedi.issue_core(sedi.guy.aid, agent=direct.said)
+    pair = (GENUS + direct.raw, None)
+    wire = sedi.sue.grant(issuance=core, recipient=sedi.guy.aid, far=[pair])
+    assert _parsed(wire).serder.ked["a"]["far"] == [{"acdc": direct.said, "tel": None}]
+    admitted = await sedi.guy.admit(grant=wire, recency=60)
+    assert admitted.verdict.walked == (direct.said,)
+    assert admitted.far == (pair,)
+
+
+async def test_malformed_far_manifest_refuses_before_gather(box, issuance, issuer, holder,
+                                                             raises_code):
+    said = _said(issuance)
+    chain = [serdering.SerderACDC(raw=raw).said for raw in _events(issuance.chain)]
+    for far in ("bad", [{}], [{"acdc": said, "tel": []}]):
+        wire = _crafted(box._hab(issuer.aid), recipient=holder.aid,
+                        attrs={"o": [said], "tel": chain, "far": far})
+        with raises_code(errors.MALFORMED_GRANT):
+            await holder.admit(grant=wire, recency=60)
+    oversized_manifest = _crafted(
+        box._hab(issuer.aid), recipient=holder.aid,
+        attrs={"o": [said], "tel": chain,
+               "far": [{"acdc": said, "tel": None}] * 17})
+    with raises_code(errors.TOO_MANY_FAR_NODES):
+        await holder.admit(grant=oversized_manifest, recency=60)
+
+
+async def test_an_explicit_empty_far_manifest_is_a_complete_empty_walk(
+        issuer, holder, issuance):
+    wire = issuer.grant(issuance=issuance, recipient=holder.aid, far=[])
+    assert _parsed(wire).serder.ked["a"]["far"] == []
+    admitted = await holder.admit(grant=wire, recency=60)
+    assert admitted.verdict.walked == ()
+    assert admitted.far == ()
+
+
+async def test_far_grant_inputs_are_bounded_before_parsing(box, raises_code):
+    sedi = await Sedi.issue(box)
+    with raises_code(errors.TOO_MANY_FAR_NODES):
+        sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid,
+                        far=[(b"bad", None)] * 17)
+    with raises_code(errors.FAR_NODE_OVERSIZE):
+        sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid,
+                        far=[(b"x" * (256 * 1024 + 1), None)])
+    with pytest.raises(TypeError, match="far must be"):
+        sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid, far="bad")
+    with raises_code(errors.GRANT_OVERSIZE):
+        await sedi.guy.admit(grant=b"x" * (9 * 1024 * 1024 + 1), recency=60)
 
 
 async def test_i1_issuer_grants_and_the_issuee_admits_end_to_end(box, issuer, holder, issuance):

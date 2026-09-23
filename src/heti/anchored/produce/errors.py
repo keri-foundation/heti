@@ -845,6 +845,14 @@ UNSUPPORTED_BACKUP = ErrorCode(
 
 # --- the IPEX ceremony: grant, admit, spurn (@8ht325vx, @6me0wc5r) ---
 
+GRANT_OVERSIZE = ErrorCode(
+    "e.input.range.grant.oversize.f",
+    "That grant is larger than I will read.",
+    detail="The grant is {size} bytes, and I read at most {limit} bytes before parsing it.",
+    args=("size", "limit"),
+    hint="Convey one credential and its bounded far evidence in one grant.",
+)
+
 MALFORMED_GRANT = ErrorCode(
     "e.input.format.grant.f",
     "That is not an IPEX grant I can act on, so I stopped before judging anything.",

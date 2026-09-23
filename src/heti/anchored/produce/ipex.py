@@ -25,9 +25,10 @@ the message, since ``Kramer`` reads whatever ``db.kevers`` happens to hold. The 
 that two implementations of "satisfies the threshold" now exist, heti's in the consume half and
 keripy's in ``Kramer``, where before there was one.
 
-One wire-shape consequence of carrying honest evidence (@9su7b26h, @2ezf0mns). heti's grant is
+One wire-shape consequence of carrying honest evidence (@9su7b26h, @2ezf0mns, @rhiwlxp4). heti's grant is
 the fork's grant shape — ``a.o`` naming the origin as a one-item list, one nested CESR substream
-per artifact — widened by exactly one field, ``a.tel``: the chain's SAIDs in order. Upstream #1643
+per artifact — widened by ``a.tel`` and, when far nodes are conveyed, ``a.far``: the SAIDs of
+every near and far registry event in order. Upstream #1643
 made ``ipexing.grant`` refuse anything but ACDC nodes as artifacts, so heti builds the same
 message from the parts that builder is made of (``exchange``, the two nest normalizers, ``_sign``),
 as the joint grant in ``grouping`` already did. ``a.tel`` is what the signature cannot reach
@@ -63,6 +64,10 @@ because the presenter chooses the wire form (@2ce9tr0y, @4ixjgb)."""
 
 _DEFERRED = ("apply", "offer", "agree")
 """The negotiation verbs, refused by name (tick 3fyx, @6me0wc5r)."""
+
+_GRANT_BYTES_LIMIT = 9 * 1024 * 1024
+"""An envelope bound before Parser sees nests: 16 far ACDC/TEL pairs at 256 KiB per
+part plus one MiB for the near credential, TEL, exchange and attachments."""
 
 
 @dataclass(frozen=True)
@@ -113,8 +118,11 @@ class AdmitResult:
     """The conveyed credential and its registry chain, genus-pinned, exactly as verified —
     what a holder keeps, and what a re-grant takes (@8ht325vx's bytes-are-the-artifact shape)."""
 
+    far: tuple[tuple[bytes, bytes | None], ...] = ()
+    """The verified far nodes and registry evidence, ready for a holder to regrant."""
 
-def grant(*, facet, recipient, issuance, acdc, tel, message) -> bytes:
+
+def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
     """The body of :meth:`OwnFacet.grant`: build and sign the grant exn, return the bytes."""
     lockbox = facet._lockbox
     lockbox._open_or_raise()
@@ -139,6 +147,7 @@ def grant(*, facet, recipient, issuance, acdc, tel, message) -> bytes:
                         "be the empty string.")
     if not isinstance(message, str):
         raise TypeError(f"message must be a str, not {type(message).__name__}")
+    presented = verifying._presented(far)
     facet._demand_approved()
 
     serder = verifying._acdc(bytes(acdc))
@@ -147,14 +156,29 @@ def grant(*, facet, recipient, issuance, acdc, tel, message) -> bytes:
     hab = lockbox._hab(facet.aid)
     # ipexing.grant's own recipe, with the chain nested the way grouping nests it (@2ezf0mns):
     # #1643's builder refuses a registry event as an artifact, so it cannot carry heti's chain.
+    attributes = {"tel": [event.said for event in events], "m": message,
+                  "o": [serder.said]}
+    far_nests = []
+    if presented is not None:
+        attributes["far"] = []
+        for raw, evidence in presented:
+            node = verifying._acdc(raw)
+            chain = verifying._chain(evidence) if evidence is not None else None
+            far_events = [] if chain is None else [chain[0], *chain[1]]
+            attributes["far"].append({"acdc": node.said,
+                                      "tel": None if chain is None else
+                                      [event.said for event in far_events]})
+            far_nests.append(ipexing._normalizeNodeStream(bytes(node.raw)))
+            far_nests.extend(ipexing._normalizeNestedStream(bytes(event.raw))
+                             for event in far_events)
     exn = exchange(
         sender=hab.pre, receiver=recipient, xid=Diger(ser=Noncer().qb64b).qb64,
         route="/ipex/grant", pvrsn=Vrsn_2_0, gvrsn=Vrsn_2_0, kind=hab.kever.serder.kind,
-        attributes={"tel": [event.said for event in events], "m": message,
-                    "o": [serder.said]},
+        attributes=attributes,
     )
     nests = [ipexing._normalizeNodeStream(bytes(serder.raw))]
     nests += [ipexing._normalizeNestedStream(bytes(event.raw)) for event in events]
+    nests += far_nests
     return _GENUS + bytes(ipexing._sign(hab=hab, serder=exn, nests=nests))
 
 
@@ -176,7 +200,7 @@ async def admit(*, facet, grant, recency, timeout, message,
         raise TypeError(f"message must be a str, not {type(message).__name__}")
 
     dom = _exn(bytes(grant))
-    acdc, tel = _carried(dom)
+    acdc, tel, far = _carried(dom)
     sender = dom.serder.sad["i"]
 
     # The sender's key state under the caller's recency, before anything is judged against it
@@ -203,7 +227,7 @@ async def admit(*, facet, grant, recency, timeout, message,
             return HeldGrant(said=dom.serder.said, signed=offered.signed)
 
     verdict = await verifying.verify(lockbox=lockbox, acdc=acdc, tel=tel,
-                                     recency=recency, timeout=timeout)
+                                     recency=recency, timeout=timeout, far=far)
 
     credential = verifying._acdc(acdc)
     issuer = credential.sad["i"]
@@ -230,7 +254,7 @@ async def admit(*, facet, grant, recency, timeout, message,
                          acdc=acdc, tel=tel)
     return AdmitResult(admit=_GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
                        presenter=sender if issuee is not None else None,
-                       acdc=acdc, tel=tel)
+                       acdc=acdc, tel=tel, far=() if far is None else tuple(far))
 
 
 def spurn(*, facet, grant, message) -> bytes:
@@ -261,6 +285,8 @@ def _exn(wire: bytes):
     stream waits forever for bytes that are never coming (measured 2026-08-15); a stream the
     parser cannot finish returns nothing and is refused rather than retried.
     """
+    if len(wire) > _GRANT_BYTES_LIMIT:
+        raise errors.GRANT_OVERSIZE(size=len(wire), limit=_GRANT_BYTES_LIMIT)
     body = wire[len(_GENUS):] if wire.startswith(_GENUS) else wire
     doms = Parser(version=Vrsn_2_0).parse(ims=bytearray(body), framed=True, processive=False)
     if not doms:
@@ -307,6 +333,23 @@ def _carried(dom):
                   "no names to match against",
         )
     named = [said] + chain
+    far_names = attributes.get("far")
+    if far_names is not None:
+        if not isinstance(far_names, list):
+            raise errors.MALFORMED_GRANT(cause="the a.far section is not a list")
+        if len(far_names) > verifying.FAR_LIMIT:
+            raise errors.TOO_MANY_FAR_NODES(count=len(far_names), limit=verifying.FAR_LIMIT)
+        for entry in far_names:
+            if (not isinstance(entry, Mapping) or set(entry) != {"acdc", "tel"}
+                    or not isinstance(entry["acdc"], str)
+                    or not (entry["tel"] is None or
+                            isinstance(entry["tel"], list) and entry["tel"] and
+                            all(isinstance(item, str) for item in entry["tel"]))):
+                raise errors.MALFORMED_GRANT(cause="an a.far entry is not an ACDC SAID and "
+                                                   "ordered TEL SAIDs or null")
+            named.append(entry["acdc"])
+            if entry["tel"] is not None:
+                named.extend(entry["tel"])
     if len(dom.nests) != len(named):
         raise errors.MALFORMED_GRANT(
             cause=f"{len(dom.nests)} nested substreams for {len(named)} named artifacts",
@@ -320,8 +363,19 @@ def _carried(dom):
             )
     events = [nest["serder"] if isinstance(nest, Mapping) else nest.serder
               for nest in dom.nests]
+    near_end = 1 + len(chain)
+    carried = []
+    index = near_end
+    for entry in far_names or ():
+        size = 0 if entry["tel"] is None else len(entry["tel"])
+        evidence = (None if entry["tel"] is None else
+                    _GENUS + b"".join(bytes(event.raw)
+                                      for event in events[index + 1:index + 1 + size]))
+        carried.append((_GENUS + bytes(events[index].raw), evidence))
+        index += 1 + size
+    far = verifying._presented(carried) if far_names is not None else None
     return (_GENUS + bytes(events[0].raw),
-            _GENUS + b"".join(bytes(event.raw) for event in events[1:]))
+            _GENUS + b"".join(bytes(event.raw) for event in events[1:near_end]), far)
 
 
 def _origin(attributes: Mapping) -> str | None:

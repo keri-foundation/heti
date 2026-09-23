@@ -531,13 +531,15 @@ class OwnFacet(Facet):
     # --- the IPEX ceremony: signed acts, so they belong to the facet (@8ht325vx) ---
 
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
-              message: str = "") -> bytes:
+              far=None, message: str = "") -> bytes:
         """Grant a credential: build and sign the IPEX grant exn, and hand back the bytes.
 
         Pass ``issuance=`` (what :meth:`Registry.issue` returned) or both ``acdc=`` and
         ``tel=`` (what a holder kept from an :class:`AdmitResult`) — the credential and its
         whole registry chain ride the grant as nested substreams keyed by SAID, so the
         recipient can verify from the bytes alone plus KELs it gathers itself.
+        For a credential with edges, pass ``far=[(acdc, tel), ...]`` with every node the
+        chain reaches. A direct far credential uses ``tel=None``.
 
         Synchronous, because granting is building and signing: heti carries no transport, so
         conveying the returned bytes — and bringing back the admit or spurn they earn — is the
@@ -546,7 +548,7 @@ class OwnFacet(Facet):
         from . import ipex
 
         return ipex.grant(facet=self, recipient=recipient, issuance=issuance, acdc=acdc,
-                          tel=tel, message=message)
+                          tel=tel, far=far, message=message)
 
     async def admit(self, *, grant, recency, timeout: float | None = None,
                     message: str = "", retention: float | None = None):
