@@ -25,6 +25,19 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
     imbu's authority/Decision layer never leaks down into it.
   children:
 
+    A disclosed blinder is verified by the registry core before any credential verdict = decision:
+      id: cn6jxxw2
+      why: >-
+        A blinded TEL head carries a commitment to state rather than the public state itself.
+        The presented disclosure must therefore be passed to the pinned fork's vet(blinder=)
+        on verify_acdc and admit; heti cannot infer issued state from the TEL alone. A missing,
+        stale, wrong, or undecodable disclosure is a named unverified-blind refusal, never a
+        malformed-registry diagnosis or an issued verdict. A caller can carry the blinder as
+        the fork's Blinder or its CESR bytes/text, with size bounded before parsing. Rejected
+        reimplementing the blind-state digest check in heti: vet is already the authority for
+        both the commitment and the state it discloses. The disclosed block is evidence for
+        verification, not a command to update the verifier's registry store.
+
     Direct ACDCs are issued with a KEL seal and travel without TEL = decision:
       id: fxcd5cjr
       why: >
