@@ -2968,6 +2968,15 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 their fixed-expanded shape is valid and a live Core must be issuable through
                 the same validated, anchored verb as other credentials. A schema that forbids
                 the reconstructed object still refuses at the existing pre-anchor validation.
+
+                CORRECTION (PR #13, round 2): the caller's value cannot confer SAID semantics.
+                The runtime d scan above included ordinary application objects, contradicting
+                _inner's schema boundary. Select Sam's fixed-expanded blocks from their
+                declaration (an object requiring d, u and value) alongside the two-arm blocks.
+                Refuse an undeclared nested d by name before Compactor: the pinned fork regards
+                every nested d as a SAID regardless of schema, so allowing an application d
+                would put bytes on the wire that the credential SAID does not commit to. This
+                refusal is the safe limit until the wire compactor can distinguish them.
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
       why: >
