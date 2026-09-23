@@ -87,6 +87,20 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         reimplementing the blind-state digest check in heti: vet is already the authority for
         both the commitment and the state it discloses. The disclosed block is evidence for
         verification, not a command to update the verifier's registry store.
+      children:
+        A holder retains the verified blind disclosure with its credential evidence = decision:
+          id: 7rc727wx
+          why: >-
+            Rechecking an admitted credential must judge the same evidence that admission
+            accepted. A blinded TEL head cannot disclose its state from the ACDC and chain
+            alone, so retaining only those two bytes makes a later recheck falsely refuse.
+            Keep the disclosed blinder in the holder's facet-affine credential store, pass it
+            to the ordinary verify_acdc judgment on recheck, and remove it when a later
+            retained copy has no disclosure or the credential is forgotten. Store the CESR
+            bytes, never the issued verdict: a disclosure is evidence and still needs fresh
+            verification against the retained chain. The extra local sub-db is justified by
+            that repeatability; refusing to retain an otherwise valid blinded credential
+            would make admit's signed receipt and the holder's later record disagree.
 
     Direct ACDCs are issued with a KEL seal and travel without TEL = decision:
       id: fxcd5cjr
