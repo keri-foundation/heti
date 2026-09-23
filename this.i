@@ -2533,6 +2533,23 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 into an application for no independent verification benefit. The field is the
                 SAID of the returned acdc bytes on both fresh and resumed issuance.
 
+            Sam's SEDI identifier vectors are byte oracles, not valid KELs = decision:
+              id: zfvl2enr
+              why: >-
+                Sam Smith's ec307cd74 test_sedi.py puts each next Ed25519 public key directly
+                in the inception event's n field. That reproduces his five published AIDs,
+                but KERI requires n to contain next-key digests: the pinned keripy raises
+                InvalidCodeError (Unsupported Digest code=D) while reading the event's
+                ndigers, before the event can become key state. A valid habitat instead
+                commits to the digest of that key and necessarily has a different AID; each
+                registry SAID also changes because its rip includes the issuer AID. Keep an
+                isolated test that derives Sam's exact bytes and names their invalidity,
+                while every live heti mint and registry act uses the valid digest form.
+                Rejected changing the KEL verifier or hab key commitment to fit a fixture:
+                that would turn a reproducible test vector into an invalid live identifier.
+                Supplying deterministic signer and witness seeds and a fixed registry dt in
+                tests exercises the real paths without adding a public key-import API.
+
         verify_acdc lives on the Lockbox and gathers for itself = decision:
           nid: 5j6lwe52
           why: >
