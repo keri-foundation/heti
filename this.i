@@ -110,6 +110,34 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             this separate evidence transport is an explicit caller obligation, not a claim
             that the grant bytes alone can carry a blinded credential to completion.
 
+    A ward authorization rests on a live guardianship and one named ward = decision:
+      id: xhbryb24
+      why: >-
+        MG uses schema main's Guardian 3.0.0, Ward Core 1.0.0 and Ward AuthZ 1.0.0
+        profiles. The State issues Guardian to Gal and Ward Core to Wyn; Gal issues
+        Ward AuthZ to Wyn from her own registry. The existing far-node walk checks
+        every credential and its latest presented registry standing, and keripy
+        judges the NI2I, I2I and E1E operators. Two equalities are still absent
+        from those operators: Guardian a.ward.i must name the issuee of Ward Core,
+        and Ward AuthZ's authority edge must name the same Guardian that its
+        subject Ward Core names. Check these against verified, expanded far nodes
+        and refuse missing, withheld or different values by named proof errors.
+        A valid graph alone grants no action. A verifier's requested statutory
+        scope, route and capability must be checked against Guardian a.scope and
+        a.powers and Ward AuthZ a.authz.rc by the consuming policy; heti does not
+        choose a route-to-scope mapping for an application. The MG integration
+        oracle makes that policy check explicit over verified bytes.
+
+        Revocation uses standard edge validity, with no historical NI2I mode.
+        Revoking Guardian invalidates Gal's old act-for-Wyn graph and Wyn's old
+        guardian-edged Ward Core. The State may issue Wyn a new Ward Core linked
+        to a new live guardianship; a guardian-free replacement instead uses the
+        ordinary Core schema, because the Ward Core schema requires its edge.
+        Revoking Ward AuthZ alone leaves Guardian valid but refuses the action.
+        This corrects the summit plan's earlier claim that the old Ward Core
+        would survive its guardian's revocation, per the conductor's ruling on
+        2026-09-23.
+
     Direct ACDCs are issued with a KEL seal and travel without TEL = decision:
       id: fxcd5cjr
       why: >
