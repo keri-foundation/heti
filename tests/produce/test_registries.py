@@ -149,6 +149,7 @@ async def test_y2_issue_returns_genus_pinned_artifacts_that_vet_to_issued(box, f
         assert isinstance(part, bytes) and part.startswith(GENUS)
 
     acdc = serdering.SerderACDC(raw=_acdc_raw(issuance))
+    assert isinstance(issuance.said, str) and issuance.said == acdc.said
     assert acdc.ilk == "acm" and acdc.kind == "JSON"
     assert acdc.sad["rd"] == registry.regid, "heti-issued ACDCs always carry rd (@89kk7cft)"
     assert acdc.sad["s"] == schema
@@ -227,6 +228,7 @@ async def test_y4_an_issuance_short_of_toad_is_resumed_by_the_retry(box, pool, s
     rip, *updates = _events(issuance.chain)
     assert len(updates) == 1, "one upd, not a doubled issuance"
     record = vet(rip, updates, db=box._hby.db, acdc=_acdc_raw(issuance))
+    assert isinstance(issuance.said, str) and issuance.said == record.acdc
     assert record.state == "issued" and record.sn == 1 and record.binding == "mutual"
 
 

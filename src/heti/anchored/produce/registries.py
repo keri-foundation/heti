@@ -127,15 +127,17 @@ def _demand_compact_flag(compact) -> None:
 class Issuance:
     """What an issuer hands over: every part bytes, every part genus-pinned, caller carries.
 
-    ``acdc`` is the credential itself (acm/JSON, ``rd`` present, most-compact SAID); ``chain`` is
-    the registry's settled TEL from the rip to the head; ``kel`` is the issuer facet's key history
-    with its receipts. Together they are what a fresh consumer needs to establish issuer, chain,
-    and state from the bytes alone (@8vhr5458).
+    ``acdc`` is the credential itself (acm/JSON, ``rd`` present, most-compact SAID); ``said`` names
+    that credential directly. ``chain`` is the registry's settled TEL from the rip to the head;
+    ``kel`` is the issuer facet's key history with its receipts. Together the bytes are what a
+    fresh consumer needs to establish issuer, chain, and state (@8vhr5458).
     """
 
     acdc: bytes
     chain: bytes
     kel: bytes
+    said: str
+    """The issued credential's SAID, available without parsing its pinned bytes."""
 
     nonced: tuple[str, ...] = ()
     """Which nonce slots heti filled, by path — ``u`` for the top level, ``a.u`` for the attribute
@@ -318,7 +320,7 @@ class Registry:
                 if kept is not None:
                     acdc, nonced = self._built(**built, prior=credentials._read(kept).sad)
                 if found.sad["td"] == acdc.said:
-                    return self._retained(_pinned(acdc.raw), facet, nonced)
+                    return self._retained(_pinned(acdc.raw), acdc.said, facet, nonced)
             raise errors.PRIOR_SETTLED(aid=self._aid)
 
         lockbox._drain()
@@ -335,7 +337,7 @@ class Registry:
                          acdc=_pinned(acdc.raw), tel=self.chain())
         await facet.anchor(seals=({"s": upd.sad["n"], "d": upd.said},), timeout=timeout)
         lockbox._drain()
-        return self._retained(_pinned(acdc.raw), facet, nonced)
+        return self._retained(_pinned(acdc.raw), acdc.said, facet, nonced)
 
     def _built(self, *, schema, schemer, attributes, aggregate, issuee, rule, nonce, edge=None,
                prior=None):
@@ -405,7 +407,8 @@ class Registry:
         lockbox._drain()
         return self._grown(said, facet)
 
-    def _retained(self, acdc: bytes, facet, nonced: tuple[str, ...] = ()) -> Issuance:
+    def _retained(self, acdc: bytes, said: str, facet,
+                  nonced: tuple[str, ...] = ()) -> Issuance:
         """The issuance, and the issuer's own copy of what it just committed to (@368skmjs).
 
         A TEL carries the SAID and not the attributes, so an issuer that kept nothing could
@@ -414,7 +417,8 @@ class Registry:
         """
         from . import credentials
 
-        issuance = Issuance(acdc=acdc, chain=self.chain(), kel=facet.kel(), nonced=nonced)
+        issuance = Issuance(acdc=acdc, chain=self.chain(), kel=facet.kel(),
+                            said=said, nonced=nonced)
         credentials.keep(lockbox=self._lockbox, aid=self._aid, role=credentials.ISSUED,
                          acdc=issuance.acdc, tel=issuance.chain)
         return issuance

@@ -2013,7 +2013,7 @@ def _yielded_issuance(lockbox, described: GroupIssuance, alias):
     registry = Registry(lockbox=lockbox, aid=described.gid, regid=described.regid)
     facet = OwnFacet(lockbox=lockbox, aid=described.gid)
     issuance = Issuance(acdc=_pinned(described.events[0].raw), chain=registry.chain(),
-                        kel=facet.kel())
+                        kel=facet.kel(), said=described.events[0].said)
     if _committed(lockbox, described, ISSUED):
         credentials.keep(lockbox=lockbox, aid=described.gid, role=credentials.ISSUED,
                          acdc=issuance.acdc, tel=issuance.chain)

@@ -933,6 +933,9 @@ async def test_assembling_the_same_issuance_twice_issues_one_credential(first, s
     settled = ga.key_state.sn
     twice = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
 
+    credential = serdering.SerderACDC(raw=once.acdc[len(_GENUS):])
+    assert isinstance(once.said, str) and once.said == credential.said
+    assert twice.said == once.said
     assert once.acdc == twice.acdc
     assert once.chain == twice.chain, "the chain did not grow on the second assembly"
     assert ga.key_state.sn == settled, "resuming a settled act writes no second anchor"
