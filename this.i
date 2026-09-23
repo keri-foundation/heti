@@ -125,8 +125,12 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         A valid graph alone grants no action. A verifier's requested statutory
         scope, route and capability must be checked against Guardian a.scope and
         a.powers and Ward AuthZ a.authz.rc by the consuming policy; heti does not
-        choose a route-to-scope mapping for an application. The MG integration
-        oracle makes that policy check explicit over verified bytes.
+        choose a route-to-scope mapping for an application. The verdict exposes
+        those authenticated fields in a read-only evidence projection, and the MG
+        integration oracle makes the action decision from that projection. This
+        keeps the boundary the conductor confirmed: heti says genuine; imbu says
+        authorized. A compacted AuthZ attribute section conveys no route evidence,
+        which the verdict reports as absent rather than guessing its contents.
 
         Revocation uses standard edge validity, with no historical NI2I mode.
         Revoking Guardian invalidates Gal's old act-for-Wyn graph and Wyn's old
