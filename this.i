@@ -25,6 +25,19 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
     imbu's authority/Decision layer never leaks down into it.
   children:
 
+    Disclosure tests inspect the verifier's LMDB after each grant = decision:
+      id: u6vwdnld
+      why: >-
+        A wire-level conceal check can pass while a parser, escrow, or credential cache writes
+        the original value to the verifier's database. The M4 falsifier therefore uses a
+        separate verifier lockbox, resolves issuers over witnessed OOBIs, admits each
+        progressively disclosed grant, and scans every data.mdb byte stream after each step
+        for the values still withheld. Reading the whole file includes stale pages, so it is
+        stricter than asking the current API to list live records. The check is for plaintext
+        attribute values the verifier had no right to receive, not a proof that no encoding
+        of the value exists or that LMDB is an erasure mechanism. The holder's full credentials
+        stay in the issuer-side lockbox, never in the verifier's setup.
+
     A county presentation is a holder-issued registry credential resting on disclosed sources = decision:
       id: ps3ldxjr
       why: >-
