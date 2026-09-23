@@ -564,9 +564,11 @@ class OwnFacet(Facet):
                            nonce: str | bool | None = None,
                            timeout: float | None = None):
         """Issue an ACDC without a registry, sealing its SAID in this facet's KEL."""
-        from .grouping import GroupFacet
+        from .grouping import GroupFacet, own_facet
 
-        if isinstance(self, GroupFacet):
+        # OwnFacet is public, so its Python class says nothing about the AID's actual control.
+        # Resolve it through the lockbox before a one-member anchor can be written.
+        if isinstance(own_facet(lockbox=self._lockbox, aid=self._aid), GroupFacet):
             raise GROUP_DIRECT_ISSUANCE(aid=self._aid)
         from . import registries
 
