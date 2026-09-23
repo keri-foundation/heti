@@ -2471,6 +2471,18 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             Tradeoff: heti's own artifacts are bulkier than CESR-native until a consumer buys
             the switch.
 
+        Anchoring accepts the nonce seal shape defined by the pinned KERI protocol = decision:
+          id: og5x3ob4
+          why: >
+            The SEDI challenge ceremony anchors a nonce with keripy's SealNonce {nd}, while
+            OwnFacet.anchor currently rejects that shape before it reaches the interaction event.
+            Accept exactly {nd} and validate its value with keripy's Noncer, the same primitive
+            used by the pinned seal cast. Rejected treating nd as a Diger: Noncer also accepts
+            salty nonce codes, so digest-only validation would reject protocol-valid challenges.
+            Rejected accepting arbitrary extra fields: they would be recorded in the KEL without
+            belonging to a recognizable seal. The anchor still writes the caller's value unchanged
+            and does not decide whether that nonce answers any particular challenge.
+
         The produce half's registry lifecycle rides anchor, RegBaser, and its own verifier = decision:
           nid: 7wd9j4m4
           why: >
