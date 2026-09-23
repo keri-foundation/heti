@@ -25,16 +25,19 @@ the message, since ``Kramer`` reads whatever ``db.kevers`` happens to hold. The 
 that two implementations of "satisfies the threshold" now exist, heti's in the consume half and
 keripy's in ``Kramer``, where before there was one.
 
-One wire-shape consequence of carrying honest evidence (@9su7b26h). heti's grant **is** the fork's
-``ipexing.grant`` — an origin plus an open list of artifacts — widened by exactly one field,
-``a.tel``: the chain's SAIDs in order, one nested CESR substream per artifact. That field is what
-the signature cannot reach without it. ``_sign`` covers the exn body and nothing else, so the
-``a.o`` every stock grant carries binds the signature to the **zeroth** nest and commits to
-nothing at all about the artifacts behind it — a chain conveyed the stock way rides with an
-unsigned tail an intermediary can truncate. So ``_carried`` matches every nest against ``a.o``
-plus ``a.tel`` before anything is gathered, and a grant carrying no chain refuses by name, which
-is what lets a revoked credential be called *revoked* rather than *malformed* — the
-plausible-but-wrong verdict @wrhnq3's taxonomy exists to prevent.
+One wire-shape consequence of carrying honest evidence (@9su7b26h, @2ezf0mns). heti's grant is
+the fork's grant shape — ``a.o`` naming the origin as a one-item list, one nested CESR substream
+per artifact — widened by exactly one field, ``a.tel``: the chain's SAIDs in order. Upstream #1643
+made ``ipexing.grant`` refuse anything but ACDC nodes as artifacts, so heti builds the same
+message from the parts that builder is made of (``exchange``, the two nest normalizers, ``_sign``),
+as the joint grant in ``grouping`` already did. ``a.tel`` is what the signature cannot reach
+without it. ``_sign`` covers the exn body and nothing else, and #1643's closed-DAG walk binds node
+nests through their edge SAIDs but never sees a chain event — so a chain conveyed without it rides
+with an unsigned tail an intermediary can truncate. So ``_carried`` matches every nest against
+``a.o`` plus ``a.tel`` before anything is gathered, and a grant carrying no chain refuses by name,
+which is what lets a revoked credential be called *revoked* rather than *malformed* — the
+plausible-but-wrong verdict @wrhnq3's taxonomy exists to prevent. The cost is stock interop: a
+#1643 receiver refuses a heti grant (@2ezf0mns).
 """
 
 from __future__ import annotations
@@ -44,7 +47,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from keri.acdc import ipexing
-from keri.core import Counter, Parser
+from keri.core import Counter, Diger, Noncer, Parser, exchange
 from keri.kering import Ilks, Version, Vrsn_2_0
 
 from heti.anchored.consume.resolve import (meets_threshold, read_key_state,
@@ -141,12 +144,18 @@ def grant(*, facet, recipient, issuance, acdc, tel, message) -> bytes:
     serder = verifying._acdc(bytes(acdc))
     rip, updates = verifying._chain(bytes(tel))
     events = [rip] + updates
-    exn, atc = ipexing.grant(
-        hab=lockbox._hab(facet.aid), recp=recipient, message=message,
-        origin=serder, artifacts=events,
-        attrs={"tel": [event.said for event in events]},
+    hab = lockbox._hab(facet.aid)
+    # ipexing.grant's own recipe, with the chain nested the way grouping nests it (@2ezf0mns):
+    # #1643's builder refuses a registry event as an artifact, so it cannot carry heti's chain.
+    exn = exchange(
+        sender=hab.pre, receiver=recipient, xid=Diger(ser=Noncer().qb64b).qb64,
+        route="/ipex/grant", pvrsn=Vrsn_2_0, gvrsn=Vrsn_2_0, kind=hab.kever.serder.kind,
+        attributes={"tel": [event.said for event in events], "m": message,
+                    "o": [serder.said]},
     )
-    return _GENUS + bytes(exn.raw) + bytes(atc)
+    nests = [ipexing._normalizeNodeStream(bytes(serder.raw))]
+    nests += [ipexing._normalizeNestedStream(bytes(event.raw)) for event in events]
+    return _GENUS + bytes(ipexing._sign(hab=hab, serder=exn, nests=nests))
 
 
 async def admit(*, facet, grant, recency, timeout, message,
@@ -283,17 +292,19 @@ def _carried(dom):
 
     ``a.o`` names the credential and ``a.tel`` the chain behind it, so the zeroth arm of the loop
     below is literally the check a stock receiver runs (``IpexHandler.verify``'s ``compare``) and
-    the rest is the part stock leaves uncovered (@9su7b26h).
+    the rest is the part stock leaves uncovered (@9su7b26h). ``a.o`` is read only in #1643's
+    single-DAG form, a one-item list of one SAID; the bare string heti wrote before that is
+    refused rather than read as a second name for the same fact (@2ezf0mns).
     """
     attributes = dom.serder.sad.get("a")
     if not isinstance(attributes, Mapping):
         raise errors.MALFORMED_GRANT(cause="the a section is not a field map")
-    said = attributes.get("o")
+    said = _origin(attributes)
     chain = attributes.get("tel")
-    if not isinstance(said, str) or not isinstance(chain, list) or not chain:
+    if said is None or not isinstance(chain, list) or not chain:
         raise errors.MALFORMED_GRANT(
-            cause="the a section lacks `o` or `tel`, so the artifacts have no names to "
-                  "match against",
+            cause="the a section lacks `o` as a one-item list or `tel`, so the artifacts have "
+                  "no names to match against",
         )
     named = [said] + chain
     if len(dom.nests) != len(named):
@@ -311,6 +322,18 @@ def _carried(dom):
               for nest in dom.nests]
     return (_GENUS + bytes(events[0].raw),
             _GENUS + b"".join(bytes(event.raw) for event in events[1:]))
+
+
+def _origin(attributes: Mapping) -> str | None:
+    """The one SAID a grant's ``a.o`` names, or ``None`` when it is not #1643's one-item list.
+
+    Shared with ``grouping``, which reads the same field when it describes a joint grant, so the
+    two readers cannot disagree about what counts as a named origin (@2ezf0mns).
+    """
+    origin = attributes.get("o")
+    if isinstance(origin, list) and len(origin) == 1 and isinstance(origin[0], str):
+        return origin[0]
+    return None
 
 
 def _signatures(dom, sender: str):

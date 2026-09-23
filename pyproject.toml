@@ -7,17 +7,16 @@ requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Bakobo" }]
 dependencies = [
-    # feat/decls-on-keyalg: feat/keyalg-on-stack — bakobo/stack (the ACDC v2 registry work heti
-    # already depended on) plus the fix that carries a facet's signing algorithm across rotation,
-    # before which an identifier minted on P-256 silently reverted to Ed25519 at its first
-    # rotation — with the self-declaration work on top. That is what lets a witness say it is
-    # laboratory infrastructure and heti believe it (@0uq4v4fg): the `/decl/tags` reply route, its
-    # dissemination through OOBI, and the third commit that puts a declaration on the declarer's
-    # OWN oobi, without which heti learns nothing from the only address it has for a witness it is
-    # about to designate. The first two are cherry-picked rather than merged, because the branch
-    # they landed on carries 125 commits of upstream churn through coring, counting and structing,
-    # and heti's golden fixtures pin bytes that churn could move.
-    "keri @ git+https://github.com/bakobo/keripy@698cc439adc44717c15f70557dbb9dd485f495c0",
+    # sedi-substrate (@32yncev5): heti's previous pin, feat/decls-on-keyalg (the ACDC v2 registry
+    # work, the facet-algorithm fix, and a witness's signed self-declaration, @0uq4v4fg), merged
+    # with upstream WebOfTrust/keripy main at ec307cd7 (#1643's node-only IPEX grant, which
+    # @2ezf0mns ports to) and with WebOfTrust/keripy#1576 (pre-created-registry bulk issuance),
+    # then regeventing reconciled as the union of the fork's verifier side and upstream's issuer
+    # side, then keri.acdc.edging, which @7x58x34w's far-node walk calls, then the bakobo/hio
+    # pin restored (PyPI's hio 0.7.20 lacks the temp-root cleanup). Merged rather than
+    # cherry-picked: the fixture churn @39j9vrt2 feared did not materialise. The branch must not
+    # be rewritten or deleted until this commit is reachable from the fork's main.
+    "keri @ git+https://github.com/bakobo/keripy@bcfaa7c497de6c49d02b2965cee51960100874be",
     "httpx>=0.27",
     # The vanilla RFC-9421 dialect is a translation layer over this now (@4n9m4xfz); heti no
     # longer owns an RFC-9421 implementation of its own. Pinned by commit for the same reason
