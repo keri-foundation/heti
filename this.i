@@ -25,6 +25,19 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
     imbu's authority/Decision layer never leaks down into it.
   children:
 
+    Direct ACDCs are issued with a KEL seal and travel without TEL = decision:
+      id: fxcd5cjr
+      why: >
+        The SEDI IAR schema excludes rd, so a registry cannot issue it, while the existing
+        verifier accepts a registry-less ACDC only when its issuer's KEL seals its SAID.
+        Give OwnFacet a direct issue verb that validates before anchoring, retains the
+        credential, and returns its bytes and KEL. IPEX names the direct credential as its
+        sole origin and carries no TEL; admission verifies the issuer seal before signing a
+        receipt. Rejected accepting Sam's signature-only vector as evidence because a
+        detached signature lacks the KEL-seal proof the anchored verifier requires.
+        Direct credentials have no registry revocation path; callers must choose them only
+        for schemas and lifetimes where that limitation is acceptable.
+
     The layering cut is ephemeral vs anchored, not prove vs verify = ++anchored decision:
       id: z5n3rp
       why: >
