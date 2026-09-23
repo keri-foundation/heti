@@ -187,6 +187,39 @@ async def test_far_grant_inputs_are_bounded_before_parsing(box, raises_code):
         await sedi.guy.admit(grant=b"x" * (9 * 1024 * 1024 + 1), recency=60)
 
 
+async def test_grant_accepts_a_message_near_the_wire_ceiling(
+        issuer, holder, issuance):
+    limit = 9 * 1024 * 1024
+    base = issuer.grant(issuance=issuance, recipient=holder.aid)
+    wire = issuer.grant(issuance=issuance, recipient=holder.aid,
+                        message="x" * (limit - len(base) - 100))
+    assert len(wire) <= limit
+    admitted = await holder.admit(grant=wire, recency=60)
+    assert admitted.verdict.state == "issued"
+
+
+async def test_grant_refuses_an_oversized_utf8_message_before_signing(
+        issuer, holder, issuance, monkeypatch, raises_code):
+    def must_not_sign(**kwargs):
+        raise AssertionError("an oversized message reached the signer")
+
+    monkeypatch.setattr(ipexing, "_sign", must_not_sign)
+    for message in ("x" * (9 * 1024 * 1024 + 1),
+                    "\U0001f642" * (9 * 1024 * 1024 // 4 + 1)):
+        with raises_code(errors.GRANT_OVERSIZE):
+            issuer.grant(issuance=issuance, recipient=holder.aid, message=message)
+
+
+async def test_grant_refuses_the_complete_wire_if_far_evidence_pushes_it_over(
+        issuer, holder, issuance, raises_code):
+    limit = 9 * 1024 * 1024
+    base = issuer.grant(issuance=issuance, recipient=holder.aid)
+    message = "x" * (limit - len(base) - 100)
+    with raises_code(errors.GRANT_OVERSIZE):
+        issuer.grant(issuance=issuance, recipient=holder.aid,
+                     message=message, far=[(issuance.acdc, issuance.chain)])
+
+
 async def test_i1_issuer_grants_and_the_issuee_admits_end_to_end(box, issuer, holder, issuance):
     """I1. Grant and admit are both genus-pinned bytes; the admit verifies end to end —
     registry judgment plus the grant signature — before it signs (@8ht325vx)."""

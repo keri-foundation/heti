@@ -147,6 +147,11 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
                         "be the empty string.")
     if not isinstance(message, str):
         raise TypeError(f"message must be a str, not {type(message).__name__}")
+    if len(message) > _GRANT_BYTES_LIMIT:
+        raise errors.GRANT_OVERSIZE(size=len(message), limit=_GRANT_BYTES_LIMIT)
+    message_size = len(message.encode("utf-8"))
+    if message_size > _GRANT_BYTES_LIMIT:
+        raise errors.GRANT_OVERSIZE(size=message_size, limit=_GRANT_BYTES_LIMIT)
     presented = verifying._presented(far)
     facet._demand_approved()
 
@@ -179,7 +184,10 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
     nests = [ipexing._normalizeNodeStream(bytes(serder.raw))]
     nests += [ipexing._normalizeNestedStream(bytes(event.raw)) for event in events]
     nests += far_nests
-    return _GENUS + bytes(ipexing._sign(hab=hab, serder=exn, nests=nests))
+    wire = _GENUS + bytes(ipexing._sign(hab=hab, serder=exn, nests=nests))
+    if len(wire) > _GRANT_BYTES_LIMIT:
+        raise errors.GRANT_OVERSIZE(size=len(wire), limit=_GRANT_BYTES_LIMIT)
+    return wire
 
 
 async def admit(*, facet, grant, recency, timeout, message,
