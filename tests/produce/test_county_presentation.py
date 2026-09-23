@@ -21,6 +21,7 @@ from .witnesses import Pool
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "sedi"
 CORE_RAW = (FIXTURES / "current-core.schema.json").read_bytes()
+AGE_RAW = (FIXTURES / "current-age.schema.json").read_bytes()
 RESIDENCE_RAW = (FIXTURES / "current-residence.schema.json").read_bytes()
 COUNTY_RAW = (FIXTURES / "current-county.schema.json").read_bytes()
 NONE = {"witnesses": (), "toad": 0}
@@ -37,6 +38,7 @@ async def _graph(box, verifier_aid, *, witness=None):
     utah, sue, holder = [await box.mint(**opts) for _ in range(3)]
     agent_schema = box.learn_schema(raw=AGENCY_RAW)
     core_schema = box.learn_schema(raw=CORE_RAW)
+    age_schema = box.learn_schema(raw=AGE_RAW)
     residence_schema = box.learn_schema(raw=RESIDENCE_RAW)
     county_schema = box.learn_schema(raw=COUNTY_RAW)
     presentation_registry = await holder.create_registry()
@@ -55,6 +57,15 @@ async def _graph(box, verifier_aid, *, witness=None):
         edge={"u": ues[10], "utahAgent": {"u": ues[11], "n": agent.said,
                                           "s": agent_schema, "o": "I2I"}},
         rules=RULES, nonce=ues[0])
+    age = await (await sue.create_registry()).issue(
+        schema=age_schema, issuee=holder.aid,
+        aggregate=({"asOf": "2026-09-23"}, {"ageOver21": True}, {"ageOver65": False}),
+        edge={"identity": {"n": core.said, "s": core_schema, "o": "E1E"}},
+        rules=RULES["d"])
+    age_disclosed = produce.disclose(acdc=age.acdc, reveal=(2, 3))
+    age_blocks = verifying._acdc(age_disclosed).sad["A"]
+    assert age_blocks[3]["ageOver21"] is True
+    assert isinstance(age_blocks[4], str)
     residence_attrs = _attributes(holder.aid, presentation_registry.regid, ues, (12, (
         ("street", "157 E 300 N"), ("city", "Beaver"), ("county", "Beaver"),
         ("state", "Utah"), ("postcode", "84713"),
@@ -87,7 +98,8 @@ async def _graph(box, verifier_aid, *, witness=None):
     far = ((residence_county, residence.chain), (agent.acdc, agent.chain),
            (core_hidden, core.chain))
     return SimpleNamespace(utah=utah, sue=sue, holder=holder, agent=agent,
-                           core=core, residence=residence, presentation=presentation,
+                           core=core, age=age, age_disclosed=age_disclosed,
+                           residence=residence, presentation=presentation,
                            presentation_registry=presentation_registry,
                            core_hidden=core_hidden, core_photo=core_photo,
                            residence_county=residence_county, far=far)
@@ -141,17 +153,18 @@ async def test_verifier_lmdb_holds_no_withheld_values_after_each_disclosure(
         await verifier_box.learn_witness(oobi=pool.oobi(pool.aids[0]))
         verifier = await verifier_box.mint(**NONE)
         graph = await _graph(issuer_box, verifier.aid, witness=witness)
-        for raw in (AGENCY_RAW, CORE_RAW, RESIDENCE_RAW, COUNTY_RAW):
+        for raw in (AGENCY_RAW, CORE_RAW, AGE_RAW, RESIDENCE_RAW, COUNTY_RAW):
             verifier_box.learn_schema(raw=raw)
         for party in (graph.utah, graph.sue, graph.holder):
             await verifier_box.add_other(oobi=_witness_oobi(pool, party.aid, witness))
 
         core_far = ((graph.agent.acdc, graph.agent.chain),)
         hidden = ("Marty McFly", "2002-08-22T00:00:00+00:00", "157 E 300 N", "84713")
-        first = graph.holder.grant(acdc=graph.core_hidden, tel=graph.core.chain,
-                                   far=core_far, recipient=verifier.aid)
+        first = graph.holder.grant(acdc=graph.age_disclosed, tel=graph.age.chain,
+                                   far=((graph.core_hidden, graph.core.chain), *core_far),
+                                   recipient=verifier.aid)
         assert (await verifier.admit(grant=first, recency=60)).verdict.walked == \
-            (graph.agent.said,)
+            (graph.core.said, graph.agent.said)
         _withheld_absent(verifier_home, *hidden)
 
         second = graph.holder.grant(acdc=graph.core_photo, tel=graph.core.chain,
