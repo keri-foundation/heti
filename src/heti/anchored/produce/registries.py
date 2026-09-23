@@ -125,7 +125,7 @@ def _demand_compact_flag(compact) -> None:
 
 @dataclass(frozen=True)
 class Issuance:
-    """What an issuer hands over: every part bytes, every part genus-pinned, caller carries.
+    """What an issuer hands over: genus-pinned artifacts and their credential SAID.
 
     ``acdc`` is the credential itself (acm/JSON, ``rd`` present, most-compact SAID); ``said`` names
     that credential directly. ``chain`` is the registry's settled TEL from the rip to the head;
