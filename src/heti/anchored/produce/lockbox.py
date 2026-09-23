@@ -906,7 +906,7 @@ class Lockbox:
     # --- the verify half: bytes in, one verdict out (@5j6lwe52) ---
 
     async def verify_acdc(self, *, acdc, tel=None, recency, timeout: float | None = None,
-                          far=None):
+                          far=None, blinder=None):
         """Verify an ACDC from bytes, gathering the issuer's KEL for itself.
 
         ``acdc`` is the credential, in any serialization ``SerderACDC`` parses, genus-pinned or
@@ -924,6 +924,11 @@ class Lockbox:
         When omitted, an edge-bearing credential is handled as before: ``E1E`` surfaced unwalked,
         anything else refused (@7x58x34w, @7glgxqpp).
 
+        ``blinder`` is the disclosed blinded-state block for a ``bup`` registry head, as a
+        keripy ``Blinder`` or its CESR text or bytes. The fork verifies it against the head's
+        commitment. A missing or mismatched disclosure refuses by name; a public or direct
+        credential has no blind commitment to disclose (@cn6jxxw2).
+
         Returns an :class:`~heti.anchored.produce.AcdcVerdict` — what was verified and nothing
         more, and never a presenter claim: bytes have no presenter, so verifying a targeted
         ACDC this way proves what the artifact is, not who conveys it (@8wgrc4ld).
@@ -931,7 +936,7 @@ class Lockbox:
         from . import verifying
 
         return await verifying.verify(lockbox=self, acdc=acdc, tel=tel, recency=recency,
-                                      timeout=timeout, far=far)
+                                      timeout=timeout, far=far, blinder=blinder)
 
     # --- the registry store: RegBaser in this environment, fed through the fork's verifier ---
 

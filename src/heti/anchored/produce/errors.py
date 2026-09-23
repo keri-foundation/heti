@@ -787,6 +787,21 @@ MALFORMED_REGISTRY = ErrorCode(
          "different, retryable condition (e.state.pending.anchor.r); this one is permanent.",
 )
 
+UNVERIFIED_BLIND = ErrorCode(
+    "e.proof.blind.f",
+    "The disclosed registry state does not verify, so I cannot judge the credential.",
+    detail="The blinded registry head cannot establish a state: {cause}.",
+    args=("cause",),
+    hint="Present the blinded state block that reproduces the registry head's commitment.",
+)
+
+BLINDER_OVERSIZE = ErrorCode(
+    "e.input.size.blinder.f",
+    "The disclosed blinded state is too large to inspect.",
+    detail="The disclosed blinded state has {size} bytes; the limit is {limit}.",
+    args=("size", "limit"),
+)
+
 # --- backup and restore: one encrypted archive (@0sp4ygs0) ---
 #
 # The archive protects exactly what the lockbox protects, so the refusals are shaped like the

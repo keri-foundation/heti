@@ -204,7 +204,7 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
 
 
 async def admit(*, facet, grant, recency, timeout, message,
-                retention=None) -> AdmitResult | HeldGrant:
+                retention=None, blinder=None) -> AdmitResult | HeldGrant:
     """The body of :meth:`OwnFacet.admit`: verify the grant end to end, then sign the receipt.
 
     The order is the contract. Substream integrity first, before any gathering (I9); then the
@@ -248,7 +248,8 @@ async def admit(*, facet, grant, recency, timeout, message,
             return HeldGrant(said=dom.serder.said, signed=offered.signed)
 
     verdict = await verifying.verify(lockbox=lockbox, acdc=acdc, tel=tel,
-                                     recency=recency, timeout=timeout, far=far)
+                                     recency=recency, timeout=timeout, far=far,
+                                     blinder=blinder)
 
     credential = verifying._acdc(acdc)
     issuer = credential.sad["i"]

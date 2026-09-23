@@ -578,7 +578,7 @@ class OwnFacet(Facet):
                                              timeout=timeout)
 
     async def admit(self, *, grant, recency, timeout: float | None = None,
-                    message: str = "", retention: float | None = None):
+                    message: str = "", retention: float | None = None, blinder=None):
         """Verify a received grant end to end, and sign the receipt only if it all holds.
 
         Admitting IS verifying: the same registry judgment and gathering as
@@ -587,6 +587,9 @@ class OwnFacet(Facet):
         key state of its sender, gathered fresh under the same bound (@8sgnrd8g). A grant that
         does not verify yields a named refusal and no admit; to refuse a sound grant on
         policy, :meth:`spurn` — heti holds no policy seam (@3pszqp).
+
+        ``blinder`` supplies the disclosed state for a blinded TEL head to the same fork
+        judgment as :meth:`Lockbox.verify_acdc`; it never substitutes for registry evidence.
 
         Returns an :class:`~heti.anchored.produce.AdmitResult` when the sender's threshold is
         met: the signed receipt to convey back, the verdict, the presenter claim the ceremony
@@ -605,7 +608,7 @@ class OwnFacet(Facet):
         from . import ipex
 
         return await ipex.admit(facet=self, grant=grant, recency=recency, timeout=timeout,
-                                message=message, retention=retention)
+                                message=message, retention=retention, blinder=blinder)
 
     def spurn(self, *, grant, message: str = "") -> bytes:
         """Refuse a received grant: a signed refusal that asserts nothing about its validity.

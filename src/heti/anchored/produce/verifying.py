@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 from keri import kering
 from keri.acdc import chaining, edging, regeventing
-from keri.core import Counter, serdering
+from keri.core import Blinder, Counter, serdering
 from keri.core.mapping import Aggor
 from keri.kering import Ilks, Version
 
@@ -40,6 +40,9 @@ FAR_BYTES_LIMIT = 256 * 1024
 """The most bytes one far node's credential, or its registry evidence, may carry (@7x58x34w).
 Checked on every pair before any is parsed, so ``FAR_LIMIT`` oversized pairs cannot multiply
 parse, schema and registry work; a real ACDC or TEL chain is a few kilobytes."""
+
+BLINDER_BYTES_LIMIT = 8192
+"""A disclosed blinded-state block is a short CESR value, bounded before vet parses it."""
 
 ANCHORED = "anchored"
 """The one state a direct (registry-less) ACDC can verify to (@89kk7cft, spec :1667)."""
@@ -152,7 +155,7 @@ class AcdcVerdict:
     empty walk means the credential rests on nothing, ``None`` means nobody asked."""
 
 
-async def verify(*, lockbox, acdc, tel, recency, timeout, far=None):
+async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None):
     """The body of :meth:`Lockbox.verify_acdc`, kept beside the types it returns."""
     lockbox._open_or_raise()
     if not isinstance(acdc, (bytes, bytearray)):
@@ -166,6 +169,12 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None):
             "because only the caller's policy knows what stale means (@3t2th0fp)."
         )
     presented = _presented(far)
+    if blinder is not None:
+        if not isinstance(blinder, (Blinder, str, bytes)):
+            raise TypeError("blinder must be a Blinder or its CESR bytes or text.")
+        size = len(blinder.qb64 if isinstance(blinder, Blinder) else blinder)
+        if size > BLINDER_BYTES_LIMIT:
+            raise errors.BLINDER_OVERSIZE(size=size, limit=BLINDER_BYTES_LIMIT)
 
     serder = _acdc(bytes(acdc))
     edges = _unwalked(serder) if presented is None else None
@@ -180,6 +189,9 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None):
     couple = _direct_couple(database, serder, issuer, presented=chain is not None)
 
     if chain is None:
+        if blinder is not None:
+            raise errors.UNVERIFIED_BLIND(
+                cause="a direct credential has no blinded registry head")
         if couple is None:
             raise errors.UNANCHORED(said=serder.said)
         walked, observed = await _walked(lockbox, serder, presented, observation,
@@ -193,7 +205,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None):
     rip, updates = chain
     if couple is not None:
         raise errors.DIRECT_REGISTRY_CONFLICT(said=serder.said, regid=rip.said)
-    record = _vetted(rip, updates, database=database, acdc=serder)
+    record = _vetted(rip, updates, database=database, acdc=serder, blinder=blinder)
     if record.state == REVOKED:
         raise errors.ACDC_REVOKED(said=serder.said, regid=record.regid)
     walked, observed = await _walked(lockbox, serder, presented, observation,
@@ -573,7 +585,7 @@ def _direct_couple(database, serder, issuer: str, *, presented: bool):
         raise errors.MISANCHORED(cause=str(failure)) from failure
 
 
-def _vetted(rip, updates, *, database, acdc):
+def _vetted(rip, updates, *, database, acdc, blinder=None):
     """The registry judgment, which is the fork's and only the fork's (@6sky0f0s, @7wd9j4m4).
 
     The translation preserves the standard's line between establishing nothing retryably and
@@ -582,7 +594,16 @@ def _vetted(rip, updates, *, database, acdc):
     sentence as the cause.
     """
     try:
-        return regeventing.vet(rip, updates, db=database, acdc=acdc)
+        record = regeventing.vet(rip, updates, db=database, acdc=acdc,
+                                 blinder=blinder)
+        if blinder is not None and record.ilk != Ilks.bup:
+            raise errors.UNVERIFIED_BLIND(
+                cause="the registry head is public and has no blind commitment")
+        if record.state is None:
+            raise errors.UNVERIFIED_BLIND(cause="the blinded head has no disclosed state")
+        return record
+    except kering.UnverifiedBlindError as failure:
+        raise errors.UNVERIFIED_BLIND(cause=str(failure)) from failure
     except (kering.ValidationError, kering.InvalidValueError) as failure:
         raise _translated(failure, acdc) from failure
 
