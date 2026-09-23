@@ -533,3 +533,92 @@ async def test_a_ward_presentation_verifies_over_the_whole_authorization_graph(
         await box.verify_acdc(acdc=presentation.acdc, tel=presentation.chain, recency=60,
                               far=graph)
 
+
+
+# --- a far node whose registry establishes no standing refuses before the lattice ---
+#
+# Copilot on bakobo/heti#12: the fork answers `unknown` for a verified head that states
+# nothing, or states something neither issued nor revoked, and that verdict reached the
+# lattice, where an OR whose other member stood carried the group past it. Every presented far
+# node must verify outright (@7x58x34w), so these refuse by name before any operator is read.
+
+
+async def _far_in_state(sedi, state, *, anchored=True):
+    """An agency credential in a registry of its own whose head says ``state``: its bytes and
+    its registry evidence, as far= takes them."""
+    from keri.help import nowIso8601
+
+    registry = await sedi.utah.create_registry()
+    far = messaging.acdcmap(israid=sedi.utah.aid, regid=registry.regid,
+                            schema=sedi.agency_schema, attribute=dict(AGENCY, i=sedi.sue.aid))
+    if anchored:
+        upd = await _manual_issue(sedi.box, sedi.utah, registry, far, state=state)
+    else:
+        upd = messaging.update(regid=registry.regid, prior=registry.regid, acdc=far.said,
+                               state=state, sn=1, stamp=nowIso8601())
+    return far, (GENUS + far.raw, registry.chain() + upd.raw)
+
+
+async def _either(sedi, first, second):
+    """Sue -> Guy, resting on either of two agency credentials (an OR group), as bytes."""
+    registry = await sedi.sue.create_registry()
+    either = messaging.acdcmap(
+        israid=sedi.sue.aid, regid=registry.regid, schema=sedi.schema,
+        attribute=dict(ATTRS, i=sedi.guy.aid),
+        edge={"d": "", "o": "OR",
+              "first": {"n": first, "o": "I2I"}, "second": {"n": second, "o": "I2I"}})
+    upd = await _manual_issue(sedi.box, sedi.sue, registry, either)
+    return GENUS + either.raw, registry.chain() + upd.raw
+
+
+@pytest.mark.parametrize("state", ["suspended", ""])
+async def test_a_far_node_whose_registry_establishes_no_standing_refuses_even_under_or(
+        box, sedi, raises_code, state):
+    far, pair = await _far_in_state(sedi, state)
+    acdc, tel = await _either(sedi, far.said, _said(sedi.agent))
+    with raises_code(errors.FAR_NODE_INDETERMINATE) as caught:
+        await box.verify_acdc(acdc=acdc, tel=tel, recency=60, far=[pair, _pair(sedi.agent)])
+    assert far.said in caught.value.detail
+    assert caught.value.retryable is False
+
+    lone = await sedi.issue_core(sedi.guy.aid, agent=far.said)
+    with raises_code(errors.FAR_NODE_INDETERMINATE):
+        await box.verify_acdc(acdc=lone.acdc, tel=lone.chain, recency=60, far=[pair])
+
+
+async def test_a_far_registry_update_not_yet_anchored_refuses_retryably_even_under_or(
+        box, sedi, raises_code):
+    far, pair = await _far_in_state(sedi, "issued", anchored=False)
+    acdc, tel = await _either(sedi, far.said, _said(sedi.agent))
+    with raises_code(errors.UNANCHORED) as caught:
+        await box.verify_acdc(acdc=acdc, tel=tel, recency=60, far=[pair, _pair(sedi.agent)])
+    assert far.said in caught.value.detail
+    assert caught.value.retryable is True
+
+
+# --- a schema pin judges a far node's fields, whatever kind carried them (@2ce9tr0y) ---
+
+
+@pytest.mark.parametrize("kind", ["CBOR", "MGPK"])
+async def test_a_pin_is_satisfied_by_a_far_node_in_a_non_json_kind(box, sedi, raises_code, kind):
+    """Schemer.verify reads JSON only, so a pin handed a CBOR or MGPK far node's wire bytes
+    failed as undecodable. The pin is judged on the fields the SAID committed to."""
+    registry = await sedi.utah.create_registry()
+    far = messaging.acdcmap(israid=sedi.utah.aid, regid=registry.regid,
+                            schema=sedi.agency_schema, attribute=dict(AGENCY, i=sedi.sue.aid),
+                            kind=kind)
+    upd = await _manual_issue(sedi.box, sedi.utah, registry, far)
+    pair = (GENUS + far.raw, registry.chain() + upd.raw)
+
+    core = await sedi.issue_core(sedi.guy.aid, agent=far.said)  # pins the agency schema
+    verdict = await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60, far=[pair])
+    assert verdict.walked == (far.said,)
+
+    # A pin the fields really do not satisfy still refuses, now for the right reason.
+    registry = await sedi.sue.create_registry()
+    wrong = await registry.issue(
+        schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
+        edge={"link": {"n": far.said, "s": sedi.schema, "o": "NI2I"}})
+    with raises_code(errors.EDGE_UNSATISFIED) as caught:
+        await box.verify_acdc(acdc=wrong.acdc, tel=wrong.chain, recency=60, far=[pair])
+    assert "utf-8" not in caught.value.detail
