@@ -756,7 +756,8 @@ MALFORMED_GRANT = ErrorCode(
     detail="I could not accept the grant: {cause}.",
     args=("cause",),
     hint="A grant is one signed /ipex/grant exchange whose a section names the credential under "
-         "`o` and its whole registry chain under `tel`, each named artifact riding as a nested "
+         "`o`, as a one-item list, and its whole registry chain under `tel`, each named artifact "
+         "riding as a nested "
          "substream with a matching SAID. This refusal is about the envelope; nothing inside it "
          "was judged.",
 )

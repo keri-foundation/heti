@@ -2331,7 +2331,11 @@ def _described_grant(facet, envelope, payload, body) -> GroupGrant:
 
     The recipient comes off ``ri`` and the credential off ``a.o``, because those are the fields a
     grant actually carries them in — heti's ``a`` section is the fork's, plus ``tel`` (@9su7b26h).
+    ``a.o`` is read by ``ipex``'s own reader, so an ``o`` that is not #1643's one-item list names
+    nothing here either, and ``_demand_carried`` refuses it (@2ezf0mns).
     """
+    from . import ipex
+
     gid = body.ked["i"]
     nests = tuple(nest["serder"] if isinstance(nest, Mapping) else nest.serder
                   for nest in envelope.nests)
@@ -2340,7 +2344,7 @@ def _described_grant(facet, envelope, payload, body) -> GroupGrant:
     return GroupGrant(
         gid=gid,
         recipient=body.ked.get("ri") or "",
-        said_acdc=payload.get("o") or "",
+        said_acdc=ipex._origin(payload) or "",
         schema=credential.get("s") or "",
         regid=credential.get("rd") or "",
         attributes=dict(block) if isinstance(block, Mapping) else {},
