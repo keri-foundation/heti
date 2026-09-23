@@ -630,9 +630,14 @@ def _saidified(attributes: dict, inner: dict) -> dict:
     a block it already holds legitimately has one, and the section's own slot already works that
     way.
     """
+    # A fixed-expanded schema can require nested blocks without offering a compact-string arm.
+    # Their caller-supplied d slots still make them Compactor leaves, and they must be restored
+    # after compact() just like the blocks discovered through the schema's oneOf arms.
+    names = tuple(dict.fromkeys((*inner, *(name for name, value in attributes.items()
+                                         if isinstance(value, Mapping) and "d" in value))))
     mad = {"d": "", **{name: value for name, value in attributes.items() if name != "d"}}
     claimed = {}
-    for name in inner:
+    for name in names:
         value = mad.get(name)
         if isinstance(value, Mapping):
             asserted = value.get("d")
@@ -649,7 +654,7 @@ def _saidified(attributes: dict, inner: dict) -> dict:
     compactor = Compactor(mad=json.loads(json.dumps(mad)), makify=True, kind=Kinds.json)
     compactor.compact()
     section = dict(compactor.mad)
-    for name in inner:
+    for name in names:
         leaf = compactor.leaves.get(f".{name}")
         if leaf is not None:
             section[name] = dict(leaf.mad)
