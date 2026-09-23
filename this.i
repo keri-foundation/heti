@@ -37,6 +37,12 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         detached signature lacks the KEL-seal proof the anchored verifier requires.
         Direct credentials have no registry revocation path; callers must choose them only
         for schemas and lifetimes where that limitation is acceptable.
+        A group cannot use this one-signer verb: it has no joint direct-issue anchor
+        ceremony. The refusal must resolve the canonical facet from the lockbox and AID,
+        not trust the public handle's Python class. Anyone can construct an OwnFacet for
+        a group AID; a class check on that handle lets a single member write a direct
+        seal into the group's KEL. This is the same authority boundary the registry's
+        _demand_solely_mine already enforces, applied before direct issue builds bytes.
       children:
         A pending direct seal keeps its credential and a retry resumes it = decision:
           id: vmjnjp4l
