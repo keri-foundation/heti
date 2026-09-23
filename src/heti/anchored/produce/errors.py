@@ -592,6 +592,17 @@ TOO_MANY_FAR_NODES = ErrorCode(
     hint="Present only the credentials this one's edges actually rest on.",
 )
 
+FAR_NODE_OVERSIZE = ErrorCode(
+    "e.input.range.farnode.oversize.f",
+    "One of the far nodes you handed me is larger than I will read.",
+    detail="The {part} of far node {index} is {size} bytes, and I read at most {limit} of "
+           "either part of a far node. The bound is checked on every far node before any is "
+           "parsed, so a bundle of oversized ones costs nothing to refuse.",
+    args=("index", "part", "size", "limit"),
+    hint="A real credential or registry chain is a few kilobytes. Present the far node itself, "
+         "not a stream that carries more than it.",
+)
+
 FAR_NODE_UNNEEDED = ErrorCode(
     "e.input.format.farnode.unneeded.f",
     "You presented a far node the credential does not rest on, so I refuse the bundle.",

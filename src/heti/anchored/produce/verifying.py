@@ -36,6 +36,11 @@ FAR_LIMIT = 16
 """The most far nodes one verify will take (@7x58x34w). Each costs a KEL gather and a registry
 vet, so this is a flood bound set before any of them is read; a real chain is a handful deep."""
 
+FAR_BYTES_LIMIT = 256 * 1024
+"""The most bytes one far node's credential, or its registry evidence, may carry (@7x58x34w).
+Checked on every pair before any is parsed, so ``FAR_LIMIT`` oversized pairs cannot multiply
+parse, schema and registry work; a real ACDC or TEL chain is a few kilobytes."""
+
 ANCHORED = "anchored"
 """The one state a direct (registry-less) ACDC can verify to (@89kk7cft, spec :1667)."""
 
@@ -216,6 +221,11 @@ def _presented(far):
                 or not (pair[1] is None or isinstance(pair[1], (bytes, bytearray)))):
             raise TypeError("each far node is an (acdc, tel) pair: the credential's bytes, "
                             "and its registry evidence as bytes or None for a direct one")
+    for index, (raw, evidence) in enumerate(far):
+        for part, value in (("credential", raw), ("registry evidence", evidence)):
+            if value is not None and len(value) > FAR_BYTES_LIMIT:
+                raise errors.FAR_NODE_OVERSIZE(index=index, part=part, size=len(value),
+                                               limit=FAR_BYTES_LIMIT)
     return [(bytes(raw), None if evidence is None else bytes(evidence))
             for raw, evidence in far]
 

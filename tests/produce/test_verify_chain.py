@@ -432,6 +432,26 @@ async def test_more_far_nodes_than_the_bound_are_refused_before_anything_is_read
                               far=flood)
 
 
+async def test_an_oversized_far_node_is_refused_before_anything_is_read(box, sedi, raises_code):
+    from heti.anchored.produce import verifying
+
+    huge = b"x" * (verifying.FAR_BYTES_LIMIT + 1)
+    for pair in ((huge, None), (b"never parsed", huge)):
+        with raises_code(errors.FAR_NODE_OVERSIZE) as caught:
+            await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                                  far=[_pair(sedi.agent), pair])
+        assert str(verifying.FAR_BYTES_LIMIT) in caught.value.detail
+
+
+async def test_a_far_node_at_the_byte_bound_is_not_refused_for_its_size(box, sedi, raises_code):
+    from heti.anchored.produce import verifying
+
+    exact = b"x" * verifying.FAR_BYTES_LIMIT
+    with raises_code(errors.NOT_AN_ACDC):
+        await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                              far=[(exact, None)])
+
+
 async def test_far_is_a_sequence_of_byte_pairs(box, sedi):
     for wrong in (b"bytes", [b"bytes"], [(b"a",)], [("text", None)], [(b"a", "text")],
                   {(b"a", None)}):
