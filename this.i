@@ -2815,6 +2815,22 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
 
 
             Tradeoff: every far node costs a KEL gather and a registry vet, so verifying a Residence costs three verifications where it cost one, and the caller must now carry and present the chain it rests on. Accepted because the alternative was a verdict that said nothing about the claim the credential exists to make. What this does not do: fetch far nodes heti was not handed, accept a blinded (`bup`) far-node head without a disclosure (tick 7vhf, R4 item H6), or build a rich presentation (R4 item H8).
+        IPEX conveys verified far evidence as signed nested artifacts = decision:
+          id: rhiwlxp4
+          why: >-
+            A recipient of an edge-bearing Core must verify the same far credentials that
+            verify_acdc walks. A grant that carries only the near ACDC and TEL can be admitted
+            while its I2I claim remains unwalked, so a receipt would overstate what the exchange
+            proved. Grant therefore accepts the existing `(acdc, tel)` far pairs and commits each
+            far ACDC SAID and ordered TEL SAIDs in the signed exchange body. Admit checks the
+            complete sequence of nested artifacts against those names before gathering or signing,
+            then passes the recovered pairs to verify_acdc's one judgment path. The far evidence
+            follows the same count and per-part byte bounds as verify_acdc, and no uncommitted
+            extra nest is accepted. Absent far evidence keeps the old grant shape and old unwalked
+            verdict for callers that have not opted into chain judgment. AdmitResult returns the
+            verified pairs so a holder can regrant the same chain without reconstructing it.
+            Chose explicit evidence over fetching by edge SAID because the grant is an offline
+            artifact and fetching would make admission depend on an untrusted network source.
         heti fills the attribute block's d, and a holder conceals a named sub-block = decision:
           nid: 9qlhzd30
           why: >-
