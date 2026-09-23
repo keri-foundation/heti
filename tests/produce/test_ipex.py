@@ -22,6 +22,7 @@ would ride with an unsigned tail an intermediary can truncate. heti therefore st
 by name. `I11` pins what that costs: a stock `IpexHandler.verify` refuses what heti emits.
 """
 
+import asyncio
 import dataclasses
 
 import pytest
@@ -223,6 +224,36 @@ async def test_direct_issue_refuses_success_without_a_seal(box, issuer, schema,
     with raises_code(errors.UNANCHORED):
         await issuer.issue_direct(schema=schema, attributes=ATTRS)
     assert issuer.credentials(role="issued") == ()
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_keeps_its_seal_when_another_anchor_advances_the_kel(
+        box, issuer, schema, monkeypatch):
+    """The witness await lets another anchor advance the same KEL before issue returns."""
+    written = asyncio.Event()
+    resume = asyncio.Event()
+    original = issuer._demand_witnessed
+    calls = 0
+
+    async def pause_first(timeout):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            written.set()
+            await resume.wait()
+        else:
+            await original(timeout)
+
+    monkeypatch.setattr(issuer, "_demand_witnessed", pause_first)
+    first = asyncio.create_task(issuer.issue_direct(schema=schema, attributes=ATTRS))
+    await written.wait()
+    await issuer.anchor(seals=({"nd": Noncer().qb64},))
+    resume.set()
+    issued = await first
+    assert issuer.credentials(role="issued")[0].said == issued.said
+    assert any(event.get("a") == [{"d": issued.said}]
+               for event in (serdering.SerderKERI(raw=bytes(message)).sad
+                             for message in box._hby.db.clonePreIter(pre=issuer.aid)))
 
 
 @pytest.mark.asyncio

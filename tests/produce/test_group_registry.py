@@ -439,6 +439,17 @@ async def test_the_registry_verbs_name_the_verb_the_caller_wanted(first, second,
     assert "revoke" in caught.value.detail
 
 
+async def test_a_group_cannot_issue_directly_without_a_joint_anchor(first, second, pool,
+                                                                     raises_code):
+    """A direct issue through inherited OwnFacet would seal with one member only."""
+    ga, _, _ = await grouped(pool, first, second)
+    schema = first.learn_schema(raw=SCHEMA_RAW)
+    before = first._hab(ga.aid).kever.sner.num
+    from heti.anchored.produce import facets
+    with raises_code(facets.GROUP_DIRECT_ISSUANCE):
+        await ga.issue_direct(schema=schema, attributes=ATTRS)
+    assert first._hab(ga.aid).kever.sner.num == before
+
 async def test_create_registry_takes_a_nonce_that_buys_unpredictability_not_agreement(
         first, second, passcode, tmp_path):
     """V12. **[D]** `F-JRZ5` as a behaviour: the nonce is honoured, and it does not converge.

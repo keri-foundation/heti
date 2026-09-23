@@ -14,8 +14,10 @@ already committed to, and an act that settles somebody else's prior work refuses
 than quietly doing two things in one call.
 """
 
+import asyncio
 import dataclasses
 import json
+from types import SimpleNamespace
 
 import pytest
 from keri.acdc.regeventing import vet
@@ -161,6 +163,47 @@ async def test_y2_issue_returns_genus_pinned_artifacts_that_vet_to_issued(box, f
     assert record.state == "issued" and record.sn == 1
     assert record.acdc == acdc.said
     assert record.binding == "mutual", "td == acdc.d and acdc.rd == rip.d both hold"
+
+
+async def test_concurrent_issue_returns_the_chain_for_its_own_credential(
+        box, facet, schema, monkeypatch):
+    """A later issue may land during the first one's witness await."""
+    from heti.anchored.produce import facets
+
+    registry = await facet.create_registry()
+    written = asyncio.Event()
+    resume = asyncio.Event()
+    original = facets.OwnFacet._demand_witnessed
+    calls = 0
+
+    async def pause_first(self, timeout):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            written.set()
+            await resume.wait()
+        else:
+            await original(self, timeout)
+
+    monkeypatch.setattr(facets.OwnFacet, "_demand_witnessed", pause_first)
+    first = asyncio.create_task(registry.issue(schema=schema, attributes={"name": "first"}))
+    await written.wait()
+    second = await registry.issue(schema=schema, attributes={"name": "second"})
+    resume.set()
+    issued = await first
+    assert issued.said != second.said
+    assert serdering.SerderACDC(raw=_events(issued.chain)[-1]).sad["td"] == issued.said
+    assert serdering.SerderACDC(raw=_events(second.chain)[-1]).sad["td"] == second.said
+
+
+async def test_retention_refuses_a_missing_or_different_accepted_update(
+        facet, raises_code):
+    """The returned chain must end in the precise accepted update named by the issue."""
+    registry = await facet.create_registry()
+    for sequence in ("1", "0"):
+        unattested = SimpleNamespace(sad={"n": sequence}, said=A_DIGEST)
+        with raises_code(errors.UNANCHORED):
+            registry._retained(b"", A_DIGEST, facet, update=unattested)
 
 
 async def test_y3_revoke_anchors_an_update_that_vets_to_revoked_at_the_new_head(

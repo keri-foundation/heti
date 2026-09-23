@@ -158,9 +158,9 @@ class DirectIssuance:
     nonced: tuple[str, ...] = ()
 
 
-def _direct_seal_said(hab) -> str | None:
-    """The latest local event's one direct seal, when it is exactly that shape."""
-    seals = hab.kever.serder.sad.get("a", ())
+def _direct_seal_said(event) -> str | None:
+    """An event's one direct seal, when it is exactly that shape."""
+    seals = event.sad.get("a", ())
     return seals[0]["d"] if len(seals) == 1 and set(seals[0]) == {"d"} else None
 
 
@@ -196,7 +196,7 @@ async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
         raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
     hab = lockbox._hab(facet.aid)
     if await facet._settle_prior(timeout):
-        prior_said = _direct_seal_said(hab)
+        prior_said = _direct_seal_said(hab.kever.serder)
         kept = (credentials.retained(lockbox=lockbox, aid=facet.aid,
                                      role=credentials.ISSUED, said=prior_said)
                 if prior_said is not None else None)
@@ -210,7 +210,10 @@ async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
     try:
         await facet.anchor(seals=({"d": acdc.said},), timeout=timeout)
     finally:
-        sealed = hab.kever.sner.num > before and _direct_seal_said(hab) == acdc.said
+        # The witness await permits another anchor to advance the KEL. Inspect the events
+        # written since this call started, not the mutable latest-event pointer.
+        sealed = any(_direct_seal_said(event) == acdc.said
+                     for event in hab.db.getEvtLastPreIter(pre=facet.aid, sn=before + 1))
         if sealed:
             credentials.keep(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED,
                              acdc=_pinned(acdc.raw), tel=None)
@@ -393,7 +396,8 @@ class Registry:
                 if kept is not None:
                     acdc, nonced = self._built(**built, prior=credentials._read(kept).sad)
                 if found.sad["td"] == acdc.said:
-                    return self._retained(_pinned(acdc.raw), acdc.said, facet, nonced)
+                    return self._retained(_pinned(acdc.raw), acdc.said, facet, nonced,
+                                          update=found)
             raise errors.PRIOR_SETTLED(aid=self._aid)
 
         lockbox._drain()
@@ -410,7 +414,7 @@ class Registry:
                          acdc=_pinned(acdc.raw), tel=self.chain())
         await facet.anchor(seals=({"s": upd.sad["n"], "d": upd.said},), timeout=timeout)
         lockbox._drain()
-        return self._retained(_pinned(acdc.raw), acdc.said, facet, nonced)
+        return self._retained(_pinned(acdc.raw), acdc.said, facet, nonced, update=upd)
 
     def _built(self, *, schema, schemer, attributes, aggregate, issuee, rule, nonce, edge=None,
                prior=None):
@@ -481,7 +485,7 @@ class Registry:
         return self._grown(said, facet)
 
     def _retained(self, acdc: bytes, said: str, facet,
-                  nonced: tuple[str, ...] = ()) -> Issuance:
+                  nonced: tuple[str, ...] = (), *, update) -> Issuance:
         """The issuance, and the issuer's own copy of what it just committed to (@368skmjs).
 
         A TEL carries the SAID and not the attributes, so an issuer that kept nothing could
@@ -490,7 +494,19 @@ class Registry:
         """
         from . import credentials
 
-        issuance = Issuance(acdc=acdc, chain=self.chain(), kel=facet.kel(),
+        # A concurrent issue may have grown the registry while we waited for receipts. Return
+        # the accepted prefix through this call's update, whose head still names this ACDC.
+        reger = self._lockbox._reger
+        events = []
+        for on in range(Number(num=update.sad["n"]).num + 1):
+            accepted = reger.tels.get(keys=self._regid, on=on)
+            if accepted is None:
+                raise errors.UNANCHORED(said=said)
+            events.append(reger.evts.get(keys=accepted.qb64))
+        if events[-1].said != update.said:
+            raise errors.UNANCHORED(said=said)
+        issuance = Issuance(acdc=acdc, chain=_pinned(b"".join(event.raw for event in events)),
+                            kel=facet.kel(),
                             said=said, nonced=nonced)
         credentials.keep(lockbox=self._lockbox, aid=self._aid, role=credentials.ISSUED,
                          acdc=issuance.acdc, tel=issuance.chain)

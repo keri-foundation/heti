@@ -27,6 +27,15 @@ from . import algorithms, declaring, designation, errors, witnessing
 from .naming import Naming
 
 
+GROUP_DIRECT_ISSUANCE = errors.ErrorCode(
+    "e.feature.unsupported.group.direct.f",
+    "This group cannot issue directly until its members can jointly anchor that act.",
+    detail="{aid} is jointly controlled, and a direct issue needs its members' signatures on "
+           "the anchoring event. Heti has no joint ceremony for this direct form yet.",
+    args=("aid",),
+)
+
+
 def _demand_text(value, called: str, *, allow_none: bool = False) -> None:
     """One naming field, checked for type before anything semantic is asked of it.
 
@@ -555,6 +564,10 @@ class OwnFacet(Facet):
                            nonce: str | bool | None = None,
                            timeout: float | None = None):
         """Issue an ACDC without a registry, sealing its SAID in this facet's KEL."""
+        from .grouping import GroupFacet
+
+        if isinstance(self, GroupFacet):
+            raise GROUP_DIRECT_ISSUANCE(aid=self._aid)
         from . import registries
 
         return await registries.issue_direct(facet=self, schema=schema, attributes=attributes,
