@@ -63,6 +63,8 @@ async def test_disclosed_blind_is_bounded_before_any_credential_is_parsed(box, r
         await box.verify_acdc(acdc=b"invalid", recency=60, blinder=object())
     with raises_code(errors.BLINDER_OVERSIZE):
         await box.verify_acdc(acdc=b"invalid", recency=60, blinder="x" * 8193)
+    with raises_code(errors.BLINDER_OVERSIZE):
+        await box.verify_acdc(acdc=b"invalid", recency=60, blinder="é" * 5000)
 
 
 async def test_a_blinder_with_no_blinded_registry_head_is_refused(box, blind_issue,

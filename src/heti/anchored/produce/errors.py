@@ -796,7 +796,7 @@ UNVERIFIED_BLIND = ErrorCode(
 )
 
 BLINDER_OVERSIZE = ErrorCode(
-    "e.input.size.blinder.f",
+    "e.input.range.blinder.f",
     "The disclosed blinded state is too large to inspect.",
     detail="The disclosed blinded state has {size} bytes; the limit is {limit}.",
     args=("size", "limit"),

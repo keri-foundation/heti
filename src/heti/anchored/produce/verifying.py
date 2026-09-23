@@ -172,7 +172,15 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
     if blinder is not None:
         if not isinstance(blinder, (Blinder, str, bytes)):
             raise TypeError("blinder must be a Blinder or its CESR bytes or text.")
-        size = len(blinder.qb64 if isinstance(blinder, Blinder) else blinder)
+        value = blinder.qb64 if isinstance(blinder, Blinder) else blinder
+        # Bound the code-point count before encoding: at most 8192 characters can
+        # cost at most 32768 UTF-8 bytes, and the second check enforces the real
+        # byte limit advertised in the error.
+        size = len(value)
+        if size > BLINDER_BYTES_LIMIT:
+            raise errors.BLINDER_OVERSIZE(size=size, limit=BLINDER_BYTES_LIMIT)
+        if isinstance(value, str):
+            size = len(value.encode("utf-8"))
         if size > BLINDER_BYTES_LIMIT:
             raise errors.BLINDER_OVERSIZE(size=size, limit=BLINDER_BYTES_LIMIT)
 
