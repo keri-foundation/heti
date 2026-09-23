@@ -2927,6 +2927,22 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
 
 
             TRADEOFF, and it is a wire-visible one. For any schema declaring `d`, the credential heti emits for identical inputs now has a different top-level SAID than it had before, because the block's contents changed. Nothing already issued changes shape -- heti never filled the slot, so no credential with a filled `a.d` exists to be invalidated -- and heti is unreleased, so the population is empty for the reason tick 2g43 already relies on. A second tradeoff is narrower: heti now reads the schema's SHAPE to decide what to build in a second key, deepening the dependency @8znj834r accepted, and a schema whose attribute arm is structured unusually gets no `d` rather than a wrong one.
+          children:
+
+            Preserve supplied nested blocks in fixed-expanded schemas = decision:
+              id: gzugsvai
+              why: >-
+                Sam's SEDI Core and Residence 0.1.0 schemas require each nested claim as an
+                expanded object with its own d and u. Compactor derives the correct SAIDs from
+                those caller-supplied blocks, but _saidified reconstructed only sub-blocks
+                whose schemas also offered a compact string arm, leaving the others as bare
+                SAIDs. The resulting credential has Sam's top-level SAID and still fails its
+                own schema before issuance. Reconstruct every caller-supplied nested mapping
+                carrying a d, as well as the schema-declared compactable blocks, from the
+                fork's Compactor leaves. Rejected bypassing Registry.issue for these schemas:
+                their fixed-expanded shape is valid and a live Core must be issuable through
+                the same validated, anchored verb as other credentials. A schema that forbids
+                the reconstructed object still refuses at the existing pre-anchor validation.
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
       why: >
