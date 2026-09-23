@@ -158,6 +158,12 @@ class DirectIssuance:
     nonced: tuple[str, ...] = ()
 
 
+def _direct_seal_said(hab) -> str | None:
+    """The latest local event's one direct seal, when it is exactly that shape."""
+    seals = hab.kever.serder.sad.get("a", ())
+    return seals[0]["d"] if len(seals) == 1 and set(seals[0]) == {"d"} else None
+
+
 async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
                        issuee: str | None = None, edge=None, rules=None,
                        compact_rules: bool = False, nonce: str | bool | None = None,
@@ -174,22 +180,44 @@ async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
     if not (nonce is None or nonce is False or isinstance(nonce, str)):
         raise TypeError("nonce must be a str, None, or False for a direct credential.")
     schemer = lockbox._schema(schema)
-    edges, edged = _edged(edge, nonce, None) if edge is not None else (None, ())
-    uuid, attrs, nonced = _minted(schemer, dict(attributes), nonce, issuee=issuee)
-    acdc = messaging.acdcmap(israid=facet.aid, schema=schema, uuid=uuid,
-                             attribute=attrs, iseaid=issuee, edge=edges, rule=rule)
+
+    def built(prior=None):
+        edges, edged = _edged(edge, nonce, prior) if edge is not None else (None, ())
+        uuid, attrs, nonced = _minted(schemer, dict(attributes), nonce, prior=prior,
+                                     issuee=issuee)
+        acdc = messaging.acdcmap(israid=facet.aid, schema=schema, uuid=uuid,
+                                 attribute=attrs, iseaid=issuee, edge=edges, rule=rule)
+        return acdc, nonced + edged
+
+    acdc, nonced = built()
     try:
         schemer.verify(raw=acdc.raw)
     except Exception as failure:
         raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
+    hab = lockbox._hab(facet.aid)
     if await facet._settle_prior(timeout):
+        prior_said = _direct_seal_said(hab)
+        kept = (credentials.retained(lockbox=lockbox, aid=facet.aid,
+                                     role=credentials.ISSUED, said=prior_said)
+                if prior_said is not None else None)
+        if kept is not None:
+            acdc, nonced = built(credentials._read(kept).sad)
+            if acdc.said == prior_said:
+                return DirectIssuance(acdc=kept, kel=facet.kel(), said=acdc.said,
+                                      nonced=nonced)
         raise errors.PRIOR_SETTLED(aid=facet.aid)
-    await facet.anchor(seals=({"d": acdc.said},), timeout=timeout)
-    result = DirectIssuance(acdc=_pinned(acdc.raw), kel=facet.kel(), said=acdc.said,
-                            nonced=nonced + edged)
-    credentials.keep(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED,
-                     acdc=result.acdc, tel=None)
-    return result
+    before = hab.kever.sner.num
+    try:
+        await facet.anchor(seals=({"d": acdc.said},), timeout=timeout)
+    finally:
+        sealed = hab.kever.sner.num > before and _direct_seal_said(hab) == acdc.said
+        if sealed:
+            credentials.keep(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED,
+                             acdc=_pinned(acdc.raw), tel=None)
+    if not sealed:
+        raise errors.UNANCHORED(said=acdc.said)
+    return DirectIssuance(acdc=_pinned(acdc.raw), kel=facet.kel(), said=acdc.said,
+                          nonced=nonced)
 
 
 @dataclass(frozen=True)

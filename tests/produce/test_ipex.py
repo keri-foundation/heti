@@ -36,7 +36,7 @@ from keri.kering import Kinds
 from heti.anchored import produce
 from heti.anchored.produce import errors
 
-from .test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw, _events
+from .test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw, _events, _witnessed, pool
 from .test_verify_acdc import _aggregate_schema, _ael, _manual_issue
 from .test_verify_chain import AGENCY, Sedi, _pair
 from .witnesses import Pool
@@ -153,6 +153,74 @@ async def test_direct_issue_stops_after_settling_prior_act(box, issuer, schema,
 
     monkeypatch.setattr(issuer, "_settle_prior", settled)
     with raises_code(errors.PRIOR_SETTLED):
+        await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    assert issuer.credentials(role="issued") == ()
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_pending_witness_keeps_and_resumes_same_credential(box, pool,
+                                                                             raises_code):
+    issuer, witnesses = await _witnessed(box, pool)
+    schema = box.learn_schema(raw=scheming.Schemer(sed={
+        "$id": "", "type": "object", "properties": {
+            "u": {"type": "string"},
+            "a": {"type": "object", "properties": {
+                "name": {"type": "string"}, "u": {"type": "string"}},
+                  "required": ["name"]},
+        }, "required": ["a"],
+    }).raw)
+    pool.set(witnesses[1], "drop")
+    with raises_code(errors.PENDING_WITNESS):
+        await issuer.issue_direct(schema=schema, attributes=ATTRS, timeout=4.0)
+    written = box._hab(issuer.aid).kever.sner.num
+    kept = issuer.credentials(role="issued")
+    assert len(kept) == 1 and kept[0].tel is None
+    assert box._hab(issuer.aid).kever.serder.sad["a"] == [{"d": kept[0].said}]
+
+    pool.set(witnesses[1], "pass")
+    resumed = await issuer.issue_direct(schema=schema, attributes=ATTRS, timeout=8.0)
+    assert resumed.said == kept[0].said and resumed.acdc == kept[0].acdc
+    assert resumed.nonced == ("u", "a.u")
+    assert box._hab(issuer.aid).kever.sner.num == written
+    assert (await box.verify_acdc(acdc=resumed.acdc, tel=None, recency=60)).said == resumed.said
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_retry_refuses_changed_content(box, issuer, schema,
+                                                          monkeypatch, raises_code):
+    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    before = box._hab(issuer.aid).kever.sner.num
+
+    async def settled(_timeout):
+        return True
+
+    monkeypatch.setattr(issuer, "_settle_prior", settled)
+    with raises_code(errors.PRIOR_SETTLED):
+        await issuer.issue_direct(schema=schema, attributes={"name": "Else"})
+    assert box._hab(issuer.aid).kever.sner.num == before
+    assert issuer.credentials(role="issued")[0].said == direct.said
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_does_not_keep_when_anchor_writes_nothing(box, issuer, schema,
+                                                                     monkeypatch, raises_code):
+    async def blocked(*, seals, timeout):
+        raise errors.TRAIT_FORBIDS(aid=issuer.aid, trait="EO")
+
+    monkeypatch.setattr(issuer, "anchor", blocked)
+    with raises_code(errors.TRAIT_FORBIDS):
+        await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    assert issuer.credentials(role="issued") == ()
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_refuses_success_without_a_seal(box, issuer, schema,
+                                                           monkeypatch, raises_code):
+    async def no_op(*, seals, timeout):
+        return issuer.key_state
+
+    monkeypatch.setattr(issuer, "anchor", no_op)
+    with raises_code(errors.UNANCHORED):
         await issuer.issue_direct(schema=schema, attributes=ATTRS)
     assert issuer.credentials(role="issued") == ()
 
