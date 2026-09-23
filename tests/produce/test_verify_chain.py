@@ -282,6 +282,17 @@ async def test_a_malformed_edge_section_refuses_by_name(box, sedi, raises_code):
         await box.verify_acdc(acdc=GENUS + acdc.raw, tel=registry.chain() + upd.raw,
                               recency=60, far=[_pair(sedi.agent)])
 
+    # An operator that is neither a token nor a list is found by the fork's evaluator rather
+    # than by the walk that finds the far nodes, and refuses the same way.
+    registry = await sedi.sue.create_registry()
+    acdc = messaging.acdcmap(
+        israid=sedi.sue.aid, regid=registry.regid, schema=sedi.schema,
+        attribute=dict(ATTRS), edge={"d": "", "link": {"n": _said(sedi.agent), "o": 7}})
+    upd = await _manual_issue(sedi.box, sedi.sue, registry, acdc)
+    with raises_code(errors.EDGE_MALFORMED):
+        await box.verify_acdc(acdc=GENUS + acdc.raw, tel=registry.chain() + upd.raw,
+                              recency=60, far=[_pair(sedi.agent)])
+
 
 # --- the operators Sam does not use, end to end ---
 
@@ -324,17 +335,22 @@ async def test_di2i_consults_the_delegation_heti_holds(box, sedi, raises_code):
 
 
 async def test_or_is_carried_by_the_member_that_stands(box, sedi):
+    """An Edge-group heti's issue verb does not build, so the fork's builder makes it: under
+    OR, a revoked member does not refuse a group another member carries."""
     registry = await sedi.utah.create_registry()
     second = await registry.issue(schema=sedi.agency_schema, attributes=AGENCY,
                                   issuee=sedi.sue.aid)
     revocation = await sedi.agent_registry.revoke(said=_said(sedi.agent))
     registry = await sedi.sue.create_registry()
-    either = await registry.issue(
-        schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
-        edge={"o": "OR",
+    either = messaging.acdcmap(
+        israid=sedi.sue.aid, regid=registry.regid, schema=sedi.schema,
+        attribute=dict(ATTRS, i=sedi.guy.aid),
+        edge={"d": "", "o": "OR",
               "first": {"n": _said(sedi.agent), "o": "I2I"},
               "second": {"n": _said(second), "o": "I2I"}})
-    verdict = await box.verify_acdc(acdc=either.acdc, tel=either.chain, recency=60,
+    upd = await _manual_issue(sedi.box, sedi.sue, registry, either)
+    verdict = await box.verify_acdc(acdc=GENUS + either.raw, tel=registry.chain() + upd.raw,
+                                    recency=60,
                                     far=[_pair(sedi.agent, revocation.chain), _pair(second)])
     assert set(verdict.walked) == {_said(sedi.agent), _said(second)}
 

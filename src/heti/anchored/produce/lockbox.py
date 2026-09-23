@@ -905,7 +905,8 @@ class Lockbox:
 
     # --- the verify half: bytes in, one verdict out (@5j6lwe52) ---
 
-    async def verify_acdc(self, *, acdc, tel=None, recency, timeout: float | None = None):
+    async def verify_acdc(self, *, acdc, tel=None, recency, timeout: float | None = None,
+                          far=None):
         """Verify an ACDC from bytes, gathering the issuer's KEL for itself.
 
         ``acdc`` is the credential, in any serialization ``SerderACDC`` parses, genus-pinned or
@@ -915,6 +916,14 @@ class Lockbox:
         **required with no default**: it bounds how old heti's own observation of the issuer's
         key history may be, and only the caller's policy knows what stale means (@3t2th0fp).
 
+        ``far`` is the chain the credential rests on: a list of ``(acdc, tel)`` byte pairs, one per
+        far node its edges reach (directly or through another far node), ``tel`` being ``None``
+        for a direct far node. When given, heti verifies each far node as a credential in its own
+        right, gathers each far issuer's KEL within the same ``recency``, and judges every edge
+        through the fork's ``keri.acdc.edging``; the verdict's ``walked`` names what it walked.
+        When omitted, an edge-bearing credential is handled as before: ``E1E`` surfaced unwalked,
+        anything else refused (@7x58x34w, @7glgxqpp).
+
         Returns an :class:`~heti.anchored.produce.AcdcVerdict` — what was verified and nothing
         more, and never a presenter claim: bytes have no presenter, so verifying a targeted
         ACDC this way proves what the artifact is, not who conveys it (@8wgrc4ld).
@@ -922,7 +931,7 @@ class Lockbox:
         from . import verifying
 
         return await verifying.verify(lockbox=self, acdc=acdc, tel=tel, recency=recency,
-                                      timeout=timeout)
+                                      timeout=timeout, far=far)
 
     # --- the registry store: RegBaser in this environment, fed through the fork's verifier ---
 

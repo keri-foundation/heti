@@ -22,7 +22,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from keri import kering
-from keri.acdc import regeventing
+from keri.acdc import chaining, edging, regeventing
 from keri.core import Counter, serdering
 from keri.core.mapping import Aggor
 from keri.kering import Ilks, Version
@@ -31,6 +31,10 @@ from . import errors
 from .registries import REVOKED
 
 __all__ = ["AcdcVerdict", "Observation"]
+
+FAR_LIMIT = 16
+"""The most far nodes one verify will take (@7x58x34w). Each costs a KEL gather and a registry
+vet, so this is a flood bound set before any of them is read; a real chain is a handful deep."""
 
 ANCHORED = "anchored"
 """The one state a direct (registry-less) ACDC can verify to (@89kk7cft, spec :1667)."""
@@ -134,10 +138,16 @@ class AcdcVerdict:
     Only ``E1E`` reaches this field. Every other operator, and every edge heti could not read,
     refuses (``EDGE_BEARING``), because they constrain the near ACDC's ISSUER — they assert
     delegated authority — and surfacing an unchecked claim of that is what heti's fail-closed
-    line is about. Chain verification itself is still deferred whole; tick ``673b`` holds it."""
+    line is about. Always ``None`` when far nodes were presented, because then the chain was
+    walked (see ``walked``)."""
+
+    walked: tuple[str, ...] | None = None
+    """The far nodes heti verified and judged the edges against, in walk order, when the caller
+    presented them (@7x58x34w); ``None`` when it did not, which is not the same as ``()``: an
+    empty walk means the credential rests on nothing, ``None`` means nobody asked."""
 
 
-async def verify(*, lockbox, acdc, tel, recency, timeout):
+async def verify(*, lockbox, acdc, tel, recency, timeout, far=None):
     """The body of :meth:`Lockbox.verify_acdc`, kept beside the types it returns."""
     lockbox._open_or_raise()
     if not isinstance(acdc, (bytes, bytearray)):
@@ -150,9 +160,10 @@ async def verify(*, lockbox, acdc, tel, recency, timeout):
             "issuer's key history may be; it must be a positive number and has no default, "
             "because only the caller's policy knows what stale means (@3t2th0fp)."
         )
+    presented = _presented(far)
 
     serder = _acdc(bytes(acdc))
-    edges = _unwalked(serder)
+    edges = _unwalked(serder) if presented is None else None
     schema = serder.sad["s"]
     _fitted(lockbox._schema(schema), serder)
     rules = _rules(serder)
@@ -166,10 +177,12 @@ async def verify(*, lockbox, acdc, tel, recency, timeout):
     if chain is None:
         if couple is None:
             raise errors.UNANCHORED(said=serder.said)
+        walked, observed = await _walked(lockbox, serder, presented, observation,
+                                         recency=recency, timeout=timeout)
         return AcdcVerdict(
             said=serder.said, schema=schema, state=ANCHORED, registry=None,
             head_sn=None, head_said=None, anchored_at=couple, binding=None,
-            observed=(observation,), rules=rules, unwalked_edges=edges,
+            observed=observed, rules=rules, unwalked_edges=edges, walked=walked,
         )
 
     rip, updates = chain
@@ -178,12 +191,125 @@ async def verify(*, lockbox, acdc, tel, recency, timeout):
     record = _vetted(rip, updates, database=database, acdc=serder)
     if record.state == REVOKED:
         raise errors.ACDC_REVOKED(said=serder.said, regid=record.regid)
+    walked, observed = await _walked(lockbox, serder, presented, observation,
+                                     recency=recency, timeout=timeout)
     return AcdcVerdict(
         said=serder.said, schema=schema, state=record.state, registry=record.regid,
         head_sn=record.sn, head_said=record.said, anchored_at=record.anchors[-1],
-        binding=record.binding, observed=(observation,), rules=rules,
-        unwalked_edges=edges,
+        binding=record.binding, observed=observed, rules=rules,
+        unwalked_edges=edges, walked=walked,
     )
+
+
+def _presented(far):
+    """The far nodes as ``(acdc, tel)`` byte pairs, bounded before any of them is read."""
+    if far is None:
+        return None
+    if not isinstance(far, (list, tuple)):
+        raise TypeError(f"far must be a list or tuple of (acdc, tel) pairs, not "
+                        f"{type(far).__name__}")
+    if len(far) > FAR_LIMIT:
+        raise errors.TOO_MANY_FAR_NODES(count=len(far), limit=FAR_LIMIT)
+    for pair in far:
+        if (not isinstance(pair, (list, tuple)) or len(pair) != 2
+                or not isinstance(pair[0], (bytes, bytearray))
+                or not (pair[1] is None or isinstance(pair[1], (bytes, bytearray)))):
+            raise TypeError("each far node is an (acdc, tel) pair: the credential's bytes, "
+                            "and its registry evidence as bytes or None for a direct one")
+    return [(bytes(raw), None if evidence is None else bytes(evidence))
+            for raw, evidence in far]
+
+
+async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
+    """Walk the chain through the presented far nodes, or do nothing when none were presented.
+
+    Every far node an edge reaches is verified outright first — parsed, fitted to its own schema,
+    its issuer's KEL observed within the same recency bound, and its registry evidence vetted by
+    the fork or its direct seal found — and any failure there refuses with the far node's own
+    error. Only then does the fork's ``edging.verifyEdges`` judge what the edges assert, and its
+    verdict is translated into a named refusal or accepted (@7x58x34w).
+    """
+    if presented is None:
+        return None, (observation,)
+    nodes = {}
+    for raw, evidence in presented:
+        far = _acdc(raw)
+        _fitted(lockbox._schema(far.sad["s"]), far)
+        if far.said in nodes or far.said == serder.said:
+            raise errors.FAR_NODE_UNNEEDED(said=serder.said, far=far.said,
+                                           cause="it was presented twice")
+        nodes[far.said] = (far, evidence)
+    table = {said: far for said, (far, _) in nodes.items()}
+    try:
+        reached = edging.reach(serder, table)
+    except edging.EdgeShapeError as failure:
+        raise errors.EDGE_MALFORMED(said=serder.said, cause=str(failure)) from failure
+
+    database = lockbox._hby.db
+    observed, standings = [observation], {}
+    for said in reached:
+        far, evidence = nodes[said]
+        aid = far.sad["i"]
+        if aid not in {seen.aid for seen in observed}:
+            observed.append(await _observe(lockbox, aid, recency, timeout))
+        standings[said] = _standing(database, far, evidence)
+
+    try:
+        verdict = edging.verifyEdges(
+            serder, nodes={said: table[said] for said in reached},
+            standing=lambda far: standings[far.said], schemas=lockbox._schema,
+            delegators=lambda aid: getattr(database.kevers.get(aid), "delpre", None))
+    except edging.EdgeShapeError as failure:
+        raise errors.EDGE_MALFORMED(said=serder.said, cause=str(failure)) from failure
+    _judged(serder, verdict)
+
+    unneeded = [said for said in nodes if said not in reached]
+    if unneeded:
+        raise errors.FAR_NODE_UNNEEDED(said=serder.said, far=unneeded[0],
+                                       cause="no edge of it, or of any far node it rests on, "
+                                             "reaches that credential")
+    return reached, tuple(observed)
+
+
+def _standing(database, far, evidence):
+    """A far node's own standing, as the fork's lattice reads it: a direct seal, or its registry.
+
+    A far node heti cannot verify at all refuses here, with the code the near credential would
+    raise; only a registry STATE enters the lattice, so an ``OR`` over a revoked and an issued
+    far node is still carried by the issued one.
+    """
+    issuer = far.sad["i"]
+    couple = _direct_couple(database, far, issuer, presented=evidence is not None)
+    if evidence is None:
+        if couple is None:
+            raise errors.UNANCHORED(said=far.said)
+        return chaining.valid(f"{far.said} is sealed directly in its issuer's KEL")
+    rip, updates = _chain(evidence)
+    if couple is not None:
+        raise errors.DIRECT_REGISTRY_CONFLICT(said=far.said, regid=rip.said)
+    verdict = edging.registryStanding(far, rip, updates, db=database, terminal=(REVOKED,))
+    for cause in verdict.causes:
+        if isinstance(cause, Exception):
+            raise _translated(cause, far) from cause
+    return verdict
+
+
+def _judged(serder, verdict) -> None:
+    """Accept a valid section verdict, or refuse by what decided it."""
+    if verdict.verdict == chaining.Verdicts.valid:
+        return
+    if verdict.verdict == chaining.Verdicts.invalid:
+        revoked = [cause for cause in verdict.causes
+                   if isinstance(cause, regeventing.RegStateRecord) and cause.state == REVOKED]
+        if revoked:
+            raise errors.FAR_NODE_REVOKED(said=serder.said, far=revoked[0].acdc,
+                                          regid=revoked[0].regid)
+        raise errors.EDGE_UNSATISFIED(said=serder.said, cause=verdict.reason)
+    missing = [cause.said for cause in verdict.causes
+               if isinstance(cause, edging.FarNodeAbsent)]
+    if missing:
+        raise errors.FAR_NODE_MISSING(said=serder.said, missing=", ".join(missing))
+    raise errors.EDGE_UNDECIDABLE(said=serder.said, cause=verdict.reason)
 
 
 def _acdc(raw: bytes):
@@ -282,9 +408,10 @@ about the fork's own grouping, which @4zqk7d rules out.
 def _unwalked(serder) -> str | None:
     """The edge section heti will surface, or a refusal naming why it will not (@7glgxqpp).
 
-    Not a chain check and not the beginning of one. heti resolves no far node and applies no
-    operator rule; what this decides is only whether the section can be handed to a caller as
-    text without heti appearing to have judged it. Tick ``673b`` holds the real thing.
+    Not a chain check. heti resolves no far node and applies no operator rule here; what this
+    decides is only whether the section can be handed to a caller as text without heti appearing
+    to have judged it. It runs only when the caller presented no far nodes: with ``far=`` the
+    chain is walked instead (@7x58x34w).
 
     Present-and-non-empty, never merely present. A fixed-field ACDC (``act``, ``acg``) requires
     every field, so an edge-FREE credential in those forms still carries ``e`` as an empty map —
@@ -438,13 +565,19 @@ def _vetted(rip, updates, *, database, acdc):
     """
     try:
         return regeventing.vet(rip, updates, db=database, acdc=acdc)
-    except kering.MisbindingError as failure:
-        raise errors.MISBOUND(cause=str(failure)) from failure
-    except kering.MisanchorError as failure:
-        raise errors.MISANCHORED(cause=str(failure)) from failure
-    except kering.MissingAnchorError as failure:
-        raise errors.UNANCHORED(said=acdc.said) from failure
-    except (kering.DuplicitousRegistryError, kering.ConflictingRegistriesError) as failure:
-        raise errors.REGISTRY_CONFLICT(cause=str(failure)) from failure
     except (kering.ValidationError, kering.InvalidValueError) as failure:
-        raise errors.MALFORMED_REGISTRY(cause=str(failure)) from failure
+        raise _translated(failure, acdc) from failure
+
+
+def _translated(failure, acdc):
+    """The heti leaf for one refusal from the fork's registry core, about ``acdc``."""
+    if isinstance(failure, kering.MisbindingError):
+        return errors.MISBOUND(cause=str(failure))
+    if isinstance(failure, kering.MisanchorError):
+        return errors.MISANCHORED(cause=str(failure))
+    if isinstance(failure, kering.MissingAnchorError):
+        return errors.UNANCHORED(said=acdc.said)
+    if isinstance(failure, (kering.DuplicitousRegistryError,
+                            kering.ConflictingRegistriesError)):
+        return errors.REGISTRY_CONFLICT(cause=str(failure))
+    return errors.MALFORMED_REGISTRY(cause=str(failure))
