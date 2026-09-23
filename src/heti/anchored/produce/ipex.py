@@ -273,7 +273,7 @@ async def admit(*, facet, grant, recency, timeout, message,
         # deferred it on 2026-08-16 rather than refusing it. Nothing is kept on a refusal
         # either, because every refusal above leaves through a raise.
         credentials.keep(lockbox=lockbox, aid=facet.aid, role=credentials.HELD,
-                         acdc=acdc, tel=tel)
+                         acdc=acdc, tel=tel, blinder=blinder)
     return AdmitResult(admit=_GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
                        presenter=sender if issuee is not None else None,
                        acdc=acdc, tel=tel, far=() if far is None else tuple(far))

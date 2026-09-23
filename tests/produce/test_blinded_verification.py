@@ -26,7 +26,7 @@ async def blind_issue(box):
     schema = box.learn_schema(raw=SCHEMA_RAW)
     registry = await issuer.create_registry()
     acdc = messaging.acdcmap(israid=issuer.aid, regid=registry.regid,
-                             schema=schema, attribute=dict(ATTRS))
+                             schema=schema, attribute=dict(ATTRS, i=recipient.aid))
     blinder = Blinder.blind(acdc=acdc.said, state="issued", sn=1, salt=SALT)
     bup = messaging.blindate(regid=registry.regid, prior=registry.regid,
                              blid=blinder.said, sn=1)
@@ -59,6 +59,28 @@ async def test_admit_uses_presented_blinder_and_does_not_receipt_bad_state(
         await recipient.admit(grant=grant, recency=60)
     result = await recipient.admit(grant=grant, recency=60, blinder=blinder.qb64)
     assert result.verdict.state == "issued"
+
+
+@pytest.mark.parametrize("form", ("object", "text", "bytes"))
+async def test_admitted_blind_rechecks_from_retained_evidence_after_reopening(
+        box, blind_issue, home, passcode, form):
+    issuer, recipient, acdc, tel, blinder = blind_issue
+    grant = issuer.grant(recipient=recipient.aid, acdc=acdc, tel=tel)
+    disclosed = {"object": blinder, "text": blinder.qb64,
+                 "bytes": blinder.qb64b}[form]
+    result = await recipient.admit(grant=grant, recency=60, blinder=disclosed)
+    assert result.verdict.state == "issued"
+    said = result.verdict.said
+    assert recipient.credentials(role="held")[0].blinder == blinder.qb64b
+    assert (await recipient.recheck(said=said, recency=60)).state == "issued"
+
+    box.close()
+    with produce.Lockbox.open(path=home, passcode=passcode) as reopened:
+        holder = reopened.facet(aid=recipient.aid)
+        assert holder.credentials(role="held")[0].blinder == blinder.qb64b
+        assert (await holder.recheck(said=said, recency=60)).state == "issued"
+        holder.forget(said=said)
+        assert reopened._kept.blinders.get(keys=(recipient.aid, "held", said)) is None
 
 
 async def test_disclosed_blind_is_bounded_before_any_credential_is_parsed(box, raises_code):

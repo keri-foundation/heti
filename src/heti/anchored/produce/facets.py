@@ -590,6 +590,7 @@ class OwnFacet(Facet):
 
         ``blinder`` supplies the disclosed state for a blinded TEL head to the same fork
         judgment as :meth:`Lockbox.verify_acdc`; it never substitutes for registry evidence.
+        When this facet is the issuee, the verified disclosure is retained for recheck.
 
         Returns an :class:`~heti.anchored.produce.AdmitResult` when the sender's threshold is
         met: the signed receipt to convey back, the verdict, the presenter claim the ceremony
