@@ -288,7 +288,7 @@ MALFORMED_SEAL = ErrorCode(
     "That is not a seal shape I can anchor, so I stopped before writing anything.",
     detail="{seal} is not a seal KERI defines: a digest seal carries `d`, an event seal carries "
            "`i`, `s` and `d`, a transaction event seal carries `s` and `d`, and a registry seal "
-           "carries `rd`.",
+           "carries `rd`, and a nonce seal carries `nd`.",
     args=("seal",),
     hint="An interaction event is permanent, and a seal nobody can resolve is worse than no event.",
 )

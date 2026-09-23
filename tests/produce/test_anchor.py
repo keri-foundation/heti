@@ -12,6 +12,7 @@ that last one is validation, which has a different owner (@3pszqp).
 """
 
 import pytest
+from keri.core import Noncer
 
 from heti.anchored import produce
 from heti.anchored.consume import Evidence, Segment, resolve_key_state
@@ -67,6 +68,20 @@ async def test_an_anchored_seal_round_trips_out_of_the_exported_kel(facet):
     stream = facet.kel()
     assert A_DIGEST.encode() in stream
 
+    verdict = resolve_key_state(
+        aid=facet.aid, evidence=Evidence(parts=(Segment(stream=stream, source=None),)),
+    )
+    assert verdict.key_state.sn == 1
+
+
+@pytest.mark.parametrize("nonce", [Noncer(raw=b"challenge-nonce!", code="0A").qb64, A_DIGEST])
+async def test_nonce_seal_round_trips_out_of_the_exported_kel(facet, nonce):
+    """The nonce seal carries either a salty nonce or a digest, as Noncer allows."""
+    state = await facet.anchor(seals=({"nd": nonce},))
+
+    stream = facet.kel()
+    assert state.sn == 1
+    assert nonce.encode() in stream
     verdict = resolve_key_state(
         aid=facet.aid, evidence=Evidence(parts=(Segment(stream=stream, source=None),)),
     )
@@ -130,6 +145,11 @@ async def test_anchoring_nothing_is_a_programmer_error(facet):
     {"i": "E" + "D" * 43, "s": "not a number", "d": A_DIGEST},
     "a bare string",
     42,
+    {"nd": "not a nonce"},
+    {"nd": ""},
+    {"nd": A_DIGEST + "x"},
+    {"nd": A_DIGEST, "d": A_DIGEST},
+    {"nd": 42},
 ])
 async def test_a_malformed_seal_is_refused_before_any_event_exists(facet, raises_code, bad):
     """A6. Fail closed and fail early: a seal nobody can resolve is worse than no event at all."""

@@ -808,6 +808,7 @@ SEAL_FIELDS = {
     frozenset({"i", "s", "d"}): "an event seal",
     frozenset({"s", "d"}): "a transaction event seal",
     frozenset({"rd"}): "a registry seal",
+    frozenset({"nd"}): "a nonce seal",
 }
 """The seal shapes KERI defines, by the exact field set each one carries.
 
@@ -849,6 +850,12 @@ def _demand_said(seal) -> None:
     """Every seal shape carries a digest, and a digest that will not parse is not one."""
     from keri.core import coring
 
+    if "nd" in seal:
+        try:
+            if coring.Noncer(qb64=seal["nd"]).qb64 != seal["nd"]:
+                raise ValueError("nonce seal material was not canonical")
+        except Exception as failure:
+            raise errors.MALFORMED_SEAL(seal=repr(seal)) from failure
     for field in ("d", "rd"):
         if field not in seal:
             continue
