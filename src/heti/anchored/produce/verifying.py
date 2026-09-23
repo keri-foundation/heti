@@ -267,7 +267,8 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
     try:
         verdict = edging.verifyEdges(
             serder, nodes={said: table[said] for said in reached},
-            standing=lambda far: standings[far.said], schemas=lockbox._schema,
+            standing=lambda far: standings[far.said],
+            schemas=lambda said: _Fields(lockbox._schema(said)),
             delegators=lambda aid: getattr(database.kevers.get(aid), "delpre", None))
     except edging.EdgeShapeError as failure:
         raise errors.EDGE_MALFORMED(said=serder.said, cause=str(failure)) from failure
@@ -285,8 +286,9 @@ def _standing(database, far, evidence):
     """A far node's own standing, as the fork's lattice reads it: a direct seal, or its registry.
 
     A far node heti cannot verify at all refuses here, with the code the near credential would
-    raise; only a registry STATE enters the lattice, so an ``OR`` over a revoked and an issued
-    far node is still carried by the issued one.
+    raise, and so does one whose registry verifies but establishes no standing. Only issued
+    and revoked enter the lattice, so an ``OR`` over a revoked and an issued far node is still
+    carried by the issued one, and nothing unverified is ever outvoted (@7x58x34w).
     """
     issuer = far.sad["i"]
     couple = _direct_couple(database, far, issuer, presented=evidence is not None)
@@ -301,7 +303,32 @@ def _standing(database, far, evidence):
     for cause in verdict.causes:
         if isinstance(cause, Exception):
             raise _translated(cause, far) from cause
+    if verdict.verdict == chaining.Verdicts.unknown:
+        # A verified head that states nothing, or a state neither issued nor revoked. Not a
+        # truth value an OR may outvote: the far node has not verified, so it refuses here.
+        record, = verdict.causes
+        raise errors.FAR_NODE_INDETERMINATE(far=far.said, regid=record.regid,
+                                            cause=verdict.reason)
     return verdict
+
+
+class _Fields:
+    """A schema that judges an ACDC's fields, whatever serialization carried them (@2ce9tr0y).
+
+    The fork's pin check hands ``Schemer.verify`` the far node's wire bytes, and that reads
+    JSON only, so a CBOR or MGPK far node failed every pin as undecodable. This re-serializes
+    the parsed field map exactly as :func:`_fitted` does for the far node's own schema, so a pin
+    judges what the SAID committed to. It can go once the fork's ``edging`` does this itself.
+    """
+
+    def __init__(self, schemer):
+        self.schemer = schemer
+
+    def verify(self, raw):
+        serder = serdering.SerderACDC(raw=raw)
+        if serder.kind != kering.Kinds.json:
+            raw = json.dumps(serder.sad).encode()
+        return self.schemer.verify(raw=raw)
 
 
 def _judged(serder, verdict) -> None:

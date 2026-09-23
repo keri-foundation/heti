@@ -641,13 +641,27 @@ EDGE_UNSATISFIED = ErrorCode(
          "demands is not there. Presenting the same evidence again will not change it.",
 )
 
+FAR_NODE_INDETERMINATE = ErrorCode(
+    # Refused before the lattice, never inside it: a far node whose standing is not
+    # established has not verified, and an OR must not carry a group past it (@7x58x34w,
+    # Copilot on bakobo/heti#12). A missing anchor is the retryable UNANCHORED instead.
+    "e.state.missing.farnode.standing.f",
+    "A credential in that chain has a registry that does not establish its standing.",
+    detail="The far node {far} verifies against its registry {regid}, but the registry's head "
+           "does not establish its standing: {cause}.",
+    args=("far", "regid", "cause"),
+    hint="Only issued stands and only revoked refuses. A head that states nothing, or states "
+         "something else, is evidence heti cannot read as either, and more of the same "
+         "evidence will not change it.",
+)
+
 EDGE_UNDECIDABLE = ErrorCode(
     "e.feature.unsupported.acdc.edges.operator.f",
     "That credential's chain uses a rule I cannot evaluate, so I won't pretend it holds.",
     detail="The ACDC {said} has an edge I could not decide: {cause}.",
     args=("said", "cause"),
-    hint="An operator nobody reduces, an edge withheld as a SAID, or a registry state outside "
-         "issued and revoked leaves the edge undecided, and undecided is not accepted.",
+    hint="An operator nobody reduces, or an edge withheld as a SAID, leaves the edge "
+         "undecided, and undecided is not accepted.",
 )
 
 EDGE_MALFORMED = ErrorCode(
