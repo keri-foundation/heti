@@ -37,6 +37,18 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         detached signature lacks the KEL-seal proof the anchored verifier requires.
         Direct credentials have no registry revocation path; callers must choose them only
         for schemas and lifetimes where that limitation is acceptable.
+      children:
+        A pending direct seal keeps its credential and a retry resumes it = decision:
+          id: vmjnjp4l
+          why: >
+            Witnessing can fail after the issuer writes the seal locally. If the nonce-bearing
+            ACDC were retained only after witnessing, a retry would have neither its bytes nor
+            the nonce needed to rebuild its SAID, making an already written seal unusable.
+            Retain the bytes once the local KEL actually contains their seal, even if receipts
+            remain pending, and rebuild a retry from those retained nonces before comparing the
+            caller's content. Rejected blindly returning whichever credential the last KEL
+            event names, because a retry with different attributes must not be mistaken for the
+            prior act. A pending unrelated event still settles and stops without issuing.
 
     The layering cut is ephemeral vs anchored, not prove vs verify = ++anchored decision:
       id: z5n3rp
