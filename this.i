@@ -2520,6 +2520,19 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 double-mint exposure @0jqunqv7 priced for facets, one level up. Tradeoff: one more
                 retryable leaf for callers to handle.
 
+            Issuance returns its credential SAID with the artifacts = decision:
+              id: yzfddgvy
+              why: >-
+                Registry.issue already knows the credential SAID when it builds the update,
+                and its settled retry rebuilds and checks that same SAID against the update.
+                Return it as Issuance.said so a bulk issuer can index and revoke each copy
+                directly. Rejected making imbu scan OwnFacet.credentials after every issue:
+                scanning an ever-growing set makes bulk issuance quadratic and makes a
+                consumer recover an identifier heti has already established. Also rejected
+                asking imbu to parse the genus-pinned ACDC, which leaks heti's wire framing
+                into an application for no independent verification benefit. The field is the
+                SAID of the returned acdc bytes on both fresh and resumed issuance.
+
         verify_acdc lives on the Lockbox and gathers for itself = decision:
           nid: 5j6lwe52
           why: >
