@@ -25,6 +25,37 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
     imbu's authority/Decision layer never leaks down into it.
   children:
 
+    Direct ACDCs are issued with a KEL seal and travel without TEL = decision:
+      id: fxcd5cjr
+      why: >
+        The SEDI IAR schema excludes rd, so a registry cannot issue it, while the existing
+        verifier accepts a registry-less ACDC only when its issuer's KEL seals its SAID.
+        Give OwnFacet a direct issue verb that validates before anchoring, retains the
+        credential, and returns its bytes and KEL. IPEX names the direct credential as its
+        sole origin and carries no TEL; admission verifies the issuer seal before signing a
+        receipt. Rejected accepting Sam's signature-only vector as evidence because a
+        detached signature lacks the KEL-seal proof the anchored verifier requires.
+        Direct credentials have no registry revocation path; callers must choose them only
+        for schemas and lifetimes where that limitation is acceptable.
+        A group cannot use this one-signer verb: it has no joint direct-issue anchor
+        ceremony. The refusal must resolve the canonical facet from the lockbox and AID,
+        not trust the public handle's Python class. Anyone can construct an OwnFacet for
+        a group AID; a class check on that handle lets a single member write a direct
+        seal into the group's KEL. This is the same authority boundary the registry's
+        _demand_solely_mine already enforces, applied before direct issue builds bytes.
+      children:
+        A pending direct seal keeps its credential and a retry resumes it = decision:
+          id: vmjnjp4l
+          why: >
+            Witnessing can fail after the issuer writes the seal locally. If the nonce-bearing
+            ACDC were retained only after witnessing, a retry would have neither its bytes nor
+            the nonce needed to rebuild its SAID, making an already written seal unusable.
+            Retain the bytes once the local KEL actually contains their seal, even if receipts
+            remain pending, and rebuild a retry from those retained nonces before comparing the
+            caller's content. Rejected blindly returning whichever credential the last KEL
+            event names, because a retry with different attributes must not be mistaken for the
+            prior act. A pending unrelated event still settles and stops without issuing.
+
     The layering cut is ephemeral vs anchored, not prove vs verify = ++anchored decision:
       id: z5n3rp
       why: >
@@ -1854,6 +1885,19 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
           nid: 32yncev5
           why: >-
             The pin moves from 698cc439 (feat/decls-on-keyalg, @39j9vrt2) to bcfaa7c4 on bakobo/keripy's sedi-substrate branch. That commit is 698cc439 merged with upstream WebOfTrust/keripy main at ec307cd7 (which carries #1643, the node-only IPEX grant @2ezf0mns ports to) and with WebOfTrust/keripy#1576's head e85a924f (pre-created-registry bulk issuance), then a reconciliation of regeventing.py as the union of the fork's verifier side (upd, vetRegistries, Rever) and upstream's issuer-side _RegEventer and issuer binding, then the edge-verify work (keri.acdc.chaining and keri.acdc.edging) that @7x58x34w's far-node walk calls, then the bakobo/hio pin restored: upstream's setup.py swapped it for hio 0.7.20 from PyPI, which lacks ioflo/hio#162's temp-root cleanup, and heti's two pool-cleanup tests failed on it until the pin came back. heti cannot land @7x58x34w on any older pin, because edging.py exists nowhere else. REVERSES @39j9vrt2's REASON FOR CHERRY-PICKING. That node took the declaration commits by cherry-pick because the branch they landed on carried 125 commits of upstream churn through coring, counting and structing, and heti's golden fixtures pin bytes that churn could move. Measured on this substrate, the worry did not materialise: after @2ezf0mns's port the full suite passes at 100% branch coverage, and the regenerated demo transcript differs only by the list brackets @2ezf0mns put around a.o. So merging upstream is now the cheaper way to stay current, and heti takes it. WHAT heti INHERITS BY IT: #1643's grant framing (@2ezf0mns, which gives up stock admit of a heti grant), and a stricter vetRegistries that now refuses an ACDC whose issuer is not the AID that incepted the committing registry; heti's suite passed unchanged under that, so nothing here relied on the looser rule. Rejected pinning edge-verify's own tip (c70e70f1), which sits on the unreconciled trial merge where regeventing lacked upstream's _RegEventer and 51 keripy tests failed, and whose commits were reworded before anything was pushed, so it is on no branch GitHub serves. Rejected waiting for upstream to merge #1576, whose timeline is not Bakobo's. Tradeoff: the pin names a commit on a demo branch rather than on the fork's main, so that branch must never be rewritten or deleted until the commit is reachable from main, or GitHub may stop serving it; and imbu, which reaches keripy only through heti, must re-pin after heti does.
+          children:
+
+            Schema pins judge parsed far-node fields in the substrate = decision:
+              id: wtpejdie
+              why: >-
+                Move the two tested keripy edge-verifier commits onto sedi-substrate and pin
+                their resulting tip, so both SAID-named and inline schema pins judge a CBOR or
+                MGPK far node's parsed fields. Schemer reads JSON, while a far credential may
+                arrive in any supported kind; handing it raw bytes falsely refuses an honest
+                pinned edge. Rejected retaining heti's _Fields wrapper because it fixes only
+                SAID-named pins and duplicates the format conversion at one call site. The
+                fork's edging.pinned owns both pin forms, so the correction belongs there.
+                The new pin also makes this one behavior reproducible for heti's verifier.
 
     heti's public API is async; hio is an internal, boundary-confined driver = decision:
       id: y3f6nk
@@ -2458,6 +2502,18 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             Tradeoff: heti's own artifacts are bulkier than CESR-native until a consumer buys
             the switch.
 
+        Anchoring accepts the nonce seal shape defined by the pinned KERI protocol = decision:
+          id: og5x3ob4
+          why: >
+            The SEDI challenge ceremony anchors a nonce with keripy's SealNonce {nd}, while
+            OwnFacet.anchor currently rejects that shape before it reaches the interaction event.
+            Accept exactly {nd} and validate its value with keripy's Noncer, the same primitive
+            used by the pinned seal cast. Rejected treating nd as a Diger: Noncer also accepts
+            salty nonce codes, so digest-only validation would reject protocol-valid challenges.
+            Rejected accepting arbitrary extra fields: they would be recorded in the KEL without
+            belonging to a recognizable seal. The anchor still writes the caller's value unchanged
+            and does not decide whether that nonce answers any particular challenge.
+
         The produce half's registry lifecycle rides anchor, RegBaser, and its own verifier = decision:
           nid: 7wd9j4m4
           why: >
@@ -2506,6 +2562,36 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 publish() and then calls create_registry again gets a second registry — the same
                 double-mint exposure @0jqunqv7 priced for facets, one level up. Tradeoff: one more
                 retryable leaf for callers to handle.
+
+            Issuance returns its credential SAID with the artifacts = decision:
+              id: yzfddgvy
+              why: >-
+                Registry.issue already knows the credential SAID when it builds the update,
+                and its settled retry rebuilds and checks that same SAID against the update.
+                Return it as Issuance.said so a bulk issuer can index and revoke each copy
+                directly. Rejected making imbu scan OwnFacet.credentials after every issue:
+                scanning an ever-growing set makes bulk issuance quadratic and makes a
+                consumer recover an identifier heti has already established. Also rejected
+                asking imbu to parse the genus-pinned ACDC, which leaks heti's wire framing
+                into an application for no independent verification benefit. The field is the
+                SAID of the returned acdc bytes on both fresh and resumed issuance.
+
+            Sam's SEDI identifier vectors are byte oracles, not valid KELs = decision:
+              id: zfvl2enr
+              why: >-
+                Sam Smith's ec307cd74 test_sedi.py puts each next Ed25519 public key directly
+                in the inception event's n field. That reproduces his five published AIDs,
+                but KERI requires n to contain next-key digests: the pinned keripy raises
+                InvalidCodeError (Unsupported Digest code=D) while reading the event's
+                ndigers, before the event can become key state. A valid habitat instead
+                commits to the digest of that key and necessarily has a different AID; each
+                registry SAID also changes because its rip includes the issuer AID. Keep an
+                isolated test that derives Sam's exact bytes and names their invalidity,
+                while every live heti mint and registry act uses the valid digest form.
+                Rejected changing the KEL verifier or hab key commitment to fit a fixture:
+                that would turn a reproducible test vector into an invalid live identifier.
+                Supplying deterministic signer and witness seeds and a fixed registry dt in
+                tests exercises the real paths without adding a public key-import API.
 
         verify_acdc lives on the Lockbox and gathers for itself = decision:
           nid: 5j6lwe52
@@ -2872,6 +2958,31 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
 
 
             TRADEOFF, and it is a wire-visible one. For any schema declaring `d`, the credential heti emits for identical inputs now has a different top-level SAID than it had before, because the block's contents changed. Nothing already issued changes shape -- heti never filled the slot, so no credential with a filled `a.d` exists to be invalidated -- and heti is unreleased, so the population is empty for the reason tick 2g43 already relies on. A second tradeoff is narrower: heti now reads the schema's SHAPE to decide what to build in a second key, deepening the dependency @8znj834r accepted, and a schema whose attribute arm is structured unusually gets no `d` rather than a wrong one.
+          children:
+
+            Preserve supplied nested blocks in fixed-expanded schemas = decision:
+              id: gzugsvai
+              why: >-
+                Sam's SEDI Core and Residence 0.1.0 schemas require each nested claim as an
+                expanded object with its own d and u. Compactor derives the correct SAIDs from
+                those caller-supplied blocks, but _saidified reconstructed only sub-blocks
+                whose schemas also offered a compact string arm, leaving the others as bare
+                SAIDs. The resulting credential has Sam's top-level SAID and still fails its
+                own schema before issuance. Reconstruct every caller-supplied nested mapping
+                carrying a d, as well as the schema-declared compactable blocks, from the
+                fork's Compactor leaves. Rejected bypassing Registry.issue for these schemas:
+                their fixed-expanded shape is valid and a live Core must be issuable through
+                the same validated, anchored verb as other credentials. A schema that forbids
+                the reconstructed object still refuses at the existing pre-anchor validation.
+
+                CORRECTION (PR #13, round 2): the caller's value cannot confer SAID semantics.
+                The runtime d scan above included ordinary application objects, contradicting
+                _inner's schema boundary. Select Sam's fixed-expanded blocks from their
+                declaration (an object requiring d, u and value) alongside the two-arm blocks.
+                Refuse an undeclared nested d by name before Compactor: the pinned fork regards
+                every nested d as a SAID regardless of schema, so allowing an application d
+                would put bytes on the wire that the credential SAID does not commit to. This
+                refusal is the safe limit until the wire compactor can distinguish them.
     PAP is prove-side only; the verify path never touches it = decision:
       id: n3q7vx
       why: >

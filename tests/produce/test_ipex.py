@@ -22,6 +22,7 @@ would ride with an unsigned tail an intermediary can truncate. heti therefore st
 by name. `I11` pins what that costs: a stock `IpexHandler.verify` refuses what heti emits.
 """
 
+import asyncio
 import dataclasses
 
 import pytest
@@ -29,13 +30,14 @@ from keri import Vrsn_2_0
 from keri.acdc import ipexing
 from keri.acdc.messaging import acdcagg, acdcmap
 from keri.core import Noncer, Parser, exchange, messagize, serdering
+from keri.core import scheming
 from keri.core.mapping import Aggor
 from keri.kering import Kinds
 
 from heti.anchored import produce
 from heti.anchored.produce import errors
 
-from .test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw, _events
+from .test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw, _events, _witnessed, pool
 from .test_verify_acdc import _aggregate_schema, _ael, _manual_issue
 from .test_verify_chain import AGENCY, Sedi, _pair
 from .witnesses import Pool
@@ -86,6 +88,195 @@ def _parsed(wire: bytes):
     doms = Parser(version=Vrsn_2_0).parse(ims=bytearray(body), framed=True, processive=False)
     assert doms is not None and len(doms) == 1
     return doms[0]
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_grant_admit_and_regrant(box, issuer, holder, verifier):
+    schema = box.learn_schema(raw=scheming.Schemer(sed={
+        "$id": "", "type": "object", "additionalProperties": False,
+        "properties": {name: {} for name in ("v", "t", "d", "i", "s", "a")},
+        "required": ["v", "t", "d", "i", "s", "a"],
+    }).raw)
+    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    assert direct.said == serdering.SerderACDC(raw=_acdc_raw(direct)).said
+    assert "rd" not in serdering.SerderACDC(raw=_acdc_raw(direct)).sad
+    assert direct.chain is None
+    assert direct.kel.startswith(GENUS)
+    assert issuer.credentials(role="issued")[0].tel is None
+    wire = issuer.grant(issuance=direct, recipient=holder.aid)
+    assert "tel" not in _parsed(wire).serder.sad["a"]
+    held = await holder.admit(grant=wire, recency=60)
+    assert held.verdict.state == "anchored"
+    assert held.tel is None
+    assert holder.credentials(role="held")[0].tel is None
+    second = holder.grant(acdc=held.acdc, tel=held.tel, recipient=verifier.aid)
+    assert (await verifier.admit(grant=second, recency=60)).verdict.said == direct.said
+
+
+async def test_grant_refuses_direct_credential_with_a_tel_before_signing(
+        issuer, holder, schema, issuance, monkeypatch):
+    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+
+    def must_not_sign(**kwargs):
+        raise AssertionError("a direct credential with a TEL reached the signer")
+
+    monkeypatch.setattr(ipexing, "_sign", must_not_sign)
+    with pytest.raises(TypeError, match="direct credential.*without a tel"):
+        issuer.grant(acdc=direct.acdc, tel=issuance.chain, recipient=holder.aid)
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_refuses_schema_mismatch_before_sealing(box, issuer, schema,
+                                                                   raises_code):
+    before = box._hab(issuer.aid).kever.sner.num
+    with raises_code(errors.SCHEMA_MISMATCH):
+        await issuer.issue_direct(schema=schema, attributes={"name": 42})
+    assert box._hab(issuer.aid).kever.sner.num == before
+    assert issuer.credentials(role="issued") == ()
+
+
+@pytest.mark.asyncio
+async def test_direct_grant_refuses_unsealed_credential(box, issuer, holder, schema,
+                                                        raises_code):
+    acdc = acdcmap(israid=issuer.aid, schema=schema, attribute=ATTRS)
+    wire = issuer.grant(acdc=GENUS + acdc.raw, tel=None, recipient=holder.aid)
+    with raises_code(errors.UNANCHORED):
+        await holder.admit(grant=wire, recency=60)
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_checks_inputs_before_sealing(box, issuer, schema):
+    before = box._hab(issuer.aid).kever.sner.num
+    for options in (
+        {"attributes": None},
+        {"attributes": ATTRS, "compact_rules": "yes"},
+        {"attributes": ATTRS, "nonce": True},
+        {"attributes": ATTRS, "edge": {}},
+    ):
+        with pytest.raises(TypeError):
+            await issuer.issue_direct(schema=schema, **options)
+    assert box._hab(issuer.aid).kever.sner.num == before
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_stops_after_settling_prior_act(box, issuer, schema,
+                                                          monkeypatch, raises_code):
+    async def settled(_timeout):
+        return True
+
+    monkeypatch.setattr(issuer, "_settle_prior", settled)
+    with raises_code(errors.PRIOR_SETTLED):
+        await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    assert issuer.credentials(role="issued") == ()
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_pending_witness_keeps_and_resumes_same_credential(box, pool,
+                                                                             raises_code):
+    issuer, witnesses = await _witnessed(box, pool)
+    schema = box.learn_schema(raw=scheming.Schemer(sed={
+        "$id": "", "type": "object", "properties": {
+            "u": {"type": "string"},
+            "a": {"type": "object", "properties": {
+                "name": {"type": "string"}, "u": {"type": "string"}},
+                  "required": ["name"]},
+        }, "required": ["a"],
+    }).raw)
+    pool.set(witnesses[1], "drop")
+    with raises_code(errors.PENDING_WITNESS):
+        await issuer.issue_direct(schema=schema, attributes=ATTRS, timeout=4.0)
+    written = box._hab(issuer.aid).kever.sner.num
+    kept = issuer.credentials(role="issued")
+    assert len(kept) == 1 and kept[0].tel is None
+    assert box._hab(issuer.aid).kever.serder.sad["a"] == [{"d": kept[0].said}]
+
+    pool.set(witnesses[1], "pass")
+    resumed = await issuer.issue_direct(schema=schema, attributes=ATTRS, timeout=8.0)
+    assert resumed.said == kept[0].said and resumed.acdc == kept[0].acdc
+    assert resumed.nonced == ("u", "a.u")
+    assert box._hab(issuer.aid).kever.sner.num == written
+    assert (await box.verify_acdc(acdc=resumed.acdc, tel=None, recency=60)).said == resumed.said
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_retry_refuses_changed_content(box, issuer, schema,
+                                                          monkeypatch, raises_code):
+    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    before = box._hab(issuer.aid).kever.sner.num
+
+    async def settled(_timeout):
+        return True
+
+    monkeypatch.setattr(issuer, "_settle_prior", settled)
+    with raises_code(errors.PRIOR_SETTLED):
+        await issuer.issue_direct(schema=schema, attributes={"name": "Else"})
+    assert box._hab(issuer.aid).kever.sner.num == before
+    assert issuer.credentials(role="issued")[0].said == direct.said
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_does_not_keep_when_anchor_writes_nothing(box, issuer, schema,
+                                                                     monkeypatch, raises_code):
+    async def blocked(*, seals, timeout):
+        raise errors.TRAIT_FORBIDS(aid=issuer.aid, trait="EO")
+
+    monkeypatch.setattr(issuer, "anchor", blocked)
+    with raises_code(errors.TRAIT_FORBIDS):
+        await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    assert issuer.credentials(role="issued") == ()
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_refuses_success_without_a_seal(box, issuer, schema,
+                                                           monkeypatch, raises_code):
+    async def no_op(*, seals, timeout):
+        return issuer.key_state
+
+    monkeypatch.setattr(issuer, "anchor", no_op)
+    with raises_code(errors.UNANCHORED):
+        await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    assert issuer.credentials(role="issued") == ()
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_keeps_its_seal_when_another_anchor_advances_the_kel(
+        box, issuer, schema, monkeypatch):
+    """The witness await lets another anchor advance the same KEL before issue returns."""
+    written = asyncio.Event()
+    resume = asyncio.Event()
+    original = issuer._demand_witnessed
+    calls = 0
+
+    async def pause_first(timeout):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            written.set()
+            await resume.wait()
+        else:
+            await original(timeout)
+
+    monkeypatch.setattr(issuer, "_demand_witnessed", pause_first)
+    first = asyncio.create_task(issuer.issue_direct(schema=schema, attributes=ATTRS))
+    await written.wait()
+    await issuer.anchor(seals=({"nd": Noncer().qb64},))
+    resume.set()
+    issued = await first
+    assert issuer.credentials(role="issued")[0].said == issued.said
+    assert any(event.get("a") == [{"d": issued.said}]
+               for event in (serdering.SerderKERI(raw=bytes(message)).sad
+                             for message in box._hby.db.clonePreIter(pre=issuer.aid)))
+
+
+@pytest.mark.asyncio
+async def test_direct_grant_refuses_null_tel_field(box, issuer, holder, schema,
+                                                   raises_code):
+    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    wire = _crafted(box._hab(issuer.aid), recipient=holder.aid,
+                    attrs={"m": "", "o": [direct.said], "tel": None},
+                    artifacts=[_acdc_raw(direct)])
+    with raises_code(errors.MALFORMED_GRANT):
+        await holder.admit(grant=wire, recency=60)
 
 
 def _crafted(hab, *, recipient, attrs, artifacts=()):
@@ -145,6 +336,34 @@ async def test_a_direct_far_credential_rides_without_a_tel(box):
     admitted = await sedi.guy.admit(grant=wire, recency=60)
     assert admitted.verdict.walked == (direct.said,)
     assert admitted.far == (pair,)
+
+
+async def test_grant_refuses_far_credential_without_its_required_tel_before_signing(
+        box, monkeypatch):
+    sedi = await Sedi.issue(box)
+
+    def must_not_sign(**kwargs):
+        raise AssertionError("a registered far credential without a TEL reached the signer")
+
+    monkeypatch.setattr(ipexing, "_sign", must_not_sign)
+    with pytest.raises(TypeError, match="registered far credential.*tel"):
+        sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid,
+                       far=[(sedi.agent.acdc, None)])
+
+
+async def test_grant_refuses_direct_far_credential_with_a_tel_before_signing(
+        box, monkeypatch):
+    sedi = await Sedi.issue(box)
+    direct = await sedi.utah.issue_direct(schema=sedi.agency_schema,
+                                         attributes=dict(AGENCY, i=sedi.sue.aid))
+
+    def must_not_sign(**kwargs):
+        raise AssertionError("a direct far credential with a TEL reached the signer")
+
+    monkeypatch.setattr(ipexing, "_sign", must_not_sign)
+    with pytest.raises(TypeError, match="direct far credential.*without a tel"):
+        sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid,
+                       far=[(direct.acdc, sedi.agent.chain)])
 
 
 async def test_malformed_far_manifest_refuses_before_gather(box, issuance, issuer, holder,

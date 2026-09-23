@@ -288,7 +288,7 @@ MALFORMED_SEAL = ErrorCode(
     "That is not a seal shape I can anchor, so I stopped before writing anything.",
     detail="{seal} is not a seal KERI defines: a digest seal carries `d`, an event seal carries "
            "`i`, `s` and `d`, a transaction event seal carries `s` and `d`, and a registry seal "
-           "carries `rd`.",
+           "carries `rd`, and a nonce seal carries `nd`.",
     args=("seal",),
     hint="An interaction event is permanent, and a seal nobody can resolve is worse than no event.",
 )
@@ -471,6 +471,16 @@ MISSAIDED_ATTRIBUTES = ErrorCode(
     hint="Leave `d` empty or drop it and I'll fill the slot from the block's contents; supply it "
          "and I'll hold you to it. Note the slot commits to the block's MOST COMPACT form, so a "
          "SAID derived over a block whose sub-blocks are still expanded will not match.",
+)
+
+UNDECLARED_ATTRIBUTE_SAID = ErrorCode(
+    "e.input.format.nested-said.f",
+    "This nested `d` cannot be issued safely under its schema.",
+    detail="The object at {path} has a `d` field, but its schema does not declare a credential "
+           "block there. The wire compactor would treat that field as a SAID and leave its "
+           "application value outside the credential's commitment.",
+    args=("path",),
+    hint="Use a schema-declared credential block for this field, or rename the application field.",
 )
 
 NOTHING_TO_CONCEAL = ErrorCode(

@@ -268,7 +268,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
         verdict = edging.verifyEdges(
             serder, nodes={said: table[said] for said in reached},
             standing=lambda far: standings[far.said],
-            schemas=lambda said: _Fields(lockbox._schema(said)),
+            schemas=lambda said: lockbox._schema(said),
             delegators=lambda aid: getattr(database.kevers.get(aid), "delpre", None))
     except edging.EdgeShapeError as failure:
         raise errors.EDGE_MALFORMED(said=serder.said, cause=str(failure)) from failure
@@ -310,25 +310,6 @@ def _standing(database, far, evidence):
         raise errors.FAR_NODE_INDETERMINATE(far=far.said, regid=record.regid,
                                             cause=verdict.reason)
     return verdict
-
-
-class _Fields:
-    """A schema that judges an ACDC's fields, whatever serialization carried them (@2ce9tr0y).
-
-    The fork's pin check hands ``Schemer.verify`` the far node's wire bytes, and that reads
-    JSON only, so a CBOR or MGPK far node failed every pin as undecodable. This re-serializes
-    the parsed field map exactly as :func:`_fitted` does for the far node's own schema, so a pin
-    judges what the SAID committed to. It can go once the fork's ``edging`` does this itself.
-    """
-
-    def __init__(self, schemer):
-        self.schemer = schemer
-
-    def verify(self, raw):
-        serder = serdering.SerderACDC(raw=raw)
-        if serder.kind != kering.Kinds.json:
-            raw = json.dumps(serder.sad).encode()
-        return self.schemer.verify(raw=raw)
 
 
 def _judged(serder, verdict) -> None:

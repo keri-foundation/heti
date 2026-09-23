@@ -439,6 +439,49 @@ async def test_the_registry_verbs_name_the_verb_the_caller_wanted(first, second,
     assert "revoke" in caught.value.detail
 
 
+async def test_a_group_cannot_issue_directly_without_a_joint_anchor(first, second, pool,
+                                                                     raises_code):
+    """A direct issue through inherited OwnFacet would seal with one member only."""
+    ga, _, _ = await grouped(pool, first, second)
+    schema = first.learn_schema(raw=SCHEMA_RAW)
+    before = first._hab(ga.aid).kever.sner.num
+    from heti.anchored.produce import facets
+    with raises_code(facets.GROUP_DIRECT_ISSUANCE):
+        await ga.issue_direct(schema=schema, attributes=ATTRS)
+    assert first._hab(ga.aid).kever.sner.num == before
+
+
+async def test_a_public_own_facet_alias_cannot_issue_directly_for_a_group(
+        first, second, pool, raises_code, monkeypatch):
+    """The lockbox/AID owns group authority, not the caller's choice of handle class."""
+    ga, _, _ = await grouped(pool, first, second)
+    schema = first.learn_schema(raw=SCHEMA_RAW)
+    alias = produce.OwnFacet(lockbox=first, aid=ga.aid)
+    before = first._hab(ga.aid).kever.sner.num
+
+    async def forbidden(**kwargs):
+        raise AssertionError("a one-member direct issue reached the anchoring verb")
+
+    from heti.anchored.produce import facets, registries
+    monkeypatch.setattr(registries, "issue_direct", forbidden)
+    with raises_code(facets.GROUP_DIRECT_ISSUANCE):
+        await alias.issue_direct(schema=schema, attributes=ATTRS)
+    assert first._hab(ga.aid).kever.sner.num == before
+
+
+async def test_a_public_own_facet_alias_for_a_solo_aid_can_issue_directly(
+        first, monkeypatch):
+    own = await first.mint(witnesses=(), toad=0)
+    alias = produce.OwnFacet(lockbox=first, aid=own.aid)
+    marker = object()
+
+    async def accepted(**kwargs):
+        return marker
+
+    from heti.anchored.produce import registries
+    monkeypatch.setattr(registries, "issue_direct", accepted)
+    assert await alias.issue_direct(schema="schema", attributes={}) is marker
+
 async def test_create_registry_takes_a_nonce_that_buys_unpredictability_not_agreement(
         first, second, passcode, tmp_path):
     """V12. **[D]** `F-JRZ5` as a behaviour: the nonce is honoured, and it does not converge.
@@ -933,6 +976,9 @@ async def test_assembling_the_same_issuance_twice_issues_one_credential(first, s
     settled = ga.key_state.sn
     twice = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
 
+    credential = serdering.SerderACDC(raw=once.acdc[len(_GENUS):])
+    assert isinstance(once.said, str) and once.said == credential.said
+    assert twice.said == once.said
     assert once.acdc == twice.acdc
     assert once.chain == twice.chain, "the chain did not grow on the second assembly"
     assert ga.key_state.sn == settled, "resuming a settled act writes no second anchor"

@@ -622,3 +622,21 @@ async def test_a_pin_is_satisfied_by_a_far_node_in_a_non_json_kind(box, sedi, ra
     with raises_code(errors.EDGE_UNSATISFIED) as caught:
         await box.verify_acdc(acdc=wrong.acdc, tel=wrong.chain, recency=60, far=[pair])
     assert "utf-8" not in caught.value.detail
+
+
+@pytest.mark.parametrize("kind", ["CBOR", "MGPK"])
+async def test_an_inline_schema_pin_accepts_a_non_json_far_node(box, sedi, kind):
+    registry = await sedi.utah.create_registry()
+    far = messaging.acdcmap(israid=sedi.utah.aid, regid=registry.regid,
+                            schema=sedi.agency_schema, attribute=dict(AGENCY, i=sedi.sue.aid),
+                            kind=kind)
+    upd = await _manual_issue(sedi.box, sedi.utah, registry, far)
+    pair = (GENUS + far.raw, registry.chain() + upd.raw)
+    core_registry = await sedi.sue.create_registry()
+    core = await core_registry.issue(
+        schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
+        edge={"utahAgent": {"n": far.said, "s": sedi.box._schema(sedi.agency_schema).sed,
+                            "o": "I2I"}})
+
+    verdict = await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60, far=[pair])
+    assert verdict.walked == (far.said,)

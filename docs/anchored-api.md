@@ -425,6 +425,8 @@ class Lockbox:
 
 class OwnFacet(Facet):
     async def create_registry(self, *, alias=None, timeout=None) -> Registry: ...
+    async def issue_direct(self, *, schema, attributes, issuee=None, edge=None,
+                           rules=None, compact_rules=False, nonce=None, timeout=None) -> DirectIssuance: ...
     def registries(self) -> tuple[Registry, ...]: ...   # this facet's only (`@3v6pr7st`)
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None, message="") -> bytes: ...
     async def admit(self, *, grant, recency, timeout=None, message="") -> AdmitResult: ...
@@ -447,6 +449,14 @@ class Issuance:
                      # `acm` from `attributes`, `acg` from `aggregate` (`@3fp05p2f`)
     chain: bytes     # the registry's settled TEL, rip to head
     kel: bytes       # the issuer facet's key history with its receipts
+    said: str        # the credential's SAID
+
+@dataclass(frozen=True)
+class DirectIssuance:
+    acdc: bytes      # no `rd`; schema-checked before the issuer seals its SAID in the KEL
+    kel: bytes       # the issuer's key history containing the direct seal
+    said: str
+    chain: None      # grant(issuance=...) conveys no TEL
 
 @dataclass(frozen=True)
 class Revocation:
@@ -479,7 +489,7 @@ class AdmitResult:
     verdict: AcdcVerdict             # exactly as verify_acdc would render it
     presenter: str | None            # proven against CURRENT keys; None for an untargeted affidavit
     acdc: bytes
-    tel: bytes                       # what a holder keeps, and what a re-grant takes
+    tel: bytes | None                # None for a direct credential; both forms can be re-granted
 ```
 
 Six things worth reading twice, each of which cost a design argument:

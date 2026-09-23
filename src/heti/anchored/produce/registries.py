@@ -34,7 +34,7 @@ from keri.kering import Ilks, Kinds, Version
 from . import credentials, errors
 from .facets import OwnFacet, _demand_live
 
-__all__ = ["Issuance", "Registry", "Revocation"]
+__all__ = ["DirectIssuance", "Issuance", "Registry", "Revocation"]
 
 ISSUED = "issued"
 """The transaction state an issuing update commits."""
@@ -125,17 +125,19 @@ def _demand_compact_flag(compact) -> None:
 
 @dataclass(frozen=True)
 class Issuance:
-    """What an issuer hands over: every part bytes, every part genus-pinned, caller carries.
+    """What an issuer hands over: genus-pinned artifacts and their credential SAID.
 
-    ``acdc`` is the credential itself (acm/JSON, ``rd`` present, most-compact SAID); ``chain`` is
-    the registry's settled TEL from the rip to the head; ``kel`` is the issuer facet's key history
-    with its receipts. Together they are what a fresh consumer needs to establish issuer, chain,
-    and state from the bytes alone (@8vhr5458).
+    ``acdc`` is the credential itself (acm/JSON, ``rd`` present, most-compact SAID); ``said`` names
+    that credential directly. ``chain`` is the registry's settled TEL from the rip to the head;
+    ``kel`` is the issuer facet's key history with its receipts. Together the bytes are what a
+    fresh consumer needs to establish issuer, chain, and state (@8vhr5458).
     """
 
     acdc: bytes
     chain: bytes
     kel: bytes
+    said: str
+    """The issued credential's SAID, available without parsing its pinned bytes."""
 
     nonced: tuple[str, ...] = ()
     """Which nonce slots heti filled, by path — ``u`` for the top level, ``a.u`` for the attribute
@@ -143,6 +145,82 @@ class Issuance:
     gets, and is the honest way to tell a caller that the credential it just issued is confirmable
     from its public ``td``. A slot the *caller* supplied is not listed: heti reports what it did,
     not what is present."""
+
+
+@dataclass(frozen=True)
+class DirectIssuance:
+    """A credential sealed directly in its issuer's KEL, with no registry chain."""
+
+    acdc: bytes
+    kel: bytes
+    said: str
+    chain: None = None
+    nonced: tuple[str, ...] = ()
+
+
+def _direct_seal_said(event) -> str | None:
+    """An event's one direct seal, when it is exactly that shape."""
+    seals = event.sad.get("a", ())
+    return seals[0]["d"] if len(seals) == 1 and set(seals[0]) == {"d"} else None
+
+
+async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
+                       issuee: str | None = None, edge=None, rules=None,
+                       compact_rules: bool = False, nonce: str | bool | None = None,
+                       timeout: float | None = None) -> DirectIssuance:
+    """Build a registry-less ACDC, validate it, then seal its SAID in the issuer KEL."""
+    lockbox = facet._lockbox
+    lockbox._open_or_raise()
+    _demand_live(facet.key_state)
+    facet._demand_approved()
+    if not isinstance(attributes, Mapping):
+        raise TypeError(f"attributes must be a mapping, not {type(attributes).__name__}")
+    _demand_compact_flag(compact_rules)
+    rule = _ruled(rules, compact_rules)
+    if not (nonce is None or nonce is False or isinstance(nonce, str)):
+        raise TypeError("nonce must be a str, None, or False for a direct credential.")
+    schemer = lockbox._schema(schema)
+
+    def built(prior=None):
+        edges, edged = _edged(edge, nonce, prior) if edge is not None else (None, ())
+        uuid, attrs, nonced = _minted(schemer, dict(attributes), nonce, prior=prior,
+                                     issuee=issuee)
+        acdc = messaging.acdcmap(israid=facet.aid, schema=schema, uuid=uuid,
+                                 attribute=attrs, iseaid=issuee, edge=edges, rule=rule)
+        return acdc, nonced + edged
+
+    acdc, nonced = built()
+    try:
+        schemer.verify(raw=acdc.raw)
+    except Exception as failure:
+        raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
+    hab = lockbox._hab(facet.aid)
+    if await facet._settle_prior(timeout):
+        prior_said = _direct_seal_said(hab.kever.serder)
+        kept = (credentials.retained(lockbox=lockbox, aid=facet.aid,
+                                     role=credentials.ISSUED, said=prior_said)
+                if prior_said is not None else None)
+        if kept is not None:
+            acdc, nonced = built(credentials._read(kept).sad)
+            if acdc.said == prior_said:
+                return DirectIssuance(acdc=kept, kel=facet.kel(), said=acdc.said,
+                                      nonced=nonced)
+        raise errors.PRIOR_SETTLED(aid=facet.aid)
+    before = hab.kever.sner.num
+    try:
+        await facet.anchor(seals=({"d": acdc.said},), timeout=timeout)
+    finally:
+        # The witness await permits another anchor to advance the KEL. Inspect the events
+        # written since this call started, not the mutable latest-event pointer.
+        sealed = any(_direct_seal_said(event) == acdc.said
+                     for event in hab.db.getEvtLastPreIter(pre=facet.aid, sn=before + 1))
+        if sealed:
+            credentials.keep(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED,
+                             acdc=_pinned(acdc.raw), tel=None)
+    if not sealed:
+        raise errors.UNANCHORED(said=acdc.said)
+    return DirectIssuance(acdc=_pinned(acdc.raw), kel=facet.kel(), said=acdc.said,
+                          nonced=nonced)
 
 
 @dataclass(frozen=True)
@@ -318,7 +396,8 @@ class Registry:
                 if kept is not None:
                     acdc, nonced = self._built(**built, prior=credentials._read(kept).sad)
                 if found.sad["td"] == acdc.said:
-                    return self._retained(_pinned(acdc.raw), facet, nonced)
+                    return self._retained(_pinned(acdc.raw), acdc.said, facet, nonced,
+                                          update=found)
             raise errors.PRIOR_SETTLED(aid=self._aid)
 
         lockbox._drain()
@@ -335,7 +414,7 @@ class Registry:
                          acdc=_pinned(acdc.raw), tel=self.chain())
         await facet.anchor(seals=({"s": upd.sad["n"], "d": upd.said},), timeout=timeout)
         lockbox._drain()
-        return self._retained(_pinned(acdc.raw), facet, nonced)
+        return self._retained(_pinned(acdc.raw), acdc.said, facet, nonced, update=upd)
 
     def _built(self, *, schema, schemer, attributes, aggregate, issuee, rule, nonce, edge=None,
                prior=None):
@@ -405,7 +484,8 @@ class Registry:
         lockbox._drain()
         return self._grown(said, facet)
 
-    def _retained(self, acdc: bytes, facet, nonced: tuple[str, ...] = ()) -> Issuance:
+    def _retained(self, acdc: bytes, said: str, facet,
+                  nonced: tuple[str, ...] = (), *, update) -> Issuance:
         """The issuance, and the issuer's own copy of what it just committed to (@368skmjs).
 
         A TEL carries the SAID and not the attributes, so an issuer that kept nothing could
@@ -414,7 +494,20 @@ class Registry:
         """
         from . import credentials
 
-        issuance = Issuance(acdc=acdc, chain=self.chain(), kel=facet.kel(), nonced=nonced)
+        # A concurrent issue may have grown the registry while we waited for receipts. Return
+        # the accepted prefix through this call's update, whose head still names this ACDC.
+        reger = self._lockbox._reger
+        events = []
+        for on in range(Number(numh=update.sad["n"]).num + 1):
+            accepted = reger.tels.get(keys=self._regid, on=on)
+            if accepted is None:
+                raise errors.UNANCHORED(said=said)
+            events.append(reger.evts.get(keys=accepted.qb64))
+        if events[-1].said != update.said:
+            raise errors.UNANCHORED(said=said)
+        issuance = Issuance(acdc=acdc, chain=_pinned(b"".join(event.raw for event in events)),
+                            kel=facet.kel(),
+                            said=said, nonced=nonced)
         credentials.keep(lockbox=self._lockbox, aid=self._aid, role=credentials.ISSUED,
                          acdc=issuance.acdc, tel=issuance.chain)
         return issuance
@@ -511,7 +604,8 @@ def _minted(schemer, attributes: dict, nonce, prior=None,
     filled = []
     uuid = None if nonce is False else nonce
     block = schemas._block(sed)
-    inner = schemas._inner(block) if block is not None else {}
+    inner = ({**schemas._inner(block), **schemas._fixed_inner(block)}
+             if block is not None else {})
 
     saidive = block is not None and "d" in (block.get("properties") or {})
 
@@ -626,9 +720,21 @@ def _saidified(attributes: dict, inner: dict) -> dict:
     a block it already holds legitimately has one, and the section's own slot already works that
     way.
     """
+    # The fork's Compactor treats EVERY nested mapping with d as a SAID leaf, regardless of its
+    # schema. Such an ordinary application field would be omitted from the section's commitment.
+    # Refuse it before invoking the wire algorithm; only declarations in inner grant leaf status.
+    names = tuple(inner)
+    pending = [(f"a/{name}", value) for name, value in attributes.items()
+               if isinstance(value, Mapping)]
+    while pending:
+        path, value = pending.pop()
+        if "d" in value and path[2:] not in inner:
+            raise errors.UNDECLARED_ATTRIBUTE_SAID(path=path)
+        pending.extend((f"{path}/{name}", child) for name, child in value.items()
+                       if isinstance(child, Mapping))
     mad = {"d": "", **{name: value for name, value in attributes.items() if name != "d"}}
     claimed = {}
-    for name in inner:
+    for name in names:
         value = mad.get(name)
         if isinstance(value, Mapping):
             asserted = value.get("d")
@@ -645,7 +751,7 @@ def _saidified(attributes: dict, inner: dict) -> dict:
     compactor = Compactor(mad=json.loads(json.dumps(mad)), makify=True, kind=Kinds.json)
     compactor.compact()
     section = dict(compactor.mad)
-    for name in inner:
+    for name in names:
         leaf = compactor.leaves.get(f".{name}")
         if leaf is not None:
             section[name] = dict(leaf.mad)

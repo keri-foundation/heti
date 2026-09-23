@@ -23,12 +23,12 @@ from .grouping import (GroupFacet, GroupGrant, GroupMember, GroupProposal,
 from .ipex import AdmitResult, HeldGrant
 from .lockbox import Lockbox
 from .pending import Pending
-from .registries import Issuance, Registry, Revocation
+from .registries import DirectIssuance, Issuance, Registry, Revocation
 from .schemas import SchemaEntry, SchemaField
 from .verifying import AcdcVerdict, Observation
 
 __all__ = ["AcdcVerdict", "AdmitResult", "Algorithm", "Backup", "CONTACT", "CREDENTIAL", "Courier",
-           "CredentialEntry", "DELEGATE", "Delivery", "Facet", "disclose",
+           "CredentialEntry", "DELEGATE", "Delivery", "DirectIssuance", "Facet", "disclose",
            "GroupFacet", "GroupGrant", "GroupMember", "GroupProposal", "GroupRotation",
            "HELD", "HeldGrant", "ISSUED", "Inherited", "JointGrant",
            "Issuance", "Lockbox", "MULTISIG", "Observation", "OtherFacet", "OwnFacet", "Pending",

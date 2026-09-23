@@ -27,6 +27,15 @@ from . import algorithms, declaring, designation, errors, witnessing
 from .naming import Naming
 
 
+GROUP_DIRECT_ISSUANCE = errors.ErrorCode(
+    "e.feature.unsupported.group.direct.f",
+    "This group cannot issue directly until its members can jointly anchor that act.",
+    detail="{aid} is jointly controlled, and a direct issue needs its members' signatures on "
+           "the anchoring event. Heti has no joint ceremony for this direct form yet.",
+    args=("aid",),
+)
+
+
 def _demand_text(value, called: str, *, allow_none: bool = False) -> None:
     """One naming field, checked for type before anything semantic is asked of it.
 
@@ -534,10 +543,10 @@ class OwnFacet(Facet):
               far=None, message: str = "") -> bytes:
         """Grant a credential: build and sign the IPEX grant exn, and hand back the bytes.
 
-        Pass ``issuance=`` (what :meth:`Registry.issue` returned) or both ``acdc=`` and
-        ``tel=`` (what a holder kept from an :class:`AdmitResult`) — the credential and its
-        whole registry chain ride the grant as nested substreams keyed by SAID, so the
-        recipient can verify from the bytes alone plus KELs it gathers itself.
+        Pass ``issuance=`` from registry or direct issue, or ``acdc=`` and ``tel=``
+        from an :class:`AdmitResult`. A direct credential uses ``tel=None``.
+        Each artifact rides as a nested substream keyed by SAID, so the recipient
+        can verify from the bytes plus KELs it gathers itself.
         For a credential with edges, pass ``far=[(acdc, tel), ...]`` with every node the
         chain reaches. A direct far credential uses ``tel=None``.
 
@@ -549,6 +558,24 @@ class OwnFacet(Facet):
 
         return ipex.grant(facet=self, recipient=recipient, issuance=issuance, acdc=acdc,
                           tel=tel, far=far, message=message)
+
+    async def issue_direct(self, *, schema: str, attributes, issuee: str | None = None,
+                           edge=None, rules=None, compact_rules: bool = False,
+                           nonce: str | bool | None = None,
+                           timeout: float | None = None):
+        """Issue an ACDC without a registry, sealing its SAID in this facet's KEL."""
+        from .grouping import GroupFacet, own_facet
+
+        # OwnFacet is public, so its Python class says nothing about the AID's actual control.
+        # Resolve it through the lockbox before a one-member anchor can be written.
+        if isinstance(own_facet(lockbox=self._lockbox, aid=self._aid), GroupFacet):
+            raise GROUP_DIRECT_ISSUANCE(aid=self._aid)
+        from . import registries
+
+        return await registries.issue_direct(facet=self, schema=schema, attributes=attributes,
+                                             issuee=issuee, edge=edge, rules=rules,
+                                             compact_rules=compact_rules, nonce=nonce,
+                                             timeout=timeout)
 
     async def admit(self, *, grant, recency, timeout: float | None = None,
                     message: str = "", retention: float | None = None):
@@ -808,6 +835,7 @@ SEAL_FIELDS = {
     frozenset({"i", "s", "d"}): "an event seal",
     frozenset({"s", "d"}): "a transaction event seal",
     frozenset({"rd"}): "a registry seal",
+    frozenset({"nd"}): "a nonce seal",
 }
 """The seal shapes KERI defines, by the exact field set each one carries.
 
@@ -849,6 +877,12 @@ def _demand_said(seal) -> None:
     """Every seal shape carries a digest, and a digest that will not parse is not one."""
     from keri.core import coring
 
+    if "nd" in seal:
+        try:
+            if coring.Noncer(qb64=seal["nd"]).qb64 != seal["nd"]:
+                raise ValueError("nonce seal material was not canonical")
+        except Exception as failure:
+            raise errors.MALFORMED_SEAL(seal=repr(seal)) from failure
     for field in ("d", "rd"):
         if field not in seal:
             continue

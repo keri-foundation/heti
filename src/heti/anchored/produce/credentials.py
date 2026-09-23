@@ -115,9 +115,10 @@ class CredentialEntry:
     to this dataclass and is held on tick ``63ts`` (~63ts)."""
 
     acdc: bytes
-    tel: bytes
-    """The retained evidence, genus-pinned exactly as it was conveyed: the credential, and the
-    registry chain that came with it. This is what a re-verification judges and what a re-grant
+    tel: bytes | None
+    """The retained evidence, genus-pinned exactly as it was conveyed: the credential, and any
+    registry chain that came with it. ``None`` means the issuer sealed it directly in its KEL.
+    This is what a re-verification judges and what a re-grant
     conveys, so a holder is never one copy removed from what it was given."""
 
 
@@ -132,7 +133,7 @@ def store(*, reger):
     return _Kept(acdcs=_Blobs(db=reger, subkey="kacd."), tels=_Blobs(db=reger, subkey="ktel."))
 
 
-def keep(*, lockbox, aid: str, role: str, acdc: bytes, tel: bytes) -> None:
+def keep(*, lockbox, aid: str, role: str, acdc: bytes, tel: bytes | None) -> None:
     """Retain one credential's evidence for one facet, under the role it arrived by.
 
     Pinned rather than put, so admitting the same credential twice keeps one copy and the later
@@ -142,7 +143,10 @@ def keep(*, lockbox, aid: str, role: str, acdc: bytes, tel: bytes) -> None:
     rows = lockbox._kept
     said = _read(bytes(acdc)).said
     rows.acdcs.pin(keys=(aid, role, said), val=bytes(acdc))
-    rows.tels.pin(keys=(aid, role, said), val=bytes(tel))
+    if tel is None:
+        rows.tels.rem(keys=(aid, role, said))
+    else:
+        rows.tels.pin(keys=(aid, role, said), val=bytes(tel))
 
 
 def renew(*, lockbox, aid: str, role: str, said: str, tel: bytes) -> None:
@@ -239,7 +243,7 @@ class _Blobs(subing.Suber):
         return bytes(val)
 
 
-def _entry(*, role: str, acdc: bytes, tel: bytes) -> CredentialEntry:
+def _entry(*, role: str, acdc: bytes, tel: bytes | None) -> CredentialEntry:
     """One entry, read out of the retained bytes at the moment it is asked for."""
     serder = _read(acdc)
     block = serder.sad.get("a")

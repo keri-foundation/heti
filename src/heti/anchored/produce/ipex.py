@@ -35,8 +35,9 @@ as the joint grant in ``grouping`` already did. ``a.tel`` is what the signature 
 without it. ``_sign`` covers the exn body and nothing else, and #1643's closed-DAG walk binds node
 nests through their edge SAIDs but never sees a chain event — so a chain conveyed without it rides
 with an unsigned tail an intermediary can truncate. So ``_carried`` matches every nest against
-``a.o`` plus ``a.tel`` before anything is gathered, and a grant carrying no chain refuses by name,
-which is what lets a revoked credential be called *revoked* rather than *malformed* — the
+``a.o`` plus ``a.tel`` before anything is gathered. A registered credential carrying no chain
+refuses by name; a direct credential carries no ``a.tel`` and must verify through the issuer's
+KEL seal. This is what lets a revoked credential be called *revoked* rather than *malformed* — the
 plausible-but-wrong verdict @wrhnq3's taxonomy exists to prevent. The cost is stock interop: a
 #1643 receiver refuses a heti grant (@2ezf0mns).
 """
@@ -114,8 +115,8 @@ class AdmitResult:
     shape is how admit says so (@8wgrc4ld)."""
 
     acdc: bytes
-    tel: bytes
-    """The conveyed credential and its registry chain, genus-pinned, exactly as verified —
+    tel: bytes | None
+    """The conveyed credential and its registry chain, if any, exactly as verified —
     what a holder keeps, and what a re-grant takes (@8ht325vx's bytes-are-the-artifact shape)."""
 
     far: tuple[tuple[bytes, bytes | None], ...] = ()
@@ -133,13 +134,13 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
                 "carries both, and mixing the two invites conveying mismatched halves."
             )
         acdc, tel = issuance.acdc, issuance.chain
-    elif acdc is None or tel is None:
+    elif acdc is None:
         raise TypeError(
-            "a grant conveys a credential and its registry evidence: pass issuance=, or "
-            "both acdc= and tel=."
+            "a grant conveys a credential: pass issuance= or acdc=, with tel= for a "
+            "registered credential."
         )
-    if not isinstance(acdc, (bytes, bytearray)) or not isinstance(tel, (bytes, bytearray)):
-        raise TypeError("acdc and tel are conveyed as bytes, the way they arrived.")
+    if not isinstance(acdc, (bytes, bytearray)) or not (tel is None or isinstance(tel, (bytes, bytearray))):
+        raise TypeError("acdc and any tel are conveyed as bytes, the way they arrived.")
     if not isinstance(recipient, str):
         raise TypeError(f"recipient is an AID, a str, not {type(recipient).__name__}")
     if not recipient:
@@ -156,18 +157,30 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
     facet._demand_approved()
 
     serder = verifying._acdc(bytes(acdc))
-    rip, updates = verifying._chain(bytes(tel))
-    events = [rip] + updates
+    if tel is None and "rd" in serder.sad:
+        raise TypeError("a registered credential needs its tel= chain in the grant.")
+    if tel is not None and "rd" not in serder.sad:
+        raise TypeError("a direct credential travels without a tel= chain in the grant.")
+    if tel is None:
+        events = []
+    else:
+        rip, updates = verifying._chain(bytes(tel))
+        events = [rip] + updates
     hab = lockbox._hab(facet.aid)
     # ipexing.grant's own recipe, with the chain nested the way grouping nests it (@2ezf0mns):
     # #1643's builder refuses a registry event as an artifact, so it cannot carry heti's chain.
-    attributes = {"tel": [event.said for event in events], "m": message,
-                  "o": [serder.said]}
+    attributes = {"m": message, "o": [serder.said]}
+    if events:
+        attributes["tel"] = [event.said for event in events]
     far_nests = []
     if presented is not None:
         attributes["far"] = []
         for raw, evidence in presented:
             node = verifying._acdc(raw)
+            if evidence is None and "rd" in node.sad:
+                raise TypeError("a registered far credential needs its tel= chain in the grant.")
+            if evidence is not None and "rd" not in node.sad:
+                raise TypeError("a direct far credential travels without a tel= chain in the grant.")
             chain = verifying._chain(evidence) if evidence is not None else None
             far_events = [] if chain is None else [chain[0], *chain[1]]
             attributes["far"].append({"acdc": node.said,
@@ -335,12 +348,13 @@ def _carried(dom):
         raise errors.MALFORMED_GRANT(cause="the a section is not a field map")
     said = _origin(attributes)
     chain = attributes.get("tel")
-    if said is None or not isinstance(chain, list) or not chain:
+    if said is None or ("tel" in attributes and chain is None) or (chain is not None and
+                        (not isinstance(chain, list) or not chain or
+                         not all(isinstance(item, str) for item in chain))):
         raise errors.MALFORMED_GRANT(
-            cause="the a section lacks `o` as a one-item list or `tel`, so the artifacts have "
-                  "no names to match against",
+            cause="the a section lacks `o` as a one-item list or has invalid `tel` names",
         )
-    named = [said] + chain
+    named = [said] + (chain or [])
     far_names = attributes.get("far")
     if far_names is not None:
         if not isinstance(far_names, list):
@@ -371,7 +385,11 @@ def _carried(dom):
             )
     events = [nest["serder"] if isinstance(nest, Mapping) else nest.serder
               for nest in dom.nests]
-    near_end = 1 + len(chain)
+    if chain is None and "rd" in events[0].sad:
+        raise errors.MALFORMED_GRANT(
+            cause="the registered credential has no `tel` names or chain artifacts",
+        )
+    near_end = 1 + len(chain or ())
     carried = []
     index = near_end
     for entry in far_names or ():
@@ -383,6 +401,7 @@ def _carried(dom):
         index += 1 + size
     far = verifying._presented(carried) if far_names is not None else None
     return (_GENUS + bytes(events[0].raw),
+            None if chain is None else
             _GENUS + b"".join(bytes(event.raw) for event in events[1:near_end]), far)
 
 

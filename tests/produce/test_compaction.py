@@ -466,6 +466,43 @@ async def test_a_plain_nested_object_is_not_treated_as_a_disclosure_block(box, r
                             "plain": object_only, "either": two_armed_but_plain}}
 
     assert list(schemas._inner(block)) == ["real"], "only the two-armed declaration is a block"
+    fixed = {"type": "object", "required": ["d", "u", "value"],
+             "properties": {"d": {"type": "string"}, "u": {"type": "string"},
+                            "value": {"type": "string"}}}
+    block["properties"]["fixed"] = fixed
+    assert list(schemas._fixed_inner(block)) == ["fixed"]
+
+
+@pytest.mark.parametrize("claimed", ["application data", ""])
+async def test_a_plain_nested_d_is_refused_because_keripy_treats_it_as_a_said(
+        box, registry, raises_code, claimed):
+    """The wire compactor treats every nested d as a SAID, even for an object-only schema."""
+    raw = json.loads(_raw(demand=True))
+    arm = raw["properties"]["a"]["oneOf"][1]
+    arm["properties"]["plain"] = {"type": "object", "properties": {
+        "d": {"type": "string"}, "note": {"type": "string"}}}
+    schema = box.learn_schema(raw=scheming.Schemer(sed={**raw, "$id": ""}).raw)
+    before = registry._lockbox._hab(registry._aid).kever.sner.num
+    with raises_code(errors.UNDECLARED_ATTRIBUTE_SAID) as caught:
+        await registry.issue(schema=schema, attributes={"awardName": "prize",
+                                                        "plain": {"d": claimed,
+                                                                  "note": "hello"}})
+    assert "a/plain" in caught.value.detail
+    assert registry._lockbox._hab(registry._aid).kever.sner.num == before
+
+
+async def test_a_deeper_plain_d_is_refused_before_the_wire_compactor(box, registry,
+                                                                    raises_code):
+    raw = json.loads(_raw(demand=True))
+    arm = raw["properties"]["a"]["oneOf"][1]
+    arm["properties"]["plain"] = {"type": "object", "properties": {
+        "nested": {"type": "object", "properties": {"d": {"type": "string"}}}}}
+    schema = box.learn_schema(raw=scheming.Schemer(sed={**raw, "$id": ""}).raw)
+
+    with raises_code(errors.UNDECLARED_ATTRIBUTE_SAID) as caught:
+        await registry.issue(schema=schema, attributes={"awardName": "prize",
+                                                        "plain": {"nested": {"d": ""}}})
+    assert "a/plain/nested" in caught.value.detail
 
 
 async def test_a_nested_said_that_disagrees_is_refused_like_the_sections_own(box, registry,
