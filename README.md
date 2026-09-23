@@ -13,7 +13,7 @@ The seam is **evidentiary strength — ephemeral vs anchored** ([`docs/design.md
 which gives heti two feature bundles rather than layers: **ephemeral** signatures (bare keys, the KERI
 flavor of RFC 9421) and **anchored** identity (KEL/TEL), with the IPEX/PAP choreographies over both.
 Both bundles ship today: the ephemeral one whole, and the anchored one through credentials —
-lockboxes and facets, delegation, registries with issuance and revocation, `verify_acdc`, and the
+lockboxes and facets, delegation, registry and direct issuance, registry revocation, `verify_acdc`, and the
 IPEX grant→admit→spurn subset ([`docs/anchored-api.md`](docs/anchored-api.md) §2.4–2.5).
 
 There is also an **interactive surface**: `heti`, a terminal session over a lockbox, for the

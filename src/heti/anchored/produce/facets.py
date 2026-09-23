@@ -534,10 +534,10 @@ class OwnFacet(Facet):
               far=None, message: str = "") -> bytes:
         """Grant a credential: build and sign the IPEX grant exn, and hand back the bytes.
 
-        Pass ``issuance=`` (what :meth:`Registry.issue` returned) or both ``acdc=`` and
-        ``tel=`` (what a holder kept from an :class:`AdmitResult`) — the credential and its
-        whole registry chain ride the grant as nested substreams keyed by SAID, so the
-        recipient can verify from the bytes alone plus KELs it gathers itself.
+        Pass ``issuance=`` from registry or direct issue, or ``acdc=`` and ``tel=``
+        from an :class:`AdmitResult`. A direct credential uses ``tel=None``.
+        Each artifact rides as a nested substream keyed by SAID, so the recipient
+        can verify from the bytes plus KELs it gathers itself.
         For a credential with edges, pass ``far=[(acdc, tel), ...]`` with every node the
         chain reaches. A direct far credential uses ``tel=None``.
 
@@ -549,6 +549,18 @@ class OwnFacet(Facet):
 
         return ipex.grant(facet=self, recipient=recipient, issuance=issuance, acdc=acdc,
                           tel=tel, far=far, message=message)
+
+    async def issue_direct(self, *, schema: str, attributes, issuee: str | None = None,
+                           edge=None, rules=None, compact_rules: bool = False,
+                           nonce: str | bool | None = None,
+                           timeout: float | None = None):
+        """Issue an ACDC without a registry, sealing its SAID in this facet's KEL."""
+        from . import registries
+
+        return await registries.issue_direct(facet=self, schema=schema, attributes=attributes,
+                                             issuee=issuee, edge=edge, rules=rules,
+                                             compact_rules=compact_rules, nonce=nonce,
+                                             timeout=timeout)
 
     async def admit(self, *, grant, recency, timeout: float | None = None,
                     message: str = "", retention: float | None = None):

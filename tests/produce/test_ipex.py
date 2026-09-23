@@ -29,6 +29,7 @@ from keri import Vrsn_2_0
 from keri.acdc import ipexing
 from keri.acdc.messaging import acdcagg, acdcmap
 from keri.core import Noncer, Parser, exchange, messagize, serdering
+from keri.core import scheming
 from keri.core.mapping import Aggor
 from keri.kering import Kinds
 
@@ -86,6 +87,85 @@ def _parsed(wire: bytes):
     doms = Parser(version=Vrsn_2_0).parse(ims=bytearray(body), framed=True, processive=False)
     assert doms is not None and len(doms) == 1
     return doms[0]
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_grant_admit_and_regrant(box, issuer, holder, verifier):
+    schema = box.learn_schema(raw=scheming.Schemer(sed={
+        "$id": "", "type": "object", "additionalProperties": False,
+        "properties": {name: {} for name in ("v", "t", "d", "i", "s", "a")},
+        "required": ["v", "t", "d", "i", "s", "a"],
+    }).raw)
+    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    assert direct.said == serdering.SerderACDC(raw=_acdc_raw(direct)).said
+    assert "rd" not in serdering.SerderACDC(raw=_acdc_raw(direct)).sad
+    assert direct.chain is None
+    assert direct.kel.startswith(GENUS)
+    assert issuer.credentials(role="issued")[0].tel is None
+    wire = issuer.grant(issuance=direct, recipient=holder.aid)
+    assert "tel" not in _parsed(wire).serder.sad["a"]
+    held = await holder.admit(grant=wire, recency=60)
+    assert held.verdict.state == "anchored"
+    assert held.tel is None
+    assert holder.credentials(role="held")[0].tel is None
+    second = holder.grant(acdc=held.acdc, tel=held.tel, recipient=verifier.aid)
+    assert (await verifier.admit(grant=second, recency=60)).verdict.said == direct.said
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_refuses_schema_mismatch_before_sealing(box, issuer, schema,
+                                                                   raises_code):
+    before = box._hab(issuer.aid).kever.sner.num
+    with raises_code(errors.SCHEMA_MISMATCH):
+        await issuer.issue_direct(schema=schema, attributes={"name": 42})
+    assert box._hab(issuer.aid).kever.sner.num == before
+    assert issuer.credentials(role="issued") == ()
+
+
+@pytest.mark.asyncio
+async def test_direct_grant_refuses_unsealed_credential(box, issuer, holder, schema,
+                                                        raises_code):
+    acdc = acdcmap(israid=issuer.aid, schema=schema, attribute=ATTRS)
+    wire = issuer.grant(acdc=GENUS + acdc.raw, tel=None, recipient=holder.aid)
+    with raises_code(errors.UNANCHORED):
+        await holder.admit(grant=wire, recency=60)
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_checks_inputs_before_sealing(box, issuer, schema):
+    before = box._hab(issuer.aid).kever.sner.num
+    for options in (
+        {"attributes": None},
+        {"attributes": ATTRS, "compact_rules": "yes"},
+        {"attributes": ATTRS, "nonce": True},
+        {"attributes": ATTRS, "edge": {}},
+    ):
+        with pytest.raises(TypeError):
+            await issuer.issue_direct(schema=schema, **options)
+    assert box._hab(issuer.aid).kever.sner.num == before
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_stops_after_settling_prior_act(box, issuer, schema,
+                                                          monkeypatch, raises_code):
+    async def settled(_timeout):
+        return True
+
+    monkeypatch.setattr(issuer, "_settle_prior", settled)
+    with raises_code(errors.PRIOR_SETTLED):
+        await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    assert issuer.credentials(role="issued") == ()
+
+
+@pytest.mark.asyncio
+async def test_direct_grant_refuses_null_tel_field(box, issuer, holder, schema,
+                                                   raises_code):
+    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    wire = _crafted(box._hab(issuer.aid), recipient=holder.aid,
+                    attrs={"m": "", "o": [direct.said], "tel": None},
+                    artifacts=[_acdc_raw(direct)])
+    with raises_code(errors.MALFORMED_GRANT):
+        await holder.admit(grant=wire, recency=60)
 
 
 def _crafted(hab, *, recipient, attrs, artifacts=()):

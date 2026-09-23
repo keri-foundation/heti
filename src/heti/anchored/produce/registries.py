@@ -34,7 +34,7 @@ from keri.kering import Ilks, Kinds, Version
 from . import credentials, errors
 from .facets import OwnFacet, _demand_live
 
-__all__ = ["Issuance", "Registry", "Revocation"]
+__all__ = ["DirectIssuance", "Issuance", "Registry", "Revocation"]
 
 ISSUED = "issued"
 """The transaction state an issuing update commits."""
@@ -145,6 +145,51 @@ class Issuance:
     gets, and is the honest way to tell a caller that the credential it just issued is confirmable
     from its public ``td``. A slot the *caller* supplied is not listed: heti reports what it did,
     not what is present."""
+
+
+@dataclass(frozen=True)
+class DirectIssuance:
+    """A credential sealed directly in its issuer's KEL, with no registry chain."""
+
+    acdc: bytes
+    kel: bytes
+    said: str
+    chain: None = None
+    nonced: tuple[str, ...] = ()
+
+
+async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
+                       issuee: str | None = None, edge=None, rules=None,
+                       compact_rules: bool = False, nonce: str | bool | None = None,
+                       timeout: float | None = None) -> DirectIssuance:
+    """Build a registry-less ACDC, validate it, then seal its SAID in the issuer KEL."""
+    lockbox = facet._lockbox
+    lockbox._open_or_raise()
+    _demand_live(facet.key_state)
+    facet._demand_approved()
+    if not isinstance(attributes, Mapping):
+        raise TypeError(f"attributes must be a mapping, not {type(attributes).__name__}")
+    _demand_compact_flag(compact_rules)
+    rule = _ruled(rules, compact_rules)
+    if not (nonce is None or nonce is False or isinstance(nonce, str)):
+        raise TypeError("nonce must be a str, None, or False for a direct credential.")
+    schemer = lockbox._schema(schema)
+    edges, edged = _edged(edge, nonce, None) if edge is not None else (None, ())
+    uuid, attrs, nonced = _minted(schemer, dict(attributes), nonce, issuee=issuee)
+    acdc = messaging.acdcmap(israid=facet.aid, schema=schema, uuid=uuid,
+                             attribute=attrs, iseaid=issuee, edge=edges, rule=rule)
+    try:
+        schemer.verify(raw=acdc.raw)
+    except Exception as failure:
+        raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
+    if await facet._settle_prior(timeout):
+        raise errors.PRIOR_SETTLED(aid=facet.aid)
+    await facet.anchor(seals=({"d": acdc.said},), timeout=timeout)
+    result = DirectIssuance(acdc=_pinned(acdc.raw), kel=facet.kel(), said=acdc.said,
+                            nonced=nonced + edged)
+    credentials.keep(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED,
+                     acdc=result.acdc, tel=None)
+    return result
 
 
 @dataclass(frozen=True)
