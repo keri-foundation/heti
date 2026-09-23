@@ -239,6 +239,7 @@ class Pool:
     """
 
     count: int = 2
+    seeds: tuple[str, ...] | None = None
     relays: dict = field(default_factory=dict)
     aids: list = field(default_factory=list)
     _closers: list = field(default_factory=list)
@@ -251,7 +252,7 @@ class Pool:
         relays = {name: await Relay(target=0).start() for name in names}
 
         doers = []
-        for name in names:
+        for index, name in enumerate(names):
             configuration = configing.Configer(name=name, base="", temp=True, reopen=True,
                                                clear=False)
             configuration.put({name: {"dt": helping.nowIso8601(),
@@ -261,6 +262,10 @@ class Pool:
                 salt=signing.Salter(raw=name.encode().ljust(16, b"-")).qb64,
             )
             self._closers.append(environment)
+            if self.seeds is not None:
+                # Keep this seed import in the test harness. Production mint has no seed API.
+                environment.makeHab(name=name, transferable=False,
+                                    secrecies=[[self.seeds[index]]])
             # setupWitness builds its own Mailboxer when none is given, keeps it behind a
             # ForwardHandler and a Respondant, and never hands it back — so nothing the pool can
             # reach would ever clear its temp directory. Owning it here is what `mbx=` is for.
