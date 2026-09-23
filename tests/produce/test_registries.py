@@ -206,6 +206,16 @@ async def test_retention_refuses_a_missing_or_different_accepted_update(
             registry._retained(b"", A_DIGEST, facet, update=unattested)
 
 
+async def test_issuance_retention_reads_hex_sequence_numbers(box, facet, schema):
+    """The tenth update has n=a; its retained chain must still reach that update."""
+    registry = await facet.create_registry()
+    for index in range(10):
+        issuance = await registry.issue(schema=schema, attributes={"name": str(index)})
+    assert serdering.SerderACDC(raw=_events(issuance.chain)[-1]).sad["n"] == "a"
+    assert len(_events(issuance.chain)) == 11
+    assert issuance.said in {entry.said for entry in facet.credentials(role="issued")}
+
+
 async def test_y3_revoke_anchors_an_update_that_vets_to_revoked_at_the_new_head(
         box, facet, schema):
     """Y3. An anchored upd(revoked); ``vet()`` reports *revoked* at the new head."""

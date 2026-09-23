@@ -498,7 +498,7 @@ class Registry:
         # the accepted prefix through this call's update, whose head still names this ACDC.
         reger = self._lockbox._reger
         events = []
-        for on in range(Number(num=update.sad["n"]).num + 1):
+        for on in range(Number(numh=update.sad["n"]).num + 1):
             accepted = reger.tels.get(keys=self._regid, on=on)
             if accepted is None:
                 raise errors.UNANCHORED(said=said)

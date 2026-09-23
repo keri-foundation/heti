@@ -159,6 +159,8 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
     serder = verifying._acdc(bytes(acdc))
     if tel is None and "rd" in serder.sad:
         raise TypeError("a registered credential needs its tel= chain in the grant.")
+    if tel is not None and "rd" not in serder.sad:
+        raise TypeError("a direct credential travels without a tel= chain in the grant.")
     if tel is None:
         events = []
     else:
@@ -175,6 +177,10 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
         attributes["far"] = []
         for raw, evidence in presented:
             node = verifying._acdc(raw)
+            if evidence is None and "rd" in node.sad:
+                raise TypeError("a registered far credential needs its tel= chain in the grant.")
+            if evidence is not None and "rd" not in node.sad:
+                raise TypeError("a direct far credential travels without a tel= chain in the grant.")
             chain = verifying._chain(evidence) if evidence is not None else None
             far_events = [] if chain is None else [chain[0], *chain[1]]
             attributes["far"].append({"acdc": node.said,

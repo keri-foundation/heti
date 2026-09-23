@@ -113,6 +113,18 @@ async def test_direct_issue_grant_admit_and_regrant(box, issuer, holder, verifie
     assert (await verifier.admit(grant=second, recency=60)).verdict.said == direct.said
 
 
+async def test_grant_refuses_direct_credential_with_a_tel_before_signing(
+        issuer, holder, schema, issuance, monkeypatch):
+    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+
+    def must_not_sign(**kwargs):
+        raise AssertionError("a direct credential with a TEL reached the signer")
+
+    monkeypatch.setattr(ipexing, "_sign", must_not_sign)
+    with pytest.raises(TypeError, match="direct credential.*without a tel"):
+        issuer.grant(acdc=direct.acdc, tel=issuance.chain, recipient=holder.aid)
+
+
 @pytest.mark.asyncio
 async def test_direct_issue_refuses_schema_mismatch_before_sealing(box, issuer, schema,
                                                                    raises_code):
@@ -324,6 +336,34 @@ async def test_a_direct_far_credential_rides_without_a_tel(box):
     admitted = await sedi.guy.admit(grant=wire, recency=60)
     assert admitted.verdict.walked == (direct.said,)
     assert admitted.far == (pair,)
+
+
+async def test_grant_refuses_far_credential_without_its_required_tel_before_signing(
+        box, monkeypatch):
+    sedi = await Sedi.issue(box)
+
+    def must_not_sign(**kwargs):
+        raise AssertionError("a registered far credential without a TEL reached the signer")
+
+    monkeypatch.setattr(ipexing, "_sign", must_not_sign)
+    with pytest.raises(TypeError, match="registered far credential.*tel"):
+        sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid,
+                       far=[(sedi.agent.acdc, None)])
+
+
+async def test_grant_refuses_direct_far_credential_with_a_tel_before_signing(
+        box, monkeypatch):
+    sedi = await Sedi.issue(box)
+    direct = await sedi.utah.issue_direct(schema=sedi.agency_schema,
+                                         attributes=dict(AGENCY, i=sedi.sue.aid))
+
+    def must_not_sign(**kwargs):
+        raise AssertionError("a direct far credential with a TEL reached the signer")
+
+    monkeypatch.setattr(ipexing, "_sign", must_not_sign)
+    with pytest.raises(TypeError, match="direct far credential.*without a tel"):
+        sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid,
+                       far=[(direct.acdc, sedi.agent.chain)])
 
 
 async def test_malformed_far_manifest_refuses_before_gather(box, issuance, issuer, holder,
