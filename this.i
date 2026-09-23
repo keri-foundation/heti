@@ -2833,6 +2833,14 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             verified pairs so a holder can regrant the same chain without reconstructing it.
             Chose explicit evidence over fetching by edge SAID because the grant is an offline
             artifact and fetching would make admission depend on an untrusted network source.
+            THE NINE-MiB CEILING APPLIES AT THE SENDER TOO. The first cut bounded only
+            received grants, so an unbounded message could make grant emit bytes its own admit
+            and spurn would refuse. Grant checks the encoded message before building and then
+            the complete signed wire before returning it; the second check includes every
+            attachment and covers the case where individually bounded far parts add up. A
+            refusal uses the same named size error as the receiver. Checking only the message
+            would leave the combined envelope hole, while checking only after signing would
+            spend work on an obviously excessive string.
         heti fills the attribute block's d, and a holder conceals a named sub-block = decision:
           nid: 9qlhzd30
           why: >-
