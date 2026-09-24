@@ -81,9 +81,12 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
       why: >-
         A blinded TEL head carries a commitment to state rather than the public state itself.
         The presented disclosure must therefore be passed to the pinned fork's vet(blinder=)
-        on verify_acdc and admit; heti cannot infer issued state from the TEL alone. A missing,
-        stale, wrong, or undecodable disclosure is a named unverified-blind refusal, never a
-        malformed-registry diagnosis or an issued verdict. A caller can carry the blinder as
+        on verify_acdc and admit; heti cannot infer issued state from the TEL alone. A stale,
+        wrong, or undecodable disclosure supplied by the caller is a named
+        unverified-blind refusal, never a malformed-registry diagnosis or an issued verdict.
+        An absent disclosure for a blinded head is instead a named missing-evidence refusal:
+        the caller has not supplied a proof to verify, so calling it unverified would confuse
+        absence with failed verification. A caller can carry the blinder as
         the fork's Blinder or its CESR bytes/text, with size bounded before parsing. Rejected
         reimplementing the blind-state digest check in heti: vet is already the authority for
         both the commitment and the state it discloses. The disclosed block is evidence for
@@ -102,6 +105,10 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             verification against the retained chain. The extra local sub-db is justified by
             that repeatability; refusing to retain an otherwise valid blinded credential
             would make admit's signed receipt and the holder's later record disagree.
+            A holder can re-grant the retained ACDC and TEL and separately convey the stored
+            blinder for the recipient's admit(blinder=). The grant wire has no blinder slot;
+            this separate evidence transport is an explicit caller obligation, not a claim
+            that the grant bytes alone can carry a blinded credential to completion.
 
     Direct ACDCs are issued with a KEL seal and travel without TEL = decision:
       id: fxcd5cjr
