@@ -7,6 +7,7 @@ from datetime import datetime
 import pytest
 from keri.acdc import messaging
 from keri.core import Diger, Number, eventing, serdering, signing
+from keri.core.mapping import Compactor
 from keri.kering import Kinds, Vrsn_2_0
 
 from heti.anchored import produce
@@ -26,6 +27,13 @@ def test_new_verdict_fields_preserve_existing_positional_constructors():
     ):
         parameters = inspect.signature(verdict).parameters
         assert all(parameters[name].kind is inspect.Parameter.KEYWORD_ONLY for name in added)
+    anchored = produce.AcdcVerdict("said", "schema", "issued", "registry", 0, "head",
+                                   (0, "anchor"), "mutual", (), None, None)
+    signed = produce.SignedAcdcVerdict("said", "schema", "issuer", "issuee", "nonce",
+                                       datetime.fromisoformat("2026-09-01T00:00:00+00:00"), ())
+    assert anchored.claims == signed.claims == {}
+    assert signed.current_establishment is None
+    assert isinstance(hash(anchored), int) and isinstance(hash(signed), int)
 
 
 @pytest.fixture
@@ -76,6 +84,10 @@ def iar(box, pat, guy, schema, *, kind=Kinds.json, proofed=None, signer=None,
         del attributes["proofingDatetime"]
     nonce, saidified, _ = _minted(box._schema(schema), attributes, challenge,
                                   issuee=guy.aid)
+    if kind != Kinds.json:
+        derived = Compactor(mad=saidified, makify=True, kind=kind)
+        derived.compact()
+        saidified = dict(saidified, d=derived.said)
     acdc = messaging.acdcmap(israid=pat.aid, schema=schema, uuid=nonce,
                              attribute=saidified, iseaid=guy.aid, kind=kind)
     return _signed(box, pat, acdc, signer=signer, reference=reference,
@@ -92,11 +104,11 @@ async def test_signed_iar_proves_sams_live_shape_in_every_kind(box, parties, kin
     assert verdict.proofing_datetime == datetime.fromisoformat(VECTORS[0][3])
     assert verdict.proofing_datetime.utcoffset() is not None
     assert verdict.observed[0].aid == pat.aid
-    assert dict(verdict.claims) == acdc.sad["a"]
-    assert len(verdict.claims) == len(acdc.sad["a"])
+    assert "d" not in verdict.claims
     assert verdict.claims["givenName"] == VECTORS[0][0]
     assert verdict.claims["birthDate"] == VECTORS[0][2]
     assert verdict.claims["residence"] == RESIDENCE
+    assert verdict.claims["familyName"] == "Brown"
     with pytest.raises(TypeError):
         verdict.claims["givenName"] = "Carol"
     verdict.claims["residence"]["street"] = "changed by caller"
@@ -104,6 +116,36 @@ async def test_signed_iar_proves_sams_live_shape_in_every_kind(box, parties, kin
     assert (verdict.signing_establishment_sn, verdict.signing_establishment_said,
             verdict.current_establishment) == (pat._kever().lastEst.s,
                                                pat._kever().lastEst.d, True)
+    assert isinstance(hash(verdict), int)
+
+
+async def test_signed_iar_claims_agree_across_encodings(box, parties):
+    pat, guy, schema = parties
+    claims = []
+    for kind in (Kinds.json, Kinds.cbor, Kinds.mgpk):
+        wire, _, _ = iar(box, pat, guy, schema, kind=kind)
+        claims.append(dict((await box.verify_signed_acdc(acdc=wire, recency=60)).claims))
+    assert claims[0] == claims[1] == claims[2]
+    assert claims[0]["residence"] == {
+        "street": "157 E 300 N", "city": "Beaver", "county": "Beaver",
+        "state": "Utah", "postcode": "84713", "country": "United States",
+    }
+
+
+@pytest.mark.parametrize("kind", (Kinds.cbor, Kinds.mgpk))
+async def test_signed_iar_refuses_a_json_attribute_said_in_another_kind(box, parties, kind):
+    pat, guy, schema = parties
+    _, json_acdc, _ = iar(box, pat, guy, schema)
+    _, other_acdc, _ = iar(box, pat, guy, schema, kind=kind)
+    computed = Compactor(mad=other_acdc.sad["a"], makify=True, kind=kind)
+    computed.compact()
+    assert computed.said != json_acdc.sad["a"]["d"]
+    altered = dict(other_acdc.sad)
+    altered["a"] = dict(altered["a"], d=json_acdc.sad["a"]["d"])
+    forged = serdering.SerderACDC(sad=altered, makify=True, kind=kind)
+    with pytest.raises(errors.BakoboError) as failure:
+        await box.verify_signed_acdc(acdc=_signed(box, pat, forged), recency=60)
+    assert failure.value.code == errors.MISSAIDED_ATTRIBUTES.code
 
 
 async def test_citizen_challenge_must_be_a_seal_nonce(box, parties):
@@ -275,6 +317,17 @@ async def test_signed_iar_refuses_stale_key_observation(box, tmp_path, passcode)
             assert failure.value.code == errors.STALE_OBSERVATION.code
             assert failure.value.retryable is True
             pool.set(witness, PASS)
-            assert (await verifier.verify_signed_acdc(acdc=wire, recency=0.1)).issuer == pat.aid
+            before = await verifier.verify_signed_acdc(acdc=wire, recency=0.1)
+            assert before.issuer == pat.aid
+            await pat.rotate()
+            pool.set(witness, DROP)
+            await asyncio.sleep(0.25)
+            stale = await verifier.verify_signed_acdc(acdc=wire, recency=60, timeout=2.0)
+            assert stale.current_establishment is True
+            assert stale.observed[0].age > 0
+            pool.set(witness, PASS)
+            await asyncio.sleep(0.25)
+            fresh = await verifier.verify_signed_acdc(acdc=wire, recency=0.1)
+            assert fresh.current_establishment is False
     finally:
         await pool.stop()

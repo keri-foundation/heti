@@ -28,12 +28,12 @@ from types import MappingProxyType
 from keri import kering
 from keri.acdc import chaining, edging, regeventing
 from keri.core import Blinder, Counter, Noncer, Parser, Prefixer, serdering
-from keri.core.mapping import Aggor
+from keri.core.mapping import Aggor, Compactor, Mapper
 from keri.kering import Ilks, Version, Vrsn_2_0
 
 from heti.anchored.consume.resolve import meets_threshold, read_key_state, satisfied_by
 
-from . import errors, fitness
+from . import errors, fitness, schemas
 from .registries import REVOKED
 
 __all__ = ["AcdcVerdict", "Observation", "SignedAcdcVerdict", "WardAuthorizationEvidence"]
@@ -55,7 +55,11 @@ def _demand_recency(recency) -> None:
 
 @dataclass(frozen=True)
 class SignedAcdcVerdict:
-    """Authenticated claims from a signature proof, with no KEL anchor assertion."""
+    """Authenticated claims from a signature proof, with no KEL anchor assertion.
+
+    ``current_establishment`` means current as of ``observed[0].age``, which can lag a
+    rotation when a retryable gather failure uses the permitted recency window.
+    """
 
     said: str
     schema: str
@@ -65,10 +69,11 @@ class SignedAcdcVerdict:
     proofing_datetime: datetime
     observed: tuple[Observation, ...]
     proof: str = "signature"
-    claims: Mapping[str, object] = field(kw_only=True)
-    signing_establishment_sn: int = field(kw_only=True)
-    signing_establishment_said: str = field(kw_only=True)
-    current_establishment: bool = field(kw_only=True)
+    claims: Mapping[str, object] = field(default_factory=lambda: _ImmutableClaims({}),
+                                         kw_only=True, compare=False, hash=False)
+    signing_establishment_sn: int | None = field(default=None, kw_only=True)
+    signing_establishment_said: str | None = field(default=None, kw_only=True)
+    current_establishment: bool | None = field(default=None, kw_only=True)
 
 
 async def verify_signed(*, lockbox, acdc, recency, timeout=None) -> SignedAcdcVerdict:
@@ -130,7 +135,7 @@ async def verify_signed(*, lockbox, acdc, recency, timeout=None) -> SignedAcdcVe
     last_establishment = lockbox._hby.kevers[issuer].lastEst
     return SignedAcdcVerdict(said=serder.said, schema=serder.sad["s"], issuer=issuer,
                              issuee=issuee, u=nonce, proofing_datetime=proofed,
-                             observed=(observed,), claims=_verified_claims(serder),
+                             observed=(observed,), claims=_verified_claims(serder, schema),
                              signing_establishment_sn=number.sn,
                              signing_establishment_said=diger.qb64,
                              current_establishment=(number.sn == last_establishment.s and
@@ -332,7 +337,8 @@ class AcdcVerdict:
     credentials. The verifier's own policy maps a requested action to scope, route and capability
     and decides it against these facts; a graph verdict alone grants no action (@7fmmstlv)."""
 
-    claims: Mapping[str, object] = field(kw_only=True)
+    claims: Mapping[str, object] = field(default_factory=lambda: _ImmutableClaims({}),
+                                         kw_only=True, compare=False, hash=False)
     """Only the top-level credential's disclosed, verified attribute values (@59m2mwe5).
 
     An expanded ``a`` maps its own labels to JSON values. An expanded aggregate ``A`` maps
@@ -392,7 +398,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
             said=serder.said, schema=schema, state=ANCHORED, registry=None,
             head_sn=None, head_said=None, anchored_at=couple, binding=None,
             observed=observed, rules=rules, unwalked_edges=edges, walked=walked,
-            ward_authorization=ward, claims=_verified_claims(serder),
+            ward_authorization=ward, claims=_verified_claims(serder, schemer),
         )
 
     rip, updates = chain
@@ -408,7 +414,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
         head_sn=record.sn, head_said=record.said, anchored_at=record.anchors[-1],
         binding=record.binding, observed=observed, rules=rules,
         unwalked_edges=edges, walked=walked, ward_authorization=ward,
-        claims=_verified_claims(serder),
+        claims=_verified_claims(serder, schemer),
     )
 
 
@@ -430,14 +436,28 @@ class _ImmutableClaims(Mapping):
         return len(self._fields)
 
 
-def _verified_claims(serder) -> Mapping[str, object]:
+def _claim_values(value):
+    """Copy disclosed JSON values without structural SAID labels."""
+    if isinstance(value, Mapping):
+        return {key: _claim_values(child) for key, child in value.items() if key != "d"}
+    if isinstance(value, list):
+        return [_claim_values(child) for child in value]
+    return value
+
+
+def _verified_claims(serder, schemer) -> Mapping[str, object]:
     """Read only disclosed fields after the caller has verified the credential."""
     attributes = serder.sad.get("a")
     if isinstance(attributes, Mapping):
-        return _ImmutableClaims(attributes)
+        block = schemas._block(schemer.sed)
+        concealable = schemas._inner(block) if block is not None else {}
+        return _ImmutableClaims({name: _claim_values(value)
+                                 for name, value in attributes.items()
+                                 if name != "d" and not (name in concealable and
+                                                         isinstance(value, str))})
     aggregate = serder.sad.get("A")
     if isinstance(aggregate, list):
-        return _ImmutableClaims({"A": {str(index): block
+        return _ImmutableClaims({"A": {str(index): _claim_values(block)
                                        for index, block in enumerate(aggregate)
                                        if index and isinstance(block, Mapping)}})
     return _ImmutableClaims({})
@@ -712,6 +732,47 @@ def _acdc(raw: bytes):
     return serder
 
 
+def _said_blocks(serder) -> None:
+    """Check stated section and disclosed block SAIDs in the artifact's own encoding."""
+    def mismatch(path, declared, derived):
+        if path.startswith("r"):
+            raise errors.MISSAIDED_RULES(declared=str(declared), derived=derived)
+        if path.startswith("e"):
+            raise errors.MISFIT_ACDC(said=serder.sad["s"],
+                                    cause=f"the edge block at {path} carries {declared} "
+                                          f"but derives {derived}")
+        raise errors.MISSAIDED_ATTRIBUTES(path=path, declared=str(declared),
+                                          derived=derived)
+
+    def check(value, path):
+        if isinstance(value, Mapping):
+            if "d" in value:
+                derived = Compactor(mad=copy.deepcopy(value), makify=True, kind=serder.kind)
+                derived.compact()
+                if value["d"] != derived.said:
+                    mismatch(path, value["d"], derived.said)
+            for name, child in value.items():
+                check(child, f"{path}/{name}")
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                check(child, f"{path}/{index}")
+
+    for section in ("a", "e", "r"):
+        if section in serder.sad:
+            check(serder.sad[section], section)
+    aggregate = serder.sad.get("A")
+    if isinstance(aggregate, list):
+        for index, block in enumerate(aggregate[1:], start=1):
+            if isinstance(block, Mapping):
+                if "d" in block:
+                    derived = Mapper(mad=copy.deepcopy(block), makify=True, saidive=True,
+                                     kind=serder.kind).said
+                    if block["d"] != derived:
+                        mismatch(f"A/{index}", block["d"], derived)
+                for name, child in block.items():
+                    check(child, f"A/{index}/{name}")
+
+
 def _fitted(schemer, serder) -> None:
     """Validate the ACDC against the schema it names, whatever kind it arrived in.
 
@@ -723,6 +784,7 @@ def _fitted(schemer, serder) -> None:
         fitness.fit(schemer, raw)
     except Exception as failure:
         raise errors.MISFIT_ACDC(said=schemer.said, cause=str(failure)) from failure
+    _said_blocks(serder)
 
 
 def _aggregated(serder) -> None:
@@ -733,9 +795,9 @@ def _aggregated(serder) -> None:
     value in ``sad["A"][0]``, and carries a SAID byte-identical to the honest credential's. That
     is not a defect in the SAID: an ACDC's SAID is computed over its most compact form, where the
     aggregate section *is* the agid recomputed from the blocks, so the label a disclosure presents
-    is simply not covered by it. keripy does enforce the other direction — tamper a disclosed
-    block and the round-trip in ``SerderACDC._verify`` refuses it. The two halves together cover
-    the section and neither covers it alone, which is why the suite pins both.
+    is simply not covered by it. keripy enforces the other direction for a disclosed block's
+    content: changing a value breaks the round-trip in ``SerderACDC._verify``. It does not
+    compare a block's stated ``d`` with the digest it derives; ``_said_blocks`` checks that label.
 
     Only the disclosed form is checkable and only it needs checking. A compact aggregate is the
     agid as a bare string, with no blocks to re-derive it from, and keripy already refuses a

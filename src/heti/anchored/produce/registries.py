@@ -49,8 +49,8 @@ def _ruled(rules, compact: bool):
     The two forms are not text-versus-SAID (@6lqnrpkh): an expanded rules section carries *both*,
     its own ``d`` alongside the legal language, and what they differ in is whether the section
     travels expanded or compacted in this serialization. So a ``str`` is a section already
-    compacted and rides through untouched; a ``Mapping`` travels expanded unless ``compact`` asks
-    for the reduction, in which case heti derives the SAID rather than being told it.
+    compacted and rides through untouched; a ``Mapping`` is saidified and travels expanded unless
+    ``compact`` asks for the reduction. A supplied ``d`` is checked in either form.
 
     Compaction goes through the fork's ``Saider`` alone and never through ``acdcmap``'s own
     ``compactify=``, which is a whole-message flag that collapses *every* section carrying a
@@ -84,8 +84,6 @@ def _ruled(rules, compact: bool):
             "rules is a mapping (the rule block) or a str (its SAID, the compacted section), "
             f"not {type(rules).__name__}."
         )
-    if not compact:
-        return dict(rules)
     # `Saider.saidify` raises when the mapping carries no `d`, so heti supplies the slot — the
     # structure the fork's machinery needs, never content heti invented (@8znj834r's posture). It
     # also OVERWRITES a `d` that disagrees, silently, which heti refuses to ship: a block whose
@@ -111,7 +109,7 @@ def _ruled(rules, compact: bool):
     saider, _ = coring.Saider.saidify(sad=block, label="d")
     if declared and declared != saider.qb64:
         raise errors.MISSAIDED_RULES(declared=declared, derived=saider.qb64)
-    return saider.qb64
+    return saider.qb64 if compact else {**block, "d": saider.qb64}
 
 
 def _demand_compact_flag(compact) -> None:

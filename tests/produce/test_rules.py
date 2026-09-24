@@ -179,12 +179,12 @@ async def test_a_rules_said_that_is_not_a_digest_refuses_by_name(box, facet, rai
 
 
 async def test_a_rules_mapping_travels_expanded_by_default(box, registry, permissive):
-    """Non-breaking by construction: this is the shape the rest of the produce suite issues, and
-    compaction is off unless asked for because it discards the language a reader may need."""
+    """The default keeps the language and fills the section's own SAID before issuance."""
     issuance = await registry.issue(schema=permissive, attributes=ATTRS, rules=dict(RULES))
 
     section = _sad(issuance)["r"]
     assert isinstance(section, dict)
+    assert section["d"] == RULES_SAID
     assert section["usageDisclaimer"]["l"].startswith("This credential says nothing")
 
 
@@ -231,8 +231,9 @@ async def test_a_rules_mapping_without_a_d_slot_gets_one(box, registry, permissi
     assert _sad(issuance)["r"] == RULES_SAID, "the same section, derived the same way"
 
 
+@pytest.mark.parametrize("compact", (False, True))
 async def test_a_rules_mapping_whose_own_said_is_wrong_refuses_by_name(box, facet, raises_code,
-                                                                       permissive):
+                                                                       permissive, compact):
     """``Saider.saidify`` OVERWRITES a ``d`` that disagrees, silently, and heti will not ship
     that. A mapping whose own SAID is not what its text derives means the caller has mistaken
     which document they hold, and correcting it quietly would issue against a belief nobody
@@ -242,7 +243,7 @@ async def test_a_rules_mapping_whose_own_said_is_wrong_refuses_by_name(box, face
 
     with raises_code(errors.MISSAIDED_RULES) as caught:
         await registry.issue(schema=permissive, attributes=ATTRS,
-                             rules={**RULES, "d": A_DIGEST}, compact_rules=True)
+                             rules={**RULES, "d": A_DIGEST}, compact_rules=compact)
 
     assert RULES_SAID in caught.value.detail and A_DIGEST in caught.value.detail
     assert box._hab(facet.aid).kever.sner.num == before

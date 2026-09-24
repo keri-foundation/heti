@@ -19,6 +19,7 @@ section's verdict becomes a named refusal.
 import pytest
 from keri.acdc import messaging
 from keri.core import scheming, serdering
+from keri.kering import Kinds
 
 from heti.anchored import produce
 from heti.anchored.produce import errors
@@ -84,6 +85,20 @@ def _said(issuance) -> str:
 def _pair(issuance, chain=None):
     """One far node as verify_acdc takes it: the credential and its registry evidence."""
     return issuance.acdc, issuance.chain if chain is None else chain
+
+
+def _saidified_edge(edge):
+    """Keep hand-built edge fixtures honest while testing later graph refusals."""
+    from keri.core.mapping import Compactor
+
+    derived = Compactor(mad=edge, makify=True, kind=Kinds.json)
+    derived.compact()
+    filled = dict(edge)
+    for name, value in edge.items():
+        if isinstance(value, dict) and "d" in value:
+            filled[name] = dict(value, d=derived.leaves[f".{name}"].said)
+    filled["d"] = derived.said
+    return filled
 
 
 class Sedi:
@@ -276,7 +291,8 @@ async def test_a_malformed_edge_section_refuses_by_name(box, sedi, raises_code):
     acdc = messaging.acdcmap(
         israid=sedi.sue.aid, regid=registry.regid, schema=sedi.schema,
         attribute=dict(ATTRS),
-        edge={"d": "", "u": {"d": "", "n": _said(sedi.agent), "o": "I2I"}})
+        edge=_saidified_edge({"d": "", "u": {"d": "", "n": _said(sedi.agent),
+                                          "o": "I2I"}}))
     upd = await _manual_issue(sedi.box, sedi.sue, registry, acdc)
     with raises_code(errors.EDGE_MALFORMED):
         await box.verify_acdc(acdc=GENUS + acdc.raw, tel=registry.chain() + upd.raw,
@@ -287,7 +303,8 @@ async def test_a_malformed_edge_section_refuses_by_name(box, sedi, raises_code):
     registry = await sedi.sue.create_registry()
     acdc = messaging.acdcmap(
         israid=sedi.sue.aid, regid=registry.regid, schema=sedi.schema,
-        attribute=dict(ATTRS), edge={"d": "", "link": {"n": _said(sedi.agent), "o": 7}})
+        attribute=dict(ATTRS), edge=_saidified_edge(
+            {"d": "", "link": {"n": _said(sedi.agent), "o": 7}}))
     upd = await _manual_issue(sedi.box, sedi.sue, registry, acdc)
     with raises_code(errors.EDGE_MALFORMED):
         await box.verify_acdc(acdc=GENUS + acdc.raw, tel=registry.chain() + upd.raw,
@@ -345,9 +362,9 @@ async def test_or_is_carried_by_the_member_that_stands(box, sedi):
     either = messaging.acdcmap(
         israid=sedi.sue.aid, regid=registry.regid, schema=sedi.schema,
         attribute=dict(ATTRS, i=sedi.guy.aid),
-        edge={"d": "", "o": "OR",
-              "first": {"n": _said(sedi.agent), "o": "I2I"},
-              "second": {"n": _said(second), "o": "I2I"}})
+        edge=_saidified_edge({"d": "", "o": "OR",
+                             "first": {"n": _said(sedi.agent), "o": "I2I"},
+                             "second": {"n": _said(second), "o": "I2I"}}))
     upd = await _manual_issue(sedi.box, sedi.sue, registry, either)
     verdict = await box.verify_acdc(acdc=GENUS + either.raw, tel=registry.chain() + upd.raw,
                                     recency=60,
@@ -565,8 +582,9 @@ async def _either(sedi, first, second):
     either = messaging.acdcmap(
         israid=sedi.sue.aid, regid=registry.regid, schema=sedi.schema,
         attribute=dict(ATTRS, i=sedi.guy.aid),
-        edge={"d": "", "o": "OR",
-              "first": {"n": first, "o": "I2I"}, "second": {"n": second, "o": "I2I"}})
+        edge=_saidified_edge({"d": "", "o": "OR",
+                             "first": {"n": first, "o": "I2I"},
+                             "second": {"n": second, "o": "I2I"}}))
     upd = await _manual_issue(sedi.box, sedi.sue, registry, either)
     return GENUS + either.raw, registry.chain() + upd.raw
 

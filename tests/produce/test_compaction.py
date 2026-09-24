@@ -294,14 +294,18 @@ async def test_a_concealed_credential_still_verifies(box, registry, holder, issu
     schema = box.learn_schema(raw=_raw(nested=True))
     issuance = await registry.issue(schema=schema, issuee=holder.aid,
                                     attributes=dict(BODY, details=dict(DETAILS)))
+    expanded = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60.0)
+    assert expanded.claims["details"]["recipientName"] == "Ada Lovelace"
+    assert "d" not in expanded.claims["details"]
 
     reduced = produce.disclose(acdc=issuance.acdc, conceal=("a/details",))
 
     verdict = await box.verify_acdc(acdc=reduced, tel=issuance.chain, recency=60.0)
 
     assert verdict.said == _sad(issuance.acdc)["d"], "one identity behind every layer"
-    assert verdict.claims["details"] == _sad(reduced)["a"]["details"]
-    assert verdict.claims["awardName"] == BODY["awardName"]
+    assert "details" not in verdict.claims
+    assert verdict.claims["awardName"] == "Widget of the Year"
+    assert "d" not in verdict.claims
     assert "content" not in verdict.claims
 
     wholly_hidden = produce.disclose(acdc=issuance.acdc, conceal=("a",))
@@ -309,6 +313,23 @@ async def test_a_concealed_credential_still_verifies(box, registry, holder, issu
                                            recency=60.0)
     assert hidden_verdict.claims == {}
     assert len(hidden_verdict.claims) == 0
+
+
+@pytest.mark.parametrize("path", (("a", "d"), ("a", "details", "d")))
+async def test_a_credential_refuses_a_false_disclosed_block_said(box, registry, holder, path):
+    schema = box.learn_schema(raw=_raw(nested=True))
+    issuance = await registry.issue(schema=schema, issuee=holder.aid,
+                                    attributes=dict(BODY, details=dict(DETAILS)))
+    sad = _sad(issuance.acdc)
+    target = sad
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = "E" + "A" * 43
+    forged = GENUS + json.dumps(sad, separators=(",", ":")).encode()
+    assert _sad(forged)["d"] == _sad(issuance.acdc)["d"]
+    with pytest.raises(errors.BakoboError) as failure:
+        await box.verify_acdc(acdc=forged, tel=issuance.chain, recency=60)
+    assert failure.value.code == errors.MISSAIDED_ATTRIBUTES.code
 
 
 async def test_concealing_what_the_section_does_not_carry_is_refused(box, registry, holder,
