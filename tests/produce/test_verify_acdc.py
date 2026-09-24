@@ -18,12 +18,14 @@ import json
 import pytest
 from keri.acdc import messaging
 from keri.core import serdering
+from keri.core.mapping import Compactor
 from keri.help import nowIso8601
 from keri.kering import Kinds, MisbindingError
 
 from heti.anchored import produce
 from heti.anchored.produce import errors
 
+from .test_compaction import _raw as _nested_schema_raw
 from .test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw, _events
 from .witnesses import DROP, PASS, Pool
 
@@ -700,6 +702,40 @@ async def test_f8_the_same_credential_in_each_kind_verifies_identically(box, fac
         assert verdict.binding == "mutual"
         assert verdict.claims["name"] == "Zork"
         assert "d" not in verdict.claims
+
+
+@pytest.mark.parametrize("kind", (Kinds.cbor, Kinds.mgpk))
+async def test_nested_said_credential_issued_in_own_kind_verifies(box, facet, kind):
+    """The verifier accepts nested block SAIDs derived in the wire kind. The public
+    ``Registry.issue`` builds JSON only, so anchor keripy's CBOR/MGPK output directly.
+    """
+    schema = box.learn_schema(raw=_nested_schema_raw(nested=True))
+    registry = await facet.create_registry()
+    details = {"d": "", "u": "0AAAAAAAAAAAAAAAAAAAAAAA", "recipientName": "Ada Lovelace",
+               "citation": "for the first algorithm"}
+    nested = Compactor(mad=dict(details), makify=True, kind=kind)
+    nested.compact()
+    details["d"] = nested.said
+    json_nested = Compactor(mad={**details, "d": ""}, makify=True, kind=Kinds.json)
+    json_nested.compact()
+    assert nested.said != json_nested.said
+    attributes = {"d": "", "awardName": "Widget of the Year", "details": details}
+    section = Compactor(mad=dict(attributes), makify=True, kind=kind)
+    section.compact()
+    attributes["d"] = section.said
+
+    acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema,
+                             attribute=attributes, kind=kind)
+    update = await _manual_issue(box, facet, registry, acdc)
+    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw,
+                                    tel=registry.chain() + update.raw, recency=60)
+
+    assert verdict.state == "issued"
+    assert verdict.claims == {
+        "awardName": "Widget of the Year",
+        "details": {"u": "0AAAAAAAAAAAAAAAAAAAAAAA", "recipientName": "Ada Lovelace",
+                    "citation": "for the first algorithm"},
+    }
 
 
 async def test_f11_the_verdict_carries_no_presenter_binding_field_at_all(
