@@ -3385,3 +3385,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         there, and the promise it makes is not kept) and ~74fj (the scratch environment's
         RAM-backed premise fails) are the three concrete gaps; closing all three would turn this
         into a decision rather than an accumulation.
+    A signed unanchored IAR verifies against its named establishment state = decision:
+      nid: 9ku87k5y
+      why: >-
+        Sam’s proofing agent signs the IAR body without sealing it in a KEL. A separate Lockbox verb therefore verifies the ACDC schema and a CESR transferable signature group against the issuer’s exact verified establishment event, under the caller’s KEL recency bound, and returns a signature-proof verdict distinct from the registry/anchor verdict. The authenticated issuer, expanded issuee, top-level challenge u and timezone-aware proofingDatetime come only from that parsed and fitted body; malformed or absent fields refuse by name. A second check finds the challenge as an exact SealNonce in the citizen’s verified KEL. A historical establishment reference authenticates keys but does not establish when the IAR was signed; imbu must apply its own maximum-age policy to the authenticated proofingDatetime. Sam’s exact SAID vectors retain his invalid raw next-key field as an isolated oracle, while live KEL verification uses valid next-key digests and different SAIDs.
