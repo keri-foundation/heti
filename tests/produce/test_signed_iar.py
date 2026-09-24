@@ -1,6 +1,7 @@
 """Signed, unanchored Sam IARs and the citizen's separate challenge seal (@9ku87k5y)."""
 
 import asyncio
+import inspect
 from datetime import datetime
 
 import pytest
@@ -15,6 +16,16 @@ from heti.anchored.produce.registries import _minted
 from .test_sam_iar_vectors import RESIDENCE, SCHEMA, VECTORS
 from .test_sam_vectors import SIGNERS
 from .witnesses import DROP, PASS, Pool
+
+
+def test_new_verdict_fields_preserve_existing_positional_constructors():
+    for verdict, added in (
+        (produce.AcdcVerdict, ("claims",)),
+        (produce.SignedAcdcVerdict, ("claims", "signing_establishment_sn",
+                                     "signing_establishment_said", "current_establishment")),
+    ):
+        parameters = inspect.signature(verdict).parameters
+        assert all(parameters[name].kind is inspect.Parameter.KEYWORD_ONLY for name in added)
 
 
 @pytest.fixture
@@ -81,6 +92,18 @@ async def test_signed_iar_proves_sams_live_shape_in_every_kind(box, parties, kin
     assert verdict.proofing_datetime == datetime.fromisoformat(VECTORS[0][3])
     assert verdict.proofing_datetime.utcoffset() is not None
     assert verdict.observed[0].aid == pat.aid
+    assert dict(verdict.claims) == acdc.sad["a"]
+    assert len(verdict.claims) == len(acdc.sad["a"])
+    assert verdict.claims["givenName"] == VECTORS[0][0]
+    assert verdict.claims["birthDate"] == VECTORS[0][2]
+    assert verdict.claims["residence"] == RESIDENCE
+    with pytest.raises(TypeError):
+        verdict.claims["givenName"] = "Carol"
+    verdict.claims["residence"]["street"] = "changed by caller"
+    assert verdict.claims["residence"] == RESIDENCE
+    assert (verdict.signing_establishment_sn, verdict.signing_establishment_said,
+            verdict.current_establishment) == (pat._kever().lastEst.s,
+                                               pat._kever().lastEst.d, True)
 
 
 async def test_citizen_challenge_must_be_a_seal_nonce(box, parties):
@@ -109,8 +132,18 @@ async def test_signed_iar_refuses_a_wrong_signer_or_establishment_reference(box,
         await box.verify_signed_acdc(acdc=wrong_group, recency=60)
     assert group.value.code == errors.SIGNED_ACDC_SIGNATURE.code
     old, acdc, _ = iar(box, pat, guy, schema)
+    before = await box.verify_signed_acdc(acdc=old, recency=60)
+    assert before.current_establishment is True
     await pat.rotate()
-    assert (await box.verify_signed_acdc(acdc=old, recency=60)).said == acdc.said
+    after = await box.verify_signed_acdc(acdc=old, recency=60)
+    assert after.said == acdc.said
+    assert (after.signing_establishment_sn, after.signing_establishment_said,
+            after.current_establishment) == (0, before.signing_establishment_said, False)
+    fresh, _, _ = iar(box, pat, guy, schema)
+    current = await box.verify_signed_acdc(acdc=fresh, recency=60)
+    assert (current.signing_establishment_sn, current.signing_establishment_said,
+            current.current_establishment) == (pat._kever().lastEst.s,
+                                               pat._kever().lastEst.d, True)
     bad_ref, _, _ = iar(box, pat, guy, schema, reference=(0, pat._kever().serder.said))
     with pytest.raises(errors.BakoboError) as reference:
         await box.verify_signed_acdc(acdc=bad_ref, recency=60)

@@ -499,6 +499,7 @@ class AcdcVerdict:
     observed: tuple[Observation, ...]
     rules: str | None                # the rules section as text: surfaced, never interpreted (`@3pszqp`)
     ward_authorization: WardAuthorizationEvidence | None  # authenticated MG facts, no action decision
+    claims: Mapping[str, object]     # keyword-only; disclosed, verified attributes or aggregate blocks
 
 @dataclass(frozen=True)
 class SignedAcdcVerdict:
@@ -510,6 +511,10 @@ class SignedAcdcVerdict:
     proofing_datetime: datetime     # timezone-aware RFC 3339 a.proofingDatetime
     observed: tuple[Observation, ...]
     proof: str                      # always "signature"; no KEL anchor claim
+    claims: Mapping[str, object]    # keyword-only; disclosed, verified attributes or aggregate blocks
+    signing_establishment_sn: int   # KEL sequence referenced by the verified signature
+    signing_establishment_said: str # KEL establishment-event SAID referenced by the signature
+    current_establishment: bool     # whether that event was current in the observed issuer KEL
 
 @dataclass(frozen=True)
 class AdmitResult:
@@ -527,6 +532,15 @@ signature proof; it does not imply a seal, a signing time or current credential 
 `verify_nonce_seal` separately checks that an exact `SealNonce` occurs in the named AID's
 verified KEL. A caller handling a SEDI IAR checks the verdict's `u` against the authenticated
 citizen AID and applies its own issuer, schema and proofing-age policy (`@9ku87k5y`).
+`current_establishment` compares the verified signature reference with the issuer KEL's latest
+establishment event at this call's recency-bounded observation. A valid signature by an older key
+still verifies with `False`; the caller decides whether that is acceptable (`@59m2mwe5`).
+
+Both verdicts expose `claims` from the parsed, fitted credential after its proof succeeds. An
+expanded `a` is a map of its disclosed fields. For an expanded aggregate, `claims["A"]` maps
+decimal wire indices to disclosed blocks; the aggregate identifier and withheld digest-only
+blocks are omitted. A compact whole section yields an empty map. Reads return plain JSON values
+as copies, so callers cannot mutate the verdict's nested values (`@59m2mwe5`).
 
 Six things worth reading twice, each of which cost a design argument:
 

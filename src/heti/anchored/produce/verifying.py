@@ -22,7 +22,8 @@ import re
 from dataclasses import replace
 from datetime import datetime
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
 
 from keri import kering
 from keri.acdc import chaining, edging, regeventing
@@ -64,6 +65,10 @@ class SignedAcdcVerdict:
     proofing_datetime: datetime
     observed: tuple[Observation, ...]
     proof: str = "signature"
+    claims: Mapping[str, object] = field(kw_only=True)
+    signing_establishment_sn: int = field(kw_only=True)
+    signing_establishment_said: str = field(kw_only=True)
+    current_establishment: bool = field(kw_only=True)
 
 
 async def verify_signed(*, lockbox, acdc, recency, timeout=None) -> SignedAcdcVerdict:
@@ -122,9 +127,14 @@ async def verify_signed(*, lockbox, acdc, recency, timeout=None) -> SignedAcdcVe
     if not meets_threshold(state, satisfied_by(state, bytes(serder.raw),
                                                [siger.qb64 for siger in sigers])):
         raise errors.SIGNED_ACDC_SIGNATURE()
+    last_establishment = lockbox._hby.kevers[issuer].lastEst
     return SignedAcdcVerdict(said=serder.said, schema=serder.sad["s"], issuer=issuer,
                              issuee=issuee, u=nonce, proofing_datetime=proofed,
-                             observed=(observed,))
+                             observed=(observed,), claims=_verified_claims(serder),
+                             signing_establishment_sn=number.sn,
+                             signing_establishment_said=diger.qb64,
+                             current_establishment=(number.sn == last_establishment.s and
+                                                    diger.qb64 == last_establishment.d))
 
 
 async def verify_nonce_seal(*, lockbox, aid, nonce, recency, timeout=None) -> Observation:
@@ -322,6 +332,15 @@ class AcdcVerdict:
     credentials. The verifier's own policy maps a requested action to scope, route and capability
     and decides it against these facts; a graph verdict alone grants no action (@7fmmstlv)."""
 
+    claims: Mapping[str, object] = field(kw_only=True)
+    """Only the top-level credential's disclosed, verified attribute values (@59m2mwe5).
+
+    An expanded ``a`` maps its own labels to JSON values. An expanded aggregate ``A`` maps
+    decimal wire indices to the disclosed blocks; withheld digest-only blocks are absent. A
+    compact whole section leaves this mapping empty. Nested values are returned as copies so a
+    caller cannot change a verdict after verification.
+    """
+
 
 async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None):
     """The body of :meth:`Lockbox.verify_acdc`, kept beside the types it returns."""
@@ -373,7 +392,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
             said=serder.said, schema=schema, state=ANCHORED, registry=None,
             head_sn=None, head_said=None, anchored_at=couple, binding=None,
             observed=observed, rules=rules, unwalked_edges=edges, walked=walked,
-            ward_authorization=ward,
+            ward_authorization=ward, claims=_verified_claims(serder),
         )
 
     rip, updates = chain
@@ -389,7 +408,39 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
         head_sn=record.sn, head_said=record.said, anchored_at=record.anchors[-1],
         binding=record.binding, observed=observed, rules=rules,
         unwalked_edges=edges, walked=walked, ward_authorization=ward,
+        claims=_verified_claims(serder),
     )
+
+
+class _ImmutableClaims(Mapping):
+    """An immutable top-level map whose nested reads are fresh plain JSON values."""
+
+    __slots__ = ("_fields",)
+
+    def __init__(self, fields):
+        self._fields = MappingProxyType(copy.deepcopy(fields))
+
+    def __getitem__(self, key):
+        return copy.deepcopy(self._fields[key])
+
+    def __iter__(self):
+        return iter(self._fields)
+
+    def __len__(self):
+        return len(self._fields)
+
+
+def _verified_claims(serder) -> Mapping[str, object]:
+    """Read only disclosed fields after the caller has verified the credential."""
+    attributes = serder.sad.get("a")
+    if isinstance(attributes, Mapping):
+        return _ImmutableClaims(attributes)
+    aggregate = serder.sad.get("A")
+    if isinstance(aggregate, list):
+        return _ImmutableClaims({"A": {str(index): block
+                                       for index, block in enumerate(aggregate)
+                                       if index and isinstance(block, Mapping)}})
+    return _ImmutableClaims({})
 
 
 def _presented(far):

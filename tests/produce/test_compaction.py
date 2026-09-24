@@ -300,6 +300,15 @@ async def test_a_concealed_credential_still_verifies(box, registry, holder, issu
     verdict = await box.verify_acdc(acdc=reduced, tel=issuance.chain, recency=60.0)
 
     assert verdict.said == _sad(issuance.acdc)["d"], "one identity behind every layer"
+    assert verdict.claims["details"] == _sad(reduced)["a"]["details"]
+    assert verdict.claims["awardName"] == BODY["awardName"]
+    assert "content" not in verdict.claims
+
+    wholly_hidden = produce.disclose(acdc=issuance.acdc, conceal=("a",))
+    hidden_verdict = await box.verify_acdc(acdc=wholly_hidden, tel=issuance.chain,
+                                           recency=60.0)
+    assert hidden_verdict.claims == {}
+    assert len(hidden_verdict.claims) == 0
 
 
 async def test_concealing_what_the_section_does_not_carry_is_refused(box, registry, holder,

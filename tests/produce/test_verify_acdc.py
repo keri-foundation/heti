@@ -681,13 +681,15 @@ async def test_somebody_elses_endorsement_does_not_conflict_with_the_registry(
 # --- F8, F11, F13: kinds, verdict honesty, rules ---
 
 
-async def test_f8_the_same_credential_in_cbor_verifies_identically(box, facet, schema):
+@pytest.mark.parametrize("kind", (Kinds.json, Kinds.cbor, Kinds.mgpk))
+async def test_f8_the_same_credential_in_each_kind_verifies_identically(box, facet, schema,
+                                                                        kind):
     """F8. The verify path is wider than the mint choice (@2ce9tr0y): a CBOR ACDC issued
     through the same registry machinery verifies to the same verdict shape — and the genus
     pin is accepted but not demanded, since the presenter chooses the wire form."""
     registry = await facet.create_registry()
     acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema,
-                             attribute=dict(ATTRS), kind=Kinds.cbor)
+                             attribute=dict(ATTRS), kind=kind)
     upd = await _manual_issue(box, facet, registry, acdc)
     tel = registry.chain() + upd.raw
 
@@ -696,6 +698,7 @@ async def test_f8_the_same_credential_in_cbor_verifies_identically(box, facet, s
         assert verdict.said == acdc.said
         assert verdict.state == "issued"
         assert verdict.binding == "mutual"
+        assert dict(verdict.claims) == acdc.sad["a"]
 
 
 async def test_f11_the_verdict_carries_no_presenter_binding_field_at_all(
@@ -711,8 +714,9 @@ async def test_f11_the_verdict_carries_no_presenter_binding_field_at_all(
     fields = {field.name for field in dataclasses.fields(verdict)}
     assert fields == {"said", "schema", "state", "registry", "head_sn", "head_said",
                       "anchored_at", "binding", "observed", "rules", "unwalked_edges",
-                      "walked", "ward_authorization"}
+                      "walked", "ward_authorization", "claims"}
     assert verdict.ward_authorization is None
+    assert dict(verdict.claims) == serdering.SerderACDC(raw=_acdc_raw(issuance)).sad["a"]
     observed = {field.name for field in dataclasses.fields(verdict.observed[0])}
     assert observed == {"aid", "age", "silent"}
     for name in fields | observed:
@@ -820,6 +824,27 @@ async def test_f11_an_aggregate_acdc_verifies_as_anchored(box, facet, aggregate_
 
     assert verdict.state == "anchored"
     assert verdict.said == acdc.said
+    assert verdict.claims == {"A": {str(index): block for index, block in
+                                    enumerate(acdc.sad["A"]) if index and isinstance(block, dict)}}
+
+
+async def test_aggregate_verdict_omits_withheld_blocks(box, facet, aggregate_schema):
+    from keri.acdc.messaging import acdcagg
+    from keri.core.mapping import Aggor
+
+    aggor = Aggor(ael=_ael(E), makify=True, kind=Kinds.json)
+    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema, aggregate=aggor.ael)
+    await facet.anchor(seals=({"d": acdc.said},))
+    reduced = produce.disclose(acdc=GENUS + acdc.raw, reveal=(2,))
+
+    verdict = await box.verify_acdc(acdc=reduced, recency=60)
+
+    assert verdict.claims == {"A": {"1": acdc.sad["A"][1], "2": acdc.sad["A"][2]}}
+    assert "3" not in verdict.claims["A"]
+    with pytest.raises(TypeError):
+        verdict.claims["A"] = {}
+    verdict.claims["A"]["2"]["over18"] = False
+    assert verdict.claims["A"]["2"]["over18"] is True
 
 
 async def test_an_aggregate_that_lies_about_its_own_identifier_is_refused(
