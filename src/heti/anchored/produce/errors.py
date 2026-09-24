@@ -510,9 +510,10 @@ MISSAIDED_ATTRIBUTES = ErrorCode(
            "{derived}. A block whose SAID is not what its contents say means one of the two is "
            "not the credential you think you have.",
     args=("path", "declared", "derived"),
-    hint="At issuance, leave `d` empty or drop it and I'll fill the slot; supply it and I'll "
-         "hold you to it. At verification, ask for the correctly addressed block. The slot "
-         "commits to the block's most compact form in its own encoding.",
+    hint="Supply a `d` derived from the block's most compact form in its own encoding. At "
+         "issuance, a schema-declared SAID slot may be left empty for heti to fill; otherwise "
+         "remove `d` or supply its correct value. At verification, ask for the correctly "
+         "addressed block.",
 )
 
 UNDECLARED_ATTRIBUTE_SAID = ErrorCode(

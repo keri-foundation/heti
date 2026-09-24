@@ -535,6 +535,63 @@ async def test_a_deeper_plain_d_is_refused_before_the_wire_compactor(box, regist
     assert "a/plain/nested" in caught.value.detail
 
 
+@pytest.mark.parametrize("plain,path", (
+    ({"d": "application-id", "note": "hello"}, "a/plain"),
+    ({"d": 7, "note": "hello"}, "a/plain"),
+    ({"items": [{"d": "application-id"}]}, "a/plain/items/0"),
+))
+async def test_a_section_without_d_refuses_an_unverified_nested_d_before_anchor(
+        box, registry, raises_code, plain, path):
+    raw = json.loads(_raw(slot=False))
+    raw["properties"]["a"]["oneOf"][1]["properties"]["plain"] = {"type": "object"}
+    schema = box.learn_schema(raw=scheming.Schemer(sed={**raw, "$id": ""}).raw)
+    before_kel = registry._lockbox._hab(registry._aid).kever.sner.num
+    before_chain = registry.chain()
+
+    with raises_code(errors.MISSAIDED_ATTRIBUTES) as caught:
+        await registry.issue(schema=schema, attributes={"awardName": "prize", "plain": plain})
+
+    assert path in caught.value.detail
+    assert registry._lockbox._hab(registry._aid).kever.sner.num == before_kel
+    assert registry.chain() == before_chain
+
+
+async def test_a_section_without_d_preserves_a_correct_nested_said(box, registry):
+    from keri.core.mapping import Compactor
+
+    raw = json.loads(_raw(slot=False))
+    raw["properties"]["a"]["oneOf"][1]["properties"]["plain"] = {"type": "object"}
+    schema = box.learn_schema(raw=scheming.Schemer(sed={**raw, "$id": ""}).raw)
+    plain = {"d": "", "note": "hello"}
+    computed = Compactor(mad=plain, makify=True, kind=Kinds.json)
+    computed.compact()
+    plain["d"] = computed.said
+
+    issuance = await registry.issue(schema=schema, attributes={"awardName": "prize",
+                                                               "plain": plain})
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+    assert "d" not in _sad(issuance.acdc)["a"]
+    assert verdict.claims["plain"] == {"note": "hello"}
+
+
+async def test_a_section_with_d_checks_mappings_inside_lists_before_anchor(
+        box, registry, raises_code):
+    raw = json.loads(_raw(demand=True))
+    raw["properties"]["a"]["oneOf"][1]["properties"]["plain"] = {"type": "object"}
+    schema = box.learn_schema(raw=scheming.Schemer(sed={**raw, "$id": ""}).raw)
+    before_kel = registry._lockbox._hab(registry._aid).kever.sner.num
+    before_chain = registry.chain()
+
+    with raises_code(errors.MISSAIDED_ATTRIBUTES) as caught:
+        await registry.issue(schema=schema,
+                             attributes={"awardName": "prize",
+                                         "plain": {"items": [{"d": "application-id"}]}})
+
+    assert "a/plain/items/0" in caught.value.detail
+    assert registry._lockbox._hab(registry._aid).kever.sner.num == before_kel
+    assert registry.chain() == before_chain
+
+
 async def test_a_nested_said_that_disagrees_is_refused_like_the_sections_own(box, registry,
                                                                             raises_code):
     """`_saidified` reset every nested `d` to empty and re-derived it, so a caller's stale or

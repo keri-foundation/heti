@@ -631,8 +631,11 @@ Six things worth reading twice, each of which cost a design argument:
   property`. The slot commits to the block's **most compact** form, where every nested sub-block is
   its bare SAID, which is what lets one be withheld without changing the credential's identity; a
   flat `Saider.saidify` over the expanded block derives a different value and is right only when
-  nothing is nested. The block SAID is deliberately absent from `Issuance.nonced`, which reports
-  which *nonce* slots heti minted into — a SAID anyone can read off `a.d` and recompute is not one.
+  nothing is nested. Even when the outer `a` schema has no `d` slot, issuance checks any nested
+  `d` against its block before anchoring; keripy's compact form would otherwise ignore an
+  incorrect value that heti's verifier later refuses. The block SAID is deliberately absent from
+  `Issuance.nonced`, which reports which *nonce* slots heti minted into — a SAID anyone can read
+  off `a.d` and recompute is not one.
   The holder's half is `disclose(acdc=..., conceal=("a/details",))`: `a` names the whole section
   and `a/<label>` one sub-block, matched exactly so `/a` or `a/` are refused rather than read
   charitably. Paths rather than the aggregate arm's wire indices because label-based pathing is the
