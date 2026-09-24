@@ -32,7 +32,7 @@ from keri.kering import Ilks, Version, Vrsn_2_0
 
 from heti.anchored.consume.resolve import meets_threshold, read_key_state, satisfied_by
 
-from . import errors
+from . import errors, fitness
 from .registries import REVOKED
 
 __all__ = ["AcdcVerdict", "Observation", "SignedAcdcVerdict", "WardAuthorizationEvidence"]
@@ -669,7 +669,7 @@ def _fitted(schemer, serder) -> None:
     """
     raw = serder.raw if serder.kind == kering.Kinds.json else json.dumps(serder.sad).encode()
     try:
-        schemer.verify(raw=raw)
+        fitness.fit(schemer, raw)
     except Exception as failure:
         raise errors.MISFIT_ACDC(said=schemer.said, cause=str(failure)) from failure
 

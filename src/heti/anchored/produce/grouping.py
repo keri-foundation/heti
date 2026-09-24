@@ -97,7 +97,7 @@ from keri.help import nowIso8601
 from keri.kering import Ilks, Kinds, Version
 from keri.peer.exchanging import serializeParsedSubstream
 
-from . import designation, errors
+from . import designation, errors, fitness
 from .facets import OwnFacet, _demand_live
 
 __all__ = ["GroupFacet", "GroupGrant", "GroupIssuance", "GroupMember", "GroupProposal",
@@ -1777,7 +1777,7 @@ def _demand_issuance(facet, described: GroupIssuance, body) -> None:
     _demand_issuers_registry(lockbox, described)
     schemer = lockbox._schema(described.schema)
     try:
-        schemer.verify(raw=described.events[0].raw)
+        fitness.fit(schemer, described.events[0].raw)
     except Exception as failure:
         raise errors.SCHEMA_MISMATCH(said=described.schema, cause=str(failure)) from failure
 
@@ -2130,7 +2130,7 @@ def propose_issuance(*, registry, schema, attributes, issuee, rules, compact_rul
     try:
         # Before anything is ingested or anchored: an issuer that cannot validate its own
         # credential must not commit to it, and must not ask anybody else to (@7wd9j4m4).
-        schemer.verify(raw=acdc.raw)
+        fitness.fit(schemer, acdc.raw)
     except Exception as failure:
         raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
 

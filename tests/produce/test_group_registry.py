@@ -45,6 +45,7 @@ from heti.anchored.produce import errors
 from .test_grouping import ceremony, first, members, pool, second, third  # noqa: F401
 from heti.anchored.produce.pending import MULTISIG_ANCHOR, MULTISIG_ROTATION
 from .test_registries import ATTRS, SCHEMA_RAW
+from .test_schema_formats import OFFSETLESS, _schema as _dated_schema
 from .test_rules import RULES, RULES_SAID
 
 A_DIGEST = "EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z"
@@ -641,6 +642,18 @@ async def test_a_credential_that_misfits_its_schema_is_refused_before_anything_a
         registry.propose_issuance(schema=schema, attributes={"name": 314})
 
     assert registry.chain().count(b'"upd"') == 0, "nothing was ingested on the way to the refusal"
+
+
+async def test_a_group_cannot_propose_an_offsetless_credential(first, second, pool,
+                                                                raises_code):
+    ga, gb, _ = await grouped(pool, first, second)
+    schema = first.learn_schema(raw=_dated_schema())
+    registry = await registry_of(ga, gb)
+
+    with raises_code(errors.SCHEMA_MISMATCH):
+        registry.propose_issuance(schema=schema, attributes={"validFrom": OFFSETLESS})
+
+    assert registry.chain().count(b'"upd"') == 0
 
 
 async def test_an_issuance_naming_another_groups_registry_is_refused(
