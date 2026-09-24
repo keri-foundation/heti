@@ -436,12 +436,40 @@ class _ImmutableClaims(Mapping):
         return len(self._fields)
 
 
-def _claim_values(value):
-    """Copy disclosed JSON values without structural SAID labels."""
+def _claim_shape(declared, value):
+    """Find the expanded schema arm matching a disclosed object or array."""
+    if not isinstance(declared, Mapping):
+        return {}
+    for choice in ("oneOf", "anyOf"):
+        for arm in declared.get(choice, ()):
+            found = _claim_shape(arm, value)
+            if found:
+                return found
+    if isinstance(value, Mapping) and (declared.get("type") == "object"
+                                       or declared.get("properties")):
+        required = declared.get("required", ())
+        if set(required) <= value.keys() and (declared.get("additionalProperties") is not False
+                                              or value.keys() <= declared.get("properties", {}).keys()):
+            return declared
+    if isinstance(value, list) and declared.get("type") == "array":
+        return declared
+    return {}
+
+
+def _claim_values(value, declared=None):
+    """Copy disclosed JSON values without structural SAIDs at any declared depth."""
     if isinstance(value, Mapping):
-        return {key: _claim_values(child) for key, child in value.items() if key != "d"}
+        shape = _claim_shape(declared, value)
+        properties = shape.get("properties", {})
+        concealable = schemas._inner(shape)
+        return {key: _claim_values(child, properties.get(key)) for key, child in value.items()
+                if key != "d" and not (isinstance(child, str) and key in concealable)}
     if isinstance(value, list):
-        return [_claim_values(child) for child in value]
+        shape = _claim_shape(declared, value)
+        items = shape.get("items")
+        prefix = shape.get("prefixItems", ())
+        return [_claim_values(child, prefix[index] if index < len(prefix) else items)
+                for index, child in enumerate(value)]
     return value
 
 
@@ -450,14 +478,15 @@ def _verified_claims(serder, schemer) -> Mapping[str, object]:
     attributes = serder.sad.get("a")
     if isinstance(attributes, Mapping):
         block = schemas._block(schemer.sed)
-        concealable = schemas._inner(block) if block is not None else {}
-        return _ImmutableClaims({name: _claim_values(value)
-                                 for name, value in attributes.items()
-                                 if name != "d" and not (name in concealable and
-                                                         isinstance(value, str))})
+        return _ImmutableClaims(_claim_values(attributes, block))
     aggregate = serder.sad.get("A")
     if isinstance(aggregate, list):
-        return _ImmutableClaims({"A": {str(index): _claim_values(block)
+        declared = schemer.sed.get("properties", {}).get("A")
+        shape = _claim_shape(declared, aggregate)
+        items = shape.get("items")
+        prefix = shape.get("prefixItems", ())
+        return _ImmutableClaims({"A": {str(index): _claim_values(
+            block, prefix[index] if index < len(prefix) else items)
                                        for index, block in enumerate(aggregate)
                                        if index and isinstance(block, Mapping)}})
     return _ImmutableClaims({})
