@@ -423,6 +423,10 @@ class Lockbox:
     def learn_schema(self, *, raw: bytes) -> str: ...   # immutable tier: SAID-keyed, self-addressing, idempotent
     async def verify_acdc(self, *, acdc, tel=None, recency, timeout=None,
                           far=None, blinder=None) -> AcdcVerdict: ...
+    async def verify_signed_acdc(self, *, acdc: bytes, recency: float,
+                                 timeout: float | None = None) -> SignedAcdcVerdict: ...
+    async def verify_nonce_seal(self, *, aid: str, nonce: str, recency: float,
+                                timeout: float | None = None) -> Observation: ...
 
 class OwnFacet(Facet):
     async def create_registry(self, *, alias=None, nonce=None, timeout=None) -> Registry: ...
@@ -497,6 +501,17 @@ class AcdcVerdict:
     ward_authorization: WardAuthorizationEvidence | None  # authenticated MG facts, no action decision
 
 @dataclass(frozen=True)
+class SignedAcdcVerdict:
+    said: str                       # parsed credential SAID
+    schema: str                     # schema fitted against the parsed credential
+    issuer: str                     # parsed i, whose referenced KEL keys verified the signature
+    issuee: str                     # expanded a.i
+    u: str                          # top-level challenge nonce
+    proofing_datetime: datetime     # timezone-aware RFC 3339 a.proofingDatetime
+    observed: tuple[Observation, ...]
+    proof: str                      # always "signature"; no KEL anchor claim
+
+@dataclass(frozen=True)
 class AdmitResult:
     admit: bytes                     # the signed receipt, chained by SAID to the grant it answers
     verdict: AcdcVerdict             # exactly as verify_acdc would render it
@@ -504,6 +519,14 @@ class AdmitResult:
     acdc: bytes
     tel: bytes | None                # None for a direct credential; both forms can be re-granted
 ```
+
+`verify_signed_acdc` accepts one ACDC with attached CESR transferable indexed signatures in
+JSON, CBOR or MGPK form. It fits the learned schema and checks the issuer's signature threshold
+against the **establishment event the attachment names** in the verified issuer KEL. This is a
+signature proof; it does not imply a seal, a signing time or current credential standing.
+`verify_nonce_seal` separately checks that an exact `SealNonce` occurs in the named AID's
+verified KEL. A caller handling a SEDI IAR checks the verdict's `u` against the authenticated
+citizen AID and applies its own issuer, schema and proofing-age policy (`@9ku87k5y`).
 
 Six things worth reading twice, each of which cost a design argument:
 
