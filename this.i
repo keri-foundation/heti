@@ -71,8 +71,10 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             named refusal even though it also hides the issuee an I2I predicate needs.
             The age credential on an
             age-portrait's age edge is not an identity source and has no such requirement.
-            The schema's credentialType selects these two SEDI presentation profiles, so a
-            future revision with the same declared type retains the rule without a SAID list.
+            Only the pinned county 2.0.0 and age-portrait 4.0.0 schema SAIDs select these
+            SEDI presentation profiles. A different SAID declaring the same credentialType
+            is refused by name before any profile fields are read. A future schema revision
+            needs explicit review and an allowlist update; its label alone has no authority.
             Rejected comparing a source's top-level rd: that is the State's issuance registry,
             not the holder's presentation registry the source committed to.
 
@@ -142,6 +144,13 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         This corrects the summit plan's earlier claim that the old Ward Core
         would survive its guardian's revocation, per the conductor's ruling on
         2026-09-23.
+        The profile projection trusts exactly the published Guardian 3.0.0, Ward Core
+        1.0.0 and Ward AuthZ 1.0.0 schema SAIDs and versions. learn_schema accepts any
+        SAID-valid schema, so credentialType is descriptive data, not permission to read
+        a.scope, a.powers or a.authz.rc as these profiles' authorization evidence.
+        Refuse a schema that claims one of the known SEDI profile types under an unpinned
+        SAID, before indexing its attributes. An unrelated schema still receives generic
+        ACDC verification. A revision earns profile behavior only through an explicit pin.
 
     Direct ACDCs are issued with a KEL seal and travel without TEL = decision:
       id: fxcd5cjr
