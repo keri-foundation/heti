@@ -30,7 +30,7 @@ from keri.kering import Ilks, Version
 from . import errors
 from .registries import REVOKED
 
-__all__ = ["AcdcVerdict", "Observation"]
+__all__ = ["AcdcVerdict", "Observation", "WardAuthorizationEvidence"]
 
 FAR_LIMIT = 16
 """The most far nodes one verify will take (@7x58x34w). Each costs a KEL gather and a registry
@@ -64,17 +64,45 @@ Nothing in :func:`verify` reads the attribute section, so admitting ``acg`` is t
 up with the spec rather than a second verification path. What the aggregate form does add is one
 check keripy does not make, in :func:`_aggregated`."""
 
+_GUARDIAN_SAID = "EMQmtKXdW2bAgtzn9sUJ8VcWwasXvkL5JneYwU83m6Eh"
+_WARD_CORE_SAID = "EHM6a9atXNYYta67ZKp8VknJ0KiQ8m5BU6RkMWoK5_1Y"
+_WARD_AUTHZ_SAID = "EPtKrKbreCiM9b0pY5aKk3d8qfRwCq7x7wVc2A70jKVF"
+_COUNTY_SAID = "EOkso5ZxAnIOO4j8D8zsfxx2ECn0MB0Ml8A0sZx-6qT0"
+_AGE_PORTRAIT_SAID = "EHcc2Ow86VVg37zhILHFz942GEYfQ8PGTwKb2h4KdJFU"
+
+_SEDI_PROFILE_PINS = {
+    (_GUARDIAN_SAID, "3.0.0"): "SEDI_Guardian",
+    (_WARD_CORE_SAID, "1.0.0"): "SEDI_Ward_Core_ACDC_acm_message",
+    (_WARD_AUTHZ_SAID, "1.0.0"): "SEDI_Ward_AuthZ",
+    (_COUNTY_SAID, "2.0.0"): "SEDI_CountyPresentation",
+    (_AGE_PORTRAIT_SAID, "4.0.0"): "SEDI_AgePortraitPresentation",
+}
+_SEDI_PROFILE_TYPES = frozenset(_SEDI_PROFILE_PINS.values())
+"""Reviewed schema identities; a credentialType label alone cannot select a profile."""
+
 _PRESENTATION_IDENTITY_EDGES = {
-    "SEDI_CountyPresentation": ("identity", "residence"),
-    "SEDI_AgePortraitPresentation": ("identity",),
+    _COUNTY_SAID: ("identity", "residence"),
+    _AGE_PORTRAIT_SAID: ("identity",),
 }
 """Identity sources whose a.rd must name the holder's presentation registry (@4t2zqly8)."""
 
 _PRESENTATION_CLAIMS = {
-    "SEDI_CountyPresentation": ("residence", "county"),
-    "SEDI_AgePortraitPresentation": ("age", "ageOver21"),
+    _COUNTY_SAID: ("residence", "county"),
+    _AGE_PORTRAIT_SAID: ("age", "ageOver21"),
 }
 """The holder's summary claim and the source edge that must disclose its counterpart."""
+
+
+def _demand_sedi_profile_pin(said, schemer) -> None:
+    """Refuse a claimed SEDI profile unless its schema SAID and version were reviewed."""
+    version = schemer.sed.get("version")
+    pinned = _SEDI_PROFILE_PINS.get((said, version)) if isinstance(version, str) else None
+    if pinned is not None:
+        return
+    declared = schemer.sed.get("credentialType")
+    if isinstance(declared, str) and declared in _SEDI_PROFILE_TYPES:
+        raise errors.UNSUPPORTED_SEDI_PROFILE(
+            said=said, profile=declared, version=str(version))
 
 
 @dataclass(frozen=True)
@@ -94,6 +122,18 @@ class Observation:
     omission caveat, carried as data the way ``Agreement.silent`` carries it (@oiuds2). What a
     silent witness might be withholding is exactly what heti cannot see, so it is named rather
     than smoothed over."""
+
+
+@dataclass(frozen=True)
+class WardAuthorizationEvidence:
+    """Authenticated facts for the caller's ward-action policy; no decision is made here."""
+
+    guardian: str
+    ward_core: str
+    ward: str
+    scope: tuple[str, ...]
+    powers: tuple[str, ...]
+    routes: tuple[tuple[str, tuple[str, ...]], ...]
 
 
 @dataclass(frozen=True)
@@ -166,6 +206,11 @@ class AcdcVerdict:
     presented them (@7x58x34w); ``None`` when it did not, which is not the same as ``()``: an
     empty walk means the credential rests on nothing, ``None`` means nobody asked."""
 
+    ward_authorization: WardAuthorizationEvidence | None = None
+    """Guardian and AuthZ fields verified through a Ward AuthZ graph, or ``None`` for other
+    credentials. The verifier's own policy maps a requested action to scope, route and capability
+    and decides it against these facts; a graph verdict alone grants no action (@7fmmstlv)."""
+
 
 async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None):
     """The body of :meth:`Lockbox.verify_acdc`, kept beside the types it returns."""
@@ -199,7 +244,9 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
     serder = _acdc(bytes(acdc))
     edges = _unwalked(serder) if presented is None else None
     schema = serder.sad["s"]
-    _fitted(lockbox._schema(schema), serder)
+    schemer = lockbox._schema(schema)
+    _fitted(schemer, serder)
+    _demand_sedi_profile_pin(schema, schemer)
     rules = _rules(serder)
     chain = _chain(bytes(tel)) if tel is not None else None
 
@@ -214,12 +261,13 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
                 cause="a direct credential has no blinded registry head")
         if couple is None:
             raise errors.UNANCHORED(said=serder.said)
-        walked, observed = await _walked(lockbox, serder, presented, observation,
-                                         recency=recency, timeout=timeout)
+        walked, observed, ward = await _walked(lockbox, serder, presented, observation,
+                                               recency=recency, timeout=timeout)
         return AcdcVerdict(
             said=serder.said, schema=schema, state=ANCHORED, registry=None,
             head_sn=None, head_said=None, anchored_at=couple, binding=None,
             observed=observed, rules=rules, unwalked_edges=edges, walked=walked,
+            ward_authorization=ward,
         )
 
     rip, updates = chain
@@ -228,13 +276,13 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
     record = _vetted(rip, updates, database=database, acdc=serder, blinder=blinder)
     if record.state == REVOKED:
         raise errors.ACDC_REVOKED(said=serder.said, regid=record.regid)
-    walked, observed = await _walked(lockbox, serder, presented, observation,
-                                     recency=recency, timeout=timeout)
+    walked, observed, ward = await _walked(lockbox, serder, presented, observation,
+                                           recency=recency, timeout=timeout)
     return AcdcVerdict(
         said=serder.said, schema=schema, state=record.state, registry=record.regid,
         head_sn=record.sn, head_said=record.said, anchored_at=record.anchors[-1],
         binding=record.binding, observed=observed, rules=rules,
-        unwalked_edges=edges, walked=walked,
+        unwalked_edges=edges, walked=walked, ward_authorization=ward,
     )
 
 
@@ -272,11 +320,14 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
     verdict is translated into a named refusal or accepted (@7x58x34w).
     """
     if presented is None:
-        return None, (observation,)
+        return None, (observation,), None
     nodes = {}
     for raw, evidence in presented:
         far = _acdc(raw)
-        _fitted(lockbox._schema(far.sad["s"]), far)
+        far_schema = far.sad["s"]
+        schemer = lockbox._schema(far_schema)
+        _fitted(schemer, far)
+        _demand_sedi_profile_pin(far_schema, schemer)
         if far.said in nodes or far.said == serder.said:
             raise errors.FAR_NODE_UNNEEDED(said=serder.said, far=far.said,
                                            cause="it was presented twice")
@@ -296,6 +347,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
             observed.append(await _observe(lockbox, aid, recency, timeout))
         standings[said] = _standing(database, far, evidence)
     _presentation_registry(lockbox, serder, table)
+    ward = _ward_bindings(lockbox, serder, reached, table)
 
     try:
         verdict = edging.verifyEdges(
@@ -313,13 +365,70 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
                                        cause="no edge of it, or of any far node it rests on, "
                                              "reaches that credential")
     _presentation_claims(lockbox, serder, table)
-    return reached, tuple(observed)
+    return reached, tuple(observed), ward
+
+
+def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence | None:
+    """Check SEDI ward equalities the edge operators do not express (@7fmmstlv)."""
+    for node in (serder, *(table[said] for said in reached)):
+        if node.sad["s"] != _WARD_CORE_SAID:
+            continue
+        edge = node.sad.get("e")
+        guardian_edge = edge.get("guardian") if isinstance(edge, Mapping) else None
+        if not isinstance(guardian_edge, Mapping):
+            continue  # the fork names a withheld or malformed edge
+        guardian = table.get(guardian_edge.get("n"))
+        if guardian is None:
+            continue  # the fork names a missing far node
+        attributes = guardian.sad.get("a")
+        ward = attributes.get("ward") if isinstance(attributes, Mapping) else None
+        found = ward.get("i") if isinstance(ward, Mapping) else None
+        core_attrs = node.sad.get("a")
+        expected = core_attrs.get("i") if isinstance(core_attrs, Mapping) else None
+        if not isinstance(found, str) or not found or found != expected:
+            raise errors.WARD_ISSUEE_MISMATCH(
+                core=node.said, found=found if found is not None else "no disclosed ward",
+                expected=expected if expected is not None else "no disclosed issuee")
+
+    projection = None
+    for node in (serder, *(table[said] for said in reached)):
+        if node.sad["s"] != _WARD_AUTHZ_SAID:
+            continue
+        section = node.sad.get("e")
+        authority = section.get("authority") if isinstance(section, Mapping) else None
+        subject = section.get("subject") if isinstance(section, Mapping) else None
+        if not isinstance(authority, Mapping) or not isinstance(subject, Mapping):
+            continue  # the fork names a withheld or malformed edge
+        core = table.get(subject.get("n"))
+        if core is None:
+            continue  # the fork names a missing far node
+        core_edges = core.sad.get("e")
+        guardian_edge = core_edges.get("guardian") if isinstance(core_edges, Mapping) else None
+        if not isinstance(guardian_edge, Mapping):
+            continue  # the fork names a withheld or malformed edge
+        named, linked = authority.get("n"), guardian_edge.get("n")
+        if named != linked:
+            raise errors.WARD_AUTHORITY_MISMATCH(
+                authorization=node.said, named=named, core=core.said, linked=linked)
+        if node is not serder:
+            continue  # far evidence is checked, never projected as the root's action facts
+        guardian = table.get(named)
+        guardian_attrs = guardian.sad.get("a") if guardian is not None else None
+        authz_attrs = node.sad.get("a")
+        if not isinstance(guardian_attrs, Mapping) or not isinstance(authz_attrs, Mapping):
+            continue  # the graph may verify, but no action facts were disclosed
+        projection = WardAuthorizationEvidence(
+            guardian=guardian.said, ward_core=core.said, ward=core.sad["a"]["i"],
+            scope=tuple(guardian_attrs["scope"]), powers=tuple(guardian_attrs["powers"]),
+            routes=tuple((row["route"], tuple(row["caps"]))
+                         for row in authz_attrs["authz"]["rc"]),
+        )
+    return projection
 
 
 def _presentation_registry(lockbox, serder, table) -> None:
     """Bind a holder's presentation registry to each identity source it directly edges to."""
-    profile = _PRESENTATION_IDENTITY_EDGES.get(
-        lockbox._schema(serder.sad["s"]).sed.get("credentialType"))
+    profile = _PRESENTATION_IDENTITY_EDGES.get(serder.sad["s"])
     if profile is None:
         return
     try:
@@ -344,8 +453,7 @@ def _presentation_registry(lockbox, serder, table) -> None:
 
 def _presentation_claims(lockbox, serder, table) -> None:
     """Require a holder's summary to equal the value disclosed by its verified source edge."""
-    profile = _PRESENTATION_CLAIMS.get(
-        lockbox._schema(serder.sad["s"]).sed.get("credentialType"))
+    profile = _PRESENTATION_CLAIMS.get(serder.sad["s"])
     if profile is None:
         return
     edge, field = profile

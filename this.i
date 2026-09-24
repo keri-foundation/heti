@@ -71,8 +71,10 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             named refusal even though it also hides the issuee an I2I predicate needs.
             The age credential on an
             age-portrait's age edge is not an identity source and has no such requirement.
-            The schema's credentialType selects these two SEDI presentation profiles, so a
-            future revision with the same declared type retains the rule without a SAID list.
+            Only the pinned county 2.0.0 and age-portrait 4.0.0 schema SAIDs select these
+            SEDI presentation profiles. A different SAID declaring the same credentialType
+            is refused by name before any profile fields are read. A future schema revision
+            needs explicit review and an allowlist update; its label alone has no authority.
             Rejected comparing a source's top-level rd: that is the State's issuance registry,
             not the holder's presentation registry the source committed to.
 
@@ -109,6 +111,46 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             blinder for the recipient's admit(blinder=). The grant wire has no blinder slot;
             this separate evidence transport is an explicit caller obligation, not a claim
             that the grant bytes alone can carry a blinded credential to completion.
+
+    A ward authorization rests on a live guardianship and one named ward = decision:
+      nid: 7fmmstlv
+      why: >-
+        MG uses schema main's Guardian 3.0.0, Ward Core 1.0.0 and Ward AuthZ 1.0.0
+        profiles. The State issues Guardian to Gal and Ward Core to Wyn; Gal issues
+        Ward AuthZ to Wyn from her own registry. The existing far-node walk checks
+        every credential and its latest presented registry standing, and keripy
+        judges the NI2I, I2I and E1E operators. Two equalities are still absent
+        from those operators: Guardian a.ward.i must name the issuee of Ward Core,
+        and Ward AuthZ's authority edge must name the same Guardian that its
+        subject Ward Core names. Check these against verified, expanded far nodes
+        and refuse missing, withheld or different values by named proof errors.
+        A valid graph alone grants no action. A verifier's requested statutory
+        scope, route and capability must be checked against Guardian a.scope and
+        a.powers and Ward AuthZ a.authz.rc by the consuming policy; heti does not
+        choose a route-to-scope mapping for an application. The verdict exposes
+        those authenticated fields in a read-only evidence projection, and the MG
+        integration oracle makes the action decision from that projection. This
+        keeps the boundary the conductor confirmed: heti says genuine; imbu says
+        authorized. A compacted AuthZ attribute section also hides its issuee,
+        which its subject E1E edge needs; the standard edge verifier refuses it
+        rather than issuing a verdict with guessed route evidence.
+
+        Revocation uses standard edge validity, with no historical NI2I mode.
+        Revoking Guardian invalidates Gal's old act-for-Wyn graph and Wyn's old
+        guardian-edged Ward Core. The State may issue Wyn a new Ward Core linked
+        to a new live guardianship; a guardian-free replacement instead uses the
+        ordinary Core schema, because the Ward Core schema requires its edge.
+        Revoking Ward AuthZ alone leaves Guardian valid but refuses the action.
+        This corrects the summit plan's earlier claim that the old Ward Core
+        would survive its guardian's revocation, per the conductor's ruling on
+        2026-09-23.
+        The profile projection trusts exactly the published Guardian 3.0.0, Ward Core
+        1.0.0 and Ward AuthZ 1.0.0 schema SAIDs and versions. learn_schema accepts any
+        SAID-valid schema, so credentialType is descriptive data, not permission to read
+        a.scope, a.powers or a.authz.rc as these profiles' authorization evidence.
+        Refuse a schema that claims one of the known SEDI profile types under an unpinned
+        SAID, before indexing its attributes. An unrelated schema still receives generic
+        ACDC verification. A revision earns profile behavior only through an explicit pin.
 
     Direct ACDCs are issued with a KEL seal and travel without TEL = decision:
       id: fxcd5cjr

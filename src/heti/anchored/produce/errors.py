@@ -729,6 +729,33 @@ PRESENTATION_REGISTRY_MISMATCH = ErrorCode(
          "the same registry as the holder's presentation.",
 )
 
+UNSUPPORTED_SEDI_PROFILE = ErrorCode(
+    "e.feature.unsupported.sedi-profile.f",
+    "That schema claims a SEDI profile I have not reviewed, so I cannot use its profile fields.",
+    detail="Schema {said} declares {profile} version {version}, but this verifier has no pin "
+           "for that schema and version.",
+    args=("said", "profile", "version"),
+    hint="Use a pinned SEDI schema, or add a reviewed revision to the verifier's allowlist.",
+)
+
+WARD_ISSUEE_MISMATCH = ErrorCode(
+    "e.proof.binding.ward-issuee.f",
+    "The guardianship does not name this Ward Core's issuee, so I refuse the graph.",
+    detail="Ward Core {core} names {expected} as issuee, while the guardianship names {found} "
+           "in a.ward.i. Those must be the same ward.",
+    args=("core", "found", "expected"),
+    hint="Disclose the guardianship's ward block and use a Ward Core issued to that AID.",
+)
+
+WARD_AUTHORITY_MISMATCH = ErrorCode(
+    "e.proof.binding.ward-authority.f",
+    "The ward authorization and its Ward Core name different guardianships, so I refuse the graph.",
+    detail="Ward AuthZ {authorization} names Guardian {named}, while Ward Core {core} names "
+           "Guardian {linked}. One authorization must rest on the same guardianship as its ward.",
+    args=("authorization", "named", "core", "linked"),
+    hint="Issue the authorization against the live guardianship named by the ward's Core.",
+)
+
 MISANCHORED = ErrorCode(
     "e.proof.anchor.f",
     "The only seal for that artifact sits in somebody else's key history, and an endorsement "

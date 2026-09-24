@@ -40,6 +40,7 @@ import subprocess
 import sys
 
 import pytest
+from keri.core import scheming
 
 from heti.anchored import consume, produce
 from heti.anchored.produce import lockbox as lockbox_module
@@ -552,11 +553,17 @@ def test_heti_holds_no_witness_of_its_own_anywhere_in_the_produce_source():
     """
     aid = re.compile(r"\b[BDE][A-Za-z0-9_-]{43}\b")
     url = re.compile(r"\b(?:https?|wss?)://")
+    fixtures = _SRC.parents[1] / "tests" / "fixtures" / "sedi"
+    profile_saids = {
+        scheming.Schemer(raw=(fixtures / f"current-{name}.schema.json").read_bytes()).said
+        for name in ("guardian", "ward-core", "ward-authz", "county", "age-portrait")
+    }
     found = [
         f"{py.name}:{number}: {line.strip()}"
         for py in sorted(_PRODUCE_DIR.rglob("*.py"))
         for number, line in enumerate(py.read_text(encoding="utf-8").splitlines(), start=1)
-        if aid.search(line) or url.search(line)
+        if url.search(line) or any(match.group() not in profile_saids
+                                   for match in aid.finditer(line))
     ]
     assert found == [], f"the produce half carries a witness of its own (@0wrjurj0): {found}"
 
