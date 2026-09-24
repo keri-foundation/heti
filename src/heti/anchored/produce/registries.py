@@ -31,7 +31,7 @@ from keri.core.signing import Salter
 from keri.help import nowIso8601
 from keri.kering import Ilks, Kinds, Version
 
-from . import credentials, errors
+from . import credentials, errors, fitness
 from .facets import OwnFacet, _demand_live
 
 __all__ = ["DirectIssuance", "Issuance", "Registry", "Revocation"]
@@ -191,7 +191,7 @@ async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
 
     acdc, nonced = built()
     try:
-        schemer.verify(raw=acdc.raw)
+        fitness.fit(schemer, acdc.raw)
     except Exception as failure:
         raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
     hab = lockbox._hab(facet.aid)
@@ -371,7 +371,7 @@ class Registry:
                      issuee=issuee, edge=edge, rule=rule, nonce=nonce)
         acdc, nonced = self._built(**built)
         try:
-            schemer.verify(raw=acdc.raw)
+            fitness.fit(schemer, acdc.raw)
         except Exception as failure:
             raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
 

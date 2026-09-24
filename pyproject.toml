@@ -7,6 +7,9 @@ requires-python = ">=3.14"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Bakobo" }]
 dependencies = [
+    # Schema format keywords must be checked at issue and verification. The format extra includes
+    # rfc3339-validator; without it, even an enabled date-time checker silently accepts bad values.
+    "jsonschema[format]>=4.26",
     # sedi-substrate (@32yncev5): heti's previous pin, feat/decls-on-keyalg (the ACDC v2 registry
     # work, the facet-algorithm fix, and a witness's signed self-declaration, @0uq4v4fg), merged
     # with upstream WebOfTrust/keripy main at ec307cd7 (#1643's node-only IPEX grant, which
