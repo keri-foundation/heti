@@ -68,7 +68,7 @@ _PRESENTATION_IDENTITY_EDGES = {
     "SEDI_CountyPresentation": ("identity", "residence"),
     "SEDI_AgePortraitPresentation": ("identity",),
 }
-"""Identity sources whose a.rd must name the holder's presentation registry (@c756vyth)."""
+"""Identity sources whose a.rd must name the holder's presentation registry (@4t2zqly8)."""
 
 
 @dataclass(frozen=True)

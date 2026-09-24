@@ -11,6 +11,7 @@
 # human or a model, which is what keeps meaning out of ids at the source. `id:` holds a grandfathered
 # legacy id ([a-z2-7]{6,12}); readers prefer `nid:` where a node carries both. Format owned by
 # dhh1128/intent — see its code-format.md §3.2.
+# The hand-made legacy declarations merged in #12/#13 await migration (~6oo2).
 
 heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = goal:
   id: q4m7tk
@@ -26,7 +27,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
   children:
 
     Disclosure tests inspect the verifier's LMDB after each grant = decision:
-      id: u6vwdnld
+      nid: 4m43hzee
       why: >-
         A wire-level conceal check can pass while a parser, escrow, or credential cache writes
         the original value to the verifier's database. The M4 falsifier therefore uses a
@@ -40,7 +41,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         stay in the issuer-side lockbox, never in the verifier's setup.
 
     A county presentation is a holder-issued registry credential resting on disclosed sources = decision:
-      id: ps3ldxjr
+      nid: 0fr3307d
       why: >-
         The holder issues a fresh sedi-present-county ACDC to the verifier into the holder's
         presentation registry. Its two I2I edges name the holder's Core and Residence copies;
@@ -56,7 +57,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         and compactable Residence EDg5tBqnVFoGILBgIknKs-0CHv3au4GczuPgjf4jx1X2.
       children:
         The presentation registry must be the registry each identity source named = decision:
-          id: c756vyth
+          nid: 4t2zqly8
           why: >-
             Core and Residence put the holder's chosen presentation-registry SAID in their
             attribute a.rd, while the holder's county or age-portrait presentation puts its
@@ -76,7 +77,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             not the holder's presentation registry the source committed to.
 
     A disclosed blinder is verified by the registry core before any credential verdict = decision:
-      id: cn6jxxw2
+      nid: 3zy8whss
       why: >-
         A blinded TEL head carries a commitment to state rather than the public state itself.
         The presented disclosure must therefore be passed to the pinned fork's vet(blinder=)
@@ -89,7 +90,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         verification, not a command to update the verifier's registry store.
       children:
         A holder retains the verified blind disclosure with its credential evidence = decision:
-          id: 7rc727wx
+          nid: 27c2xttx
           why: >-
             Rechecking an admitted credential must judge the same evidence that admission
             accepted. A blinded TEL head cannot disclose its state from the ACDC and chain

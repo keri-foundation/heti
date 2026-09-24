@@ -537,11 +537,11 @@ Six things worth reading twice, each of which cost a design argument:
   source credentials are evidence for its edges. A caller who omits `far=` gets the older,
   explicitly `unwalked_edges` verdict only for readable `E1E` edges.
 - **Holder-issued county and age-portrait presentations bind their registry**
-  (`@c756vyth`). The presentation's top-level `rd` must equal the Core far node's `a.rd`,
+  (`@4t2zqly8`). The presentation's top-level `rd` must equal the Core far node's `a.rd`,
   and a county presentation must also match Residence's `a.rd`. Missing, withheld, or different
   source names refuse under `e.proof.binding.presentation-registry.f`. The age credential on
   an age-portrait's `age` edge does not carry this identity-source requirement.
-- **Disclosed blinded state is an input to judgment** (`@cn6jxxw2`). Pass `blinder=` to
+- **Disclosed blinded state is an input to judgment** (`@3zy8whss`). Pass `blinder=` to
   `verify_acdc` or `admit` when a TEL has a blinded head; heti bounds the value and hands it
   to the fork's `vet`. A missing or incorrect blinder refuses by name.
 - **`rules` on `issue` takes either form the section travels in** (`@6lqnrpkh`): a **mapping** is

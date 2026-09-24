@@ -927,7 +927,7 @@ class Lockbox:
         ``blinder`` is the disclosed blinded-state block for a ``bup`` registry head, as a
         keripy ``Blinder`` or its CESR text or bytes. The fork verifies it against the head's
         commitment. A missing or mismatched disclosure refuses by name; a public or direct
-        credential has no blind commitment to disclose (@cn6jxxw2).
+        credential has no blind commitment to disclose (@3zy8whss).
 
         Returns an :class:`~heti.anchored.produce.AcdcVerdict` — what was verified and nothing
         more, and never a presenter claim: bytes have no presenter, so verifying a targeted
