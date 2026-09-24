@@ -3385,6 +3385,48 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         there, and the promise it makes is not kept) and ~74fj (the scratch environment's
         RAM-backed premise fails) are the three concrete gaps; closing all three would turn this
         into a decision rather than an accumulation.
+    A transferable facet signs the KERI HTTP dialect over the request it sends = decision:
+      nid: 7cfnvqme
+      why: >-
+        imbu's IAR gate requires the HTTP signer to be a transferable AID that can seal the
+        challenge nonce in its own KEL, but heti's public request signer only holds an ephemeral
+        non-transferable key. Give OwnFacet.sign_request(method, url, headers, body) the
+        same keripy ending.siginput dialect that anchored consume verifies, with the facet's
+        current key and KEL as the verification evidence. Return the complete headers to send,
+        including a computed RFC 9530 sha-256 content-digest whenever body bytes are present,
+        and cover that header in Signature-Input; otherwise a valid signature could accompany a
+        substituted POST body. Sign @method, @path and Signify-Timestamp as imbu requires. The
+        current dialect does not cover query or authority, so the URL contributes its path only.
+        Refuse a non-empty query or fragment before signing: silently dropping one invites the
+        caller to believe that a changed query would invalidate the signature. The authority
+        remains unsigned and the receiving service must select its own endpoint policy. Refuse
+        an abandoned facet because the public request signer should not authenticate a facet
+        whose key history has deliberately ended, even though the old key can still make a raw
+        signature. Derive the HTTP alg parameter from the current public key code: Ed25519 and
+        P-256 use different algorithms, and an unknown key code must refuse rather than claim
+        Ed25519. Refuse a jointly controlled AID until a real group-signing ceremony exists,
+        even if someone constructs
+        an OwnFacet handle for it. Rejected teaching each harness or consumer keripy internals:
+        the signer and verifier would silently drift on the RFC 9421 signature base.
+    A facet signs an unanchored JSON ACDC that heti itself can verify = decision:
+      nid: 83gk46h3
+      why: >-
+        The proofing agent's IAR is signed but has no KEL seal or registry, so neither direct nor
+        registry issue produces what Lockbox.verify_signed_acdc already judges. Add
+        OwnFacet.issue_signed(schema, issuee, attributes, nonce) as a JSON-only builder returning
+        the complete CESR transferable-signature stream, using the existing schema-directed
+        attribute and nested-SAID builder plus format-aware fitness check before signing. Require
+        an expanded issuee, canonical top-level challenge nonce and timezone-aware
+        proofingDatetime because the verifier already requires those fields; otherwise the
+        producer would emit bytes its own verifier refuses. The signature names the issuer's
+        current establishment couple, and the act adds no TEL update, KEL seal or retained
+        credential. JSON-only follows the current public issue path; CBOR and MGPK remain valid
+        verifier inputs but expanding this producer to them requires kind-specific SAID filling.
+        Refuse jointly controlled AIDs, whose one-member signature cannot satisfy a group.
+        Also refuse an abandoned facet, matching direct issuance: a proofing agent should not
+        mint a new IAR after ending its key history even if the old signing key still works.
+        Bound the complete CESR stream to the verifier's signed-ACDC byte limit before returning
+        it, since a larger artifact would be produced successfully but refused by heti itself.
     A signed unanchored IAR verifies against its named establishment state = decision:
       nid: 9ku87k5y
       why: >-

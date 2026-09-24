@@ -95,22 +95,8 @@ async def verify_signed(*, lockbox, acdc, recency, timeout=None) -> SignedAcdcVe
     serder = _acdc(bytes(dom.serder.raw))
     issuer = serder.sad["i"]
     attrs = serder.sad.get("a")
-    issuee = attrs.get("i") if isinstance(attrs, Mapping) else None
     nonce = serder.sad.get("u")
-    if not isinstance(issuee, str) or not issuee or not isinstance(nonce, str) or not nonce:
-        raise errors.SIGNED_ACDC_FIELDS()
-    try:
-        if Noncer(qb64=nonce).qb64 != nonce:
-            raise ValueError("the challenge nonce is not canonical")
-    except Exception as failure:
-        raise errors.SIGNED_ACDC_FIELDS() from failure
-    stamp = attrs.get("proofingDatetime")
-    if not isinstance(stamp, str) or not _RFC3339.fullmatch(stamp):
-        raise errors.SIGNED_ACDC_PROOFING_TIME()
-    try:
-        proofed = datetime.fromisoformat(stamp)
-    except ValueError as failure:
-        raise errors.SIGNED_ACDC_PROOFING_TIME() from failure
+    issuee, proofed = _signed_fields(attrs, nonce)
     schema = lockbox._schema(serder.sad["s"])
     _fitted(schema, serder)
     observed = await _observe(lockbox, issuer, recency, timeout)
@@ -140,6 +126,26 @@ async def verify_signed(*, lockbox, acdc, recency, timeout=None) -> SignedAcdcVe
                              signing_establishment_said=diger.qb64,
                              current_establishment=(number.sn == last_establishment.s and
                                                     diger.qb64 == last_establishment.d))
+
+
+def _signed_fields(attrs, nonce) -> tuple[str, datetime]:
+    """The same mandatory signed-ACDC fields at production and verification."""
+    issuee = attrs.get("i") if isinstance(attrs, Mapping) else None
+    if not isinstance(issuee, str) or not issuee or not isinstance(nonce, str) or not nonce:
+        raise errors.SIGNED_ACDC_FIELDS()
+    try:
+        if Noncer(qb64=nonce).qb64 != nonce:
+            raise ValueError("the challenge nonce is not canonical")
+    except Exception as failure:
+        raise errors.SIGNED_ACDC_FIELDS() from failure
+    stamp = attrs.get("proofingDatetime")
+    if not isinstance(stamp, str) or not _RFC3339.fullmatch(stamp):
+        raise errors.SIGNED_ACDC_PROOFING_TIME()
+    try:
+        proofed = datetime.fromisoformat(stamp)
+    except ValueError as failure:
+        raise errors.SIGNED_ACDC_PROOFING_TIME() from failure
+    return issuee, proofed
 
 
 async def verify_nonce_seal(*, lockbox, aid, nonce, recency, timeout=None) -> Observation:

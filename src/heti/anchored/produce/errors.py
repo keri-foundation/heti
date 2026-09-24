@@ -257,12 +257,11 @@ BAD_TOAD = ErrorCode(
 
 ABANDONED = ErrorCode(
     "e.state.conflict.abandoned.f",
-    "This facet was abandoned, so no further events are allowed in its key history.",
-    detail="{aid} rotated to an empty next-key commitment at sequence number {sn}. The spec is "
-           "absolute about what follows: no more key events are allowed in that log.",
+    "This facet was abandoned, so it cannot perform this act.",
+    detail="{aid} rotated to an empty next-key commitment at sequence number {sn}. No more "
+           "key events are allowed, and Heti refuses signed requests and credentials from it.",
     args=("aid", "sn"),
-    hint="It still signs, and its key state still says it is abandoned. What is gone is the "
-         "ability to write anything more.",
+    hint="The old key can still make a raw signature; use a live facet for new acts.",
 )
 
 ROTATION_DIGEST_MISMATCH = ErrorCode(
