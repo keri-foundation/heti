@@ -680,9 +680,15 @@ def _vetted(rip, updates, *, database, acdc, blinder=None):
             raise errors.UNVERIFIED_BLIND(
                 cause="the registry head is public and has no blind commitment")
         if record.state is None:
-            raise errors.UNVERIFIED_BLIND(cause="the blinded head has no disclosed state")
+            if blinder is not None:
+                raise errors.UNVERIFIED_BLIND(cause="the disclosed state could not be verified")
+            if record.ilk == Ilks.bup:
+                raise errors.MISSING_BLINDER()
+            raise errors.MALFORMED_REGISTRY(cause="the public registry head has no state")
         return record
     except kering.UnverifiedBlindError as failure:
+        if blinder is None:
+            raise errors.MISSING_BLINDER() from failure
         raise errors.UNVERIFIED_BLIND(cause=str(failure)) from failure
     except (kering.ValidationError, kering.InvalidValueError) as failure:
         raise _translated(failure, acdc) from failure

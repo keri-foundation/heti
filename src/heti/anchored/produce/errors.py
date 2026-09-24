@@ -805,6 +805,12 @@ UNVERIFIED_BLIND = ErrorCode(
     hint="Present the blinded state block that reproduces the registry head's commitment.",
 )
 
+MISSING_BLINDER = ErrorCode(
+    "e.input.missing.blinder.f",
+    "The blinded registry head needs its disclosed state before I can judge the credential.",
+    hint="Supply the head's blinder with verify_acdc(blinder=) or admit(blinder=).",
+)
+
 BLINDER_OVERSIZE = ErrorCode(
     "e.input.range.blinder.f",
     "The disclosed blinded state is too large to inspect.",

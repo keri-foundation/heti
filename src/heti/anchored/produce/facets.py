@@ -549,6 +549,9 @@ class OwnFacet(Facet):
         can verify from the bytes plus KELs it gathers itself.
         For a credential with edges, pass ``far=[(acdc, tel), ...]`` with every node the
         chain reaches. A direct far credential uses ``tel=None``.
+        A blinded head's disclosure is kept with a held credential, but grant does not
+        carry it. Convey ``credentials(role="held")[...].blinder`` separately so the
+        recipient can pass it to ``admit(blinder=...)``.
 
         Synchronous, because granting is building and signing: heti carries no transport, so
         conveying the returned bytes — and bringing back the admit or spurn they earn — is the

@@ -37,7 +37,7 @@ async def blind_issue(box):
 async def test_disclosed_blind_verifies_and_missing_or_wrong_blind_refuses(
         box, blind_issue, raises_code):
     _, _, acdc, tel, blinder = blind_issue
-    with raises_code(errors.UNVERIFIED_BLIND):
+    with raises_code(errors.MISSING_BLINDER):
         await box.verify_acdc(acdc=acdc, tel=tel, recency=60)
     wrong = Blinder.blind(acdc=blinder.crew.td, state="revoked", sn=1,
                           salt=SALT)
@@ -55,10 +55,28 @@ async def test_admit_uses_presented_blinder_and_does_not_receipt_bad_state(
         box, blind_issue, raises_code):
     issuer, recipient, acdc, tel, blinder = blind_issue
     grant = issuer.grant(recipient=recipient.aid, acdc=acdc, tel=tel)
-    with raises_code(errors.UNVERIFIED_BLIND):
+    with raises_code(errors.MISSING_BLINDER):
         await recipient.admit(grant=grant, recency=60)
     result = await recipient.admit(grant=grant, recency=60, blinder=blinder.qb64)
     assert result.verdict.state == "issued"
+
+
+async def test_holder_regrants_retained_blind_with_separate_disclosure(
+        box, blind_issue, raises_code):
+    issuer, holder, acdc, tel, blinder = blind_issue
+    verifier = await box.mint(witnesses=(), toad=0)
+    first = issuer.grant(recipient=holder.aid, acdc=acdc, tel=tel)
+    await holder.admit(grant=first, recency=60, blinder=blinder.qb64b)
+    retained = holder.credentials(role="held")[0]
+
+    onward = holder.grant(recipient=verifier.aid, acdc=retained.acdc,
+                          tel=retained.tel)
+    with raises_code(errors.MISSING_BLINDER):
+        await verifier.admit(grant=onward, recency=60)
+    result = await verifier.admit(grant=onward, recency=60,
+                                  blinder=retained.blinder)
+    assert result.verdict.state == "issued"
+    assert result.presenter == holder.aid
 
 
 @pytest.mark.parametrize("form", ("object", "text", "bytes"))
@@ -117,3 +135,32 @@ async def test_a_fork_record_without_disclosed_blinded_state_is_refused(
     monkeypatch.setattr(regeventing, "vet", no_state)
     with raises_code(errors.UNVERIFIED_BLIND):
         await box.verify_acdc(acdc=acdc, tel=tel, recency=60, blinder=blinder)
+
+
+async def test_a_fork_blinded_record_without_state_or_blinder_is_missing_evidence(
+        box, blind_issue, monkeypatch, raises_code):
+    _, _, acdc, tel, blinder = blind_issue
+    original = regeventing.vet
+
+    def no_state(*args, **kwargs):
+        return original(*args, **dict(kwargs, blinder=blinder))._replace(state=None)
+
+    monkeypatch.setattr(regeventing, "vet", no_state)
+    with raises_code(errors.MISSING_BLINDER):
+        await box.verify_acdc(acdc=acdc, tel=tel, recency=60)
+
+
+async def test_a_public_registry_record_without_state_is_not_a_blind_error(
+        box, monkeypatch, raises_code):
+    issuer = await box.mint(witnesses=(), toad=0)
+    schema = box.learn_schema(raw=SCHEMA_RAW)
+    registry = await issuer.create_registry()
+    issued = await registry.issue(schema=schema, attributes=ATTRS)
+    original = regeventing.vet
+
+    def no_state(*args, **kwargs):
+        return original(*args, **kwargs)._replace(state=None)
+
+    monkeypatch.setattr(regeventing, "vet", no_state)
+    with raises_code(errors.MALFORMED_REGISTRY):
+        await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60)

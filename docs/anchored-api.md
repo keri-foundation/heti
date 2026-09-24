@@ -543,7 +543,10 @@ Six things worth reading twice, each of which cost a design argument:
   an age-portrait's `age` edge does not carry this identity-source requirement.
 - **Disclosed blinded state is an input to judgment** (`@3zy8whss`). Pass `blinder=` to
   `verify_acdc` or `admit` when a TEL has a blinded head; heti bounds the value and hands it
-  to the fork's `vet`. A missing or incorrect blinder refuses by name.
+  to the fork's `vet`. A missing blinder raises `e.input.missing.blinder.f`; a supplied
+  disclosure that does not verify raises `e.proof.blind.f`. A held credential retains its
+  blinder for recheck and re-grant. The grant carries ACDC and TEL only: the holder must
+  convey `CredentialEntry.blinder` separately for the next recipient's `admit(blinder=)`.
 - **`rules` on `issue` takes either form the section travels in** (`@6lqnrpkh`): a **mapping** is
   the expanded section — its own `d` alongside the legal language — and a **str** is that section
   compacted to its SAID, which is the only form `sedi-age`, `sedi-id`, `sedi-guardian`,
@@ -638,6 +641,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.proof.binding.f` | A binding equality failed (`td != acdc.d`, `rd != rip.d`) — the substitution refusal (`@89kk7cft`). |
 | `e.proof.binding.presentation-registry.f` | A holder-issued presentation's `rd` differs from an identity source's `a.rd`, or that source withheld or omitted `a.rd`. |
 | `e.proof.blind.f` | A blinded registry head has no verifiable disclosed state, or the presented blinder does not match it. |
+| `e.input.missing.blinder.f` | A blinded registry head was presented without its disclosed state. |
 | `e.input.range.blinder.f` | The disclosed blinded state exceeds the input byte limit. |
 | `e.feature.unsupported.group.direct.f` | A group has no joint anchoring ceremony for registry-less direct issuance. |
 | `e.proof.anchor.f` | The only seal sits in somebody else's KEL: an endorsement, not a commitment. |
