@@ -30,13 +30,16 @@ def box(home, passcode):
         yield opened
 
 
-def _disclosure_schema(*, aggregate=False):
+def _disclosure_schema(*, aggregate=False, untyped=None):
     proof = {"oneOf": [
         {"type": "string"},
         {"type": "object", "required": ["d", "u", "value"],
          "properties": {"d": {"type": "string"}, "u": {"type": "string"},
                         "value": {"type": "string"}}},
     ]}
+    if untyped == "proof":
+        proof["oneOf"][1].pop("type")
+        proof["oneOf"][1]["not"] = {"type": "string"}
     if aggregate:
         properties = {"A": {"oneOf": [{"type": "string"},
                                      {"type": "array", "items": {"oneOf": [
@@ -45,6 +48,9 @@ def _disclosure_schema(*, aggregate=False):
                                              "proof": proof,
                                              "reference": {"type": "string"}}},
                                      ]}}]}}
+        if untyped == "aggregate-block":
+            properties["A"]["oneOf"][1]["items"]["oneOf"][1].pop("type")
+            properties["A"]["oneOf"][1]["items"]["oneOf"][1]["not"] = {"type": "string"}
     else:
         properties = {"a": {"oneOf": [{"type": "string"},
                                      {"type": "object", "properties": {
@@ -57,6 +63,10 @@ def _disclosure_schema(*, aggregate=False):
                                                      "public": {"type": "string"},
                                                      "proof": proof}}}}},
                                      }}]}}
+        if untyped == "attribute":
+            properties["a"]["oneOf"][1].pop("type")
+        if untyped == "container":
+            properties["a"]["oneOf"][1]["properties"]["container"].pop("type")
     return scheming.Schemer(sed={"$id": "", "type": "object", "properties": properties,
                                 "required": ["A" if aggregate else "a"]}).raw
 
@@ -83,6 +93,19 @@ async def test_deeper_concealed_attribute_block_is_absent_from_claims(box):
                                             "rows": [{"public": "row visible"}]}}
 
 
+@pytest.mark.parametrize("untyped", ("attribute", "container", "proof"))
+async def test_typeless_object_arms_still_hide_concealed_attribute_blocks(box, untyped):
+    """`properties` implies an object in JSON Schema, as schemas._block/_inner already read it."""
+    issuer = await box.mint(**NONE)
+    registry = await issuer.create_registry()
+    schema = box.learn_schema(raw=_disclosure_schema(untyped=untyped))
+    issued = await registry.issue(schema=schema, attributes={
+        "container": {"public": "visible", "proof": _proof()["d"]}})
+
+    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60)
+    assert verdict.claims == {"container": {"public": "visible"}}
+
+
 async def test_concealed_block_inside_disclosed_aggregate_block_is_absent(box):
     issuer = await box.mint(**NONE)
     registry = await issuer.create_registry()
@@ -95,6 +118,18 @@ async def test_concealed_block_inside_disclosed_aggregate_block_is_absent(box):
     verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60)
     assert verdict.claims == {"A": {"1": {"u": blocks[1]["u"],
                                           "reference": REFERENCE}}}
+
+
+async def test_typeless_aggregate_block_still_hides_its_concealed_child(box):
+    issuer = await box.mint(**NONE)
+    registry = await issuer.create_registry()
+    schema = box.learn_schema(raw=_disclosure_schema(aggregate=True,
+                                                     untyped="aggregate-block"))
+    issued = await registry.issue(schema=schema, aggregate=({"proof": _proof()["d"]},))
+    blocks = serdering.SerderACDC(raw=issued.acdc[len(GENUS):]).sad["A"]
+
+    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60)
+    assert verdict.claims == {"A": {"1": {"u": blocks[1]["u"]}}}
 
 
 @pytest.mark.parametrize("path", (("a", "d"), ("a", "givenName", "d")))

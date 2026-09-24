@@ -445,7 +445,8 @@ def _claim_shape(declared, value):
             found = _claim_shape(arm, value)
             if found:
                 return found
-    if isinstance(value, Mapping) and declared.get("type") == "object":
+    if isinstance(value, Mapping) and (declared.get("type") == "object"
+                                       or declared.get("properties")):
         required = declared.get("required", ())
         if set(required) <= value.keys() and (declared.get("additionalProperties") is not False
                                               or value.keys() <= declared.get("properties", {}).keys()):
@@ -455,23 +456,14 @@ def _claim_shape(declared, value):
     return {}
 
 
-def _concealable(declared) -> bool:
-    """A bare string denotes a withheld block only when the schema also offers its ``d`` map."""
-    if not isinstance(declared, Mapping):
-        return False
-    arms = declared.get("oneOf", ())
-    return (any(isinstance(arm, Mapping) and arm.get("type") == "string" for arm in arms)
-            and any(isinstance(arm, Mapping) and arm.get("type") == "object"
-                    and "d" in arm.get("properties", {}) for arm in arms))
-
-
 def _claim_values(value, declared=None):
     """Copy disclosed JSON values without structural SAIDs at any declared depth."""
     if isinstance(value, Mapping):
-        properties = _claim_shape(declared, value).get("properties", {})
+        shape = _claim_shape(declared, value)
+        properties = shape.get("properties", {})
+        concealable = schemas._inner(shape)
         return {key: _claim_values(child, properties.get(key)) for key, child in value.items()
-                if key != "d" and not (isinstance(child, str)
-                                       and _concealable(properties.get(key)))}
+                if key != "d" and not (isinstance(child, str) and key in concealable)}
     if isinstance(value, list):
         shape = _claim_shape(declared, value)
         items = shape.get("items")
