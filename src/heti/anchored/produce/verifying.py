@@ -390,35 +390,40 @@ def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence
                 core=node.said, found=found if found is not None else "no disclosed ward",
                 expected=expected if expected is not None else "no disclosed issuee")
 
-    if serder.sad["s"] != _WARD_AUTHZ_SAID:
-        return None
-    section = serder.sad.get("e")
-    authority = section.get("authority") if isinstance(section, Mapping) else None
-    subject = section.get("subject") if isinstance(section, Mapping) else None
-    if not isinstance(authority, Mapping) or not isinstance(subject, Mapping):
-        return None  # the fork names a withheld or malformed edge
-    core = table.get(subject.get("n"))
-    if core is None:
-        return None  # the fork names a missing far node
-    core_edges = core.sad.get("e")
-    guardian_edge = core_edges.get("guardian") if isinstance(core_edges, Mapping) else None
-    if not isinstance(guardian_edge, Mapping):
-        return None  # the fork names a withheld or malformed edge
-    named, linked = authority.get("n"), guardian_edge.get("n")
-    if named != linked:
-        raise errors.WARD_AUTHORITY_MISMATCH(
-            authorization=serder.said, named=named, core=core.said, linked=linked)
-    guardian = table.get(named)
-    guardian_attrs = guardian.sad.get("a") if guardian is not None else None
-    authz_attrs = serder.sad.get("a")
-    if not isinstance(guardian_attrs, Mapping) or not isinstance(authz_attrs, Mapping):
-        return None  # the graph may verify, but no action facts were disclosed
-    return WardAuthorizationEvidence(
-        guardian=guardian.said, ward_core=core.said, ward=core.sad["a"]["i"],
-        scope=tuple(guardian_attrs["scope"]), powers=tuple(guardian_attrs["powers"]),
-        routes=tuple((row["route"], tuple(row["caps"]))
-                     for row in authz_attrs["authz"]["rc"]),
-    )
+    projection = None
+    for node in (serder, *(table[said] for said in reached)):
+        if node.sad["s"] != _WARD_AUTHZ_SAID:
+            continue
+        section = node.sad.get("e")
+        authority = section.get("authority") if isinstance(section, Mapping) else None
+        subject = section.get("subject") if isinstance(section, Mapping) else None
+        if not isinstance(authority, Mapping) or not isinstance(subject, Mapping):
+            continue  # the fork names a withheld or malformed edge
+        core = table.get(subject.get("n"))
+        if core is None:
+            continue  # the fork names a missing far node
+        core_edges = core.sad.get("e")
+        guardian_edge = core_edges.get("guardian") if isinstance(core_edges, Mapping) else None
+        if not isinstance(guardian_edge, Mapping):
+            continue  # the fork names a withheld or malformed edge
+        named, linked = authority.get("n"), guardian_edge.get("n")
+        if named != linked:
+            raise errors.WARD_AUTHORITY_MISMATCH(
+                authorization=node.said, named=named, core=core.said, linked=linked)
+        if node is not serder:
+            continue  # far evidence is checked, never projected as the root's action facts
+        guardian = table.get(named)
+        guardian_attrs = guardian.sad.get("a") if guardian is not None else None
+        authz_attrs = node.sad.get("a")
+        if not isinstance(guardian_attrs, Mapping) or not isinstance(authz_attrs, Mapping):
+            continue  # the graph may verify, but no action facts were disclosed
+        projection = WardAuthorizationEvidence(
+            guardian=guardian.said, ward_core=core.said, ward=core.sad["a"]["i"],
+            scope=tuple(guardian_attrs["scope"]), powers=tuple(guardian_attrs["powers"]),
+            routes=tuple((row["route"], tuple(row["caps"]))
+                         for row in authz_attrs["authz"]["rc"]),
+        )
+    return projection
 
 
 def _presentation_registry(lockbox, serder, table) -> None:

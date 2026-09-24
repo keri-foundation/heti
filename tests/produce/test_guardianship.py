@@ -16,6 +16,7 @@ from heti.anchored import produce
 from heti.anchored.produce import errors, verifying
 
 from .test_sam_credential_vectors import RULES, _attributes
+from .test_registries import SCHEMA_RAW
 from .test_verify_acdc import _witness_oobi
 from .test_verify_chain import AGENCY, AGENCY_RAW
 from .witnesses import Pool
@@ -37,6 +38,15 @@ CLAIMS = (("givenName", "Wyn"), ("middleName", ""), ("familyName", "Brown"),
 
 def _pair(issuance, chain=None):
     return issuance.acdc, issuance.chain if chain is None else chain
+
+
+async def _outer_authz(box, graph):
+    """A generic root whose E1E edge reaches the entire ward authorization graph."""
+    schema = box.learn_schema(raw=SCHEMA_RAW)
+    return await (await graph.wyn.create_registry()).issue(
+        schema=schema, attributes={"name": "Wyn presentation"}, issuee=graph.wyn.aid,
+        edge={"wardAuthz": {"n": graph.authz.said, "s": graph.ward_authz_schema,
+                            "o": "E1E"}})
 
 
 def _hide_edge(acdc, label):
@@ -264,6 +274,31 @@ async def test_authz_refuses_a_different_guardian_than_ward_core(box, raises_cod
     with raises_code(errors.WARD_AUTHORITY_MISMATCH):
         await box.verify_acdc(acdc=graph.authz.acdc, tel=graph.authz.chain,
                               far=graph.far, recency=60)
+
+
+async def test_reached_authz_binds_the_same_guardian_as_its_ward_core(box, raises_code):
+    graph = await _graph(box, authz_guardian="alternate")
+    outer = await _outer_authz(box, graph)
+    with raises_code(errors.WARD_AUTHORITY_MISMATCH):
+        await box.verify_acdc(acdc=outer.acdc, tel=outer.chain,
+                              far=(_pair(graph.authz), *graph.far), recency=60)
+
+
+async def test_reached_ward_core_binds_its_guardian_to_its_issuee(box, raises_code):
+    graph = await _graph(box, guardian_ward=Noncer().qb64)
+    outer = await _outer_authz(box, graph)
+    with raises_code(errors.WARD_ISSUEE_MISMATCH):
+        await box.verify_acdc(acdc=outer.acdc, tel=outer.chain,
+                              far=(_pair(graph.authz), *graph.far), recency=60)
+
+
+async def test_reached_valid_authz_does_not_claim_root_action_facts(box):
+    graph = await _graph(box)
+    outer = await _outer_authz(box, graph)
+    verdict = await box.verify_acdc(acdc=outer.acdc, tel=outer.chain,
+                                    far=(_pair(graph.authz), *graph.far), recency=60)
+    assert verdict.state == "issued"
+    assert verdict.ward_authorization is None
 
 
 async def test_ward_core_requires_the_disclosed_ward_aid(box, raises_code):
