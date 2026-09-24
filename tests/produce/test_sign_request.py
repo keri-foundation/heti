@@ -8,6 +8,10 @@ import pytest
 from heti.anchored import produce
 from heti.anchored.consume import Evidence, Segment, verify_request
 from heti.anchored import errors as anchored_errors
+from heti.anchored.produce import errors as produce_errors
+from heti.anchored.produce import facets
+from heti.anchored.produce import algorithms
+from heti.anchored.produce.algorithms import Algorithm
 from heti.errors import BakoboError
 
 
@@ -84,3 +88,41 @@ async def test_root_url_signs_slash_path(signer):
     verdict = verify_request(method="GET", path="/", headers=headers,
                              evidence=_evidence(signer))
     assert verdict.aid == signer.aid
+
+
+@pytest.mark.parametrize("url", (
+    "https://example.test/v1/iar?limit=1",
+    "https://example.test/v1/iar#section",
+))
+async def test_sign_request_refuses_url_components_it_cannot_cover(signer, url):
+    with pytest.raises(BakoboError) as failure:
+        signer.sign_request(method="GET", url=url)
+    assert failure.value.code == facets.UNSIGNED_REQUEST_URL.code
+
+
+async def test_sign_request_refuses_abandoned_facet(signer):
+    await signer.abandon()
+    with pytest.raises(BakoboError) as failure:
+        signer.sign_request(method="GET", url="/v1/iar")
+    assert failure.value.code == produce_errors.ABANDONED.code
+
+
+@pytest.mark.parametrize(("algorithm", "named"), (
+    (Algorithm.ED25519, "ed25519"),
+    (Algorithm.P256, "ecdsa-p256-sha256"),
+))
+async def test_sign_request_names_its_actual_key_algorithm(home, passcode, algorithm, named):
+    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+        signer = await box.mint(algorithm=algorithm, witnesses=(), toad=0)
+        headers = signer.sign_request(method="GET", url="/v1/iar")
+        assert f'alg="{named}"' in headers["signature-input"]
+        verdict = verify_request(method="GET", path="/v1/iar", headers=headers,
+                                 evidence=_evidence(signer))
+        assert verdict.aid == signer.aid
+
+
+async def test_sign_request_refuses_an_unrecognized_key_algorithm(signer, monkeypatch):
+    monkeypatch.setattr(algorithms, "of_key", lambda key: None)
+    with pytest.raises(BakoboError) as failure:
+        signer.sign_request(method="GET", url="/v1/iar")
+    assert failure.value.code == facets.UNSUPPORTED_REQUEST_ALGORITHM.code

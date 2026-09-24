@@ -47,6 +47,29 @@ GROUP_SINGLE_SIGNATURE = errors.ErrorCode(
     args=("aid",),
 )
 
+UNSIGNED_REQUEST_URL = errors.ErrorCode(
+    "e.input.format.request-url.unsigned.f",
+    "This request URL has a query or fragment that its KERI signature cannot cover.",
+    hint="Pass a URL without a query or fragment; this dialect signs only its path.",
+)
+
+UNSUPPORTED_REQUEST_ALGORITHM = errors.ErrorCode(
+    "e.feature.unsupported.request-algorithm.f",
+    "This facet's key algorithm cannot be named in the KERI HTTP signature dialect.",
+)
+
+SIGNED_ACDC_TOO_LARGE = errors.ErrorCode(
+    "e.input.range.signed-acdc.f",
+    "This signed ACDC would be too large for its verifier to accept.",
+    detail="The stream would be {length} bytes, and the verifier accepts at most {limit} bytes.",
+    args=("length", "limit"),
+)
+
+_REQUEST_ALGORITHMS = {
+    algorithms.Algorithm.ED25519: "ed25519",
+    algorithms.Algorithm.P256: "ecdsa-p256-sha256",
+}
+
 
 def _demand_text(value, called: str, *, allow_none: bool = False) -> None:
     """One naming field, checked for type before anything semantic is asked of it.
@@ -368,7 +391,7 @@ class OwnFacet(Facet):
         """Sign the KERI HTTP dialect with the current transferable key.
 
         The returned headers include a signed SHA-256 content digest when ``body`` is supplied.
-        The dialect signs the URL path; callers must treat query and authority as unsigned.
+        The dialect signs the URL path and refuses a query or fragment. Authority is unsigned.
         """
         from keri.end import ending
         from keri.help import helping
@@ -376,9 +399,16 @@ class OwnFacet(Facet):
 
         if isinstance(own_facet(lockbox=self._lockbox, aid=self._aid), GroupFacet):
             raise GROUP_SINGLE_SIGNATURE(aid=self._aid)
+        _demand_live(self.key_state)
         self._demand_approved()
         hab = self._lockbox._hab(self._aid)
-        path = urlsplit(url).path or "/"
+        algorithm = _REQUEST_ALGORITHMS.get(self.algorithm)
+        if algorithm is None:
+            raise UNSUPPORTED_REQUEST_ALGORITHM()
+        parsed = urlsplit(url)
+        if parsed.query or parsed.fragment:
+            raise UNSIGNED_REQUEST_URL()
+        path = parsed.path or "/"
         hdrs = {name.lower(): value for name, value in (headers or {}).items()}
         hdrs["signify-resource"] = self._aid
         hdrs["signify-timestamp"] = helping.nowIso8601()
@@ -388,7 +418,7 @@ class OwnFacet(Facet):
             hdrs["content-digest"] = f"sha-256=:{digest}:"
             fields.append("Content-Digest")
         siginput, siger = ending.siginput(
-            "signify", method, path, hdrs, hab=hab, alg="ed25519", keyid=self._aid,
+            "signify", method, path, hdrs, hab=hab, alg=algorithm, keyid=self._aid,
             fields=fields,
         )
         signage = ending.Signage(markers={"signify": siger}, indexed=False,
@@ -408,6 +438,7 @@ class OwnFacet(Facet):
 
         if isinstance(own_facet(lockbox=self._lockbox, aid=self._aid), GroupFacet):
             raise GROUP_SINGLE_SIGNATURE(aid=self._aid)
+        _demand_live(self.key_state)
         self._demand_approved()
         if not isinstance(attributes, Mapping):
             raise TypeError(f"attributes must be a mapping, not {type(attributes).__name__}")
@@ -420,10 +451,14 @@ class OwnFacet(Facet):
         verifying._fitted(schemer, acdc)
         hab = self._lockbox._hab(self._aid)
         last = self._kever().lastEst
-        return bytes(eventing.messagize(
+        stream = bytes(eventing.messagize(
             acdc, tsgs=[(self._kever().prefixer, Number(num=last.s), Diger(qb64=last.d),
                          hab.sign(ser=acdc.raw, indexed=True))], gvrsn=Vrsn_2_0,
         ))
+        if len(stream) > verifying.SIGNED_ACDC_BYTES_LIMIT:
+            raise SIGNED_ACDC_TOO_LARGE(length=len(stream),
+                                        limit=verifying.SIGNED_ACDC_BYTES_LIMIT)
+        return stream
 
     async def publish(self, *, timeout: float | None = None) -> int:
         """Push this facet's latest event to its witnesses, and report the receipts reached.
@@ -507,9 +542,10 @@ class OwnFacet(Facet):
         a one-way door with no undo anywhere in the protocol, so it is its own verb rather than an
         argument to ``rotate`` — a caller cannot reach it by getting a keyword wrong.
 
-        The facet goes on signing afterwards, and ``key_state.abandoned`` goes on saying so. heti
-        reports and does not act (@tynop7); what it refuses is only the mutation it would have to
-        write itself.
+        The raw ``sign`` verb still works afterwards, and ``key_state.abandoned`` says so. Heti
+        refuses KEL mutations, signed HTTP requests and signed ACDC issuance from that ended
+        identity; the last two are higher-level acts whose consumers could mistake a working key
+        for a live identity.
         """
         _demand_live(self.key_state)
         self._demand_approved()

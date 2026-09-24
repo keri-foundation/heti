@@ -536,15 +536,21 @@ signature proof; it does not imply a seal, a signing time or current credential 
 `OwnFacet.issue_signed` creates the JSON form using the same schema, format and nested-SAID
 checks as ordinary issuance, then signs with the current establishment keys. It does not anchor
 or retain the credential. The caller supplies a canonical challenge nonce and an expanded
-`a.proofingDatetime` with a timezone offset, since the signed verifier requires both.
+`a.proofingDatetime` with a timezone offset, since the signed verifier requires both. The
+complete CESR stream must fit the verifier's 256 KiB signed-ACDC limit.
 
 `OwnFacet.sign_request` returns headers for the transferable KERI HTTP signature dialect. It
 covers `Signify-Resource`, `@method`, `@path`, `Signify-Timestamp`, and `Content-Digest` whenever
 `body` is supplied, including an empty body. The digest is SHA-256 in RFC 9530 form. The signed
-path is the URL path; the query and authority are outside keripy's signature base. Heti's
+path is the URL path. This dialect cannot sign a query or fragment, so the method refuses a URL
+containing either; the authority remains outside keripy's signature base. Heti's
 `verify_request` checks the signed headers against the current KEL key state. A receiver must
 compare `Content-Digest` with the bytes it received and enforce timestamp freshness, as imbu's
 HTTP authenticator does; `verify_request` has neither body nor clock-policy arguments.
+The signed `alg` parameter follows the facet's current key: `ed25519` or
+`ecdsa-p256-sha256`. An unrecognized key code is refused before signing.
+Both producer verbs refuse an abandoned facet before signing or issuing.
+
 `verify_nonce_seal` separately checks that an exact `SealNonce` occurs in the named AID's
 verified KEL. A caller handling a SEDI IAR checks the verdict's `u` against the authenticated
 citizen AID and applies its own issuer, schema and proofing-age policy (`@9ku87k5y`).

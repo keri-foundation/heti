@@ -5,9 +5,11 @@ from keri.core import signing
 from keri.core import scheming
 
 from heti.anchored.produce import errors
+from heti.anchored.produce import facets
+from heti.anchored.produce.verifying import SIGNED_ACDC_BYTES_LIMIT
 
 from .test_signed_iar import box, parties  # noqa: F401
-from .test_sam_iar_vectors import RESIDENCE, VECTORS
+from .test_sam_iar_vectors import RESIDENCE, SCHEMA, VECTORS
 
 
 def _attributes(guy):
@@ -96,3 +98,29 @@ async def test_issue_signed_enforces_schema_formats(box, parties):
                          attributes={"proofingDatetime": "2026-09-24T12:00:00+00:00",
                                      "validFrom": "2026-09-24T12:00:00"})
     assert failure.value.code == errors.MISFIT_ACDC.code
+
+
+async def test_issue_signed_refuses_abandoned_facet(box):
+    pat = await box.mint(witnesses=(), toad=0)
+    guy = await box.mint(witnesses=(), toad=0)
+    schema = box.learn_schema(raw=SCHEMA.read_bytes())
+    await pat.abandon()
+    assert pat.key_state.abandoned
+    with pytest.raises(errors.BakoboError) as failure:
+        pat.issue_signed(schema=schema, issuee=guy.aid, attributes=_attributes(guy),
+                         nonce=signing.Salter(raw=VECTORS[0][4]).qb64)
+    assert failure.value.code == errors.ABANDONED.code
+    assert pat.credentials(role="issued") == ()
+
+
+async def test_issue_signed_refuses_a_stream_its_verifier_would_find_oversized(box, parties):
+    pat, guy, schema = parties
+    attributes = _attributes(guy)
+    attributes["facialImageProof"] = "x" * (SIGNED_ACDC_BYTES_LIMIT + 1)
+    before = pat.key_state.sn
+    with pytest.raises(errors.BakoboError) as failure:
+        pat.issue_signed(schema=schema, issuee=guy.aid, attributes=attributes,
+                         nonce=signing.Salter(raw=VECTORS[0][4]).qb64)
+    assert failure.value.code == facets.SIGNED_ACDC_TOO_LARGE.code
+    assert pat.key_state.sn == before
+    assert pat.credentials(role="issued") == ()

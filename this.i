@@ -3396,9 +3396,16 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         including a computed RFC 9530 sha-256 content-digest whenever body bytes are present,
         and cover that header in Signature-Input; otherwise a valid signature could accompany a
         substituted POST body. Sign @method, @path and Signify-Timestamp as imbu requires. The
-        current dialect does not cover query or authority, so the URL contributes its path only;
-        callers must not place authorization decisions in an unsigned query. Refuse a jointly
-        controlled AID until a real group-signing ceremony exists, even if someone constructs
+        current dialect does not cover query or authority, so the URL contributes its path only.
+        Refuse a non-empty query or fragment before signing: silently dropping one invites the
+        caller to believe that a changed query would invalidate the signature. The authority
+        remains unsigned and the receiving service must select its own endpoint policy. Refuse
+        an abandoned facet because the public request signer should not authenticate a facet
+        whose key history has deliberately ended, even though the old key can still make a raw
+        signature. Derive the HTTP alg parameter from the current public key code: Ed25519 and
+        P-256 use different algorithms, and an unknown key code must refuse rather than claim
+        Ed25519. Refuse a jointly controlled AID until a real group-signing ceremony exists,
+        even if someone constructs
         an OwnFacet handle for it. Rejected teaching each harness or consumer keripy internals:
         the signer and verifier would silently drift on the RFC 9421 signature base.
     A facet signs an unanchored JSON ACDC that heti itself can verify = decision:
@@ -3416,6 +3423,10 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         credential. JSON-only follows the current public issue path; CBOR and MGPK remain valid
         verifier inputs but expanding this producer to them requires kind-specific SAID filling.
         Refuse jointly controlled AIDs, whose one-member signature cannot satisfy a group.
+        Also refuse an abandoned facet, matching direct issuance: a proofing agent should not
+        mint a new IAR after ending its key history even if the old signing key still works.
+        Bound the complete CESR stream to the verifier's signed-ACDC byte limit before returning
+        it, since a larger artifact would be produced successfully but refused by heti itself.
     A signed unanchored IAR verifies against its named establishment state = decision:
       nid: 9ku87k5y
       why: >-
