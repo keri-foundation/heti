@@ -1,5 +1,6 @@
 """Signed, unanchored Sam IARs and the citizen's separate challenge seal (@9ku87k5y)."""
 
+import asyncio
 from datetime import datetime
 
 import pytest
@@ -13,6 +14,7 @@ from heti.anchored.produce.registries import _minted
 
 from .test_sam_iar_vectors import RESIDENCE, SCHEMA, VECTORS
 from .test_sam_vectors import SIGNERS
+from .witnesses import DROP, PASS, Pool
 
 
 @pytest.fixture
@@ -166,6 +168,33 @@ async def test_signed_iar_requires_expanded_issuee_and_valid_challenge(box, part
         assert failure.value.code == errors.SIGNED_ACDC_FIELDS.code
 
 
+async def test_signed_iar_rejects_a_nonce_with_trailing_cesr_material(box, parties):
+    pat, guy, schema = parties
+    _, acdc, nonce = iar(box, pat, guy, schema)
+    tailed = serdering.SerderACDC(sad={**acdc.sad, "u": nonce + "junk"}, makify=True)
+    with pytest.raises(errors.BakoboError) as failure:
+        await box.verify_signed_acdc(acdc=_signed(box, pat, tailed), recency=60)
+    assert failure.value.code == errors.SIGNED_ACDC_FIELDS.code
+
+
+@pytest.mark.parametrize("recency", (0, -1, True, "60", None, float("nan"), float("inf")))
+async def test_signed_iar_and_nonce_check_require_a_finite_positive_recency(box, parties,
+                                                                             recency):
+    pat, guy, schema = parties
+    wire, _, nonce = iar(box, pat, guy, schema)
+    with pytest.raises(TypeError, match="recency"):
+        await box.verify_signed_acdc(acdc=wire, recency=recency)
+    with pytest.raises(TypeError, match="recency"):
+        await box.verify_nonce_seal(aid=guy.aid, nonce=nonce, recency=recency)
+
+
+async def test_signed_iar_malformed_stream_has_a_plain_language_cause(box):
+    with pytest.raises(errors.BakoboError) as failure:
+        await box.verify_signed_acdc(acdc=b"x", recency=60)
+    assert failure.value.code == errors.SIGNED_ACDC_MALFORMED.code
+    assert "Error" not in failure.value.detail
+
+
 async def test_nonce_check_refuses_bad_input_before_kel_lookup(box):
     for aid, nonce in ((1, "x"), ("unknown", "x"), ("unknown", "x" * 129),
                        ("x" * 129, "x")):
@@ -174,13 +203,45 @@ async def test_nonce_check_refuses_bad_input_before_kel_lookup(box):
         assert failure.value.code == errors.MALFORMED_NONCE_SEAL_REQUEST.code
 
 
-async def test_signed_iar_refuses_stale_key_observation(box, parties, monkeypatch):
+async def test_nonce_check_rejects_noncanonical_aid_and_nonce(box, parties):
     pat, guy, schema = parties
-    wire, _, _ = iar(box, pat, guy, schema)
-    from heti.anchored.produce import verifying
-    async def stale(*_args, **_kwargs):
-        raise errors.STALE_OBSERVATION(aid=pat.aid, age=61, recency=60)
-    monkeypatch.setattr(verifying, "_observe", stale)
-    with pytest.raises(errors.BakoboError) as failure:
-        await box.verify_signed_acdc(acdc=wire, recency=60)
-    assert failure.value.code == errors.STALE_OBSERVATION.code
+    _, _, nonce = iar(box, pat, guy, schema)
+    for aid, challenge in (("unknown", nonce), (guy.aid + "junk", nonce),
+                           (guy.aid, nonce + "junk")):
+        with pytest.raises(errors.BakoboError) as failure:
+            await box.verify_nonce_seal(aid=aid, nonce=challenge, recency=60)
+        assert failure.value.code == errors.MALFORMED_NONCE_SEAL_REQUEST.code
+
+
+async def test_signed_iar_accepts_a_weighted_establishment_threshold(box, parties):
+    pat, guy, schema = parties
+    box._hab(pat.aid).rotate(isith=["1"])
+    assert pat._kever().serder.sad["kt"] == ["1"]
+    wire, acdc, _ = iar(box, pat, guy, schema)
+    assert (await box.verify_signed_acdc(acdc=wire, recency=60)).said == acdc.said
+
+
+async def test_signed_iar_refuses_stale_key_observation(box, tmp_path, passcode):
+    pool = await Pool(count=1).start()
+    try:
+        witness = pool.aids[0]
+        await box.learn_witness(oobi=pool.oobi(witness))
+        pat = await box.mint(witnesses=(witness,), toad=1)
+        guy = await box.mint(witnesses=(), toad=0)
+        schema = box.learn_schema(raw=SCHEMA.read_bytes())
+        wire, _, _ = iar(box, pat, guy, schema)
+        with produce.Lockbox.create(path=str(tmp_path / "verifier"), passcode=passcode,
+                                    timeout=8.0) as verifier:
+            verifier.learn_schema(raw=SCHEMA.read_bytes())
+            oobi = f"{pool.relays[witness].url}oobi/{pat.aid}/witness/{witness}"
+            await verifier.add_other(oobi=oobi)
+            pool.set(witness, DROP)
+            await asyncio.sleep(0.25)
+            with pytest.raises(errors.BakoboError) as failure:
+                await verifier.verify_signed_acdc(acdc=wire, recency=0.1, timeout=2.0)
+            assert failure.value.code == errors.STALE_OBSERVATION.code
+            assert failure.value.retryable is True
+            pool.set(witness, PASS)
+            assert (await verifier.verify_signed_acdc(acdc=wire, recency=0.1)).issuer == pat.aid
+    finally:
+        await pool.stop()

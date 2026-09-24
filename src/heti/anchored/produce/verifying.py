@@ -26,7 +26,7 @@ from dataclasses import dataclass
 
 from keri import kering
 from keri.acdc import chaining, edging, regeventing
-from keri.core import Blinder, Counter, Noncer, Parser, serdering
+from keri.core import Blinder, Counter, Noncer, Parser, Prefixer, serdering
 from keri.core.mapping import Aggor
 from keri.kering import Ilks, Version, Vrsn_2_0
 
@@ -39,6 +39,17 @@ __all__ = ["AcdcVerdict", "Observation", "SignedAcdcVerdict", "WardAuthorization
 
 SIGNED_ACDC_BYTES_LIMIT = 256 * 1024
 _RFC3339 = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$")
+
+
+def _demand_recency(recency) -> None:
+    """Require an actual, finite freshness bound before any gathering."""
+    if isinstance(recency, bool) or not isinstance(recency, (int, float)) or not (
+            0 < recency < float("inf")):
+        raise TypeError(
+            "recency is the bound, in seconds, on how old heti's own observation of the "
+            "named key history may be; it must be a finite positive number and has no "
+            "default, because only the caller's policy knows what stale means (@3t2th0fp)."
+        )
 
 
 @dataclass(frozen=True)
@@ -57,6 +68,7 @@ class SignedAcdcVerdict:
 
 async def verify_signed(*, lockbox, acdc, recency, timeout=None) -> SignedAcdcVerdict:
     """Fit and verify a signed ACDC using the issuer's referenced KEL establishment event."""
+    _demand_recency(recency)
     if not isinstance(acdc, (bytes, bytearray)) or len(acdc) > SIGNED_ACDC_BYTES_LIMIT:
         raise errors.SIGNED_ACDC_MALFORMED(cause="the artifact is not bounded bytes")
     raw = bytes(acdc)
@@ -66,7 +78,8 @@ async def verify_signed(*, lockbox, acdc, recency, timeout=None) -> SignedAcdcVe
         dom = Parser(version=Vrsn_2_0).parseOne(ims=pending, framed=True,
                                                  processive=False)
     except Exception as failure:
-        raise errors.SIGNED_ACDC_MALFORMED(cause=type(failure).__name__) from failure
+        raise errors.SIGNED_ACDC_MALFORMED(
+            cause="the CESR stream could not be parsed") from failure
     if dom is None or pending:
         raise errors.SIGNED_ACDC_MALFORMED(cause="the stream has no single complete artifact")
     serder = _acdc(bytes(dom.serder.raw))
@@ -77,7 +90,8 @@ async def verify_signed(*, lockbox, acdc, recency, timeout=None) -> SignedAcdcVe
     if not isinstance(issuee, str) or not issuee or not isinstance(nonce, str) or not nonce:
         raise errors.SIGNED_ACDC_FIELDS()
     try:
-        Noncer(qb64=nonce)
+        if Noncer(qb64=nonce).qb64 != nonce:
+            raise ValueError("the challenge nonce is not canonical")
     except Exception as failure:
         raise errors.SIGNED_ACDC_FIELDS() from failure
     stamp = attrs.get("proofingDatetime")
@@ -115,10 +129,12 @@ async def verify_signed(*, lockbox, acdc, recency, timeout=None) -> SignedAcdcVe
 
 async def verify_nonce_seal(*, lockbox, aid, nonce, recency, timeout=None) -> Observation:
     """Find an exact SealNonce in an already verified AID KEL."""
+    _demand_recency(recency)
     if not isinstance(aid, str) or len(aid) > 128 or not isinstance(nonce, str) or len(nonce) > 128:
         raise errors.MALFORMED_NONCE_SEAL_REQUEST()
     try:
-        Noncer(qb64=nonce)
+        if Prefixer(qb64=aid).qb64 != aid or Noncer(qb64=nonce).qb64 != nonce:
+            raise ValueError("the AID or challenge nonce is not canonical")
     except Exception as failure:
         raise errors.MALFORMED_NONCE_SEAL_REQUEST() from failure
     observed = await _observe(lockbox, aid, recency, timeout)
@@ -314,12 +330,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
         raise TypeError(f"acdc must be bytes, not {type(acdc).__name__}")
     if tel is not None and not isinstance(tel, (bytes, bytearray)):
         raise TypeError(f"tel must be bytes or None, not {type(tel).__name__}")
-    if isinstance(recency, bool) or not isinstance(recency, (int, float)) or recency <= 0:
-        raise TypeError(
-            "recency is the bound, in seconds, on how old heti's own observation of the "
-            "issuer's key history may be; it must be a positive number and has no default, "
-            "because only the caller's policy knows what stale means (@3t2th0fp)."
-        )
+    _demand_recency(recency)
     presented = _presented(far)
     if blinder is not None:
         if not isinstance(blinder, (Blinder, str, bytes)):
