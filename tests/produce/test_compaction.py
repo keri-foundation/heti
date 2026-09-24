@@ -294,12 +294,42 @@ async def test_a_concealed_credential_still_verifies(box, registry, holder, issu
     schema = box.learn_schema(raw=_raw(nested=True))
     issuance = await registry.issue(schema=schema, issuee=holder.aid,
                                     attributes=dict(BODY, details=dict(DETAILS)))
+    expanded = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60.0)
+    assert expanded.claims["details"]["recipientName"] == "Ada Lovelace"
+    assert "d" not in expanded.claims["details"]
 
     reduced = produce.disclose(acdc=issuance.acdc, conceal=("a/details",))
 
     verdict = await box.verify_acdc(acdc=reduced, tel=issuance.chain, recency=60.0)
 
     assert verdict.said == _sad(issuance.acdc)["d"], "one identity behind every layer"
+    assert "details" not in verdict.claims
+    assert verdict.claims["awardName"] == "Widget of the Year"
+    assert "d" not in verdict.claims
+    assert "content" not in verdict.claims
+
+    wholly_hidden = produce.disclose(acdc=issuance.acdc, conceal=("a",))
+    hidden_verdict = await box.verify_acdc(acdc=wholly_hidden, tel=issuance.chain,
+                                           recency=60.0)
+    assert hidden_verdict.claims == {}
+    assert len(hidden_verdict.claims) == 0
+
+
+@pytest.mark.parametrize("path", (("a", "d"), ("a", "details", "d")))
+async def test_a_credential_refuses_a_false_disclosed_block_said(box, registry, holder, path):
+    schema = box.learn_schema(raw=_raw(nested=True))
+    issuance = await registry.issue(schema=schema, issuee=holder.aid,
+                                    attributes=dict(BODY, details=dict(DETAILS)))
+    sad = _sad(issuance.acdc)
+    target = sad
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = "E" + "A" * 43
+    forged = GENUS + json.dumps(sad, separators=(",", ":")).encode()
+    assert _sad(forged)["d"] == _sad(issuance.acdc)["d"]
+    with pytest.raises(errors.BakoboError) as failure:
+        await box.verify_acdc(acdc=forged, tel=issuance.chain, recency=60)
+    assert failure.value.code == errors.MISSAIDED_ATTRIBUTES.code
 
 
 async def test_concealing_what_the_section_does_not_carry_is_refused(box, registry, holder,
@@ -503,6 +533,63 @@ async def test_a_deeper_plain_d_is_refused_before_the_wire_compactor(box, regist
         await registry.issue(schema=schema, attributes={"awardName": "prize",
                                                         "plain": {"nested": {"d": ""}}})
     assert "a/plain/nested" in caught.value.detail
+
+
+@pytest.mark.parametrize("plain,path", (
+    ({"d": "application-id", "note": "hello"}, "a/plain"),
+    ({"d": 7, "note": "hello"}, "a/plain"),
+    ({"items": [{"d": "application-id"}]}, "a/plain/items/0"),
+))
+async def test_a_section_without_d_refuses_an_unverified_nested_d_before_anchor(
+        box, registry, raises_code, plain, path):
+    raw = json.loads(_raw(slot=False))
+    raw["properties"]["a"]["oneOf"][1]["properties"]["plain"] = {"type": "object"}
+    schema = box.learn_schema(raw=scheming.Schemer(sed={**raw, "$id": ""}).raw)
+    before_kel = registry._lockbox._hab(registry._aid).kever.sner.num
+    before_chain = registry.chain()
+
+    with raises_code(errors.MISSAIDED_ATTRIBUTES) as caught:
+        await registry.issue(schema=schema, attributes={"awardName": "prize", "plain": plain})
+
+    assert path in caught.value.detail
+    assert registry._lockbox._hab(registry._aid).kever.sner.num == before_kel
+    assert registry.chain() == before_chain
+
+
+async def test_a_section_without_d_preserves_a_correct_nested_said(box, registry):
+    from keri.core.mapping import Compactor
+
+    raw = json.loads(_raw(slot=False))
+    raw["properties"]["a"]["oneOf"][1]["properties"]["plain"] = {"type": "object"}
+    schema = box.learn_schema(raw=scheming.Schemer(sed={**raw, "$id": ""}).raw)
+    plain = {"d": "", "note": "hello"}
+    computed = Compactor(mad=plain, makify=True, kind=Kinds.json)
+    computed.compact()
+    plain["d"] = computed.said
+
+    issuance = await registry.issue(schema=schema, attributes={"awardName": "prize",
+                                                               "plain": plain})
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+    assert "d" not in _sad(issuance.acdc)["a"]
+    assert verdict.claims["plain"] == {"note": "hello"}
+
+
+async def test_a_section_with_d_checks_mappings_inside_lists_before_anchor(
+        box, registry, raises_code):
+    raw = json.loads(_raw(demand=True))
+    raw["properties"]["a"]["oneOf"][1]["properties"]["plain"] = {"type": "object"}
+    schema = box.learn_schema(raw=scheming.Schemer(sed={**raw, "$id": ""}).raw)
+    before_kel = registry._lockbox._hab(registry._aid).kever.sner.num
+    before_chain = registry.chain()
+
+    with raises_code(errors.MISSAIDED_ATTRIBUTES) as caught:
+        await registry.issue(schema=schema,
+                             attributes={"awardName": "prize",
+                                         "plain": {"items": [{"d": "application-id"}]}})
+
+    assert "a/plain/items/0" in caught.value.detail
+    assert registry._lockbox._hab(registry._aid).kever.sner.num == before_kel
+    assert registry.chain() == before_chain
 
 
 async def test_a_nested_said_that_disagrees_is_refused_like_the_sections_own(box, registry,

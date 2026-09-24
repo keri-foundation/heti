@@ -49,8 +49,8 @@ def _ruled(rules, compact: bool):
     The two forms are not text-versus-SAID (@6lqnrpkh): an expanded rules section carries *both*,
     its own ``d`` alongside the legal language, and what they differ in is whether the section
     travels expanded or compacted in this serialization. So a ``str`` is a section already
-    compacted and rides through untouched; a ``Mapping`` travels expanded unless ``compact`` asks
-    for the reduction, in which case heti derives the SAID rather than being told it.
+    compacted and rides through untouched; a ``Mapping`` is saidified and travels expanded unless
+    ``compact`` asks for the reduction. A supplied ``d`` is checked in either form.
 
     Compaction goes through the fork's ``Saider`` alone and never through ``acdcmap``'s own
     ``compactify=``, which is a whole-message flag that collapses *every* section carrying a
@@ -84,8 +84,6 @@ def _ruled(rules, compact: bool):
             "rules is a mapping (the rule block) or a str (its SAID, the compacted section), "
             f"not {type(rules).__name__}."
         )
-    if not compact:
-        return dict(rules)
     # `Saider.saidify` raises when the mapping carries no `d`, so heti supplies the slot — the
     # structure the fork's machinery needs, never content heti invented (@8znj834r's posture). It
     # also OVERWRITES a `d` that disagrees, silently, which heti refuses to ship: a block whose
@@ -111,7 +109,7 @@ def _ruled(rules, compact: bool):
     saider, _ = coring.Saider.saidify(sad=block, label="d")
     if declared and declared != saider.qb64:
         raise errors.MISSAIDED_RULES(declared=declared, derived=saider.qb64)
-    return saider.qb64
+    return saider.qb64 if compact else {**block, "d": saider.qb64}
 
 
 def _demand_compact_flag(compact) -> None:
@@ -643,11 +641,12 @@ def _minted(schemer, attributes: dict, nonce, prior=None,
                 filled.append(f"a.{name}.u")
 
     if not saidive:
-        # The non-breaking half, and the whole reason this is schema-directed: a schema that
-        # declares no `d` is issued exactly as it was before @9qlhzd30, byte for byte. Measured
-        # 2026-09-15 — a block closing `additionalProperties` without declaring `d` is refused at
-        # the validation two lines below this function's caller, before anything anchors, so
-        # filling unconditionally would turn a disclosure default into an outage.
+        # Keep the schema-directed outer slot byte-identical for accepted inputs. keripy still
+        # treats every nested `d` as a block SAID when computing the credential identity, even
+        # without `a.d`; refusing a mismatched one here prevents issuing a credential the
+        # verifier will later reject. A schema that closes `additionalProperties` without an
+        # outer `d` still reaches validation without a new slot being invented.
+        _checked_nested_attribute_saids(attributes)
         return uuid, attributes, tuple(filled)
 
     # The issuee goes in BEFORE the slot is derived, and the ordering is load-bearing. `acdcmap`
@@ -685,6 +684,7 @@ def _minted(schemer, attributes: dict, nonce, prior=None,
     if declared and declared != attributes["d"]:
         raise errors.MISSAIDED_ATTRIBUTES(path="a", declared=declared,
                                           derived=attributes["d"])
+    _checked_nested_attribute_saids(attributes)
     # NOT added to `filled`. That tuple becomes `Issuance.nonced`, whose whole subject is which
     # NONCE slots heti minted into — the slots whose absence a caller needs told about, because a
     # missing nonce is invisible on the wire and leaves the credential's `td` confirmable by
@@ -692,6 +692,28 @@ def _minted(schemer, attributes: dict, nonce, prior=None,
     # can read it and recompute it. Reporting it here would widen a published field's meaning to
     # "things heti filled in", which is a different promise than the one its docstring makes.
     return uuid, attributes, tuple(filled)
+
+
+def _checked_nested_attribute_saids(attributes: Mapping) -> None:
+    """Refuse a nested ``d`` that the verifier would reject, before issuing any seal."""
+    def check(value, path):
+        if isinstance(value, Mapping):
+            for name, child in value.items():
+                check(child, f"{path}/{name}")
+            if "d" in value:
+                block = json.loads(json.dumps(value))
+                block["d"] = ""
+                derived = Compactor(mad=block, makify=True, kind=Kinds.json)
+                derived.compact()
+                if value["d"] != derived.said:
+                    raise errors.MISSAIDED_ATTRIBUTES(path=path, declared=str(value["d"]),
+                                                      derived=derived.said)
+        elif isinstance(value, (list, tuple)):
+            for index, child in enumerate(value):
+                check(child, f"{path}/{index}")
+
+    for name, value in attributes.items():
+        check(value, f"a/{name}")
 
 
 def _saidified(attributes: dict, inner: dict) -> dict:

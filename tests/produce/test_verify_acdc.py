@@ -18,12 +18,14 @@ import json
 import pytest
 from keri.acdc import messaging
 from keri.core import serdering
+from keri.core.mapping import Compactor
 from keri.help import nowIso8601
 from keri.kering import Kinds, MisbindingError
 
 from heti.anchored import produce
 from heti.anchored.produce import errors
 
+from .test_compaction import _raw as _nested_schema_raw
 from .test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw, _events
 from .witnesses import DROP, PASS, Pool
 
@@ -681,13 +683,15 @@ async def test_somebody_elses_endorsement_does_not_conflict_with_the_registry(
 # --- F8, F11, F13: kinds, verdict honesty, rules ---
 
 
-async def test_f8_the_same_credential_in_cbor_verifies_identically(box, facet, schema):
+@pytest.mark.parametrize("kind", (Kinds.json, Kinds.cbor, Kinds.mgpk))
+async def test_f8_the_same_credential_in_each_kind_verifies_identically(box, facet, schema,
+                                                                        kind):
     """F8. The verify path is wider than the mint choice (@2ce9tr0y): a CBOR ACDC issued
     through the same registry machinery verifies to the same verdict shape — and the genus
     pin is accepted but not demanded, since the presenter chooses the wire form."""
     registry = await facet.create_registry()
     acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema,
-                             attribute=dict(ATTRS), kind=Kinds.cbor)
+                             attribute=dict(ATTRS), kind=kind)
     upd = await _manual_issue(box, facet, registry, acdc)
     tel = registry.chain() + upd.raw
 
@@ -696,6 +700,42 @@ async def test_f8_the_same_credential_in_cbor_verifies_identically(box, facet, s
         assert verdict.said == acdc.said
         assert verdict.state == "issued"
         assert verdict.binding == "mutual"
+        assert verdict.claims["name"] == "Zork"
+        assert "d" not in verdict.claims
+
+
+@pytest.mark.parametrize("kind", (Kinds.cbor, Kinds.mgpk))
+async def test_nested_said_credential_issued_in_own_kind_verifies(box, facet, kind):
+    """The verifier accepts nested block SAIDs derived in the wire kind. The public
+    ``Registry.issue`` builds JSON only, so anchor keripy's CBOR/MGPK output directly.
+    """
+    schema = box.learn_schema(raw=_nested_schema_raw(nested=True))
+    registry = await facet.create_registry()
+    details = {"d": "", "u": "0AAAAAAAAAAAAAAAAAAAAAAA", "recipientName": "Ada Lovelace",
+               "citation": "for the first algorithm"}
+    nested = Compactor(mad=dict(details), makify=True, kind=kind)
+    nested.compact()
+    details["d"] = nested.said
+    json_nested = Compactor(mad={**details, "d": ""}, makify=True, kind=Kinds.json)
+    json_nested.compact()
+    assert nested.said != json_nested.said
+    attributes = {"d": "", "awardName": "Widget of the Year", "details": details}
+    section = Compactor(mad=dict(attributes), makify=True, kind=kind)
+    section.compact()
+    attributes["d"] = section.said
+
+    acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema,
+                             attribute=attributes, kind=kind)
+    update = await _manual_issue(box, facet, registry, acdc)
+    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw,
+                                    tel=registry.chain() + update.raw, recency=60)
+
+    assert verdict.state == "issued"
+    assert verdict.claims == {
+        "awardName": "Widget of the Year",
+        "details": {"u": "0AAAAAAAAAAAAAAAAAAAAAAA", "recipientName": "Ada Lovelace",
+                    "citation": "for the first algorithm"},
+    }
 
 
 async def test_f11_the_verdict_carries_no_presenter_binding_field_at_all(
@@ -711,8 +751,10 @@ async def test_f11_the_verdict_carries_no_presenter_binding_field_at_all(
     fields = {field.name for field in dataclasses.fields(verdict)}
     assert fields == {"said", "schema", "state", "registry", "head_sn", "head_said",
                       "anchored_at", "binding", "observed", "rules", "unwalked_edges",
-                      "walked", "ward_authorization"}
+                      "walked", "ward_authorization", "claims"}
     assert verdict.ward_authorization is None
+    assert verdict.claims["name"] == "Zork"
+    assert "d" not in verdict.claims
     observed = {field.name for field in dataclasses.fields(verdict.observed[0])}
     assert observed == {"aid", "age", "silent"}
     for name in fields | observed:
@@ -725,6 +767,10 @@ async def test_f13_rules_are_said_verified_and_surfaced_never_interpreted(
     fails the parse — and the verdict surfaces the text without reading it (@3pszqp)."""
     registry = await facet.create_registry()
     rule = {"d": "", "usage": "Not transferable. The text is binding."}
+    from keri.core.mapping import Compactor
+    derived = Compactor(mad=rule, makify=True, kind=Kinds.json)
+    derived.compact()
+    rule["d"] = derived.said
     acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema,
                              attribute=dict(ATTRS), rule=rule)
     upd = await _manual_issue(box, facet, registry, acdc)
@@ -733,6 +779,40 @@ async def test_f13_rules_are_said_verified_and_surfaced_never_interpreted(
                                     tel=registry.chain() + upd.raw, recency=60)
     assert verdict.rules == json.dumps(acdc.sad["r"])
     assert "The text is binding." in verdict.rules
+
+
+@pytest.mark.parametrize("section,path,expected", (
+    ("e", ("e", "d"), errors.MISFIT_ACDC),
+    ("e", ("e", "identity", "d"), errors.MISFIT_ACDC),
+    ("r", ("r", "d"), errors.MISSAIDED_RULES),
+))
+async def test_expanded_edge_and_rule_blocks_refuse_false_saids(
+        box, facet, schema, section, path, expected):
+    registry = await facet.create_registry()
+    if section == "e":
+        issued = await registry.issue(schema=schema, attributes=ATTRS,
+                                      edge={"identity": {"n": E, "s": E, "o": "E1E"}})
+        raw, tel = issued.acdc, issued.chain
+    else:
+        rule = {"d": "", "usage": "A named rule."}
+        from keri.core.mapping import Compactor
+        derived = Compactor(mad=rule, makify=True, kind=Kinds.json)
+        derived.compact()
+        rule["d"] = derived.said
+        acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema,
+                                 attribute=dict(ATTRS), rule=rule)
+        upd = await _manual_issue(box, facet, registry, acdc)
+        raw, tel = GENUS + acdc.raw, registry.chain() + upd.raw
+    sad = serdering.SerderACDC(raw=raw[len(GENUS):]).sad
+    target = sad
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = "E" + "A" * 43
+    forged = GENUS + json.dumps(sad, separators=(",", ":")).encode()
+    assert serdering.SerderACDC(raw=forged[len(GENUS):]).said == sad["d"]
+    with pytest.raises(errors.BakoboError) as failure:
+        await box.verify_acdc(acdc=forged, tel=tel, recency=60)
+    assert failure.value.code == expected.code
 
 
 async def test_a_tampered_rules_section_fails_the_said_check(box, facet, schema,
@@ -820,6 +900,58 @@ async def test_f11_an_aggregate_acdc_verifies_as_anchored(box, facet, aggregate_
 
     assert verdict.state == "anchored"
     assert verdict.said == acdc.said
+    assert verdict.claims["A"]["2"]["over18"] is True
+    assert verdict.claims["A"]["3"]["over21"] is True
+    assert all("d" not in block for block in verdict.claims["A"].values())
+
+
+async def test_aggregate_verdict_omits_withheld_blocks(box, facet, aggregate_schema):
+    from keri.acdc.messaging import acdcagg
+    from keri.core.mapping import Aggor
+
+    aggor = Aggor(ael=_ael(E), makify=True, kind=Kinds.json)
+    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema, aggregate=aggor.ael)
+    await facet.anchor(seals=({"d": acdc.said},))
+    reduced = produce.disclose(acdc=GENUS + acdc.raw, reveal=(2,))
+
+    verdict = await box.verify_acdc(acdc=reduced, recency=60)
+
+    assert verdict.claims["A"]["2"] == {"u": acdc.sad["A"][2]["u"], "over18": True}
+    assert "d" not in verdict.claims["A"]["1"]
+    assert "3" not in verdict.claims["A"]
+    with pytest.raises(TypeError):
+        verdict.claims["A"] = {}
+    verdict.claims["A"]["2"]["over18"] = False
+    assert verdict.claims["A"]["2"]["over18"] is True
+
+
+async def test_an_aggregate_refuses_a_false_disclosed_block_said(box, facet, aggregate_schema):
+    from keri.acdc.messaging import acdcagg
+    from keri.core.mapping import Aggor
+
+    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema,
+                   aggregate=Aggor(ael=_ael(E), makify=True, kind=Kinds.json).ael)
+    await facet.anchor(seals=({"d": acdc.said},))
+    sad = json.loads(acdc.raw)
+    sad["A"][2]["d"] = "E" + "A" * 43
+    forged = GENUS + json.dumps(sad, separators=(",", ":")).encode()
+    assert serdering.SerderACDC(raw=forged[len(GENUS):]).said == acdc.said
+    with pytest.raises(errors.BakoboError) as failure:
+        await box.verify_acdc(acdc=forged, recency=60)
+    assert failure.value.code == errors.MISSAIDED_ATTRIBUTES.code
+
+
+async def test_an_aggregate_block_without_a_said_exposes_its_value(box, facet,
+                                                                    aggregate_schema):
+    from keri.acdc.messaging import acdcagg
+    from keri.core.mapping import Aggor
+
+    blocks = Aggor(ael=["", {"over18": True}], makify=True, kind=Kinds.json).ael
+    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema, aggregate=blocks)
+    await facet.anchor(seals=({"d": acdc.said},))
+
+    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+    assert verdict.claims == {"A": {"1": {"over18": True}}}
 
 
 async def test_an_aggregate_that_lies_about_its_own_identifier_is_refused(
@@ -856,9 +988,8 @@ async def test_a_tampered_aggregate_block_is_refused_before_heti_looks(
     """The other half of the same defence, and it is keripy's rather than heti's.
 
     Recorded as a row because the division of labour is the point: keripy's round-trip covers
-    the blocks, heti covers the label. A change here that made heti recompute the blocks too
-    would be duplicating a check that already holds; a change that removed heti's would reopen
-    ~26iw. This row fails if keripy's half ever stops being true.
+    block content, heti covers the AGID label and each block's stated d. This row fails if
+    keripy's content check ever stops being true.
     """
     from keri.acdc.messaging import acdcagg
     from keri.core.mapping import Aggor

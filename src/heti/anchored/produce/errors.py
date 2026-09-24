@@ -494,11 +494,10 @@ MISSAIDED_RULES = ErrorCode(
     "That rules block doesn't address itself, so I stopped rather than quietly relabelling it.",
     detail="The rules block carries {declared} as its own `d`, but its text derives {derived}. "
            "A block whose SAID is not what its contents say means one of the two is not the "
-           "document you think you are holding.",
+           "document you think you have.",
     args=("declared", "derived"),
-    hint="keripy's Saider would overwrite the `d` without a word, which would issue a credential "
-         "against a belief nobody checked. Leave `d` empty or drop it and I'll fill the slot; "
-         "supply it and I'll hold you to it.",
+    hint="At issuance, leave `d` empty or drop it and I'll fill the slot; supply it and I'll "
+         "hold you to it. At verification, ask for the correctly addressed block.",
 )
 
 MISSAIDED_ATTRIBUTES = ErrorCode(
@@ -509,11 +508,12 @@ MISSAIDED_ATTRIBUTES = ErrorCode(
     "That attribute block doesn't address itself, so I stopped rather than quietly relabelling it.",
     detail="The block at {path} carries {declared} as its own `d`, but its contents derive "
            "{derived}. A block whose SAID is not what its contents say means one of the two is "
-           "not the credential you think you are issuing.",
+           "not the credential you think you have.",
     args=("path", "declared", "derived"),
-    hint="Leave `d` empty or drop it and I'll fill the slot from the block's contents; supply it "
-         "and I'll hold you to it. Note the slot commits to the block's MOST COMPACT form, so a "
-         "SAID derived over a block whose sub-blocks are still expanded will not match.",
+    hint="Supply a `d` derived from the block's most compact form in its own encoding. At "
+         "issuance, a schema-declared SAID slot may be left empty for heti to fill; otherwise "
+         "remove `d` or supply its correct value. At verification, ask for the correctly "
+         "addressed block.",
 )
 
 UNDECLARED_ATTRIBUTE_SAID = ErrorCode(
