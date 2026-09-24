@@ -64,21 +64,45 @@ Nothing in :func:`verify` reads the attribute section, so admitting ``acg`` is t
 up with the spec rather than a second verification path. What the aggregate form does add is one
 check keripy does not make, in :func:`_aggregated`."""
 
+_GUARDIAN_SAID = "EMQmtKXdW2bAgtzn9sUJ8VcWwasXvkL5JneYwU83m6Eh"
+_WARD_CORE_SAID = "EHM6a9atXNYYta67ZKp8VknJ0KiQ8m5BU6RkMWoK5_1Y"
+_WARD_AUTHZ_SAID = "EPtKrKbreCiM9b0pY5aKk3d8qfRwCq7x7wVc2A70jKVF"
+_COUNTY_SAID = "EOkso5ZxAnIOO4j8D8zsfxx2ECn0MB0Ml8A0sZx-6qT0"
+_AGE_PORTRAIT_SAID = "EHcc2Ow86VVg37zhILHFz942GEYfQ8PGTwKb2h4KdJFU"
+
+_SEDI_PROFILE_PINS = {
+    (_GUARDIAN_SAID, "3.0.0"): "SEDI_Guardian",
+    (_WARD_CORE_SAID, "1.0.0"): "SEDI_Ward_Core_ACDC_acm_message",
+    (_WARD_AUTHZ_SAID, "1.0.0"): "SEDI_Ward_AuthZ",
+    (_COUNTY_SAID, "2.0.0"): "SEDI_CountyPresentation",
+    (_AGE_PORTRAIT_SAID, "4.0.0"): "SEDI_AgePortraitPresentation",
+}
+_SEDI_PROFILE_TYPES = frozenset(_SEDI_PROFILE_PINS.values())
+"""Reviewed schema identities; a credentialType label alone cannot select a profile."""
+
 _PRESENTATION_IDENTITY_EDGES = {
-    "SEDI_CountyPresentation": ("identity", "residence"),
-    "SEDI_AgePortraitPresentation": ("identity",),
+    _COUNTY_SAID: ("identity", "residence"),
+    _AGE_PORTRAIT_SAID: ("identity",),
 }
 """Identity sources whose a.rd must name the holder's presentation registry (@4t2zqly8)."""
 
 _PRESENTATION_CLAIMS = {
-    "SEDI_CountyPresentation": ("residence", "county"),
-    "SEDI_AgePortraitPresentation": ("age", "ageOver21"),
+    _COUNTY_SAID: ("residence", "county"),
+    _AGE_PORTRAIT_SAID: ("age", "ageOver21"),
 }
 """The holder's summary claim and the source edge that must disclose its counterpart."""
 
-_WARD_CORE_TYPE = "SEDI_Ward_Core_ACDC_acm_message"
-_WARD_AUTHZ_TYPE = "SEDI_Ward_AuthZ"
-"""The trusted schemas' profile types, with no hard-coded identifier or witness (@7fmmstlv)."""
+
+def _demand_sedi_profile_pin(said, schemer) -> None:
+    """Refuse a claimed SEDI profile unless its schema SAID and version were reviewed."""
+    version = schemer.sed.get("version")
+    pinned = _SEDI_PROFILE_PINS.get((said, version)) if isinstance(version, str) else None
+    if pinned is not None:
+        return
+    declared = schemer.sed.get("credentialType")
+    if isinstance(declared, str) and declared in _SEDI_PROFILE_TYPES:
+        raise errors.UNSUPPORTED_SEDI_PROFILE(
+            said=said, profile=declared, version=str(version))
 
 
 @dataclass(frozen=True)
@@ -220,7 +244,9 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
     serder = _acdc(bytes(acdc))
     edges = _unwalked(serder) if presented is None else None
     schema = serder.sad["s"]
-    _fitted(lockbox._schema(schema), serder)
+    schemer = lockbox._schema(schema)
+    _fitted(schemer, serder)
+    _demand_sedi_profile_pin(schema, schemer)
     rules = _rules(serder)
     chain = _chain(bytes(tel)) if tel is not None else None
 
@@ -298,7 +324,10 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
     nodes = {}
     for raw, evidence in presented:
         far = _acdc(raw)
-        _fitted(lockbox._schema(far.sad["s"]), far)
+        far_schema = far.sad["s"]
+        schemer = lockbox._schema(far_schema)
+        _fitted(schemer, far)
+        _demand_sedi_profile_pin(far_schema, schemer)
         if far.said in nodes or far.said == serder.said:
             raise errors.FAR_NODE_UNNEEDED(said=serder.said, far=far.said,
                                            cause="it was presented twice")
@@ -342,7 +371,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
 def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence | None:
     """Check SEDI ward equalities the edge operators do not express (@7fmmstlv)."""
     for node in (serder, *(table[said] for said in reached)):
-        if lockbox._schema(node.sad["s"]).sed.get("credentialType") != _WARD_CORE_TYPE:
+        if node.sad["s"] != _WARD_CORE_SAID:
             continue
         edge = node.sad.get("e")
         guardian_edge = edge.get("guardian") if isinstance(edge, Mapping) else None
@@ -361,7 +390,7 @@ def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence
                 core=node.said, found=found if found is not None else "no disclosed ward",
                 expected=expected if expected is not None else "no disclosed issuee")
 
-    if lockbox._schema(serder.sad["s"]).sed.get("credentialType") != _WARD_AUTHZ_TYPE:
+    if serder.sad["s"] != _WARD_AUTHZ_SAID:
         return None
     section = serder.sad.get("e")
     authority = section.get("authority") if isinstance(section, Mapping) else None
@@ -394,8 +423,7 @@ def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence
 
 def _presentation_registry(lockbox, serder, table) -> None:
     """Bind a holder's presentation registry to each identity source it directly edges to."""
-    profile = _PRESENTATION_IDENTITY_EDGES.get(
-        lockbox._schema(serder.sad["s"]).sed.get("credentialType"))
+    profile = _PRESENTATION_IDENTITY_EDGES.get(serder.sad["s"])
     if profile is None:
         return
     try:
@@ -420,8 +448,7 @@ def _presentation_registry(lockbox, serder, table) -> None:
 
 def _presentation_claims(lockbox, serder, table) -> None:
     """Require a holder's summary to equal the value disclosed by its verified source edge."""
-    profile = _PRESENTATION_CLAIMS.get(
-        lockbox._schema(serder.sad["s"]).sed.get("credentialType"))
+    profile = _PRESENTATION_CLAIMS.get(serder.sad["s"])
     if profile is None:
         return
     edge, field = profile

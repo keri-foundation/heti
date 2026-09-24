@@ -64,6 +64,49 @@ def _action_allowed(facts, *, scope, route, capability):
             and capability in dict(facts.routes).get(route, ()))
 
 
+@pytest.mark.parametrize("credential_type,version", (
+    ("SEDI_Guardian", "3.0.0"),
+    ("SEDI_Ward_Core_ACDC_acm_message", "1.0.0"),
+    ("SEDI_Ward_AuthZ", "1.0.0"),
+    ("SEDI_CountyPresentation", "2.0.0"),
+    ("SEDI_AgePortraitPresentation", "4.0.0"),
+))
+async def test_lookalike_sedi_schema_cannot_select_profile_by_type_alone(
+        box, raises_code, credential_type, version):
+    raw = scheming.Schemer(sed={
+        "$id": "", "title": "An unreviewed look-alike", "type": "object",
+        "credentialType": credential_type, "version": version,
+        "properties": {"a": {"type": "object"}}, "required": ["a"],
+    }).raw
+    schema = box.learn_schema(raw=raw)
+    issuer = await box.mint(**NONE)
+    issuance = await (await issuer.create_registry()).issue(
+        schema=schema, attributes={"name": "unreviewed"})
+
+    with raises_code(errors.UNSUPPORTED_SEDI_PROFILE):
+        await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+
+
+async def test_lookalike_authz_missing_rc_refuses_before_evidence_projection(
+        box, raises_code):
+    graph = await _graph(box)
+    raw = scheming.Schemer(sed={
+        "$id": "", "title": "An incomplete ward authorization", "type": "object",
+        "credentialType": "SEDI_Ward_AuthZ", "version": "1.0.0",
+        "properties": {"a": {"type": "object"}}, "required": ["a"],
+    }).raw
+    schema = box.learn_schema(raw=raw)
+    impostor = await graph.authz_registry.issue(
+        schema=schema, issuee=graph.wyn.aid, attributes={"issuedAt": "2026-09-23"},
+        edge={"authority": {"n": graph.guardian.said, "s": graph.guardian_schema,
+                             "o": "I2I"},
+              "subject": {"n": graph.ward_core.said, "s": graph.ward_core_schema,
+                          "o": "E1E"}})
+    with raises_code(errors.UNSUPPORTED_SEDI_PROFILE):
+        await box.verify_acdc(acdc=impostor.acdc, tel=impostor.chain,
+                              far=graph.far, recency=60)
+
+
 async def _graph(box, *, guardian_ward=None, authz_powers=("read", "message"),
                  authz_guardian=None, witness=None):
     opts = NONE if witness is None else {"witnesses": (witness,), "toad": 1}

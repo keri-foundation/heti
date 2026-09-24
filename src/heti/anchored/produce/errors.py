@@ -729,6 +729,15 @@ PRESENTATION_REGISTRY_MISMATCH = ErrorCode(
          "the same registry as the holder's presentation.",
 )
 
+UNSUPPORTED_SEDI_PROFILE = ErrorCode(
+    "e.feature.unsupported.sedi-profile.f",
+    "That schema claims a SEDI profile I have not reviewed, so I cannot use its profile fields.",
+    detail="Schema {said} declares {profile} version {version}, but this verifier has no pin "
+           "for that schema and version.",
+    args=("said", "profile", "version"),
+    hint="Use a pinned SEDI schema, or add a reviewed revision to the verifier's allowlist.",
+)
+
 WARD_ISSUEE_MISMATCH = ErrorCode(
     "e.proof.binding.ward-issuee.f",
     "The guardianship does not name this Ward Core's issuee, so I refuse the graph.",

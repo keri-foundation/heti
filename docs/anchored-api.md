@@ -558,6 +558,11 @@ Six things worth reading twice, each of which cost a design argument:
   route/capability rows as immutable facts. The caller decides whether its requested action is
   authorized; heti does not map an application route to statutory scope. Standard edge validity
   means revoking Guardian invalidates an old guardian-edged Ward Core and any AuthZ resting on it.
+  Profile behavior is pinned to Guardian 3.0.0, Ward Core 1.0.0 and Ward AuthZ 1.0.0 schema
+  SAIDs. County 2.0.0 and age-portrait 4.0.0 are pinned the same way. A different SAID
+  declaring one of those `credentialType` labels refuses under
+  `e.feature.unsupported.sedi-profile.f` before profile attributes are read; future
+  revisions require a reviewed allowlist update.
 - **Disclosed blinded state is an input to judgment** (`@3zy8whss`). Pass `blinder=` to
   `verify_acdc` or `admit` when a TEL has a blinded head; heti bounds the value and hands it
   to the fork's `vet`. A missing blinder raises `e.input.missing.blinder.f`; a supplied
@@ -659,6 +664,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.proof.binding.presentation-registry.f` | A holder-issued presentation's `rd` differs from an identity source's `a.rd`, or that source withheld or omitted `a.rd`. |
 | `e.proof.binding.ward-issuee.f` | Guardian `a.ward.i` is missing, withheld, or differs from Ward Core's issuee. |
 | `e.proof.binding.ward-authority.f` | Ward AuthZ and its Ward Core name different Guardian credentials. |
+| `e.feature.unsupported.sedi-profile.f` | A schema claims a SEDI profile label without a reviewed SAID and version pin. |
 | `e.proof.blind.f` | A blinded registry head has no verifiable disclosed state, or the presented blinder does not match it. |
 | `e.input.missing.blinder.f` | A blinded registry head was presented without its disclosed state. |
 | `e.input.range.blinder.f` | The disclosed blinded state exceeds the input byte limit. |
