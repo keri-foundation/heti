@@ -78,7 +78,7 @@ _PRESENTATION_CLAIMS = {
 
 _WARD_CORE_TYPE = "SEDI_Ward_Core_ACDC_acm_message"
 _WARD_AUTHZ_TYPE = "SEDI_Ward_AuthZ"
-"""The trusted schemas' profile types, with no hard-coded identifier or witness (@xhbryb24)."""
+"""The trusted schemas' profile types, with no hard-coded identifier or witness (@7fmmstlv)."""
 
 
 @dataclass(frozen=True)
@@ -185,7 +185,7 @@ class AcdcVerdict:
     ward_authorization: WardAuthorizationEvidence | None = None
     """Guardian and AuthZ fields verified through a Ward AuthZ graph, or ``None`` for other
     credentials. The verifier's own policy maps a requested action to scope, route and capability
-    and decides it against these facts; a graph verdict alone grants no action (@xhbryb24)."""
+    and decides it against these facts; a graph verdict alone grants no action (@7fmmstlv)."""
 
 
 async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None):
@@ -340,7 +340,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
 
 
 def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence | None:
-    """Check SEDI ward equalities the edge operators do not express (@xhbryb24)."""
+    """Check SEDI ward equalities the edge operators do not express (@7fmmstlv)."""
     for node in (serder, *(table[said] for said in reached)):
         if lockbox._schema(node.sad["s"]).sed.get("credentialType") != _WARD_CORE_TYPE:
             continue

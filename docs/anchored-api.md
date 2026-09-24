@@ -551,7 +551,7 @@ Six things worth reading twice, each of which cost a design argument:
   and a county presentation must also match Residence's `a.rd`. Missing, withheld, or different
   source names refuse under `e.proof.binding.presentation-registry.f`. The age credential on
   an age-portrait's `age` edge does not carry this identity-source requirement.
-- **Ward graphs bind one named ward and one guardianship** (`@xhbryb24`). A Ward Core's
+- **Ward graphs bind one named ward and one guardianship** (`@7fmmstlv`). A Ward Core's
   issuee must equal its Guardian's disclosed `a.ward.i`; a Ward AuthZ must name that same Guardian
   on its authority edge. Missing, withheld, or different bindings refuse by name. For a verified
   Ward AuthZ, `ward_authorization` exposes the Guardian's `scope` and `powers` and the AuthZ

@@ -111,7 +111,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             that the grant bytes alone can carry a blinded credential to completion.
 
     A ward authorization rests on a live guardianship and one named ward = decision:
-      id: xhbryb24
+      nid: 7fmmstlv
       why: >-
         MG uses schema main's Guardian 3.0.0, Ward Core 1.0.0 and Ward AuthZ 1.0.0
         profiles. The State issues Guardian to Gal and Ward Core to Wyn; Gal issues
