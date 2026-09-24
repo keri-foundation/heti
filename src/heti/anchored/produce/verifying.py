@@ -18,19 +18,114 @@ from __future__ import annotations
 
 import copy
 import json
+import re
+from dataclasses import replace
+from datetime import datetime
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from keri import kering
 from keri.acdc import chaining, edging, regeventing
-from keri.core import Blinder, Counter, serdering
+from keri.core import Blinder, Counter, Noncer, Parser, serdering
 from keri.core.mapping import Aggor
-from keri.kering import Ilks, Version
+from keri.kering import Ilks, Version, Vrsn_2_0
+
+from heti.anchored.consume.resolve import meets_threshold, read_key_state, satisfied_by
 
 from . import errors
 from .registries import REVOKED
 
-__all__ = ["AcdcVerdict", "Observation", "WardAuthorizationEvidence"]
+__all__ = ["AcdcVerdict", "Observation", "SignedAcdcVerdict", "WardAuthorizationEvidence"]
+
+SIGNED_ACDC_BYTES_LIMIT = 256 * 1024
+_RFC3339 = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$")
+
+
+@dataclass(frozen=True)
+class SignedAcdcVerdict:
+    """Authenticated claims from a signature proof, with no KEL anchor assertion."""
+
+    said: str
+    schema: str
+    issuer: str
+    issuee: str
+    u: str
+    proofing_datetime: datetime
+    observed: tuple[Observation, ...]
+    proof: str = "signature"
+
+
+async def verify_signed(*, lockbox, acdc, recency, timeout=None) -> SignedAcdcVerdict:
+    """Fit and verify a signed ACDC using the issuer's referenced KEL establishment event."""
+    if not isinstance(acdc, (bytes, bytearray)) or len(acdc) > SIGNED_ACDC_BYTES_LIMIT:
+        raise errors.SIGNED_ACDC_MALFORMED(cause="the artifact is not bounded bytes")
+    raw = bytes(acdc)
+    body = raw[len(_GENUS):] if raw.startswith(_GENUS) else raw
+    pending = bytearray(body)
+    try:
+        dom = Parser(version=Vrsn_2_0).parseOne(ims=pending, framed=True,
+                                                 processive=False)
+    except Exception as failure:
+        raise errors.SIGNED_ACDC_MALFORMED(cause=type(failure).__name__) from failure
+    if dom is None or pending:
+        raise errors.SIGNED_ACDC_MALFORMED(cause="the stream has no single complete artifact")
+    serder = _acdc(bytes(dom.serder.raw))
+    issuer = serder.sad["i"]
+    attrs = serder.sad.get("a")
+    issuee = attrs.get("i") if isinstance(attrs, Mapping) else None
+    nonce = serder.sad.get("u")
+    if not isinstance(issuee, str) or not issuee or not isinstance(nonce, str) or not nonce:
+        raise errors.SIGNED_ACDC_FIELDS()
+    try:
+        Noncer(qb64=nonce)
+    except Exception as failure:
+        raise errors.SIGNED_ACDC_FIELDS() from failure
+    stamp = attrs.get("proofingDatetime")
+    if not isinstance(stamp, str) or not _RFC3339.fullmatch(stamp):
+        raise errors.SIGNED_ACDC_PROOFING_TIME()
+    try:
+        proofed = datetime.fromisoformat(stamp)
+    except ValueError as failure:
+        raise errors.SIGNED_ACDC_PROOFING_TIME() from failure
+    schema = lockbox._schema(serder.sad["s"])
+    _fitted(schema, serder)
+    observed = await _observe(lockbox, issuer, recency, timeout)
+    groups = [(number, diger, sigers) for prefixer, number, diger, sigers in dom.tsgs
+              if prefixer.qb64 == issuer]
+    if len(groups) != 1:
+        raise errors.SIGNED_ACDC_SIGNATURE()
+    number, diger, sigers = groups[0]
+    established = next((event for event in lockbox._hby.db.getEvtLastPreIter(pre=issuer)
+                        if event.sn == number.sn), None)
+    if established is None:
+        raise errors.SIGNED_ACDC_KEY_STATE()
+    if established.said != diger.qb64 or established.ilk not in (
+            Ilks.icp, Ilks.rot, Ilks.dip, Ilks.drt):
+        raise errors.SIGNED_ACDC_REFERENCE()
+    current = read_key_state(lockbox._hby.kevers[issuer].state())
+    state = replace(current, keys=tuple(established.sad["k"]),
+                    threshold=established.sad["kt"])
+    if not meets_threshold(state, satisfied_by(state, bytes(serder.raw),
+                                               [siger.qb64 for siger in sigers])):
+        raise errors.SIGNED_ACDC_SIGNATURE()
+    return SignedAcdcVerdict(said=serder.said, schema=serder.sad["s"], issuer=issuer,
+                             issuee=issuee, u=nonce, proofing_datetime=proofed,
+                             observed=(observed,))
+
+
+async def verify_nonce_seal(*, lockbox, aid, nonce, recency, timeout=None) -> Observation:
+    """Find an exact SealNonce in an already verified AID KEL."""
+    if not isinstance(aid, str) or len(aid) > 128 or not isinstance(nonce, str) or len(nonce) > 128:
+        raise errors.MALFORMED_NONCE_SEAL_REQUEST()
+    try:
+        Noncer(qb64=nonce)
+    except Exception as failure:
+        raise errors.MALFORMED_NONCE_SEAL_REQUEST() from failure
+    observed = await _observe(lockbox, aid, recency, timeout)
+    for event in lockbox._hby.db.getEvtLastPreIter(pre=aid):
+        if {"nd": nonce} in (event.sad.get("a") or ()):
+            return observed
+    raise errors.MISSING_NONCE_SEAL()
 
 FAR_LIMIT = 16
 """The most far nodes one verify will take (@7x58x34w). Each costs a KEL gather and a registry

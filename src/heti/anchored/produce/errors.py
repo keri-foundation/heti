@@ -28,6 +28,49 @@ from heti.errors import BakoboError, ErrorCode
 
 __all__ = ["BakoboError", "DUPLICITY", "MISSING_KEL", "PENDING_WITNESS"]
 
+SIGNED_ACDC_MALFORMED = ErrorCode(
+    "e.input.format.signed-acdc.f",
+    "Those bytes do not contain one signed ACDC, so I cannot verify them.",
+    detail="The signed ACDC is malformed: {cause}.", args=("cause",),
+)
+
+SIGNED_ACDC_KEY_STATE = ErrorCode(
+    "e.state.pending.establishment.r",
+    "The issuer's verified key history does not yet contain the signature's named establishment event.",
+    hint="Gather the issuer's KEL again after its witnesses have the establishment event.",
+)
+
+SIGNED_ACDC_REFERENCE = ErrorCode(
+    "e.proof.signature.reference.f",
+    "The signature names an establishment event that disagrees with the issuer's verified key history.",
+)
+
+SIGNED_ACDC_SIGNATURE = ErrorCode(
+    "e.proof.signature.acdc.f",
+    "The issuer's referenced key state does not satisfy this ACDC's signatures.",
+)
+
+SIGNED_ACDC_FIELDS = ErrorCode(
+    "e.proof.claim.signed-acdc.f",
+    "The signed ACDC does not disclose a valid issuee and challenge nonce.",
+)
+
+SIGNED_ACDC_PROOFING_TIME = ErrorCode(
+    "e.proof.claim.proofing-datetime.f",
+    "The signed ACDC does not disclose a valid timezone-aware proofing datetime.",
+)
+
+MISSING_NONCE_SEAL = ErrorCode(
+    "e.state.pending.nonce-seal.r",
+    "The named challenge nonce is not yet sealed in that identifier's verified key history.",
+    hint="Gather the citizen's KEL again after its witnesses have the nonce-sealing event.",
+)
+
+MALFORMED_NONCE_SEAL_REQUEST = ErrorCode(
+    "e.input.format.nonce-seal.f",
+    "That AID or challenge nonce is malformed, so I cannot check its KEL seal.",
+)
+
 # --- getting into the lockbox ---
 
 BAD_PASSCODE = ErrorCode(

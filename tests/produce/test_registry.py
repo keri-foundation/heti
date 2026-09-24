@@ -72,6 +72,10 @@ _MINTED_HERE = {
     "JOINTLY_CONTROLLED", "SINGLY_CONTROLLED",
     "NO_MAILBOX", "MAILBOX_UNANSWERED", "MALFORMED_DELIVERY", "NOT_MINE_TO_SEND", "CLOCK_SKEWED",
     "MUST_BE_PROPOSED", "DECLARATIONS_UNREADABLE",
+    "SIGNED_ACDC_MALFORMED", "SIGNED_ACDC_KEY_STATE", "SIGNED_ACDC_REFERENCE",
+    "SIGNED_ACDC_SIGNATURE",
+    "SIGNED_ACDC_FIELDS", "SIGNED_ACDC_PROOFING_TIME", "MISSING_NONCE_SEAL",
+    "MALFORMED_NONCE_SEAL_REQUEST",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -268,6 +272,14 @@ RAISED_BY = {
     "MUST_BE_PROPOSED": "test_group_grant.py",
     "UNKNOWN_ALGORITHM": "test_algorithm.py",
     "DECLARATIONS_UNREADABLE": "test_declarations.py",
+    "SIGNED_ACDC_MALFORMED": "test_signed_iar.py",
+    "SIGNED_ACDC_KEY_STATE": "test_signed_iar.py",
+    "SIGNED_ACDC_REFERENCE": "test_signed_iar.py",
+    "SIGNED_ACDC_SIGNATURE": "test_signed_iar.py",
+    "SIGNED_ACDC_FIELDS": "test_signed_iar.py",
+    "SIGNED_ACDC_PROOFING_TIME": "test_signed_iar.py",
+    "MISSING_NONCE_SEAL": "test_signed_iar.py",
+    "MALFORMED_NONCE_SEAL_REQUEST": "test_signed_iar.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 
@@ -333,7 +345,7 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_eleven_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_thirteen_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
@@ -348,6 +360,8 @@ def test_exactly_eleven_codes_are_retryable_and_each_names_a_remedy():
         "e.state.pending.prior.r",          # the prior act settled; asking again performs yours
         "e.state.pending.anchor.r",         # the anchor may still be in flight (the maes posture)
         "e.state.pending.observation.r",    # a fresh gather clears it once a witness answers
+        "e.state.pending.establishment.r",  # the named key event may still be in flight
+        "e.state.pending.nonce-seal.r",      # the citizen's nonce event may still be in flight
     }
 
 

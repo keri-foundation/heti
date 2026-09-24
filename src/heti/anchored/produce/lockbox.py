@@ -938,6 +938,22 @@ class Lockbox:
         return await verifying.verify(lockbox=self, acdc=acdc, tel=tel, recency=recency,
                                       timeout=timeout, far=far, blinder=blinder)
 
+    async def verify_signed_acdc(self, *, acdc: bytes, recency: float,
+                                 timeout: float | None = None):
+        """Verify one signed, unanchored ACDC against the issuer's named establishment event."""
+        from . import verifying
+        self._open_or_raise()
+        return await verifying.verify_signed(lockbox=self, acdc=acdc, recency=recency,
+                                             timeout=timeout)
+
+    async def verify_nonce_seal(self, *, aid: str, nonce: str, recency: float,
+                                timeout: float | None = None):
+        """Require an exact SealNonce in an AID's verified KEL and return its observation."""
+        from . import verifying
+        self._open_or_raise()
+        return await verifying.verify_nonce_seal(lockbox=self, aid=aid, nonce=nonce,
+                                                 recency=recency, timeout=timeout)
+
     # --- the registry store: RegBaser in this environment, fed through the fork's verifier ---
 
     @property
