@@ -70,6 +70,12 @@ _PRESENTATION_IDENTITY_EDGES = {
 }
 """Identity sources whose a.rd must name the holder's presentation registry (@4t2zqly8)."""
 
+_PRESENTATION_CLAIMS = {
+    "SEDI_CountyPresentation": ("residence", "county"),
+    "SEDI_AgePortraitPresentation": ("age", "ageOver21"),
+}
+"""The holder's summary claim and the source edge that must disclose its counterpart."""
+
 
 @dataclass(frozen=True)
 class Observation:
@@ -306,6 +312,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
         raise errors.FAR_NODE_UNNEEDED(said=serder.said, far=unneeded[0],
                                        cause="no edge of it, or of any far node it rests on, "
                                              "reaches that credential")
+    _presentation_claims(lockbox, serder, table)
     return reached, tuple(observed)
 
 
@@ -333,6 +340,38 @@ def _presentation_registry(lockbox, serder, table) -> None:
             raise errors.PRESENTATION_REGISTRY_MISMATCH(
                 far=far.said, found=found if found is not None else "no registry",
                 expected=expected)
+
+
+def _presentation_claims(lockbox, serder, table) -> None:
+    """Require a holder's summary to equal the value disclosed by its verified source edge."""
+    profile = _PRESENTATION_CLAIMS.get(
+        lockbox._schema(serder.sad["s"]).sed.get("credentialType"))
+    if profile is None:
+        return
+    edge, field = profile
+    attributes = serder.sad["a"]
+    claim = attributes.get(field) if isinstance(attributes, Mapping) else None
+    if claim is None:
+        raise errors.EDGE_UNSATISFIED(
+            said=serder.said, cause=f"the presentation has no disclosed a.{field} claim")
+
+    # The edge has already been judged valid, so its target is a verified far node.
+    source = table[serder.sad["e"][edge]["n"]]
+    if field == "county":
+        block = source.sad["a"]["county"]
+        counterpart = block.get("value") if isinstance(block, Mapping) else None
+    else:
+        counterparts = [block["ageOver21"] for block in source.sad["A"]
+                        if isinstance(block, Mapping) and "ageOver21" in block]
+        counterpart = counterparts[0] if len(counterparts) == 1 else None
+    if counterpart is None:
+        raise errors.EDGE_UNSATISFIED(
+            said=serder.said,
+            cause=f"a.{field} has no disclosed counterpart in source {source.said}")
+    if counterpart != claim:
+        raise errors.EDGE_UNSATISFIED(
+            said=serder.said,
+            cause=f"a.{field} disagrees with the disclosed value in source {source.said}")
 
 
 def _standing(database, far, evidence):
