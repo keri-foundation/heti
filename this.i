@@ -11,6 +11,7 @@
 # human or a model, which is what keeps meaning out of ids at the source. `id:` holds a grandfathered
 # legacy id ([a-z2-7]{6,12}); readers prefer `nid:` where a node carries both. Format owned by
 # dhh1128/intent — see its code-format.md §3.2.
+# The hand-made legacy declarations merged in #12/#13 await migration (~6oo2).
 
 heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = goal:
   id: q4m7tk
@@ -24,6 +25,90 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
     an independent, testable, publishable foundation the ecosystem shares. imbu depends on heti;
     imbu's authority/Decision layer never leaks down into it.
   children:
+
+    Disclosure tests inspect the verifier's LMDB after each grant = decision:
+      nid: 4m43hzee
+      why: >-
+        A wire-level conceal check can pass while a parser, escrow, or credential cache writes
+        the original value to the verifier's database. The M4 falsifier therefore uses a
+        separate verifier lockbox, resolves issuers over witnessed OOBIs, admits the over-21
+        aggregate, photo-only Core, and county presentation grants, and scans every data.mdb
+        byte stream after each step
+        for the values still withheld. Reading the whole file includes stale pages, so it is
+        stricter than asking the current API to list live records. The check is for plaintext
+        attribute values the verifier had no right to receive, not a proof that no encoding
+        of the value exists or that LMDB is an erasure mechanism. The holder's full credentials
+        stay in the issuer-side lockbox, never in the verifier's setup.
+
+    A county presentation is a holder-issued registry credential resting on disclosed sources = decision:
+      nid: 0fr3307d
+      why: >-
+        The holder issues a fresh sedi-present-county ACDC to the verifier into the holder's
+        presentation registry. Its two I2I edges name the holder's Core and Residence copies;
+        the Residence reaches Core and Core reaches the State's real agency credential. The
+        grant signs the presentation as its root and names each source ACDC and TEL in a.far,
+        so admit can verify the entire graph before signing a receipt. The root remains the
+        one-item a.o required by the pinned IPEX builder; the far manifest is how multiple
+        sources travel with it. Rejected silently accepting a county claim with a missing
+        source: the edge walker must reach and verify both named credentials and their TELs.
+        The schema's rd is required, because a registry-held presentation must bind to its
+        own TEL and be independently revocable. The schema owner published this shape on
+        presentation-rd at f536bba: county EOkso5ZxAnIOO4j8D8zsfxx2ECn0MB0Ml8A0sZx-6qT0
+        and compactable Residence EDg5tBqnVFoGILBgIknKs-0CHv3au4GczuPgjf4jx1X2.
+      children:
+        The presentation registry must be the registry each identity source named = decision:
+          nid: 4t2zqly8
+          why: >-
+            Core and Residence put the holder's chosen presentation-registry SAID in their
+            attribute a.rd, while the holder's county or age-portrait presentation puts its
+            actual registry SAID at the top-level rd. The schemas leave source a.rd optional
+            to preserve Sam's published credential shape, so schema validation alone cannot
+            bind these facts. Once the ordinary far-node walk resolves edges and verifies standing,
+            the verifier requires the presentation rd to equal a.rd on its identity edge's
+            Core, and on its residence edge's Residence for county. A missing, withheld, or
+            different a.rd refuses with one named proof error, after far-node standing is
+            checked but before edge predicates are judged, so a withheld a.rd gets that
+            named refusal even though it also hides the issuee an I2I predicate needs.
+            The age credential on an
+            age-portrait's age edge is not an identity source and has no such requirement.
+            The schema's credentialType selects these two SEDI presentation profiles, so a
+            future revision with the same declared type retains the rule without a SAID list.
+            Rejected comparing a source's top-level rd: that is the State's issuance registry,
+            not the holder's presentation registry the source committed to.
+
+    A disclosed blinder is verified by the registry core before any credential verdict = decision:
+      nid: 3zy8whss
+      why: >-
+        A blinded TEL head carries a commitment to state rather than the public state itself.
+        The presented disclosure must therefore be passed to the pinned fork's vet(blinder=)
+        on verify_acdc and admit; heti cannot infer issued state from the TEL alone. A stale,
+        wrong, or undecodable disclosure supplied by the caller is a named
+        unverified-blind refusal, never a malformed-registry diagnosis or an issued verdict.
+        An absent disclosure for a blinded head is instead a named missing-evidence refusal:
+        the caller has not supplied a proof to verify, so calling it unverified would confuse
+        absence with failed verification. A caller can carry the blinder as
+        the fork's Blinder or its CESR bytes/text, with size bounded before parsing. Rejected
+        reimplementing the blind-state digest check in heti: vet is already the authority for
+        both the commitment and the state it discloses. The disclosed block is evidence for
+        verification, not a command to update the verifier's registry store.
+      children:
+        A holder retains the verified blind disclosure with its credential evidence = decision:
+          nid: 27c2xttx
+          why: >-
+            Rechecking an admitted credential must judge the same evidence that admission
+            accepted. A blinded TEL head cannot disclose its state from the ACDC and chain
+            alone, so retaining only those two bytes makes a later recheck falsely refuse.
+            Keep the disclosed blinder in the holder's facet-affine credential store, pass it
+            to the ordinary verify_acdc judgment on recheck, and remove it when a later
+            retained copy has no disclosure or the credential is forgotten. Store the CESR
+            bytes, never the issued verdict: a disclosure is evidence and still needs fresh
+            verification against the retained chain. The extra local sub-db is justified by
+            that repeatability; refusing to retain an otherwise valid blinded credential
+            would make admit's signed receipt and the holder's later record disagree.
+            A holder can re-grant the retained ACDC and TEL and separately convey the stored
+            blinder for the recipient's admit(blinder=). The grant wire has no blinder slot;
+            this separate evidence transport is an explicit caller obligation, not a claim
+            that the grant bytes alone can carry a blinded credential to completion.
 
     Direct ACDCs are issued with a KEL seal and travel without TEL = decision:
       id: fxcd5cjr

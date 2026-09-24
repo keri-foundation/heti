@@ -2,8 +2,8 @@
 
 Four rulings from that node shape everything here.
 
-**What is kept is evidence and never a verdict.** The store holds two things per credential —
-the ACDC bytes and the TEL chain that came with them, exactly as they were conveyed — and an
+**What is kept is evidence and never a verdict.** The store holds the ACDC bytes, the TEL chain,
+and any disclosed blinder that came with them, exactly as they were conveyed — and an
 entry is a *read* over those bytes, computed at the moment it is asked for. A verdict is a
 judgment at an instant, and a stored one would be stale truth rendered with the confidence of
 fresh, so there is nowhere in this module for one to sit: :class:`CredentialEntry` has no state,
@@ -30,7 +30,7 @@ presentation log the next decision refuses — and so, deliberately, does admitt
 that was merely *presented*: a facet retains what it is the issuee of, and the presented case is
 deferred rather than refused (@368skmjs, deferred by Daniel 2026-08-16).
 
-The store is two sub-dbs on the lockbox's own ACDC environment, beside the registry events, in
+The store is three sub-dbs on the lockbox's own ACDC environment, beside the registry events, in
 the home heti opened (@3qsuwul8). Values are the conveyed bytes and nothing else, which is what
 makes "no stored verdict" a property of the storage rather than a convention in the readers.
 """
@@ -41,7 +41,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from keri.core import Counter, serdering
+from keri.core import Blinder, Counter, serdering
 from keri.db import subing
 from keri.kering import Version
 
@@ -121,19 +121,25 @@ class CredentialEntry:
     This is what a re-verification judges and what a re-grant
     conveys, so a holder is never one copy removed from what it was given."""
 
+    blinder: bytes | None = None
+    """The disclosed blinded-state evidence for a TEL head, in CESR bytes when supplied.
+    Recheck passes it through the ordinary verifier; it is never a stored verdict."""
+
 
 def store(*, reger):
-    """The two sub-dbs retention lives in, opened on the lockbox's own ACDC environment.
+    """The three sub-dbs retention lives in, opened on the lockbox's own ACDC environment.
 
     Beside the registry events rather than in a store of its own: a credential and the chain
     that attests it are one domain, and a lockbox is meant to stay one movable, backup-able
     unit (@3qsuwul8). Keys are ``(facet AID, role, credential SAID)``; base64url values carry
     no ``.``, so the separator can never be ambiguous.
     """
-    return _Kept(acdcs=_Blobs(db=reger, subkey="kacd."), tels=_Blobs(db=reger, subkey="ktel."))
+    return _Kept(acdcs=_Blobs(db=reger, subkey="kacd."), tels=_Blobs(db=reger, subkey="ktel."),
+                 blinders=_Blobs(db=reger, subkey="kbld."))
 
 
-def keep(*, lockbox, aid: str, role: str, acdc: bytes, tel: bytes | None) -> None:
+def keep(*, lockbox, aid: str, role: str, acdc: bytes, tel: bytes | None,
+         blinder: Blinder | str | bytes | None = None) -> None:
     """Retain one credential's evidence for one facet, under the role it arrived by.
 
     Pinned rather than put, so admitting the same credential twice keeps one copy and the later
@@ -147,6 +153,12 @@ def keep(*, lockbox, aid: str, role: str, acdc: bytes, tel: bytes | None) -> Non
         rows.tels.rem(keys=(aid, role, said))
     else:
         rows.tels.pin(keys=(aid, role, said), val=bytes(tel))
+    if blinder is None:
+        rows.blinders.rem(keys=(aid, role, said))
+    else:
+        disclosed = blinder.qb64b if isinstance(blinder, Blinder) else (
+            blinder.encode() if isinstance(blinder, str) else bytes(blinder))
+        rows.blinders.pin(keys=(aid, role, said), val=disclosed)
 
 
 def renew(*, lockbox, aid: str, role: str, said: str, tel: bytes) -> None:
@@ -161,6 +173,7 @@ def renew(*, lockbox, aid: str, role: str, said: str, tel: bytes) -> None:
     rows = lockbox._kept
     if rows.acdcs.get(keys=(aid, role, said)) is not None:
         rows.tels.pin(keys=(aid, role, said), val=bytes(tel))
+        rows.blinders.rem(keys=(aid, role, said))
 
 
 def kept(*, lockbox, aid: str, role: str | None) -> tuple[CredentialEntry, ...]:
@@ -179,7 +192,8 @@ def kept(*, lockbox, aid: str, role: str | None) -> tuple[CredentialEntry, ...]:
     rows = lockbox._kept
     wanted = ROLES if role is None else (role,)
     return tuple(
-        _entry(role=each, acdc=raw, tel=rows.tels.get(keys=keys))
+        _entry(role=each, acdc=raw, tel=rows.tels.get(keys=keys),
+               blinder=rows.blinders.get(keys=keys))
         for each in wanted
         for keys, raw in sorted(rows.acdcs.getTopItemIter(keys=(aid, each, "")))
     )
@@ -199,6 +213,7 @@ def forget(*, lockbox, aid: str, said: str) -> None:
     dropped = [role for role in ROLES if rows.acdcs.rem(keys=(aid, role, said))]
     for role in dropped:
         rows.tels.rem(keys=(aid, role, said))
+        rows.blinders.rem(keys=(aid, role, said))
     if not dropped:
         raise errors.NOT_RETAINED(aid=aid, said=said)
 
@@ -219,16 +234,18 @@ async def recheck(*, lockbox, aid: str, said: str, recency, timeout):
         raw = rows.acdcs.get(keys=(aid, role, said))
         if raw is not None:
             return await lockbox.verify_acdc(acdc=raw, tel=rows.tels.get(keys=(aid, role, said)),
+                                             blinder=rows.blinders.get(keys=(aid, role, said)),
                                              recency=recency, timeout=timeout)
     raise errors.NOT_RETAINED(aid=aid, said=said)
 
 
 @dataclass(frozen=True)
 class _Kept:
-    """The two sub-dbs, held together so a caller never reaches one without the other."""
+    """The evidence sub-dbs, held together so a caller never reaches one without the others."""
 
     acdcs: subing.Suber
     tels: subing.Suber
+    blinders: subing.Suber
 
 
 class _Blobs(subing.Suber):
@@ -243,7 +260,8 @@ class _Blobs(subing.Suber):
         return bytes(val)
 
 
-def _entry(*, role: str, acdc: bytes, tel: bytes | None) -> CredentialEntry:
+def _entry(*, role: str, acdc: bytes, tel: bytes | None,
+           blinder: bytes | None) -> CredentialEntry:
     """One entry, read out of the retained bytes at the moment it is asked for."""
     serder = _read(acdc)
     block = serder.sad.get("a")
@@ -267,6 +285,7 @@ def _entry(*, role: str, acdc: bytes, tel: bytes | None) -> CredentialEntry:
         ),
         acdc=acdc,
         tel=tel,
+        blinder=blinder,
     )
 
 

@@ -421,15 +421,18 @@ def disclose(*, acdc: bytes, reveal: Sequence[int] = (),
 
 class Lockbox:
     def learn_schema(self, *, raw: bytes) -> str: ...   # immutable tier: SAID-keyed, self-addressing, idempotent
-    async def verify_acdc(self, *, acdc, tel=None, recency, timeout=None) -> AcdcVerdict: ...
+    async def verify_acdc(self, *, acdc, tel=None, recency, timeout=None,
+                          far=None, blinder=None) -> AcdcVerdict: ...
 
 class OwnFacet(Facet):
-    async def create_registry(self, *, alias=None, timeout=None) -> Registry: ...
+    async def create_registry(self, *, alias=None, nonce=None, timeout=None) -> Registry: ...
     async def issue_direct(self, *, schema, attributes, issuee=None, edge=None,
                            rules=None, compact_rules=False, nonce=None, timeout=None) -> DirectIssuance: ...
     def registries(self) -> tuple[Registry, ...]: ...   # this facet's only (`@3v6pr7st`)
-    def grant(self, *, recipient, issuance=None, acdc=None, tel=None, message="") -> bytes: ...
-    async def admit(self, *, grant, recency, timeout=None, message="") -> AdmitResult: ...
+    def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
+              far=None, message="") -> bytes: ...
+    async def admit(self, *, grant, recency, timeout=None, message="",
+                    blinder=None) -> AdmitResult: ...
     def spurn(self, *, grant, message="") -> bytes: ...  # a signed refusal that asserts nothing
 
 class Registry:
@@ -447,7 +450,7 @@ class Registry:
 class Issuance:
     acdc: bytes      # JSON, `rd` always present, most-compact SAID (`@2ce9tr0y`, `@89kk7cft`);
                      # `acm` from `attributes`, `acg` from `aggregate` (`@3fp05p2f`)
-    chain: bytes     # the registry's settled TEL, rip to head
+    chain: bytes     # the settled TEL through this credential's issuing update
     kel: bytes       # the issuer facet's key history with its receipts
     said: str        # the credential's SAID
 
@@ -526,15 +529,24 @@ Six things worth reading twice, each of which cost a design argument:
   because the fork's builders pass `edge=` through verbatim and a schema declaring that `d` as a
   bare string accepts the empty one they leave. An edge arriving with its own `d` is refused.
   Both arms take edges, because both fork builders do.
-- **Only an `E1E` edge verifies, and it verifies *unwalked*** (`@7glgxqpp`). `verify_acdc` used to
-  refuse every edge-bearing ACDC; it now accepts one whose edges it can read and whose every
-  operator is `E1E`, surfacing the section on the verdict as `unwalked_edges` — named so that a
-  caller who skips the docstring still reads the caveat. **heti resolves no far node and applies
-  no operator rule**, so an edge naming a forged or nonexistent credential verifies exactly as a
-  sound one does. Everything else refuses: the delegative operators (`I2I`, `NI2I`, `DI2I` —
-  keripy's own classification, `vdr/verifying.py:47`), a compacted section, a withheld edge, a
-  list-valued `o`, and an edge declaring no operator. Walking a chain at all is still deferred
-  whole (tick `673b`).
+- **A presented `far=` set is walked and judged** (`@7x58x34w`). Each entry is an
+  `(acdc, tel)` pair; a direct far credential uses `tel=None`. heti validates each far ACDC
+  against its schema, gathers its issuer KEL, checks its registry standing or direct seal, and
+  asks the fork's edge verifier to judge the operators and schema pins. The same pairs can ride
+  in a grant's signed `a.far` manifest. A grant still has one top-level origin in `a.o`; the
+  source credentials are evidence for its edges. A caller who omits `far=` gets the older,
+  explicitly `unwalked_edges` verdict only for readable `E1E` edges.
+- **Holder-issued county and age-portrait presentations bind their registry**
+  (`@4t2zqly8`). The presentation's top-level `rd` must equal the Core far node's `a.rd`,
+  and a county presentation must also match Residence's `a.rd`. Missing, withheld, or different
+  source names refuse under `e.proof.binding.presentation-registry.f`. The age credential on
+  an age-portrait's `age` edge does not carry this identity-source requirement.
+- **Disclosed blinded state is an input to judgment** (`@3zy8whss`). Pass `blinder=` to
+  `verify_acdc` or `admit` when a TEL has a blinded head; heti bounds the value and hands it
+  to the fork's `vet`. A missing blinder raises `e.input.missing.blinder.f`; a supplied
+  disclosure that does not verify raises `e.proof.blind.f`. A held credential retains its
+  blinder for recheck and re-grant. The grant carries ACDC and TEL only: the holder must
+  convey `CredentialEntry.blinder` separately for the next recipient's `admit(blinder=)`.
 - **`rules` on `issue` takes either form the section travels in** (`@6lqnrpkh`): a **mapping** is
   the expanded section — its own `d` alongside the legal language — and a **str** is that section
   compacted to its SAID, which is the only form `sedi-age`, `sedi-id`, `sedi-guardian`,
@@ -619,13 +631,19 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.state.conflict.revoked.f` | Revoking what is already revoked; the chain gains nothing. |
 | `e.state.pending.prior.r` | A mutator found a *different* act short of toad, settled it, and stopped (`@0jqunqv7`). |
 | `e.input.format.acdc.bytes.f` | The presented bytes don't read as one ACDC. |
-| `e.feature.unsupported.acdc.edges.f` | An edge heti will not accept unwalked: any operator but `E1E`, or one it cannot read (`@7glgxqpp`). Walking a chain is still deferred whole (tick `673b`). |
+| `e.feature.unsupported.acdc.edges.f` | An edge heti will not accept unwalked: any operator but readable `E1E`; present its far nodes to judge the chain. |
 | `e.proof.schema.f` | The ACDC fails validation against the schema it names. |
 | `e.input.format.rules.f` | A `rules` str that is not a digest — heti cannot check what a SAID names, only that it is one (`@6lqnrpkh`). |
 | `e.proof.rules.said.f` | A `rules` block whose own `d` is not what its text derives; `Saider` would overwrite it silently, so heti stops. |
 | `e.proof.attributes.said.f` | A caller-supplied attribute-block `d` that disagrees with what the block's contents derive (`@9qlhzd30`). |
+| `e.input.format.nested-said.f` | An ordinary nested application's `d` cannot be issued safely: keripy would treat it as a SAID and omit its value from the credential's commitment. |
 | `e.state.missing.conceal.f` | `conceal` named a path this credential carries nothing at — a malformed path, an absent sub-block, or a credential whose `a` heti never saidified. |
 | `e.proof.binding.f` | A binding equality failed (`td != acdc.d`, `rd != rip.d`) — the substitution refusal (`@89kk7cft`). |
+| `e.proof.binding.presentation-registry.f` | A holder-issued presentation's `rd` differs from an identity source's `a.rd`, or that source withheld or omitted `a.rd`. |
+| `e.proof.blind.f` | A blinded registry head has no verifiable disclosed state, or the presented blinder does not match it. |
+| `e.input.missing.blinder.f` | A blinded registry head was presented without its disclosed state. |
+| `e.input.range.blinder.f` | The disclosed blinded state exceeds the input byte limit. |
+| `e.feature.unsupported.group.direct.f` | A group has no joint anchoring ceremony for registry-less direct issuance. |
 | `e.proof.anchor.f` | The only seal sits in somebody else's KEL: an endorsement, not a commitment. |
 | `e.state.pending.anchor.r` | No anchoring seal in the issuer's KEL as held — the anchor may be in flight, so nothing is established. |
 | `e.state.pending.observation.r` | heti's view of a consulted KEL is older than the caller's `recency` bound. |

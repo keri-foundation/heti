@@ -719,6 +719,16 @@ MISBOUND = ErrorCode(
          "credential's state, not this one's.",
 )
 
+PRESENTATION_REGISTRY_MISMATCH = ErrorCode(
+    "e.proof.binding.presentation-registry.f",
+    "The presentation registry disagrees with an identity source, so I refuse the presentation.",
+    detail="The identity source {far} names {found} in a.rd, while the presentation names "
+           "{expected} in rd. Those registry names must agree.",
+    args=("far", "found", "expected"),
+    hint="Present Core and, for a county presentation, Residence with an expanded a.rd naming "
+         "the same registry as the holder's presentation.",
+)
+
 MISANCHORED = ErrorCode(
     "e.proof.anchor.f",
     "The only seal for that artifact sits in somebody else's key history, and an endorsement "
@@ -785,6 +795,27 @@ MALFORMED_REGISTRY = ErrorCode(
     args=("cause",),
     hint="The cause is the verifier core's own sentence. A merely missing anchor is a "
          "different, retryable condition (e.state.pending.anchor.r); this one is permanent.",
+)
+
+UNVERIFIED_BLIND = ErrorCode(
+    "e.proof.blind.f",
+    "The disclosed registry state does not verify, so I cannot judge the credential.",
+    detail="The blinded registry head cannot establish a state: {cause}.",
+    args=("cause",),
+    hint="Present the blinded state block that reproduces the registry head's commitment.",
+)
+
+MISSING_BLINDER = ErrorCode(
+    "e.input.missing.blinder.f",
+    "The blinded registry head needs its disclosed state before I can judge the credential.",
+    hint="Supply the head's blinder with verify_acdc(blinder=) or admit(blinder=).",
+)
+
+BLINDER_OVERSIZE = ErrorCode(
+    "e.input.range.blinder.f",
+    "The disclosed blinded state is too large to inspect.",
+    detail="The disclosed blinded state has {size} bytes; the limit is {limit}.",
+    args=("size", "limit"),
 )
 
 # --- backup and restore: one encrypted archive (@0sp4ygs0) ---

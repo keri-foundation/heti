@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 from keri import kering
 from keri.acdc import chaining, edging, regeventing
-from keri.core import Counter, serdering
+from keri.core import Blinder, Counter, serdering
 from keri.core.mapping import Aggor
 from keri.kering import Ilks, Version
 
@@ -40,6 +40,9 @@ FAR_BYTES_LIMIT = 256 * 1024
 """The most bytes one far node's credential, or its registry evidence, may carry (@7x58x34w).
 Checked on every pair before any is parsed, so ``FAR_LIMIT`` oversized pairs cannot multiply
 parse, schema and registry work; a real ACDC or TEL chain is a few kilobytes."""
+
+BLINDER_BYTES_LIMIT = 8192
+"""A disclosed blinded-state block is a short CESR value, bounded before vet parses it."""
 
 ANCHORED = "anchored"
 """The one state a direct (registry-less) ACDC can verify to (@89kk7cft, spec :1667)."""
@@ -60,6 +63,18 @@ this whitelist drifting toward "whatever keripy will parse", which is not a whit
 Nothing in :func:`verify` reads the attribute section, so admitting ``acg`` is this list catching
 up with the spec rather than a second verification path. What the aggregate form does add is one
 check keripy does not make, in :func:`_aggregated`."""
+
+_PRESENTATION_IDENTITY_EDGES = {
+    "SEDI_CountyPresentation": ("identity", "residence"),
+    "SEDI_AgePortraitPresentation": ("identity",),
+}
+"""Identity sources whose a.rd must name the holder's presentation registry (@4t2zqly8)."""
+
+_PRESENTATION_CLAIMS = {
+    "SEDI_CountyPresentation": ("residence", "county"),
+    "SEDI_AgePortraitPresentation": ("age", "ageOver21"),
+}
+"""The holder's summary claim and the source edge that must disclose its counterpart."""
 
 
 @dataclass(frozen=True)
@@ -152,7 +167,7 @@ class AcdcVerdict:
     empty walk means the credential rests on nothing, ``None`` means nobody asked."""
 
 
-async def verify(*, lockbox, acdc, tel, recency, timeout, far=None):
+async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None):
     """The body of :meth:`Lockbox.verify_acdc`, kept beside the types it returns."""
     lockbox._open_or_raise()
     if not isinstance(acdc, (bytes, bytearray)):
@@ -166,6 +181,20 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None):
             "because only the caller's policy knows what stale means (@3t2th0fp)."
         )
     presented = _presented(far)
+    if blinder is not None:
+        if not isinstance(blinder, (Blinder, str, bytes)):
+            raise TypeError("blinder must be a Blinder or its CESR bytes or text.")
+        value = blinder.qb64 if isinstance(blinder, Blinder) else blinder
+        # Bound the code-point count before encoding: at most 8192 characters can
+        # cost at most 32768 UTF-8 bytes, and the second check enforces the real
+        # byte limit advertised in the error.
+        size = len(value)
+        if size > BLINDER_BYTES_LIMIT:
+            raise errors.BLINDER_OVERSIZE(size=size, limit=BLINDER_BYTES_LIMIT)
+        if isinstance(value, str):
+            size = len(value.encode("utf-8"))
+        if size > BLINDER_BYTES_LIMIT:
+            raise errors.BLINDER_OVERSIZE(size=size, limit=BLINDER_BYTES_LIMIT)
 
     serder = _acdc(bytes(acdc))
     edges = _unwalked(serder) if presented is None else None
@@ -180,6 +209,9 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None):
     couple = _direct_couple(database, serder, issuer, presented=chain is not None)
 
     if chain is None:
+        if blinder is not None:
+            raise errors.UNVERIFIED_BLIND(
+                cause="a direct credential has no blinded registry head")
         if couple is None:
             raise errors.UNANCHORED(said=serder.said)
         walked, observed = await _walked(lockbox, serder, presented, observation,
@@ -193,7 +225,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None):
     rip, updates = chain
     if couple is not None:
         raise errors.DIRECT_REGISTRY_CONFLICT(said=serder.said, regid=rip.said)
-    record = _vetted(rip, updates, database=database, acdc=serder)
+    record = _vetted(rip, updates, database=database, acdc=serder, blinder=blinder)
     if record.state == REVOKED:
         raise errors.ACDC_REVOKED(said=serder.said, regid=record.regid)
     walked, observed = await _walked(lockbox, serder, presented, observation,
@@ -263,6 +295,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
         if aid not in {seen.aid for seen in observed}:
             observed.append(await _observe(lockbox, aid, recency, timeout))
         standings[said] = _standing(database, far, evidence)
+    _presentation_registry(lockbox, serder, table)
 
     try:
         verdict = edging.verifyEdges(
@@ -279,7 +312,66 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
         raise errors.FAR_NODE_UNNEEDED(said=serder.said, far=unneeded[0],
                                        cause="no edge of it, or of any far node it rests on, "
                                              "reaches that credential")
+    _presentation_claims(lockbox, serder, table)
     return reached, tuple(observed)
+
+
+def _presentation_registry(lockbox, serder, table) -> None:
+    """Bind a holder's presentation registry to each identity source it directly edges to."""
+    profile = _PRESENTATION_IDENTITY_EDGES.get(
+        lockbox._schema(serder.sad["s"]).sed.get("credentialType"))
+    if profile is None:
+        return
+    try:
+        targets = tuple(serder.sad["e"][label]["n"] for label in profile)
+    except (KeyError, TypeError):
+        # The fork will name a malformed or withheld edge. No identity source can be bound
+        # until the presentation discloses that edge's target.
+        return
+    if any(target not in table for target in targets):
+        # The fork reports the missing node by SAID; never turn it into a KeyError here.
+        return
+    expected = serder.sad["rd"]
+    for target in targets:
+        far = table[target]
+        attributes = far.sad.get("a")
+        found = attributes.get("rd") if isinstance(attributes, Mapping) else None
+        if found != expected:
+            raise errors.PRESENTATION_REGISTRY_MISMATCH(
+                far=far.said, found=found if found is not None else "no registry",
+                expected=expected)
+
+
+def _presentation_claims(lockbox, serder, table) -> None:
+    """Require a holder's summary to equal the value disclosed by its verified source edge."""
+    profile = _PRESENTATION_CLAIMS.get(
+        lockbox._schema(serder.sad["s"]).sed.get("credentialType"))
+    if profile is None:
+        return
+    edge, field = profile
+    attributes = serder.sad["a"]
+    claim = attributes.get(field) if isinstance(attributes, Mapping) else None
+    if claim is None:
+        raise errors.EDGE_UNSATISFIED(
+            said=serder.said, cause=f"the presentation has no disclosed a.{field} claim")
+
+    # The edge has already been judged valid, so its target is a verified far node.
+    source = table[serder.sad["e"][edge]["n"]]
+    if field == "county":
+        block = source.sad["a"]["county"]
+        counterpart = block.get("value") if isinstance(block, Mapping) else None
+    else:
+        counterparts = [block["ageOver21"] for block in source.sad["A"]
+                        if isinstance(block, Mapping) and "ageOver21" in block]
+        counterpart = counterparts[0] if len(counterparts) == 1 else None
+    if counterpart is None:
+        raise errors.EDGE_UNSATISFIED(
+            said=serder.said,
+            cause=f"a.{field} has no disclosed counterpart in source {source.said}")
+    if counterpart != claim:
+        raise errors.EDGE_UNSATISFIED(
+            said=serder.said,
+            cause=f"a.{field} disagrees with the disclosed value in source {source.said}")
 
 
 def _standing(database, far, evidence):
@@ -573,7 +665,7 @@ def _direct_couple(database, serder, issuer: str, *, presented: bool):
         raise errors.MISANCHORED(cause=str(failure)) from failure
 
 
-def _vetted(rip, updates, *, database, acdc):
+def _vetted(rip, updates, *, database, acdc, blinder=None):
     """The registry judgment, which is the fork's and only the fork's (@6sky0f0s, @7wd9j4m4).
 
     The translation preserves the standard's line between establishing nothing retryably and
@@ -582,7 +674,22 @@ def _vetted(rip, updates, *, database, acdc):
     sentence as the cause.
     """
     try:
-        return regeventing.vet(rip, updates, db=database, acdc=acdc)
+        record = regeventing.vet(rip, updates, db=database, acdc=acdc,
+                                 blinder=blinder)
+        if blinder is not None and record.ilk != Ilks.bup:
+            raise errors.UNVERIFIED_BLIND(
+                cause="the registry head is public and has no blind commitment")
+        if record.state is None:
+            if blinder is not None:
+                raise errors.UNVERIFIED_BLIND(cause="the disclosed state could not be verified")
+            if record.ilk == Ilks.bup:
+                raise errors.MISSING_BLINDER()
+            raise errors.MALFORMED_REGISTRY(cause="the public registry head has no state")
+        return record
+    except kering.UnverifiedBlindError as failure:
+        if blinder is None:
+            raise errors.MISSING_BLINDER() from failure
+        raise errors.UNVERIFIED_BLIND(cause=str(failure)) from failure
     except (kering.ValidationError, kering.InvalidValueError) as failure:
         raise _translated(failure, acdc) from failure
 
