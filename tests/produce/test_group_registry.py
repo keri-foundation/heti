@@ -470,6 +470,18 @@ async def test_a_public_own_facet_alias_cannot_issue_directly_for_a_group(
     assert first._hab(ga.aid).kever.sner.num == before
 
 
+async def test_a_public_own_facet_alias_cannot_sign_alone_for_a_group(
+        first, second, pool, raises_code):
+    """Both new signing verbs resolve the AID's actual joint control first."""
+    ga, _, _ = await grouped(pool, first, second)
+    alias = produce.OwnFacet(lockbox=first, aid=ga.aid)
+    from heti.anchored.produce import facets
+    with raises_code(facets.GROUP_SINGLE_SIGNATURE):
+        alias.sign_request(method="GET", url="/group")
+    with raises_code(facets.GROUP_SINGLE_SIGNATURE):
+        alias.issue_signed(schema="unused", issuee="unused", attributes={}, nonce="unused")
+
+
 async def test_a_public_own_facet_alias_for_a_solo_aid_can_issue_directly(
         first, monkeypatch):
     own = await first.mint(witnesses=(), toad=0)

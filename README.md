@@ -14,7 +14,8 @@ which gives heti two feature bundles rather than layers: **ephemeral** signature
 flavor of RFC 9421) and **anchored** identity (KEL/TEL), with the IPEX/PAP choreographies over both.
 Both bundles ship today: the ephemeral one whole, and the anchored one through credentials —
 lockboxes and facets, delegation, registry and direct issuance, registry revocation, `verify_acdc`,
-signed unanchored ACDC verification with a separate challenge nonce seal check, and the
+signed unanchored ACDC verification with a separate challenge nonce seal check,
+transferable HTTP request signing, signed unanchored ACDC issuance, and the
 IPEX grant→admit→spurn subset ([`docs/anchored-api.md`](docs/anchored-api.md) §2.4–2.5).
 
 There is also an **interactive surface**: `heti`, a terminal session over a lockbox, for the

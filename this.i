@@ -3390,7 +3390,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
       why: >-
         imbu's IAR gate requires the HTTP signer to be a transferable AID that can seal the
         challenge nonce in its own KEL, but heti's public request signer only holds an ephemeral
-        non-transferable key (~4hi2). Give OwnFacet.sign_request(method, url, headers, body) the
+        non-transferable key. Give OwnFacet.sign_request(method, url, headers, body) the
         same keripy ending.siginput dialect that anchored consume verifies, with the facet's
         current key and KEL as the verification evidence. Return the complete headers to send,
         including a computed RFC 9530 sha-256 content-digest whenever body bytes are present,

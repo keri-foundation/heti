@@ -352,6 +352,10 @@ class Facet:
 class OwnFacet(Facet):
     """Keys this party holds."""
     def sign(self, *, data: bytes) -> bytes: ...  # indexed qb64; sync, because it is pure
+    def sign_request(self, *, method: str, url: str, headers=None,
+                     body: bytes | None = None) -> dict[str, str]: ...
+    def issue_signed(self, *, schema: str, issuee: str, attributes,
+                     nonce: str) -> bytes: ...  # JSON ACDC plus transferable CESR proof
     async def rotate(self, *, cuts=None, adds=None, toad=None, timeout=None) -> KeyState: ...
     async def anchor(self, *, seals, timeout=None) -> KeyState: ...
     async def abandon(self, *, timeout=None) -> KeyState: ...   # a one-way door, so its own verb
@@ -529,6 +533,18 @@ class AdmitResult:
 JSON, CBOR or MGPK form. It fits the learned schema and checks the issuer's signature threshold
 against the **establishment event the attachment names** in the verified issuer KEL. This is a
 signature proof; it does not imply a seal, a signing time or current credential standing.
+`OwnFacet.issue_signed` creates the JSON form using the same schema, format and nested-SAID
+checks as ordinary issuance, then signs with the current establishment keys. It does not anchor
+or retain the credential. The caller supplies a canonical challenge nonce and an expanded
+`a.proofingDatetime` with a timezone offset, since the signed verifier requires both.
+
+`OwnFacet.sign_request` returns headers for the transferable KERI HTTP signature dialect. It
+covers `Signify-Resource`, `@method`, `@path`, `Signify-Timestamp`, and `Content-Digest` whenever
+`body` is supplied, including an empty body. The digest is SHA-256 in RFC 9530 form. The signed
+path is the URL path; the query and authority are outside keripy's signature base. Heti's
+`verify_request` checks the signed headers against the current KEL key state. A receiver must
+compare `Content-Digest` with the bytes it received and enforce timestamp freshness, as imbu's
+HTTP authenticator does; `verify_request` has neither body nor clock-policy arguments.
 `verify_nonce_seal` separately checks that an exact `SealNonce` occurs in the named AID's
 verified KEL. A caller handling a SEDI IAR checks the verdict's `u` against the authenticated
 citizen AID and applies its own issuer, schema and proofing-age policy (`@9ku87k5y`).
