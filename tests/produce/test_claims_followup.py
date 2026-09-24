@@ -95,7 +95,7 @@ async def test_deeper_concealed_attribute_block_is_absent_from_claims(box):
 
 @pytest.mark.parametrize("untyped", ("attribute", "container", "proof"))
 async def test_typeless_object_arms_still_hide_concealed_attribute_blocks(box, untyped):
-    """`properties` implies an object in JSON Schema, as schemas._block/_inner already read it."""
+    """heti reads `properties` as the object arm; `not: string` keeps `oneOf` unambiguous."""
     issuer = await box.mint(**NONE)
     registry = await issuer.create_registry()
     schema = box.learn_schema(raw=_disclosure_schema(untyped=untyped))
