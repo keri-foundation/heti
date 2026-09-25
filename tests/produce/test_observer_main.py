@@ -1,0 +1,190 @@
+"""``python -m heti.observer``: one process, its own lockbox and store, subscribed at start and
+resubscribing while a gap is open (@4fgkgc3t, @9xdqkfzx)."""
+
+import asyncio
+import base64
+import json
+
+import fiki
+import httpx
+import pytest
+
+from heti.anchored import produce
+from heti.anchored.produce import errors
+from heti.anchored.produce.observed import RegistrySource
+from heti.errors import BakoboError
+from heti.observer import __main__ as entry
+
+from .test_registries import ATTRS, SCHEMA_RAW
+
+NONE = dict(witnesses=(), toad=0)
+PASSCODE = "observer-passcode-0123456789"
+
+
+class Registrar:
+    """A Registrar reached through httpx's MockTransport: records the signed requests."""
+
+    def __init__(self, status=200):
+        self.requests, self.status = [], status
+        self.transport = httpx.MockTransport(self.handle)
+
+    def handle(self, request):
+        self.requests.append(request)
+        if request.method == "DELETE":
+            return httpx.Response(404)
+        return httpx.Response(self.status, json={"subscriber": "x", "registrar": "BReg"})
+
+
+def _args(tmp_path, *extra):
+    return entry.parse(["--store", str(tmp_path / "store" / "observer.sqlite3"),
+                        "--lockbox", str(tmp_path / "lockbox"),
+                        "--registrar", "http://127.0.0.1:7500",
+                        "--registrar-aid", "BRegistrarAid", "--port", "0",
+                        "--resync", "0.05", *extra])
+
+
+async def _serving(args, registrar, announced):
+    stop = asyncio.Event()
+    task = asyncio.create_task(entry.serve(args, passcode=PASSCODE, stop=stop,
+                                           announce=announced.append,
+                                           transport=registrar.transport))
+    for _ in range(400):
+        if announced and len(registrar.requests) >= 2:
+            break
+        await asyncio.sleep(0.02)
+    return stop, task
+
+
+async def test_it_announces_itself_and_subscribes_its_callback(tmp_path):
+    registrar, announced = Registrar(), []
+    stop, task = await _serving(_args(tmp_path), registrar, announced)
+    (line,) = announced
+    shown = json.loads(line)
+    assert shown["callback"] == f"{shown['url']}/v1/observer/batch"
+    assert [request.method for request in registrar.requests[:2]] == ["DELETE", "POST"]
+    posted = registrar.requests[1]
+    assert json.loads(posted.content) == {"callback": shown["callback"]}
+    verdict = fiki.verify_request(method="POST", url=str(posted.url),
+                                  headers=dict(posted.headers), body=posted.content, max_age=60)
+    assert verdict.aid == shown["aid"]
+    with pytest.raises(BakoboError) as caught:
+        await RegistrySource(shown["url"]).read("Eunknown")
+    assert caught.value.code == errors.OBSERVED_REGISTRY_UNKNOWN.code
+    stop.set()
+    await task
+
+
+async def test_it_keeps_asking_while_the_gap_stays_open(tmp_path):
+    registrar, announced = Registrar(status=503), []
+    stop, task = await _serving(_args(tmp_path), registrar, announced)
+    for _ in range(400):
+        if len(registrar.requests) >= 4:
+            break
+        await asyncio.sleep(0.02)
+    stop.set()
+    await task
+    assert len(registrar.requests) >= 4, "a failed resubscription is retried every interval"
+
+
+async def test_a_restart_keeps_its_key_and_resubscribes(tmp_path):
+    first, announced = Registrar(), []
+    stop, task = await _serving(_args(tmp_path), first, announced)
+    stop.set()
+    await task
+    second = Registrar()
+    stop, task = await _serving(_args(tmp_path), second, announced)
+    stop.set()
+    await task
+    aids = {json.loads(line)["aid"] for line in announced}
+    assert len(aids) == 1, "the subscription's identity survives a restart"
+    assert [r.method for r in second.requests[:2]] == ["DELETE", "POST"], \
+        "batches missed while down are a gap: resubscribe for a full batch 1"
+
+
+async def test_it_learns_witnesses_and_issuers_it_is_told_about(tmp_path, monkeypatch):
+    learned = []
+
+    async def learn_witness(self, *, oobi, timeout=10.0):
+        learned.append(("witness", oobi))
+
+    async def add_other(self, *, oobi, alias=None, timeout=10.0):
+        learned.append(("issuer", oobi))
+
+    monkeypatch.setattr(produce.Lockbox, "learn_witness", learn_witness)
+    monkeypatch.setattr(produce.Lockbox, "add_other", add_other)
+    registrar, announced = Registrar(), []
+    args = _args(tmp_path, "--witness-oobi", "http://w/oobi", "--issuer-oobi", "http://i/oobi")
+    stop, task = await _serving(args, registrar, announced)
+    stop.set()
+    await task
+    assert learned == [("witness", "http://w/oobi"), ("issuer", "http://i/oobi")]
+
+
+async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path):
+    """End to end over HTTP: the issuer's lockbox is the Observer's own, so no gathering."""
+    key, registrar, announced = fiki.Key.generate(), Registrar(), []
+    args = _args(tmp_path, "--registrar-aid", key.aid)
+    with produce.Lockbox.create(path=args.lockbox, passcode=PASSCODE, timeout=8.0) as box:
+        issuer = await box.mint(**NONE)
+        registry = await issuer.create_registry()
+        issuance = await registry.issue(schema=box.learn_schema(raw=SCHEMA_RAW),
+                                        attributes=ATTRS, issuee=issuer.aid)
+    stop, task = await _serving(args, registrar, announced)
+    shown = json.loads(announced[0])
+    body = json.dumps({"registrar": key.aid, "number": 1, "full": True,
+                       "window_end": "2026-11-17T10:00:00+00:00",
+                       "heads": [{"registry": registry.regid, "issuer": issuer.aid,
+                                  "digest": "d", "chain": base64.b64encode(issuance.chain)
+                                  .decode(), "kel": ""}]}).encode()
+    async with httpx.AsyncClient() as client:
+        stranger = fiki.sign_request(key=fiki.Key.generate(), method="POST",
+                                     url=shown["callback"], body=body)
+        assert (await client.post(shown["callback"], content=body,
+                                  headers=stranger)).status_code == 401
+        signed = fiki.sign_request(key=key, method="POST", url=shown["callback"], body=body)
+        assert (await client.post(shown["callback"], content=body,
+                                  headers=signed)).status_code == 204
+    observed = await RegistrySource(shown["url"]).read(registry.regid)
+    assert (observed.chain, observed.gap) == (issuance.chain, False)
+    calls = len(registrar.requests)
+    await asyncio.sleep(0.3)  # several resync intervals with the gap closed
+    assert len(registrar.requests) == calls, "a closed gap asks the Registrar nothing"
+    stop.set()
+    await task
+
+
+def test_main_refuses_without_a_passcode(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv(entry.PASSCODE_ENV, raising=False)
+    assert entry.main(["--store", str(tmp_path / "s"), "--lockbox", str(tmp_path / "l"),
+                       "--registrar", "http://127.0.0.1:1", "--registrar-aid", "B"]) == 2
+    assert entry.PASSCODE_ENV in capsys.readouterr().err
+
+
+def test_main_reports_a_refusal_at_start_by_code(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv(entry.PASSCODE_ENV, "short")
+    assert entry.main(["--store", str(tmp_path / "s"), "--lockbox", str(tmp_path / "l"),
+                       "--registrar", "http://127.0.0.1:1", "--registrar-aid", "B"]) == 1
+    assert errors.SHORT_PASSCODE.code in capsys.readouterr().err
+
+
+def test_main_runs_until_told_to_stop(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv(entry.PASSCODE_ENV, PASSCODE)
+
+    async def serve(args, *, passcode, stop, announce, transport=None):
+        announce("up")
+        stop.set()
+
+    monkeypatch.setattr(entry, "serve", serve)
+    assert entry.main(["--store", str(tmp_path / "s"), "--lockbox", str(tmp_path / "l"),
+                       "--registrar", "http://127.0.0.1:1", "--registrar-aid", "B"]) == 0
+    assert capsys.readouterr().out == "up\n"
+
+
+async def test_a_lockbox_that_will_not_open_is_not_replaced(tmp_path):
+    args = _args(tmp_path)
+    with produce.Lockbox.create(path=args.lockbox, passcode=PASSCODE) as box:
+        await box.mint(**NONE)  # an empty box cannot tell one passcode from another
+    with pytest.raises(BakoboError) as caught:
+        await entry.serve(args, passcode=PASSCODE[::-1], stop=asyncio.Event(),
+                          announce=print, transport=Registrar().transport)
+    assert caught.value.code == errors.BAD_PASSCODE.code

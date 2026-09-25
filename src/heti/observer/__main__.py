@@ -1,0 +1,125 @@
+"""``python -m heti.observer``: a verifier's Observer as its own process (@4fgkgc3t, @9xdqkfzx).
+
+It opens (or creates) its own lockbox, learns the witnesses and issuers it is told about, serves
+its loopback listener, prints one JSON line naming where it listens and who it is, and subscribes.
+A start is always treated as a gap: batches sent while it was down are gone, so it unsubscribes and
+subscribes again for a full batch 1, and keeps asking every ``--resync`` seconds while the gap
+stays open.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import json
+import logging
+import os
+import signal
+import sys
+
+from heti.anchored import produce
+from heti.anchored.produce import errors
+from heti.errors import BakoboError
+
+from .registrar import RegistrarClient
+from .server import ObserverServer
+from .service import Observer
+from .store import ObserverStore
+
+logger = logging.getLogger("heti.observer")
+
+PASSCODE_ENV = "HETI_OBSERVER_PASSCODE"
+"""The lockbox passcode comes from the environment, never the command line, where ``ps`` shows
+it."""
+
+
+def parse(argv) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="python -m heti.observer", description=__doc__)
+    parser.add_argument("--store", required=True, help="the Observer's SQLite file")
+    parser.add_argument("--lockbox", required=True, help="the Observer's own lockbox")
+    parser.add_argument("--registrar", required=True, help="the Registrar's base URL")
+    parser.add_argument("--registrar-aid", required=True,
+                        help="the AID the Registrar signs batches with; nobody else is heard")
+    parser.add_argument("--witness-oobi", action="append", default=[])
+    parser.add_argument("--issuer-oobi", action="append", default=[])
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--recency", type=float, default=60.0,
+                        help="seconds an issuer's gathered KEL stays fresh enough to judge with")
+    parser.add_argument("--max-age", type=int, default=60,
+                        help="seconds a signed batch stays acceptable")
+    parser.add_argument("--resync", type=float, default=30.0,
+                        help="seconds between resubscriptions while a gap stays open; longer "
+                             "than the Registrar's window, or batch 1 never has time to arrive")
+    return parser.parse_args(argv)
+
+
+def _lockbox(path: str, passcode: str):
+    try:
+        return produce.Lockbox.open(path=path, passcode=passcode)
+    except BakoboError as refused:
+        if refused.code != errors.NO_LOCKBOX.code:
+            raise
+    return produce.Lockbox.create(path=path, passcode=passcode)
+
+
+async def serve(args, *, passcode: str, stop: asyncio.Event, announce=print,
+                transport=None) -> None:
+    store = ObserverStore(args.store)
+    try:
+        with _lockbox(args.lockbox, passcode) as box:
+            for oobi in args.witness_oobi:
+                await box.learn_witness(oobi=oobi)
+            for oobi in args.issuer_oobi:
+                await box.add_other(oobi=oobi)
+            observer = Observer(store=store, lockbox=box, registrar=None, recency=args.recency)
+            server = ObserverServer(observer=observer, registrar_aid=args.registrar_aid,
+                                    host=args.host, port=args.port, max_age=args.max_age)
+            server.start()
+            try:
+                key = store.key()
+                observer.registrar = RegistrarClient(args.registrar, key=key,
+                                                     callback=server.callback,
+                                                     transport=transport)
+                announce(json.dumps({"url": server.url, "callback": server.callback,
+                                     "aid": key.aid}))
+                store.open_gap()
+                while not stop.is_set():
+                    outcome = await observer.resync()
+                    if outcome is not None:
+                        logger.info("Gap open; resubscribing: %s.", outcome)
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(stop.wait(), args.resync)
+            finally:
+                server.stop()
+    finally:
+        store.close()
+
+
+def main(argv=None) -> int:
+    args = parse(argv)
+    passcode = os.environ.get(PASSCODE_ENV)
+    if not passcode:
+        print(f"Set {PASSCODE_ENV} to the Observer lockbox's passcode.", file=sys.stderr)
+        return 2
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr)
+
+    async def run() -> None:
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for number in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(number, stop.set)
+        await serve(args, passcode=passcode, stop=stop,
+                    announce=lambda line: print(line, flush=True))
+
+    try:
+        asyncio.run(run())
+    except BakoboError as refused:
+        print(f"{refused.code}: {refused}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover - the module's own entry
+    sys.exit(main())

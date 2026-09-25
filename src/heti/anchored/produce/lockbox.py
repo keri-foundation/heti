@@ -938,6 +938,44 @@ class Lockbox:
         return await verifying.verify(lockbox=self, acdc=acdc, tel=tel, recency=recency,
                                       timeout=timeout, far=far, blinder=blinder)
 
+    async def verify_current_acdc(self, *, acdc, source, freshness, recency,
+                                  timeout: float | None = None, far=None, blinder=None,
+                                  now=time.time):
+        """Verify an ACDC against the registry state a local Observer holds (@347crmn4).
+
+        ``source`` is a :class:`~heti.anchored.produce.observed.RegistrySource` naming the
+        verifier's own Observer. The credential's TEL comes from that Observer, never from the
+        presenter, so a holder who withholds a revocation cannot hide it. The Observer is asked
+        for the registry by SAID alone and is the only thing asked: an Observer that is down,
+        in a gap, or has never heard of the registry is a named refusal, never an acceptance,
+        and none of them causes a fetch from the issuer.
+
+        ``freshness``, in seconds, is **required with no default**, like ``recency``: how old
+        the Observer's last batch may be before its state is not trusted as current. That is the
+        verifier's policy, which is why the Observer reports when its last batch arrived and the
+        comparison happens here. Everything else is :meth:`verify_acdc`'s.
+        """
+        from . import verifying
+
+        if isinstance(freshness, bool) or not isinstance(freshness, (int, float)) or \
+                not 0 < freshness < float("inf"):
+            raise TypeError("freshness is required: a positive, finite number of seconds")
+        serder = verifying._acdc(bytes(acdc))
+        regid = serder.sad.get("rd")
+        if not regid:
+            raise errors.NO_REGISTRY(said=serder.said)
+        observed = await source.read(regid)
+        if observed.gap:
+            raise errors.OBSERVER_GAP()
+        age = now() - observed.arrived
+        if age > freshness:
+            raise errors.OBSERVER_STALE(age=round(age, 3), freshness=freshness)
+        # ~6h4x — far nodes keep the TEL evidence the presenter supplied; only the presented
+        # credential's own registry is Observer-sourced in this round (@347crmn4).
+        return await verifying.verify(lockbox=self, acdc=acdc, tel=observed.chain,
+                                      recency=recency, timeout=timeout, far=far,
+                                      blinder=blinder)
+
     async def verify_signed_acdc(self, *, acdc: bytes, recency: float,
                                  timeout: float | None = None):
         """Verify one signed, unanchored ACDC against the issuer's named establishment event."""
