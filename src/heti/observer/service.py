@@ -10,6 +10,7 @@ import logging
 import secrets
 from contextvars import ContextVar
 from dataclasses import dataclass
+from time import monotonic as _monotonic
 
 from keri import kering
 from keri.acdc import regeventing
@@ -19,7 +20,7 @@ from heti.errors import BakoboError
 
 logger = logging.getLogger(__name__)
 
-_batch_observations: ContextVar[dict[str, BakoboError | None] | None] = ContextVar(
+_batch_observations: ContextVar[dict[str, _BatchObservation] | None] = ContextVar(
     "observer_batch_observations", default=None)
 
 MAX_PENDING_HEADS = 64
@@ -46,6 +47,12 @@ class _Queued:
     arrived: float
     size: int
     registries: tuple[str, ...]
+
+
+@dataclass
+class _BatchObservation:
+    at: float
+    failure: BakoboError | None
 
 
 class MalformedBatch(ValueError):
@@ -82,6 +89,7 @@ class Observer:
         self._queued_bytes = 0
         self._drain_task: asyncio.Task | None = None
         self._missing_task: asyncio.Task | None = None
+        self._recovery_task: asyncio.Task | None = None
 
     async def enqueue(self, batch, *, now: float, size: int) -> dict:
         """Accept a bounded, shaped batch promptly; judgment runs in number order afterward."""
@@ -92,13 +100,39 @@ class Observer:
         if number <= self.store.sequence()[0] or number in self._queued:
             return {"ignored": "old"}
         if len(self._queued) >= MAX_QUEUED_BATCHES or self._queued_bytes + size > MAX_QUEUED_BYTES:
+            nonce = self._begin_recovery()
+            self._recovery_task = asyncio.create_task(self._finish_started_recovery(nonce))
             return {"busy": True}
         item = _Queued(batch, now, size, tuple(head["registry"] for head in heads))
         self._queued[number] = item
         self._queued_bytes += size
-        self.store.mark_queued(item.registries, full=batch["full"])
+        if batch["full"]:
+            self._pending.clear()
+        else:
+            for regid in item.registries:
+                self._pending.pop(regid, None)
+        expected = self.store.sequence()[0] + 1
+        missing = False
+        for queued_number in sorted(self._queued):
+            if queued_number != expected:
+                missing = True
+                break
+            expected += 1
+        self.store.mark_queued(item.registries, full=batch["full"], missing=missing)
         self._start_drain()
         return {"queued": number}
+
+    async def _finish_started_recovery(self, nonce: str) -> str | None:
+        try:
+            await self._finish_recovery(nonce)
+        except BakoboError as failure:
+            logger.warning("Resubscribing after backlog failed; the gap stays open: %s", failure)
+            return failure.code
+        return None
+
+    async def wait_recovery(self) -> None:
+        if self._recovery_task is not None:
+            await self._recovery_task
 
     def _start_drain(self) -> None:
         if self._drain_task is None or self._drain_task.done():
@@ -152,17 +186,18 @@ class Observer:
         rip, updates = verifying._chain(chain)
         issuer = rip.sad["i"]
         observations = _batch_observations.get()
-        if observations is None or issuer not in observations:
+        cached = observations.get(issuer) if observations is not None else None
+        if cached is None or _monotonic() - cached.at > self.recency:
             try:
                 await verifying._observe(self.lockbox, issuer, self.recency, None)
             except BakoboError as failure:
                 if observations is not None:
-                    observations[issuer] = failure
+                    observations[issuer] = _BatchObservation(_monotonic(), failure)
                 raise
             if observations is not None:
-                observations[issuer] = None
-        if observations is not None and (failure := observations[issuer]) is not None:
-            raise failure
+                cached = observations[issuer] = _BatchObservation(_monotonic(), None)
+        if cached is not None and cached.failure is not None:
+            raise cached.failure
         try:
             record = regeventing.vet(rip, updates, db=self.lockbox._hby.db)
         except (kering.ValidationError, kering.InvalidValueError) as failure:
@@ -214,7 +249,8 @@ class Observer:
         for head in heads:
             regid = head["registry"]
             self._pending.pop(regid, None)
-            if regid in retryable and regid not in verified:
+            if (regid in retryable and regid not in verified and not any(
+                    item.batch["full"] or regid in item.registries for item in later)):
                 chain = retryable[regid]
                 if len(self._pending) < MAX_PENDING_HEADS and (
                         sum(len(item.chain) for item in self._pending.values()) + len(chain)
@@ -232,6 +268,7 @@ class Observer:
             if any(queued.batch["full"] or regid in queued.registries
                    for queued in self._queued.values()):
                 continue
+            stamp = self.store.retry_stamp(regid)
             try:
                 judged, issuer = await self.judge(item.chain)
             except BakoboError as failure:
@@ -245,9 +282,16 @@ class Observer:
                 continue
             if self._pending.get(regid) is not item:
                 continue
-            del self._pending[regid]
             if judged == regid:
-                self.store.accept_retry(regid, issuer, item.chain)
+                outcome = self.store.accept_retry(
+                    regid, issuer, item.chain, expected=stamp,
+                    queued_for=lambda: any(
+                        queued.batch["full"] or regid in queued.registries
+                        for queued in self._queued.values()))
+                if outcome is None:
+                    item.due = now + RETRY_BASE
+                    continue
+            del self._pending[regid]
 
     async def resync(self) -> str | None:
         """Ask again while a gap is open: None when there is none, "resubscribed", or the code
@@ -255,6 +299,8 @@ class Observer:
         if not self.store.sequence()[2]:
             return None
         if 1 in self._queued and self._queued[1].batch["full"]:
+            return None
+        if self._recovery_task is not None and not self._recovery_task.done():
             return None
         failed = await self._recovered()
         return "resubscribed" if failed is None else failed
@@ -273,6 +319,11 @@ class Observer:
         """Unsubscribe and subscribe again under a fresh nonce: only a new subscription restarts
         at a full batch 1 (witness this.i @o64bkgtl), and only batches carrying that nonce are
         taken, so nothing sent to an earlier subscription can close this gap."""
+        nonce = self._begin_recovery()
+        await self._finish_recovery(nonce)
+
+    def _begin_recovery(self) -> str:
+        """Gap the store and invalidate queued work before any network wait."""
         nonce = secrets.token_urlsafe(24)
         self._queued.clear()
         self._queued_bytes = 0
@@ -281,5 +332,8 @@ class Observer:
         self._missing_task = None
         self._pending.clear()
         self.store.restart_sequence(nonce)
+        return nonce
+
+    async def _finish_recovery(self, nonce: str) -> None:
         await self.registrar.unsubscribe()
         await self.registrar.subscribe(nonce)

@@ -150,6 +150,34 @@ async def test_kel_gather_cache_ends_with_its_batch(world, monkeypatch):
     assert gathered == [issuer.aid, issuer.aid]
 
 
+async def test_kel_gather_repeats_if_one_batch_outlives_recency(world, monkeypatch):
+    box, issuer, registry, issuance, store, _, observer = world
+    observer.recency = 5
+    elapsed = [0.0]
+    monkeypatch.setattr(observing, "_monotonic", lambda: elapsed[0])
+    gathered = []
+    observe = verifying._observe
+    judge = observer.judge
+    calls = 0
+
+    async def counted(lockbox, aid, recency, timeout):
+        gathered.append(aid)
+        return await observe(lockbox, aid, recency, timeout)
+
+    async def delayed_second(chain):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            elapsed[0] = 6.0
+        return await judge(chain)
+
+    monkeypatch.setattr(verifying, "_observe", counted)
+    monkeypatch.setattr(observer, "judge", delayed_second)
+    head = _head(registry.regid, issuer.aid, issuance.chain)
+    await observer.receive(_batch(observer, 1, [head, head], full=True), now=100.0)
+    assert gathered == [issuer.aid, issuer.aid]
+
+
 async def test_a_revocation_extends_the_head_and_a_late_older_chain_is_refused(world):
     box, issuer, registry, issuance, store, _, observer = world
     await _issued(world)
@@ -373,6 +401,48 @@ async def test_a_retry_in_flight_cannot_restore_a_head_superseded_by_a_new_batch
     await in_flight
     assert store.snapshot(registry.regid) == (issuance.chain, 102.0, False)
     assert observer._pending == {}
+
+
+async def test_a_queued_head_prevents_a_retry_even_if_a_pending_entry_survived(
+        world, passcode, tmp_path, monkeypatch):
+    box, issuer, registry, issuance, store, _, observer = world
+    await _lagging_heads(world, passcode, tmp_path)
+    pending = observer._pending[registry.regid]
+    monkeypatch.setattr(observer, "_start_drain", lambda: None)
+    await observer.enqueue(_batch(observer, 2, [_head(
+        registry.regid, issuer.aid, issuance.chain)]), now=102.0, size=100)
+    observer._pending[registry.regid] = pending
+
+    async def forbidden(chain):
+        raise AssertionError("a queued successor must take precedence over a retry")
+
+    monkeypatch.setattr(observer, "judge", forbidden)
+    await observer.retry(now=101.0)
+    assert observer._pending[registry.regid] is pending
+
+
+async def test_retry_commit_aborts_if_the_subscription_gaps_during_judgment(
+        world, passcode, tmp_path, monkeypatch):
+    box, issuer, registry, issuance, store, _, observer = world
+    await _lagging_heads(world, passcode, tmp_path)
+    started, release = asyncio.Event(), asyncio.Event()
+    judge = observer.judge
+
+    async def slow(chain):
+        started.set()
+        await release.wait()
+        return await judge(chain)
+
+    monkeypatch.setattr(observer, "judge", slow)
+    in_flight = asyncio.create_task(observer.retry(now=101.0))
+    try:
+        await started.wait()
+        store.open_gap()
+    finally:
+        release.set()
+    await in_flight
+    assert store.snapshot(registry.regid) is None
+    assert observer._pending[registry.regid].due > 101.0
 
 
 async def test_a_chain_sent_under_another_registrys_name_is_refused(world):
@@ -715,6 +785,82 @@ async def test_an_older_retry_cannot_ungap_a_newer_queued_head(
     assert store.snapshot(registry.regid)[2] is False
 
 
+async def test_an_older_refusal_is_not_requeued_after_a_newer_head_was_accepted(
+        world, monkeypatch):
+    box, issuer, registry, issuance, store, _, observer = world
+    second_started, release = asyncio.Event(), asyncio.Event()
+    judge = observer.judge
+    calls = 0
+
+    async def first_lags(chain):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise errors.MISSING_KEL(aid=issuer.aid)
+        second_started.set()
+        await release.wait()
+        return await judge(chain)
+
+    monkeypatch.setattr(observer, "judge", first_lags)
+    head = _head(registry.regid, issuer.aid, issuance.chain)
+    try:
+        await observer.enqueue(_batch(observer, 1, [head], full=True), now=100.0, size=100)
+        await observer.enqueue(_batch(observer, 2, [head]), now=101.0, size=100)
+        await second_started.wait()
+        assert registry.regid not in observer._pending
+    finally:
+        release.set()
+    await observer.wait_idle()
+
+
+async def test_an_in_flight_retry_cannot_clear_a_newer_revocation_gap(
+        served, passcode, tmp_path, monkeypatch, raises_code):
+    server, key, (box, issuer, registry, issuance, store, _, observer) = served
+    await _issued((box, issuer, registry, issuance, store, None, observer))
+    with produce.Lockbox.create(path=str(tmp_path / "retry-race-lagging"), passcode=passcode,
+                                timeout=8.0) as lagging:
+        observer.lockbox = lagging
+        await observer.receive(_batch(observer, 2, [_head(
+            registry.regid, issuer.aid, issuance.chain)]), now=101.0)
+    observer.lockbox = box
+    revoked = await registry.revoke(said=issuance.said)
+    retry_started, queue_started = asyncio.Event(), asyncio.Event()
+    release_retry, release_queue = asyncio.Event(), asyncio.Event()
+    judge = observer.judge
+    calls = 0
+
+    async def held(chain):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            retry_started.set()
+            await release_retry.wait()
+        elif calls == 2:
+            queue_started.set()
+            await release_queue.wait()
+        return await judge(chain)
+
+    monkeypatch.setattr(observer, "judge", held)
+    retrying = asyncio.create_task(observer.retry(now=102.0))
+    try:
+        await retry_started.wait()
+        answer = await _post_batch(server, key, _batch(observer, 3, [_head(
+            registry.regid, issuer.aid, revoked.chain)]), wait=False)
+        assert answer.status_code == 204
+        await queue_started.wait()
+        release_retry.set()
+        await retrying
+        assert store.snapshot(registry.regid)[2] is True
+        with raises_code(errors.OBSERVER_GAP):
+            await box.verify_current_acdc(acdc=issuance.acdc, source=_source(server, store),
+                                          freshness=3600, recency=60, now=lambda: 103.0)
+    finally:
+        release_retry.set()
+        release_queue.set()
+    await observer.wait_idle()
+    assert store.snapshot(registry.regid)[0] == revoked.chain
+
+
 async def test_the_first_queued_head_cannot_ungap_a_second_still_being_judged(
         served, monkeypatch):
     server, key, (box, issuer, registry, issuance, store, _, observer) = served
@@ -769,6 +915,24 @@ async def test_an_out_of_order_batch_waits_for_its_predecessor_without_a_gap(
     await asyncio.sleep(0.06)
     assert store.subscription() == nonce
     assert store.sequence() == (2, 102.0, False)
+    assert store.snapshot(registry.regid)[2] is False
+
+
+async def test_missing_number_gaps_even_an_untouched_registry_during_grace(
+        served, monkeypatch, raises_code):
+    server, key, (box, issuer, registry, issuance, store, _, observer) = served
+    await _issued((box, issuer, registry, issuance, store, None, observer))
+    monkeypatch.setattr(observing, "GAP_GRACE", 1.0)
+    nonce = store.subscription()
+    assert await observer.enqueue(_batch(observer, 3), now=103.0, size=100) == {"queued": 3}
+    await observer.wait_idle()
+    assert store.snapshot(registry.regid)[2] is True
+    with raises_code(errors.OBSERVER_GAP):
+        await box.verify_current_acdc(acdc=issuance.acdc, source=_source(server, store),
+                                      freshness=3600, recency=60, now=lambda: 103.0)
+    assert await observer.enqueue(_batch(observer, 2), now=102.0, size=100) == {"queued": 2}
+    await observer.wait_idle()
+    assert store.subscription() == nonce
     assert store.snapshot(registry.regid)[2] is False
 
 
@@ -905,9 +1069,63 @@ async def test_a_queue_overflow_is_refused_without_acknowledgment(served, monkey
     assert store.sequence() == (0, None, True)
 
 
+async def test_overflow_without_redelivery_immediately_gaps_and_resubscribes(
+        served, monkeypatch, raises_code):
+    server, key, (box, issuer, registry, issuance, store, _, observer) = served
+    await _issued((box, issuer, registry, issuance, store, None, observer))
+    nonce = store.subscription()
+    monkeypatch.setattr(observing, "MAX_QUEUED_BYTES", 1)
+    answer = await _post_batch(server, key, _batch(observer, 2), wait=False)
+    assert (answer.status_code, answer.json()["code"]) == (503, errors.BATCH_BACKLOG.code)
+    assert store.snapshot(registry.regid)[2] is True
+    with raises_code(errors.OBSERVER_GAP):
+        await box.verify_current_acdc(acdc=issuance.acdc, source=_source(server, store),
+                                      freshness=3600, recency=60, now=lambda: 102.0)
+    await observer.wait_recovery()
+    assert store.subscription() != nonce
+    assert store.sequence()[2] is True
+
+
+async def test_overflow_recovery_failure_keeps_the_gap_and_reports_its_code(
+        world, monkeypatch):
+    box, issuer, registry, issuance, store, _, observer = world
+    await observer.wait_recovery()
+    await _issued(world)
+    observer.registrar = DownRegistrar()
+    monkeypatch.setattr(observing, "MAX_QUEUED_BYTES", 1)
+    assert await observer.enqueue(_batch(observer, 2), now=102.0, size=100) == {"busy": True}
+    await observer.wait_recovery()
+    assert observer._recovery_task.result() == errors.REGISTRAR_UNAVAILABLE.code
+    assert store.snapshot(registry.regid)[2] is True
+
+
+async def test_resync_waits_for_an_overflow_recovery_already_in_flight(world, monkeypatch):
+    box, issuer, registry, issuance, store, registrar, observer = world
+    await _issued(world)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def slow_unsubscribe():
+        registrar.calls.append("unsubscribe")
+        started.set()
+        await release.wait()
+
+    monkeypatch.setattr(registrar, "unsubscribe", slow_unsubscribe)
+    monkeypatch.setattr(observing, "MAX_QUEUED_BYTES", 1)
+    try:
+        assert await observer.enqueue(_batch(observer, 2), now=102.0, size=100) == {"busy": True}
+        await started.wait()
+        assert await observer.resync() is None
+        assert registrar.calls == ["unsubscribe"]
+    finally:
+        release.set()
+    await observer.wait_recovery()
+    assert registrar.calls == ["unsubscribe", "subscribe"]
+
+
 async def test_a_queue_head_count_cap_refuses_the_next_batch(served, monkeypatch):
     server, key, (box, issuer, registry, issuance, store, _, observer) = served
     monkeypatch.setattr(observing, "MAX_QUEUED_BATCHES", 1)
+    old_nonce = store.subscription()
     started, release = asyncio.Event(), asyncio.Event()
     judge = observer.judge
 
@@ -924,9 +1142,13 @@ async def test_a_queue_head_count_cap_refuses_the_next_batch(served, monkeypatch
         await started.wait()
         answer = await _post_batch(server, key, _batch(observer, 2), wait=False)
         assert (answer.status_code, answer.json()["code"]) == (503, errors.BATCH_BACKLOG.code)
+        assert store.subscription() != old_nonce
+        assert store.sequence()[2] is True
     finally:
         release.set()
     await observer.wait_idle()
+    await observer.wait_recovery()
+    assert store.held(registry.regid) is None, "the old in-flight full batch cannot close the new gap"
 
 
 async def test_a_duplicate_number_is_refused_while_its_first_copy_is_in_flight(

@@ -131,3 +131,43 @@ def test_a_batch_no_longer_expected_changes_nothing(store):
     assert _apply(store, 1, {"EReg": b"a+b"}, full=True) is None, "not the next number"
     assert store.snapshot("EReg") == (b"a", 100.0, False)
     assert store.sequence() == (1, 100.0, False)
+
+
+def test_retry_commit_rechecks_the_gap_generation_and_queue_inside_its_transaction(store):
+    _apply(store, 1, {"EReg": b"rip"}, full=True)
+    _apply(store, 2, refused={"EReg": "e.state.missing.kel.r"})
+    before = store.retry_stamp("EReg")
+    store.mark_queued(("EReg",), full=False, missing=False)
+    assert store.accept_retry("EReg", "EIss", b"rip", expected=before,
+                              queued_for=lambda: False) is None
+    assert store.snapshot("EReg") == (b"rip", 100.0, True)
+
+    current = store.retry_stamp("EReg")
+    checked_in_transaction = []
+
+    def still_queued():
+        checked_in_transaction.append(store._db.in_transaction)
+        return True
+
+    assert store.accept_retry("EReg", "EIss", b"rip", expected=current,
+                              queued_for=still_queued) is None
+    assert checked_in_transaction == [True]
+    assert store.snapshot("EReg")[2] is True
+
+    assert store.accept_retry("EReg", "EIss", b"rip", expected=current,
+                              queued_for=lambda: False) == "same"
+    assert store.snapshot("EReg")[2] is False
+
+
+def test_a_full_queued_batch_or_missing_number_invalidates_an_in_flight_retry(store):
+    _apply(store, 1, {"EReg": b"rip"}, full=True)
+    _apply(store, 2, refused={"EReg": "e.state.missing.kel.r"})
+    before = store.retry_stamp("EReg")
+    store.mark_queued((), full=True, missing=False)
+    assert store.accept_retry("EReg", "EIss", b"rip", expected=before,
+                              queued_for=lambda: False) is None
+    before = store.retry_stamp("EReg")
+    store.mark_queued((), full=False, missing=True)
+    assert store.snapshot("EReg")[2] is True
+    assert store.accept_retry("EReg", "EIss", b"rip", expected=before,
+                              queued_for=lambda: False) is None
