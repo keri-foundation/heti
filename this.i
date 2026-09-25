@@ -3479,7 +3479,11 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             never against KEL bytes the Registrar supplied: the Observer must not rely on the
             Registrar's word. A chain that does not verify, forks from the held head, or is older
             than it is refused, and the head held stays. A gap in batch numbers makes the Observer
-            refuse until it has resubscribed and received a full batch.
+            refuse until it has recovered. Recovery is unsubscribe then subscribe: the Registrar
+            treats a repeated subscription as the same one and continues its sequence (witness
+            this.i @o64bkgtl), so only a new subscription starts again at batch 1 with every head.
+            The Observer learns each issuer's key history from OOBIs it is configured with, never
+            from the Registrar.
         The Observer's store is persistent and extend-only and holds no credential = decision:
           nid: 0yw7j8jp
           why: >-
@@ -3502,6 +3506,30 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             acceptance, and none of them causes Registrar traffic. F is always the caller's
             configuration, with no default, like recency. Far nodes keep the evidence the holder
             presented: a verifier that needs their current state subscribes to their issuers'
-            Registrars too, and until then that limit is stated, not hidden. Rejected answering from
-            the holder's TEL when the Observer has nothing, which would let a withheld revocation
-            through.
+            Registrars too, and until then that limit is stated, not hidden (tick ~6h4x). Rejected
+            answering from the holder's TEL when the Observer has nothing, which would let a
+            withheld revocation through.
+          children:
+            The Observer answers a verifier over loopback HTTP and a credential it never sees = decision:
+              nid: 9xdqkfzx
+              why: >-
+                The Observer is its own process with its own lockbox (it gathers issuer KELs, so it
+                needs one, and one lockbox has one opener). It serves two things on one loopback
+                listener: the Registrar's batch callback, and a read of one registry's held chain
+                plus when the last batch arrived and whether a gap is open. A verifier's
+                RegistrySource calls that read with a registry SAID only, never the credential, so
+                the Observer still sees no ACDC. The read answers from the store and nothing else.
+                The freshness judgment is the verifier's: it compares the last batch's arrival with
+                its own bound F, since F is the verifier's policy and not the Observer's.
+            The Observer's store is SQLite, owned by one process, and never pruned = decision:
+              nid: 8pj9mv50
+              why: >-
+                A chain is kept per registry and replaced only by a verified extension, across
+                restarts, in one SQLite file the Observer locks for its lifetime, the same shape and
+                reasons as the Registrar's store (witness this.i @o64bkgtl). Nothing is pruned: a
+                registry that went quiet must still be answered, and forgetting a head would let an
+                older one back in. Its bookkeeping is the last batch number, its arrival time and a
+                gap flag. Rejected heti's lockbox stores for this, which hold key state and
+                credentials; a registry cache the verifier queries is a different store with a
+                different owner.
+
