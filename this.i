@@ -3514,6 +3514,17 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             full batch, while the durable store continues to hold only verified heads. A retry
             clears a registry's gap only after the chain is judged against independently gathered
             KEL and extends the held head; an unverified head never earns freshness.
+            BATCH AVAILABILITY FOLLOW-UP (2026-09-25): judge all heads in one batch against one
+            independently gathered KEL observation per issuer, including a failed observation;
+            the Registrar's supplied KEL still carries no authority. Authenticate, size-check
+            and shape-check a batch at the callback, then acknowledge and queue it promptly.
+            One worker judges queued batches in number order, so an arrival while its predecessor
+            is being judged cannot create a false gap. A bounded queue rejects overflow rather
+            than accepting work it cannot retain. A genuinely missing number eventually opens
+            a gap and starts a fresh subscription; the queued batch cannot close it. The store's
+            nonce and next-number recheck remains the final authority when each judgment commits.
+            Acknowledgment is not verification: reads remain gapped until the worker commits
+            verified heads, and a restart resubscribes to recover any acknowledged in-memory work.
         The Observer's store is persistent and extend-only and holds no credential = decision:
           nid: 0yw7j8jp
           why: >-
