@@ -178,6 +178,37 @@ async def test_kel_gather_repeats_if_one_batch_outlives_recency(world, monkeypat
     assert gathered == [issuer.aid, issuer.aid]
 
 
+async def test_cached_kel_uses_the_evidence_age_and_refuses_a_stale_second_head(
+        world, monkeypatch):
+    box, issuer, first, issuance, store, _, observer = world
+    second = await issuer.create_registry()
+    observer.recency = 5
+    elapsed = [100.0]
+    monkeypatch.setattr(observing, "_monotonic", lambda: elapsed[0])
+    gathered = []
+    judge = observer.judge
+
+    async def observed(lockbox, aid, recency, timeout):
+        gathered.append(aid)
+        if len(gathered) == 2:
+            raise errors.STALE_OBSERVATION(aid=aid, age=6.0, recency=recency)
+        return verifying.Observation(aid=aid, age=4.0, silent=())
+
+    async def delayed_second(chain):
+        if chain == second.chain():
+            elapsed[0] = 102.0
+        return await judge(chain)
+
+    monkeypatch.setattr(verifying, "_observe", observed)
+    monkeypatch.setattr(observer, "judge", delayed_second)
+    report = await observer.receive(_batch(observer, 1, [
+        _head(first.regid, issuer.aid, issuance.chain),
+        _head(second.regid, issuer.aid, second.chain())], full=True), now=100.0)
+    assert report["kept"] == [first.regid]
+    assert report["refused"] == {second.regid: errors.STALE_OBSERVATION.code}
+    assert gathered == [issuer.aid, issuer.aid]
+
+
 async def test_a_revocation_extends_the_head_and_a_late_older_chain_is_refused(world):
     box, issuer, registry, issuance, store, _, observer = world
     await _issued(world)

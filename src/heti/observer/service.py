@@ -189,13 +189,14 @@ class Observer:
         cached = observations.get(issuer) if observations is not None else None
         if cached is None or _monotonic() - cached.at > self.recency:
             try:
-                await verifying._observe(self.lockbox, issuer, self.recency, None)
+                observation = await verifying._observe(self.lockbox, issuer, self.recency, None)
             except BakoboError as failure:
                 if observations is not None:
                     observations[issuer] = _BatchObservation(_monotonic(), failure)
                 raise
             if observations is not None:
-                cached = observations[issuer] = _BatchObservation(_monotonic(), None)
+                cached = observations[issuer] = _BatchObservation(
+                    _monotonic() - observation.age, None)
         if cached is not None and cached.failure is not None:
             raise cached.failure
         try:
