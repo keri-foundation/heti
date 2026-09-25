@@ -3483,7 +3483,10 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             treats a repeated subscription as the same one and continues its sequence (witness
             this.i @o64bkgtl), so only a new subscription starts again at batch 1 with every head.
             The Observer learns each issuer's key history from OOBIs it is configured with, never
-            from the Registrar.
+            from the Registrar. Every start counts as a gap, since batches sent while it was down
+            are gone, and while a gap stays open it asks again at a configured interval longer
+            than the Registrar's window; a Registrar it cannot reach leaves the gap open rather
+            than failing the Observer.
         The Observer's store is persistent and extend-only and holds no credential = decision:
           nid: 0yw7j8jp
           why: >-
@@ -3493,7 +3496,10 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             in-memory heads as a defect for exactly this reason: a restart would let a
             pre-revocation head back in. It stores registry chains and batch bookkeeping only; it
             never receives, stores or sees an ACDC, a holder AID or a SMAID, so what it holds says
-            nothing about who holds or presents what.
+            nothing about who holds or presents what. A registry chain is public, and an unblinded
+            one names each credential's SAID in its update events, as it does for every verifier;
+            the Observer holds that and no credential body, attribute value or holder. A blinded
+            registry hides even the SAID.
         verify_current_acdc answers from the local Observer and nothing else = decision:
           nid: 347crmn4
           why: >-
