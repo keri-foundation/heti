@@ -26,8 +26,8 @@ from .service import MalformedBatch
 MAX_BATCH = 16 * 1024 * 1024
 """The largest batch read. A full batch carries every head the Registrar holds."""
 
-RECEIVE_TIMEOUT = 120.0
-"""How long a batch may take to judge: one KEL gather per issuer, within the recency bound."""
+ACCEPT_TIMEOUT = 5.0
+"""The callback waits for bounded admission, never for KEL gathering or TEL judgment."""
 
 _BATCH_PATH = "/v1/observer/batch"
 _REGISTRY_PATH = "/v1/observer/registry/"
@@ -117,14 +117,16 @@ def _handler(owner: ObserverServer, loop):
             try:
                 batch = json.loads(body)
                 report = asyncio.run_coroutine_threadsafe(
-                    owner.observer.receive(batch, now=owner.clock()), loop,
-                ).result(RECEIVE_TIMEOUT)
+                    owner.observer.enqueue(batch, now=owner.clock(), size=len(body)), loop,
+                ).result(ACCEPT_TIMEOUT)
             except (ValueError, MalformedBatch):
                 return self._refuse(400, errors.BATCH_MALFORMED)
             if report.get("ignored") == "old":
                 return self._refuse(409, errors.BATCH_OLD)
             if report.get("ignored") in ("foreign", "superseded"):
                 return self._refuse(409, errors.BATCH_FOREIGN)
+            if report.get("busy"):
+                return self._refuse(503, errors.BATCH_BACKLOG)
             return self._reply(204)
 
         def do_GET(self) -> None:

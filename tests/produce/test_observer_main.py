@@ -14,6 +14,7 @@ from heti.anchored.produce import errors
 from heti.anchored.produce.observed import RegistrySource
 from heti.errors import BakoboError
 from heti.observer import __main__ as entry
+from heti.observer.service import Observer
 
 from .test_registries import ATTRS, SCHEMA_RAW
 
@@ -87,6 +88,25 @@ async def test_it_keeps_asking_while_the_gap_stays_open(tmp_path):
     assert len(registrar.requests) >= 4, "a failed resubscription is retried every interval"
 
 
+async def test_retry_ticks_do_not_resubscribe_before_the_resync_interval(tmp_path,
+                                                                         monkeypatch):
+    ticks = []
+    original = Observer.retry
+
+    async def counted(self, *, now):
+        ticks.append(now)
+        await original(self, now=now)
+
+    monkeypatch.setattr(Observer, "retry", counted)
+    registrar, announced = Registrar(), []
+    stop, task = await _serving(_args(tmp_path, "--resync", "2"), registrar, announced)
+    await asyncio.sleep(1.1)
+    stop.set()
+    await task
+    assert len(ticks) >= 2
+    assert [request.method for request in registrar.requests] == ["DELETE", "POST"]
+
+
 async def test_a_restart_keeps_its_key_and_resubscribes(tmp_path):
     first, announced = Registrar(), []
     stop, task = await _serving(_args(tmp_path), first, announced)
@@ -146,7 +166,16 @@ async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path):
         signed = fiki.sign_request(key=key, method="POST", url=shown["callback"], body=body)
         assert (await client.post(shown["callback"], content=body,
                                   headers=signed)).status_code == 204
-    observed = await RegistrySource(shown["url"], aid=shown["aid"]).read(registry.regid)
+    source = RegistrySource(shown["url"], aid=shown["aid"])
+    for _ in range(100):
+        try:
+            observed = await source.read(registry.regid)
+            break
+        except BakoboError as failure:
+            assert failure.code == errors.OBSERVED_REGISTRY_UNKNOWN.code
+            await asyncio.sleep(0.02)
+    else:
+        raise AssertionError("the queued head was not judged")
     assert (observed.chain, observed.gap) == (issuance.chain, False)
     calls = len(registrar.requests)
     await asyncio.sleep(0.3)  # several resync intervals with the gap closed

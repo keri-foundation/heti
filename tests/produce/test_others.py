@@ -15,13 +15,16 @@ Not a fixture of somebody else's KEL — an actual counterparty, so what is bein
 parties meeting.
 """
 
+import asyncio
+
 import pytest
 from keri.core import signing
 
 from heti.anchored import produce
 from heti.anchored.produce import errors
+from heti.anchored.produce import lockbox as lockboxing
 
-from .witnesses import CANNED, DROP, PASS, Pool
+from .witnesses import CANNED, DROP, PASS, SLOW, Pool
 
 NONE = dict(witnesses=(), toad=0)
 
@@ -40,6 +43,15 @@ def own_key_aid(seed: bytes = b"an own-key aid--") -> str:
 @pytest.fixture
 async def pool():
     running = await Pool(count=2).start()
+    try:
+        yield running
+    finally:
+        await running.stop()
+
+
+@pytest.fixture
+async def pool3():
+    running = await Pool(count=3).start()
     try:
         yield running
     finally:
@@ -165,6 +177,113 @@ async def test_refreshing_when_nothing_changed_is_not_an_error(box, stranger, po
 
     before = contact.key_state
     assert (await contact.refresh()) == before
+
+
+async def test_refresh_tries_other_designated_witnesses_when_introducer_lags(
+        box, stranger, pool3):
+    theirs, oobi = await introduce(stranger, pool3, toad=2)
+    contact = await box.add_other(oobi=oobi)
+    assert contact.key_state.sn == 0
+    pool3.set(pool3.aids[0], DROP)
+    await theirs.rotate(timeout=8.0)  # the other two witnesses receipt the new event
+
+    refreshed = await contact.refresh(timeout=4.0)
+    assert refreshed.sn == 1
+    assert refreshed.said == theirs.key_state.said
+
+
+async def test_a_slow_introducer_leaves_time_for_another_designated_witness(
+        box, stranger, pool3):
+    theirs, oobi = await introduce(stranger, pool3, toad=2)
+    contact = await box.add_other(oobi=oobi)
+    await theirs.rotate(timeout=8.0)
+    pool3.set(pool3.aids[0], SLOW, delay=3.0)
+    refreshed = await contact.refresh(timeout=2.0)
+    assert refreshed.sn == 1
+
+
+async def test_refresh_keeps_retryable_oobi_refusal_when_no_designated_witness_answers(
+        box, stranger, pool3):
+    theirs, oobi = await introduce(stranger, pool3, toad=2)
+    contact = await box.add_other(oobi=oobi)
+    for witness in pool3.aids:
+        pool3.set(witness, DROP)
+    with pytest.raises(errors.BakoboError) as failure:
+        await contact.refresh(timeout=2.0)
+    assert failure.value.code == errors.OOBI_UNANSWERED.code
+    assert failure.value.retryable
+    assert contact.key_state.sn == 0
+
+
+async def test_refresh_skips_an_answer_that_does_not_establish_the_contact(box, stranger,
+                                                                            pool3):
+    theirs, oobi = await introduce(stranger, pool3, toad=2)
+    contact = await box.add_other(oobi=oobi)
+    decoy = await stranger.mint(alias="decoy", **NONE)
+    pool3.set(pool3.aids[0], CANNED, body=decoy.kel())
+    await theirs.rotate(timeout=8.0)
+    assert (await contact.refresh(timeout=4.0)).sn == 1
+
+
+async def test_refresh_reports_oobi_timeout_if_every_answer_is_about_someone_else(
+        box, stranger, pool3):
+    _, oobi = await introduce(stranger, pool3, toad=2)
+    contact = await box.add_other(oobi=oobi)
+    decoy = await stranger.mint(alias="decoy", **NONE)
+    for witness in pool3.aids:
+        pool3.set(witness, CANNED, body=decoy.kel())
+    with pytest.raises(errors.BakoboError) as caught:
+        await contact.refresh(timeout=2.0)
+    assert caught.value.code == errors.OOBI_UNANSWERED.code
+
+
+async def test_refresh_propagates_a_non_timeout_fetch_refusal(box, stranger, pool3,
+                                                               monkeypatch):
+    _, oobi = await introduce(stranger, pool3, toad=2)
+    contact = await box.add_other(oobi=oobi)
+
+    async def oversized(url, timeout):
+        raise errors.OVERSIZE(where=url, cap="1")
+
+    monkeypatch.setattr(lockboxing, "_fetch", oversized)
+    with pytest.raises(errors.BakoboError) as caught:
+        await contact.refresh(timeout=2.0)
+    assert caught.value.code == errors.OVERSIZE.code
+
+
+async def test_refresh_never_uses_a_response_returned_after_its_deadline(box, stranger,
+                                                                           pool3, monkeypatch):
+    _, oobi = await introduce(stranger, pool3, toad=2)
+    contact = await box.add_other(oobi=oobi)
+    original_fetch = lockboxing._fetch
+    content = await original_fetch(oobi, 2.0)
+
+    async def late(url, timeout):
+        await asyncio.sleep(0.06)
+        return content
+
+    monkeypatch.setattr(lockboxing, "_fetch", late)
+    with pytest.raises(errors.BakoboError) as caught:
+        await contact.refresh(timeout=0.05)
+    assert caught.value.code == errors.OOBI_UNANSWERED.code
+
+
+async def test_refresh_stops_when_a_failed_first_fetch_spends_the_deadline(
+        box, stranger, pool3, monkeypatch):
+    _, oobi = await introduce(stranger, pool3, toad=2)
+    contact = await box.add_other(oobi=oobi)
+    calls = []
+
+    async def late_failure(url, timeout):
+        calls.append(url)
+        await asyncio.sleep(0.06)
+        raise errors.OOBI_UNANSWERED(oobi=url, cause="TimeoutException")
+
+    monkeypatch.setattr(lockboxing, "_fetch", late_failure)
+    with pytest.raises(errors.BakoboError) as caught:
+        await contact.refresh(timeout=0.05)
+    assert caught.value.code == errors.OOBI_UNANSWERED.code
+    assert calls == [oobi]
 
 
 async def test_refreshing_keeps_a_confirmation_the_owner_made(box, stranger, pool):

@@ -17,6 +17,7 @@ import logging
 import os
 import signal
 import sys
+import time
 
 from heti.anchored import produce
 from heti.anchored.produce import errors
@@ -86,12 +87,17 @@ async def serve(args, *, passcode: str, stop: asyncio.Event, announce=print,
                 announce(json.dumps({"url": server.url, "callback": server.callback,
                                      "aid": key.aid}))
                 store.open_gap()
+                next_resync = 0.0
                 while not stop.is_set():
-                    outcome = await observer.resync()
-                    if outcome is not None:
-                        logger.info("Gap open; resubscribing: %s.", outcome)
+                    now = time.monotonic()
+                    if now >= next_resync:
+                        outcome = await observer.resync()
+                        if outcome is not None:
+                            logger.info("Gap open; resubscribing: %s.", outcome)
+                        next_resync = now + args.resync
+                    await observer.retry(now=time.time())
                     with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(stop.wait(), args.resync)
+                        await asyncio.wait_for(stop.wait(), min(1.0, args.resync))
             finally:
                 server.stop()
     finally:

@@ -541,7 +541,41 @@ class Lockbox:
             # the refresh every other entry answers has nowhere to ask here, and says so rather
             # than reaching for a URL that is not there.
             raise errors.NO_OOBI(aid=aid)
-        content = await _fetch(where, timeout)
+        # A refresh already has a proved witness set and signed endpoints. A silent introducing
+        # witness must not consume the whole deadline before those witnesses can be tried.
+        candidates = [where]
+        with self._locks.environment:
+            previous = self._established(aid) if aid in self._hby.kevers else None
+            if previous is not None:
+                for witness in previous.witnesses:
+                    for url in _endpoints(self._hby.db, witness):
+                        candidate = f"{url.rstrip('/')}/oobi/{aid}/witness/{witness}"
+                        if candidate not in candidates:
+                            candidates.append(candidate)
+        deadline = time.monotonic() + timeout
+        last_failure = None
+        for index, candidate in enumerate(candidates):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise errors.OOBI_UNANSWERED(oobi=where, cause="the deadline expired")
+            try:
+                content = await _fetch(candidate, remaining / (len(candidates) - index))
+            except errors.BakoboError as failure:
+                if failure.code != errors.OOBI_UNANSWERED.code:
+                    raise
+                last_failure = failure
+                continue
+            if previous is not None and not establishes(aid=aid, stream=genusify(content)):
+                continue
+            where = candidate
+            break
+        else:
+            if last_failure is not None:
+                raise last_failure
+            raise errors.OOBI_UNANSWERED(oobi=where, cause="no designated witness answered")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise errors.OOBI_UNANSWERED(oobi=where, cause="the deadline expired")
 
         with self._locks.environment:
             _absorb_replies(self._hby.db, content)
@@ -554,7 +588,7 @@ class Lockbox:
         return await self._corroborate(
             aid=aid, state=state, host=where,
             credited={introducer} if introducer else set(),
-            timeout=timeout,
+            timeout=remaining,
         )
 
     def _established(self, aid: str):
