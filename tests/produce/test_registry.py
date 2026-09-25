@@ -78,7 +78,8 @@ _MINTED_HERE = {
     "MALFORMED_NONCE_SEAL_REQUEST",
     "OBSERVER_UNAVAILABLE", "OBSERVED_REGISTRY_UNKNOWN", "OBSERVER_STALE", "OBSERVER_GAP",
     "NO_REGISTRY", "BATCH_UNAUTHENTICATED", "BATCH_MALFORMED", "BATCH_OLD",
-    "REGISTRAR_UNAVAILABLE", "REGISTRAR_REFUSED",
+    "REGISTRAR_UNAVAILABLE", "REGISTRAR_REFUSED", "OBSERVER_UNAUTHENTICATED", "BATCH_FOREIGN",
+    "READ_MALFORMED",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -293,6 +294,9 @@ RAISED_BY = {
     "BATCH_OLD": "test_observer.py",
     "REGISTRAR_UNAVAILABLE": "test_observer_registrar.py",
     "REGISTRAR_REFUSED": "test_observer_registrar.py",
+    "OBSERVER_UNAUTHENTICATED": "test_verify_current.py",
+    "BATCH_FOREIGN": "test_observer.py",
+    "READ_MALFORMED": "test_observer.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 

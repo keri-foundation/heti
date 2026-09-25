@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import binascii
 import logging
+import secrets
 
 from keri import kering
 from keri.acdc import regeventing
@@ -26,8 +27,10 @@ def _heads(batch) -> list[dict]:
         raise MalformedBatch("a batch is a JSON object")
     number, full, heads = batch.get("number"), batch.get("full"), batch.get("heads")
     if isinstance(number, bool) or not isinstance(number, int) or number < 1 or \
-            not isinstance(full, bool) or not isinstance(heads, list):
-        raise MalformedBatch("a batch has a positive number, a boolean full and a heads list")
+            not isinstance(full, bool) or not isinstance(heads, list) or \
+            not isinstance(batch.get("subscription"), str):
+        raise MalformedBatch("a batch has a positive number, a boolean full, a heads list and "
+                             "its subscription's nonce")
     decoded = []
     for head in heads:
         try:
@@ -60,9 +63,12 @@ class Observer:
         return record.regid, issuer
 
     async def receive(self, batch, *, now: float) -> dict:
-        """Take one batch: in order, or ignore it as old, or open a gap and recover."""
+        """Take one batch of the current subscription: in order, or ignore it as old or
+        foreign, or open a gap and recover."""
         heads = _heads(batch)
         number, full = batch["number"], batch["full"]
+        if batch["subscription"] != self.store.subscription():
+            return {"ignored": "foreign"}  # an earlier subscription's batch, replayed or late
         held, _, gap = self.store.sequence()
         if number <= held:
             return {"ignored": "old"}
@@ -71,7 +77,7 @@ class Observer:
             self.store.open_gap()
             failed = await self._recovered()
             return {"gap": True} if failed is None else {"gap": True, "recovering": failed}
-        kept, refused = [], {}
+        verified, refused = {}, {}
         for head in heads:
             try:
                 regid, issuer = await self.judge(head["chain"])
@@ -80,13 +86,13 @@ class Observer:
             except (BakoboError, MalformedBatch) as failure:
                 refused[head["registry"]] = getattr(failure, "code", "e.input.format.batch.f")
                 continue
-            outcome = self.store.keep(regid, issuer, head["chain"])
-            if outcome in ("kept", "same"):
-                kept.append(regid)
-            else:
-                refused[regid] = outcome
-        self.store.accept(number=number, arrived=now, full=full)
-        return {"kept": kept, "refused": refused}
+            verified[regid] = (issuer, head["chain"])
+        outcomes = self.store.apply(number=number, arrived=now, full=full, verified=verified,
+                                    refused=refused)
+        refused.update({regid: outcome for regid, outcome in outcomes.items()
+                        if outcome not in ("kept", "same")})
+        return {"kept": [regid for regid, outcome in outcomes.items()
+                         if outcome in ("kept", "same")], "refused": refused}
 
     async def resync(self) -> str | None:
         """Ask again while a gap is open: None when there is none, "resubscribed", or the code
@@ -107,8 +113,10 @@ class Observer:
         return None
 
     async def recover(self) -> None:
-        """Unsubscribe and subscribe again: only a new subscription restarts at a full batch 1
-        (witness this.i @o64bkgtl)."""
-        self.store.restart_sequence()
+        """Unsubscribe and subscribe again under a fresh nonce: only a new subscription restarts
+        at a full batch 1 (witness this.i @o64bkgtl), and only batches carrying that nonce are
+        taken, so nothing sent to an earlier subscription can close this gap."""
+        nonce = secrets.token_urlsafe(24)
+        self.store.restart_sequence(nonce)
         await self.registrar.unsubscribe()
-        await self.registrar.subscribe()
+        await self.registrar.subscribe(nonce)

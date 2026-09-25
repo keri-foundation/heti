@@ -17,31 +17,55 @@ def store(tmp_path):
     opened.close()
 
 
+def _apply(store, number, verified=None, *, refused=(), full=False, arrived=100.0):
+    return store.apply(number=number, arrived=arrived, full=full, refused=refused,
+                       verified={regid: ("EIss", chain) for regid, chain in
+                                 (verified or {}).items()})
+
+
 def test_a_chain_is_replaced_only_by_an_extension(store):
-    assert store.keep("EReg", "EIss", b"rip") == "kept"
-    assert store.keep("EReg", "EIss", b"rip+iss") == "kept"
-    assert store.keep("EReg", "EIss", b"rip+iss") == "same"
-    assert store.keep("EReg", "EIss", b"rip") == "stale"
-    assert store.keep("EReg", "EIss", b"rip+other") == "fork"
+    assert _apply(store, 1, {"EReg": b"rip"}, full=True) == {"EReg": "kept"}
+    assert _apply(store, 2, {"EReg": b"rip+iss"}) == {"EReg": "kept"}
+    assert _apply(store, 3, {"EReg": b"rip+iss"}) == {"EReg": "same"}
+    assert store.snapshot("EReg")[2] is False
+    assert _apply(store, 4, {"EReg": b"rip"}) == {"EReg": "stale"}
+    assert _apply(store, 5, {"EReg": b"rip+other"}) == {"EReg": "fork"}
     assert store.held("EReg") == b"rip+iss"
+    assert store.snapshot("EReg")[2] is True, "a refused head gaps the registry"
     assert store.held("EUnknown") is None
 
 
 def test_the_store_starts_in_a_gap_until_a_first_full_batch(store):
     assert store.sequence() == (0, None, True)
-    store.accept(number=1, arrived=100.0, full=True)
+    assert store.subscription() is None
+    _apply(store, 1, full=True)
     assert store.sequence() == (1, 100.0, False)
-    store.accept(number=2, arrived=105.0, full=False)
+    _apply(store, 2, arrived=105.0)
     assert store.sequence() == (2, 105.0, False)
 
 
+def test_a_refused_or_omitted_registry_is_gapped_and_the_others_are_not(store):
+    _apply(store, 1, {"EOne": b"a", "ETwo": b"b", "EThree": b"c"}, full=True)
+    _apply(store, 2, refused={"EOne": "e.state.missing.kel.r", "ENew": "e.x.f"})
+    assert [store.snapshot(regid)[2] for regid in ("EOne", "ETwo", "EThree")] == \
+        [True, False, False]
+    assert store.snapshot("ENew") is None, "a refused head for a new registry keeps nothing"
+    store.restart_sequence("n2")
+    assert store.subscription() == "n2"
+    assert all(store.snapshot(regid)[2] for regid in ("EOne", "ETwo", "EThree"))
+    _apply(store, 1, {"ETwo": b"b"}, full=True, arrived=110.0)
+    assert store.sequence() == (1, 110.0, False)
+    assert [store.snapshot(regid) for regid in ("EOne", "ETwo")] == \
+        [(b"a", 110.0, True), (b"b", 110.0, False)], "only what the full batch verified"
+
+
 def test_a_gap_stays_open_until_a_new_subscription_delivers_its_full_batch(store):
-    store.accept(number=1, arrived=100.0, full=True)
+    _apply(store, 1, full=True)
     store.open_gap()
     assert store.sequence()[2] is True
-    store.restart_sequence()
+    store.restart_sequence("n1")
     assert store.sequence() == (0, 100.0, True), "the last arrival is kept for freshness"
-    store.accept(number=1, arrived=110.0, full=True)
+    _apply(store, 1, full=True, arrived=110.0)
     assert store.sequence() == (1, 110.0, False)
 
 
@@ -49,14 +73,16 @@ def test_chains_bookkeeping_and_key_survive_a_restart(tmp_path):
     path = tmp_path / "observer.sqlite3"
     first = ObserverStore(path)
     aid = first.key().aid
-    first.keep("EReg", "EIss", b"rip+iss+rev")
-    first.accept(number=1, arrived=100.0, full=True)
+    first.restart_sequence("n1")
+    _apply(first, 1, {"EReg": b"rip+iss+rev"}, full=True)
     first.close()
     second = ObserverStore(path)
     try:
         assert second.key().aid == aid
-        assert second.keep("EReg", "EIss", b"rip+iss") == "stale", "F-K7N4: no regression"
-        assert second.sequence() == (1, 100.0, False)
+        assert second.subscription() == "n1"
+        assert _apply(second, 2, {"EReg": b"rip+iss"}) == {"EReg": "stale"}, \
+            "F-K7N4: no regression"
+        assert second.sequence() == (2, 100.0, False)
     finally:
         second.close()
 
@@ -84,8 +110,10 @@ def test_the_store_is_owner_only(tmp_path):
         opened.close()
 
 
-def test_a_failed_write_leaves_nothing_behind_and_the_store_usable(store):
+def test_a_failed_batch_leaves_nothing_behind_and_the_store_usable(store):
     with pytest.raises(sqlite3.IntegrityError):
-        store.keep("EReg", None, b"rip")
-    assert store.held("EReg") is None
-    assert store.keep("EReg", "EIss", b"rip") == "kept"
+        store.apply(number=1, arrived=100.0, full=True, refused={},
+                    verified={"EOk": ("EIss", b"a"), "EBad": (None, b"b")})
+    assert store.held("EOk") is None, "one batch, one transaction"
+    assert store.sequence() == (0, None, True)
+    assert _apply(store, 1, {"EOk": b"a"}, full=True) == {"EOk": "kept"}

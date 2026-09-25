@@ -50,8 +50,10 @@ class RegistrarClient:
             code = ""
         return errors.REGISTRAR_REFUSED(url=self.url, status=answer.status_code, code=code)
 
-    async def subscribe(self) -> dict:
-        body = json.dumps({"callback": self.callback}).encode()
+    async def subscribe(self, nonce: str) -> dict:
+        """Subscribe under ``nonce``, which the Registrar puts in every batch it signs for this
+        subscription and nothing else."""
+        body = json.dumps({"callback": self.callback, "nonce": nonce}).encode()
         answer = await self._send("POST", body)
         if answer.status_code != 200:
             raise self._refused(answer)

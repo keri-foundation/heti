@@ -10,13 +10,16 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 import fiki
 
 from heti.anchored.produce import errors
+from heti.anchored.produce.observed import sign_answer
 
 from .service import MalformedBatch
 
@@ -29,10 +32,18 @@ RECEIVE_TIMEOUT = 120.0
 _BATCH_PATH = "/v1/observer/batch"
 _REGISTRY_PATH = "/v1/observer/registry/"
 
+LOOPBACK = ("127.0.0.1", "::1", "localhost")
+"""The only hosts the Observer listens on: its read answers a verifier on the same machine."""
+
+_NONCE = re.compile(r"[A-Za-z0-9_-]{16,64}")
+
 
 class ObserverServer:
     def __init__(self, *, observer, registrar_aid: str, host: str, port: int, max_age: int,
                  clock=time.time) -> None:
+        if host not in LOOPBACK:
+            raise ValueError(f"The Observer listens on loopback only ({', '.join(LOOPBACK)}), "
+                             f"not {host!r}.")
         self.observer, self.registrar_aid, self.max_age = observer, registrar_aid, max_age
         self.host, self.port, self.clock = host, port, clock
         self._server = None
@@ -112,17 +123,24 @@ def _handler(owner: ObserverServer, loop):
                 return self._refuse(400, errors.BATCH_MALFORMED)
             if report.get("ignored") == "old":
                 return self._refuse(409, errors.BATCH_OLD)
+            if report.get("ignored") == "foreign":
+                return self._refuse(409, errors.BATCH_FOREIGN)
             return self._reply(204)
 
         def do_GET(self) -> None:
-            if not self.path.startswith(_REGISTRY_PATH):
+            parts = urlsplit(self.path)
+            if not parts.path.startswith(_REGISTRY_PATH):
                 return self._reply(404, {"code": "e.state.missing.route.f"})
-            regid = self.path[len(_REGISTRY_PATH):]
-            chain = owner.observer.store.held(regid)
-            if chain is None:
+            nonces = parse_qs(parts.query).get("nonce", [])
+            if len(nonces) != 1 or not _NONCE.fullmatch(nonces[0]):
+                return self._refuse(400, errors.READ_MALFORMED)
+            regid = parts.path[len(_REGISTRY_PATH):]
+            snapshot = owner.observer.store.snapshot(regid)
+            if snapshot is None:
                 return self._refuse(404, errors.OBSERVED_REGISTRY_UNKNOWN)
-            _, arrived, gap = owner.observer.store.sequence()
-            return self._reply(200, {"registry": regid, "chain": base64.b64encode(chain).decode(),
-                                     "arrived": arrived, "gap": gap})
+            chain, arrived, gap = snapshot
+            return self._reply(200, sign_answer(owner.observer.store.key(), {
+                "registry": regid, "chain": base64.b64encode(chain).decode(),
+                "arrived": arrived, "gap": gap, "nonce": nonces[0]}))
 
     return Handler

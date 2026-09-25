@@ -1431,6 +1431,16 @@ OBSERVER_GAP = ErrorCode(
     hint="Retryable: the Observer resubscribes and the Registrar's next full batch closes the gap.",
 )
 
+OBSERVER_UNAUTHENTICATED = ErrorCode(
+    "e.id.invalid.observer.f",
+    "The answer did not come from the Observer I am pinned to, so I will not use it.",
+    detail="The answer from {url} is not signed by {aid} over the nonce I sent, so it is "
+           "unsigned, signed by another key, or a replay of an earlier read.",
+    args=("url", "aid"),
+    hint="Something other than your Observer may be listening on its port. Check which "
+         "process holds it before trusting any answer from there.",
+)
+
 NO_REGISTRY = ErrorCode(
     "e.input.missing.registry.f",
     "That credential names no registry, so there is no current state for an Observer to report.",
@@ -1450,9 +1460,19 @@ BATCH_MALFORMED = ErrorCode(
     "That batch does not have the shape a Registrar sends, so I ignore it.",
 )
 
+BATCH_FOREIGN = ErrorCode(
+    "e.state.conflict.batch.subscription.f",
+    "That batch belongs to a subscription this Observer no longer holds, so I ignore it.",
+)
+
 BATCH_OLD = ErrorCode(
     "e.state.conflict.batch.old.f",
     "I have already taken a batch with that number or a later one, so I ignore this one.",
+)
+
+READ_MALFORMED = ErrorCode(
+    "e.input.format.observer.read.f",
+    "A registry read must carry one nonce of 16 to 64 base64url characters for me to sign over.",
 )
 
 # --- the Observer's subscription to a Registrar (@4fgkgc3t) ---

@@ -1,8 +1,8 @@
 """verify_current_acdc answers from a local Observer and nothing else (@347crmn4, @9xdqkfzx).
 
-The Observer here is a stub HTTP server serving what an Observer's registry read returns, so these
-rows pin the verifier's side: which answers accept, which refuse and with what, and that the
-verifier asks the Observer exactly once and asks nobody else.
+The Observer here is a stub HTTP server serving what an Observer's registry read returns, signed
+the way an Observer signs it, so these rows pin the verifier's side: which answers accept, which
+refuse and with what, and that the verifier asks the Observer exactly once and asks nobody else.
 """
 
 import base64
@@ -10,16 +10,32 @@ import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
+import fiki
 import pytest
 
 from heti.anchored import produce
 from heti.anchored.produce import errors
-from heti.anchored.produce.observed import RegistrySource
+from heti.anchored.produce.observed import _DOMAIN, RegistrySource
 
 from .test_registries import ATTRS, SCHEMA_RAW
 
 NONE = dict(witnesses=(), toad=0)
+
+
+OBSERVER_KEY = fiki.Key.generate()
+"""The key the stub Observer signs with, and the AID every RegistrySource here is pinned to."""
+
+
+def _signed(answer: bytes, *, key=OBSERVER_KEY) -> bytes:
+    return json.dumps({"answer": base64.b64encode(answer).decode(),
+                       "signature": base64.b64encode(key.sign(_DOMAIN + answer)).decode()
+                       }).encode()
+
+
+def _source(url):
+    return RegistrySource(url, aid=OBSERVER_KEY.aid)
 
 
 class _Stub(BaseHTTPRequestHandler):
@@ -30,9 +46,18 @@ class _Stub(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        type(self).asked.append(self.path)
-        status, document = type(self).answers.get(self.path, (404, {"code": "unknown"}))
-        body = document if isinstance(document, bytes) else json.dumps(document).encode()
+        parts = urlsplit(self.path)
+        type(self).asked.append(parts.path)
+        status, document = type(self).answers.get(parts.path, (404, {"code": "unknown"}))
+        if callable(document):  # a row that builds its own answer from the nonce sent
+            body = document(parse_qs(parts.query)["nonce"][0])
+        elif status == 200:  # a signed answer over the nonce sent, whatever it holds
+            if isinstance(document, dict):
+                document = {"nonce": parse_qs(parts.query)["nonce"][0], **document}
+            raw = document if isinstance(document, bytes) else json.dumps(document).encode()
+            body = _signed(raw)
+        else:
+            body = json.dumps(document).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -68,7 +93,7 @@ async def issued(home, passcode):
 async def test_a_current_credential_verifies_from_the_observer_alone(issued, observer):
     box, _, registry, issuance = issued
     _serve(registry.regid, issuance.chain)
-    verdict = await box.verify_current_acdc(acdc=issuance.acdc, source=RegistrySource(observer),
+    verdict = await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                             freshness=30, recency=60)
     assert verdict.state == "issued"
     assert _Stub.asked == [f"/v1/observer/registry/{registry.regid}"], "one read, nothing else"
@@ -80,7 +105,7 @@ async def test_a_withheld_revocation_is_still_refused(issued, observer, raises_c
     revoked = await registry.revoke(said=issuance.said)
     _serve(registry.regid, revoked.chain)
     with raises_code(errors.ACDC_REVOKED):
-        await box.verify_current_acdc(acdc=issuance.acdc, source=RegistrySource(observer),
+        await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=30, recency=60)
 
 
@@ -88,7 +113,7 @@ async def test_an_unknown_registry_is_a_named_refusal_and_fetches_nothing(issued
                                                                          raises_code):
     box, _, registry, issuance = issued
     with raises_code(errors.OBSERVED_REGISTRY_UNKNOWN):
-        await box.verify_current_acdc(acdc=issuance.acdc, source=RegistrySource(observer),
+        await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=30, recency=60)
     assert _Stub.asked == [f"/v1/observer/registry/{registry.regid}"]
 
@@ -97,7 +122,7 @@ async def test_a_head_older_than_the_freshness_bound_is_refused(issued, observer
     box, _, registry, issuance = issued
     _serve(registry.regid, issuance.chain, arrived=time.time() - 100)
     with raises_code(errors.OBSERVER_STALE) as caught:
-        await box.verify_current_acdc(acdc=issuance.acdc, source=RegistrySource(observer),
+        await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=30, recency=60)
     assert "30" in caught.value.detail
 
@@ -106,7 +131,7 @@ async def test_an_observer_in_a_gap_is_refused(issued, observer, raises_code):
     box, _, registry, issuance = issued
     _serve(registry.regid, issuance.chain, gap=True)
     with raises_code(errors.OBSERVER_GAP):
-        await box.verify_current_acdc(acdc=issuance.acdc, source=RegistrySource(observer),
+        await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=30, recency=60)
 
 
@@ -118,7 +143,7 @@ async def test_an_observer_that_is_down_is_a_refusal_never_an_acceptance(issued,
         closed = probe.getsockname()[1]
     with raises_code(errors.OBSERVER_UNAVAILABLE):
         await box.verify_current_acdc(
-            acdc=issuance.acdc, source=RegistrySource(f"http://127.0.0.1:{closed}"),
+            acdc=issuance.acdc, source=_source(f"http://127.0.0.1:{closed}"),
             freshness=30, recency=60)
 
 
@@ -134,7 +159,7 @@ async def test_a_malformed_observer_answer_is_a_refusal(issued, observer, raises
         answer = {"registry": registry.regid, **answer}
     _Stub.answers[f"/v1/observer/registry/{registry.regid}"] = (200, answer)
     with raises_code(errors.OBSERVER_UNAVAILABLE):
-        await box.verify_current_acdc(acdc=issuance.acdc, source=RegistrySource(observer),
+        await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=30, recency=60)
 
 
@@ -144,7 +169,7 @@ async def test_an_answer_about_another_registry_is_a_refusal(issued, observer, r
         "registry": "Eother", "chain": base64.b64encode(issuance.chain).decode(),
         "arrived": time.time(), "gap": False})
     with raises_code(errors.OBSERVER_UNAVAILABLE):
-        await box.verify_current_acdc(acdc=issuance.acdc, source=RegistrySource(observer),
+        await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=30, recency=60)
 
 
@@ -152,7 +177,7 @@ async def test_an_observer_error_status_is_a_refusal(issued, observer, raises_co
     box, _, registry, issuance = issued
     _Stub.answers[f"/v1/observer/registry/{registry.regid}"] = (500, {"code": "boom"})
     with raises_code(errors.OBSERVER_UNAVAILABLE):
-        await box.verify_current_acdc(acdc=issuance.acdc, source=RegistrySource(observer),
+        await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=30, recency=60)
 
 
@@ -167,7 +192,7 @@ async def test_a_credential_with_no_registry_cannot_be_current(home, passcode, o
             "required": ["v", "t", "d", "i", "s", "a"]}).raw)
         direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
         with raises_code(errors.NO_REGISTRY):
-            await box.verify_current_acdc(acdc=direct.acdc, source=RegistrySource(observer),
+            await box.verify_current_acdc(acdc=direct.acdc, source=_source(observer),
                                           freshness=30, recency=60)
     assert _Stub.asked == []
 
@@ -177,13 +202,43 @@ async def test_the_freshness_bound_is_the_callers_and_has_no_default(issued, obs
                                                                     freshness):
     box, _, _, issuance = issued
     with pytest.raises(TypeError, match="freshness"):
-        await box.verify_current_acdc(acdc=issuance.acdc, source=RegistrySource(observer),
+        await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=freshness, recency=60)
 
 
-def test_a_registry_source_takes_only_a_loopback_http_url():
+def test_a_registry_source_takes_only_a_loopback_http_url_and_a_pinned_aid():
     for url in ("https://observer.example", "ftp://127.0.0.1:1", "http://10.0.0.1:1"):
         with pytest.raises(ValueError, match="loopback"):
-            RegistrySource(url)
-    assert RegistrySource("http://127.0.0.1:9/").url == "http://127.0.0.1:9"
-    assert RegistrySource("http://localhost:9").url == "http://localhost:9"
+            _source(url)
+    assert _source("http://127.0.0.1:9/").url == "http://127.0.0.1:9"
+    assert _source("http://localhost:9").url == "http://localhost:9"
+    with pytest.raises(fiki.FikiError):
+        RegistrySource("http://127.0.0.1:9", aid="not an AID")
+
+
+def _answer(regid, chain, nonce, **changes):
+    return json.dumps({"registry": regid, "chain": base64.b64encode(chain).decode(),
+                       "arrived": time.time(), "gap": False, "nonce": nonce,
+                       **changes}).encode()
+
+
+@pytest.mark.parametrize("forge", [
+    pytest.param(lambda regid, chain, nonce: _answer(regid, chain, nonce), id="unsigned"),
+    pytest.param(lambda regid, chain, nonce: _signed(_answer(regid, chain, nonce),
+                                                     key=fiki.Key.generate()), id="another key"),
+    pytest.param(lambda regid, chain, nonce: _signed(_answer(regid, chain, "an-earlier-read")),
+                 id="replayed read"),
+    pytest.param(lambda regid, chain, nonce: json.dumps({"answer": "!!", "signature": ""})
+                 .encode(), id="garbled envelope"),
+])
+async def test_anything_but_the_pinned_observer_answering_this_read_is_refused(
+        issued, observer, raises_code, forge):
+    """An old, genuinely anchored issuance marked current is exactly what an impostor on the
+    port would serve (Codex on heti#21); none of it is believed."""
+    box, _, registry, issuance = issued
+    await registry.revoke(said=issuance.said)
+    _Stub.answers[f"/v1/observer/registry/{registry.regid}"] = (
+        200, lambda nonce: forge(registry.regid, issuance.chain, nonce))
+    with raises_code(errors.OBSERVER_UNAUTHENTICATED):
+        await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
+                                      freshness=30, recency=60)

@@ -23,7 +23,7 @@ from heti.anchored.produce import errors
 from heti.errors import BakoboError
 
 from .registrar import RegistrarClient
-from .server import ObserverServer
+from .server import LOOPBACK, ObserverServer
 from .service import Observer
 from .store import ObserverStore
 
@@ -43,7 +43,8 @@ def parse(argv) -> argparse.Namespace:
                         help="the AID the Registrar signs batches with; nobody else is heard")
     parser.add_argument("--witness-oobi", action="append", default=[])
     parser.add_argument("--issuer-oobi", action="append", default=[])
-    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--host", default="127.0.0.1", choices=LOOPBACK,
+                        help="loopback only: the read answers a verifier on this machine")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--recency", type=float, default=60.0,
                         help="seconds an issuer's gathered KEL stays fresh enough to judge with")

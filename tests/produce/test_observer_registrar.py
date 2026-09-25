@@ -13,6 +13,7 @@ from heti.observer.registrar import RegistrarClient
 
 REGISTRAR = "http://127.0.0.1:7500"
 CALLBACK = "http://127.0.0.1:7600/v1/observer/batch"
+NONCE = "subscription-nonce-000000"
 
 
 def _client(handler, key=None):
@@ -37,11 +38,11 @@ async def test_subscribing_posts_the_callback_signed_by_the_observers_key():
         return httpx.Response(200, json={"subscriber": "x", "registrar": "BReg"})
 
     key, client = _client(handler)
-    assert await client.subscribe() == {"subscriber": "x", "registrar": "BReg"}
+    assert await client.subscribe(NONCE) == {"subscriber": "x", "registrar": "BReg"}
     (request,) = seen
     assert request.method == "POST"
     assert str(request.url) == f"{REGISTRAR}/v1/registrar/subscription"
-    assert json.loads(request.content) == {"callback": CALLBACK}
+    assert json.loads(request.content) == {"callback": CALLBACK, "nonce": NONCE}
     assert "content-digest" in _verified(request, key).covered
 
 
@@ -66,7 +67,7 @@ async def test_a_registrar_that_cannot_be_reached_is_retryable(act):
 
     _, client = _client(handler)
     with pytest.raises(BakoboError) as caught:
-        await getattr(client, act)()
+        await (client.subscribe(NONCE) if act == "subscribe" else client.unsubscribe())
     assert caught.value.code == errors.REGISTRAR_UNAVAILABLE.code
     assert caught.value.retryable
 
@@ -79,7 +80,7 @@ async def test_a_registrar_refusal_is_named_and_carries_its_code(status, retryab
 
     _, client = _client(handler)
     with pytest.raises(BakoboError) as caught:
-        await client.subscribe()
+        await client.subscribe(NONCE)
     expected = errors.REGISTRAR_UNAVAILABLE if retryable else errors.REGISTRAR_REFUSED
     assert caught.value.code == expected.code
     if not retryable:
@@ -103,7 +104,7 @@ async def test_a_subscription_answer_that_is_not_json_is_unavailable():
 
     _, client = _client(handler)
     with pytest.raises(BakoboError) as caught:
-        await client.subscribe()
+        await client.subscribe(NONCE)
     assert caught.value.code == errors.REGISTRAR_UNAVAILABLE.code
 
 

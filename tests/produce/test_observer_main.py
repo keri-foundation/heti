@@ -63,12 +63,13 @@ async def test_it_announces_itself_and_subscribes_its_callback(tmp_path):
     assert shown["callback"] == f"{shown['url']}/v1/observer/batch"
     assert [request.method for request in registrar.requests[:2]] == ["DELETE", "POST"]
     posted = registrar.requests[1]
-    assert json.loads(posted.content) == {"callback": shown["callback"]}
+    assert json.loads(posted.content) == {"callback": shown["callback"],
+                                          "nonce": json.loads(posted.content)["nonce"]}
     verdict = fiki.verify_request(method="POST", url=str(posted.url),
                                   headers=dict(posted.headers), body=posted.content, max_age=60)
     assert verdict.aid == shown["aid"]
     with pytest.raises(BakoboError) as caught:
-        await RegistrySource(shown["url"]).read("Eunknown")
+        await RegistrySource(shown["url"], aid=shown["aid"]).read("Eunknown")
     assert caught.value.code == errors.OBSERVED_REGISTRY_UNKNOWN.code
     stop.set()
     await task
@@ -131,7 +132,8 @@ async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path):
                                         attributes=ATTRS, issuee=issuer.aid)
     stop, task = await _serving(args, registrar, announced)
     shown = json.loads(announced[0])
-    body = json.dumps({"registrar": key.aid, "number": 1, "full": True,
+    nonce = json.loads(registrar.requests[1].content)["nonce"]
+    body = json.dumps({"registrar": key.aid, "subscription": nonce, "number": 1, "full": True,
                        "window_end": "2026-11-17T10:00:00+00:00",
                        "heads": [{"registry": registry.regid, "issuer": issuer.aid,
                                   "digest": "d", "chain": base64.b64encode(issuance.chain)
@@ -144,7 +146,7 @@ async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path):
         signed = fiki.sign_request(key=key, method="POST", url=shown["callback"], body=body)
         assert (await client.post(shown["callback"], content=body,
                                   headers=signed)).status_code == 204
-    observed = await RegistrySource(shown["url"]).read(registry.regid)
+    observed = await RegistrySource(shown["url"], aid=shown["aid"]).read(registry.regid)
     assert (observed.chain, observed.gap) == (issuance.chain, False)
     calls = len(registrar.requests)
     await asyncio.sleep(0.3)  # several resync intervals with the gap closed
@@ -188,3 +190,11 @@ async def test_a_lockbox_that_will_not_open_is_not_replaced(tmp_path):
         await entry.serve(args, passcode=PASSCODE[::-1], stop=asyncio.Event(),
                           announce=print, transport=Registrar().transport)
     assert caught.value.code == errors.BAD_PASSCODE.code
+
+
+def test_a_host_other_than_loopback_is_refused_at_startup(tmp_path, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        entry.parse(["--store", "s", "--lockbox", "l", "--registrar", "http://127.0.0.1:1",
+                     "--registrar-aid", "B", "--host", "0.0.0.0"])
+    assert stopped.value.code == 2
+    assert "--host" in capsys.readouterr().err
