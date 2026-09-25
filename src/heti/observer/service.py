@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import logging
 import secrets
+from contextvars import ContextVar
+from dataclasses import dataclass
 
 from keri import kering
 from keri.acdc import regeventing
@@ -15,6 +18,34 @@ from heti.anchored.produce import verifying
 from heti.errors import BakoboError
 
 logger = logging.getLogger(__name__)
+
+_batch_observations: ContextVar[dict[str, BakoboError | None] | None] = ContextVar(
+    "observer_batch_observations", default=None)
+
+MAX_PENDING_HEADS = 64
+MAX_PENDING_BYTES = 16 * 1024 * 1024
+RETRY_TICK_LIMIT = 8
+RETRY_BASE = 1.0
+RETRY_CEILING = 60.0
+MAX_QUEUED_BATCHES = 64
+MAX_QUEUED_BYTES = 64 * 1024 * 1024
+GAP_GRACE = 5.0
+BATCH_JUDGE_TIMEOUT = 120.0
+
+
+@dataclass
+class _Pending:
+    chain: bytes
+    due: float
+    attempts: int = 0
+
+
+@dataclass
+class _Queued:
+    batch: dict
+    arrived: float
+    size: int
+    registries: tuple[str, ...]
 
 
 class MalformedBatch(ValueError):
@@ -46,6 +77,71 @@ class Observer:
 
     def __init__(self, *, store, lockbox, registrar, recency: float) -> None:
         self.store, self.lockbox, self.registrar, self.recency = store, lockbox, registrar, recency
+        self._pending: dict[str, _Pending] = {}
+        self._queued: dict[int, _Queued] = {}
+        self._queued_bytes = 0
+        self._drain_task: asyncio.Task | None = None
+        self._missing_task: asyncio.Task | None = None
+
+    async def enqueue(self, batch, *, now: float, size: int) -> dict:
+        """Accept a bounded, shaped batch promptly; judgment runs in number order afterward."""
+        heads = _heads(batch)
+        if batch["subscription"] != self.store.subscription():
+            return {"ignored": "foreign"}
+        number = batch["number"]
+        if number <= self.store.sequence()[0] or number in self._queued:
+            return {"ignored": "old"}
+        if len(self._queued) >= MAX_QUEUED_BATCHES or self._queued_bytes + size > MAX_QUEUED_BYTES:
+            return {"busy": True}
+        item = _Queued(batch, now, size, tuple(head["registry"] for head in heads))
+        self._queued[number] = item
+        self._queued_bytes += size
+        self.store.mark_queued(item.registries, full=batch["full"])
+        self._start_drain()
+        return {"queued": number}
+
+    def _start_drain(self) -> None:
+        if self._drain_task is None or self._drain_task.done():
+            self._drain_task = asyncio.create_task(self._drain())
+
+    async def _drain(self) -> None:
+        try:
+            while self._queued:
+                wanted = self.store.sequence()[0] + 1
+                item = self._queued.get(wanted)
+                if item is None:
+                    if self._missing_task is None or self._missing_task.done():
+                        self._missing_task = asyncio.create_task(
+                            self._missing_after(wanted, self.store.subscription()))
+                    return
+                try:
+                    await asyncio.wait_for(
+                        self.receive(item.batch, now=item.arrived, queued=True),
+                        BATCH_JUDGE_TIMEOUT)
+                except Exception:
+                    logger.exception("A queued batch could not be judged; resubscribing.")
+                    self.store.open_gap()
+                    await self._recovered()
+                    return
+                if self._queued.get(wanted) is item:
+                    del self._queued[wanted]
+                    self._queued_bytes -= item.size
+        finally:
+            self._drain_task = None
+
+    async def _missing_after(self, wanted: int, subscription: str | None) -> None:
+        await asyncio.sleep(GAP_GRACE)
+        if subscription != self.store.subscription():
+            return
+        if self.store.sequence()[0] + 1 != wanted or wanted in self._queued:
+            return
+        self.store.open_gap()
+        await self._recovered()
+
+    async def wait_idle(self) -> None:
+        """Wait for the current ordered judgment worker to finish its available batches."""
+        while self._drain_task is not None:
+            await self._drain_task
 
     async def judge(self, chain: bytes) -> tuple[str, str]:
         """Verify one registry chain against its issuer's KEL, gathered by this lockbox.
@@ -55,14 +151,25 @@ class Observer:
         """
         rip, updates = verifying._chain(chain)
         issuer = rip.sad["i"]
-        await verifying._observe(self.lockbox, issuer, self.recency, None)
+        observations = _batch_observations.get()
+        if observations is None or issuer not in observations:
+            try:
+                await verifying._observe(self.lockbox, issuer, self.recency, None)
+            except BakoboError as failure:
+                if observations is not None:
+                    observations[issuer] = failure
+                raise
+            if observations is not None:
+                observations[issuer] = None
+        if observations is not None and (failure := observations[issuer]) is not None:
+            raise failure
         try:
             record = regeventing.vet(rip, updates, db=self.lockbox._hby.db)
         except (kering.ValidationError, kering.InvalidValueError) as failure:
             raise verifying._translated(failure, rip) from failure
         return record.regid, issuer
 
-    async def receive(self, batch, *, now: float) -> dict:
+    async def receive(self, batch, *, now: float, queued: bool = False) -> dict:
         """Take one batch of the current subscription: in order, or ignore it as old or
         foreign, or open a gap and recover."""
         heads = _heads(batch)
@@ -77,29 +184,77 @@ class Observer:
             self.store.open_gap()
             failed = await self._recovered()
             return {"gap": True} if failed is None else {"gap": True, "recovering": failed}
-        verified, refused = {}, {}
-        for head in heads:
-            try:
-                regid, issuer = await self.judge(head["chain"])
-                if regid != head["registry"]:
-                    raise MalformedBatch("the chain is not the registry it was sent as")
-            except (BakoboError, MalformedBatch) as failure:
-                refused[head["registry"]] = getattr(failure, "code", "e.input.format.batch.f")
-                continue
-            verified[regid] = (issuer, head["chain"])
-        outcomes = self.store.apply(subscription=batch["subscription"], number=number,
-                                    arrived=now, full=full, verified=verified, refused=refused)
+        verified, refused, retryable = {}, {}, {}
+        token = _batch_observations.set({})
+        try:
+            for head in heads:
+                try:
+                    regid, issuer = await self.judge(head["chain"])
+                    if regid != head["registry"]:
+                        raise MalformedBatch("the chain is not the registry it was sent as")
+                except (BakoboError, MalformedBatch) as failure:
+                    refused[head["registry"]] = getattr(failure, "code", "e.input.format.batch.f")
+                    if isinstance(failure, BakoboError) and failure.retryable:
+                        retryable[head["registry"]] = head["chain"]
+                    continue
+                verified[regid] = (issuer, head["chain"])
+        finally:
+            _batch_observations.reset(token)
+        later = [item for other_number, item in self._queued.items()
+                 if queued and other_number > number]
+        outcomes = self.store.apply(
+            subscription=batch["subscription"], number=number, arrived=now, full=full,
+            verified=verified, refused=refused,
+            queued_registries={regid for item in later for regid in item.registries},
+            queued_full=any(item.batch["full"] for item in later))
         if outcomes is None:  # recovered from, or overtaken, while its heads were judged
             return {"ignored": "superseded"}
+        if full:
+            self._pending.clear()
+        for head in heads:
+            regid = head["registry"]
+            self._pending.pop(regid, None)
+            if regid in retryable and regid not in verified:
+                chain = retryable[regid]
+                if len(self._pending) < MAX_PENDING_HEADS and (
+                        sum(len(item.chain) for item in self._pending.values()) + len(chain)
+                        <= MAX_PENDING_BYTES):
+                    self._pending[regid] = _Pending(chain, now + RETRY_BASE)
         refused.update({regid: outcome for regid, outcome in outcomes.items()
                         if outcome not in ("kept", "same")})
         return {"kept": [regid for regid, outcome in outcomes.items()
                          if outcome in ("kept", "same")], "refused": refused}
 
+    async def retry(self, *, now: float) -> None:
+        """Rejudge due transient refusals, with one bounded slice of work per tick."""
+        due = [(regid, item) for regid, item in self._pending.items() if item.due <= now]
+        for regid, item in due[:RETRY_TICK_LIMIT]:
+            if any(queued.batch["full"] or regid in queued.registries
+                   for queued in self._queued.values()):
+                continue
+            try:
+                judged, issuer = await self.judge(item.chain)
+            except BakoboError as failure:
+                if self._pending.get(regid) is not item:
+                    continue
+                if failure.retryable:
+                    item.attempts += 1
+                    item.due = now + min(RETRY_CEILING, RETRY_BASE * 2 ** min(item.attempts, 16))
+                else:
+                    del self._pending[regid]
+                continue
+            if self._pending.get(regid) is not item:
+                continue
+            del self._pending[regid]
+            if judged == regid:
+                self.store.accept_retry(regid, issuer, item.chain)
+
     async def resync(self) -> str | None:
         """Ask again while a gap is open: None when there is none, "resubscribed", or the code
         that stopped it. The Observer's main loop calls this every resync interval."""
         if not self.store.sequence()[2]:
+            return None
+        if 1 in self._queued and self._queued[1].batch["full"]:
             return None
         failed = await self._recovered()
         return "resubscribed" if failed is None else failed
@@ -119,6 +274,12 @@ class Observer:
         at a full batch 1 (witness this.i @o64bkgtl), and only batches carrying that nonce are
         taken, so nothing sent to an earlier subscription can close this gap."""
         nonce = secrets.token_urlsafe(24)
+        self._queued.clear()
+        self._queued_bytes = 0
+        if self._missing_task is not None and self._missing_task is not asyncio.current_task():
+            self._missing_task.cancel()
+        self._missing_task = None
+        self._pending.clear()
         self.store.restart_sequence(nonce)
         await self.registrar.unsubscribe()
         await self.registrar.subscribe(nonce)

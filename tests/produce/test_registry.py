@@ -78,6 +78,7 @@ _MINTED_HERE = {
     "MALFORMED_NONCE_SEAL_REQUEST",
     "OBSERVER_UNAVAILABLE", "OBSERVED_REGISTRY_UNKNOWN", "OBSERVER_STALE", "OBSERVER_GAP",
     "NO_REGISTRY", "BATCH_UNAUTHENTICATED", "BATCH_MALFORMED", "BATCH_OLD",
+    "BATCH_BACKLOG",
     "REGISTRAR_UNAVAILABLE", "REGISTRAR_REFUSED", "OBSERVER_UNAUTHENTICATED", "BATCH_FOREIGN",
     "READ_MALFORMED",
 }
@@ -292,6 +293,7 @@ RAISED_BY = {
     "BATCH_UNAUTHENTICATED": "test_observer.py",
     "BATCH_MALFORMED": "test_observer.py",
     "BATCH_OLD": "test_observer.py",
+    "BATCH_BACKLOG": "test_observer.py",
     "REGISTRAR_UNAVAILABLE": "test_observer_registrar.py",
     "REGISTRAR_REFUSED": "test_observer_registrar.py",
     "OBSERVER_UNAUTHENTICATED": "test_verify_current.py",
@@ -362,7 +364,7 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_eighteen_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_nineteen_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
@@ -383,6 +385,7 @@ def test_exactly_eighteen_codes_are_retryable_and_each_names_a_remedy():
         "e.state.pending.registry.r",       # the Registrar's next full batch may carry it
         "e.state.pending.freshness.r",      # the next window's batch refreshes the Observer
         "e.state.pending.resync.r",         # the resubscription's full batch 1 closes the gap
+        "e.state.pending.batch.backlog.r",  # the worker drains earlier accepted batches
         "e.env.registrar.unavailable.r",    # a Registrar unreachable now may answer later
     }
 

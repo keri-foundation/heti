@@ -120,7 +120,7 @@ class ObserverStore:
         return outcome
 
     def apply(self, *, subscription: str, number: int, arrived: float, full: bool,
-              verified: dict, refused) -> dict | None:
+              verified: dict, refused, queued_registries=(), queued_full=False) -> dict | None:
         """Take one in-order batch in one transaction and return each verified head's outcome,
         or None, changing nothing, if the batch is no longer the one expected.
 
@@ -145,11 +145,30 @@ class ObserverStore:
                 for regid in held:
                     if regid not in verified:
                         self._db.execute("UPDATE registries SET gap=1 WHERE regid=?", (regid,))
+            if queued_full:
+                self._db.execute("UPDATE registries SET gap=1")
+            else:
+                for regid in queued_registries:
+                    self._db.execute("UPDATE registries SET gap=1 WHERE regid=?", (regid,))
             self._set("number", number)
             self._set("arrived", arrived)
             if full and number == 1:
                 self._set("gap", 0)
         return outcomes
+
+    def mark_queued(self, registries, *, full: bool) -> None:
+        """An acknowledged head cannot let the older verified head appear current."""
+        with self._tx():
+            if full:
+                self._db.execute("UPDATE registries SET gap=1")
+            else:
+                for regid in registries:
+                    self._db.execute("UPDATE registries SET gap=1 WHERE regid=?", (regid,))
+
+    def accept_retry(self, regid: str, issuer: str, chain: bytes) -> str:
+        """Keep a newly verified pending head without inventing a Registrar publication."""
+        with self._tx():
+            return self._keep(regid, issuer, chain)
 
     def sequence(self) -> tuple[int, float | None, bool]:
         """(last batch number, when it arrived, whether the subscription is in a gap)."""

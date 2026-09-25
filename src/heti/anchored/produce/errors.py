@@ -1470,6 +1470,12 @@ BATCH_OLD = ErrorCode(
     "I have already taken a batch with that number or a later one, so I ignore this one.",
 )
 
+BATCH_BACKLOG = ErrorCode(
+    "e.state.pending.batch.backlog.r",
+    "The Observer's batch queue is full, so I have not accepted this batch.",
+    hint="Retry this signed batch after the Observer has judged earlier batches.",
+)
+
 READ_MALFORMED = ErrorCode(
     "e.input.format.observer.read.f",
     "A registry read must carry one nonce of 16 to 64 base64url characters for me to sign over.",
