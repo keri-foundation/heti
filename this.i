@@ -3482,6 +3482,16 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             refuse until it has recovered. Recovery is unsubscribe then subscribe: the Registrar
             treats a repeated subscription as the same one and continues its sequence (witness
             this.i @o64bkgtl), so only a new subscription starts again at batch 1 with every head.
+            Each subscription carries a fresh random nonce the Observer chooses, which the
+            Registrar puts in every batch it signs for that subscription, and the Observer refuses
+            a batch carrying any other nonce; otherwise a captured batch 1 from an earlier
+            subscription, still inside its signature's age, could close a later gap with old heads.
+            Freshness is per registry, not per batch. A registry whose pushed head is refused, or
+            that a full batch omits, is gapped until a later batch delivers a verified head for
+            it, so a batch whose revocation head failed verification does not certify the
+            issuance it would have replaced. A resubscription gaps every registry until the new
+            subscription's full batch 1 delivers a verified head for it; an empty full batch
+            closes the subscription's gap and nothing else.
             The Observer learns each issuer's key history from OOBIs it is configured with, never
             from the Registrar. Every start counts as a gap, since batches sent while it was down
             are gone, and while a gap stays open it asks again at a configured interval longer
@@ -3524,9 +3534,17 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 listener: the Registrar's batch callback, and a read of one registry's held chain
                 plus when the last batch arrived and whether a gap is open. A verifier's
                 RegistrySource calls that read with a registry SAID only, never the credential, so
-                the Observer still sees no ACDC. The read answers from the store and nothing else.
-                The freshness judgment is the verifier's: it compares the last batch's arrival with
-                its own bound F, since F is the verifier's policy and not the Observer's.
+                the Observer still sees no ACDC. The read answers from the store and nothing else,
+                taking the chain, the arrival time and the gap in one snapshot, so a batch that
+                commits between them cannot pair an old chain with new freshness. The freshness
+                judgment is the verifier's: it compares the last batch's arrival with its own bound
+                F, since F is the verifier's policy and not the Observer's. Loopback alone is not
+                authentication, because anything that takes the port while the Observer is down
+                could serve an old chain marked current (Codex on heti#21). So the verifier sends a
+                fresh random nonce with each read, the Observer signs its answer and that nonce
+                with its own AID, and the RegistrySource is pinned to that AID and refuses an
+                answer that is unsigned, signed by another key, or signed over another nonce. The
+                Observer listens on loopback only and refuses any other host at startup.
             The Observer's store is SQLite, owned by one process, and never pruned = decision:
               nid: 8pj9mv50
               why: >-
@@ -3534,8 +3552,9 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 restarts, in one SQLite file the Observer locks for its lifetime, the same shape and
                 reasons as the Registrar's store (witness this.i @o64bkgtl). Nothing is pruned: a
                 registry that went quiet must still be answered, and forgetting a head would let an
-                older one back in. Its bookkeeping is the last batch number, its arrival time and a
-                gap flag. Rejected heti's lockbox stores for this, which hold key state and
+                older one back in. Its bookkeeping is the last batch number, its arrival time, the
+                current subscription's nonce, a gap flag for the subscription, and a gap flag per
+                registry. Rejected heti's lockbox stores for this, which hold key state and
                 credentials; a registry cache the verifier queries is a different store with a
                 different owner.
 
