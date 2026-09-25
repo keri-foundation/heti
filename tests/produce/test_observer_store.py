@@ -13,12 +13,15 @@ from heti.observer.store import ObserverStore, StoreBusy
 @pytest.fixture
 def store(tmp_path):
     opened = ObserverStore(tmp_path / "observer.sqlite3")
+    opened.restart_sequence("n0")
     yield opened
     opened.close()
 
 
-def _apply(store, number, verified=None, *, refused=(), full=False, arrived=100.0):
-    return store.apply(number=number, arrived=arrived, full=full, refused=refused,
+def _apply(store, number, verified=None, *, refused=(), full=False, arrived=100.0,
+           subscription="n0"):
+    return store.apply(subscription=subscription, number=number, arrived=arrived, full=full,
+                       refused=refused,
                        verified={regid: ("EIss", chain) for regid, chain in
                                  (verified or {}).items()})
 
@@ -37,7 +40,7 @@ def test_a_chain_is_replaced_only_by_an_extension(store):
 
 def test_the_store_starts_in_a_gap_until_a_first_full_batch(store):
     assert store.sequence() == (0, None, True)
-    assert store.subscription() is None
+    assert store.subscription() == "n0"
     _apply(store, 1, full=True)
     assert store.sequence() == (1, 100.0, False)
     _apply(store, 2, arrived=105.0)
@@ -53,7 +56,7 @@ def test_a_refused_or_omitted_registry_is_gapped_and_the_others_are_not(store):
     store.restart_sequence("n2")
     assert store.subscription() == "n2"
     assert all(store.snapshot(regid)[2] for regid in ("EOne", "ETwo", "EThree"))
-    _apply(store, 1, {"ETwo": b"b"}, full=True, arrived=110.0)
+    _apply(store, 1, {"ETwo": b"b"}, full=True, arrived=110.0, subscription="n2")
     assert store.sequence() == (1, 110.0, False)
     assert [store.snapshot(regid) for regid in ("EOne", "ETwo")] == \
         [(b"a", 110.0, True), (b"b", 110.0, False)], "only what the full batch verified"
@@ -65,7 +68,7 @@ def test_a_gap_stays_open_until_a_new_subscription_delivers_its_full_batch(store
     assert store.sequence()[2] is True
     store.restart_sequence("n1")
     assert store.sequence() == (0, 100.0, True), "the last arrival is kept for freshness"
-    _apply(store, 1, full=True, arrived=110.0)
+    _apply(store, 1, full=True, arrived=110.0, subscription="n1")
     assert store.sequence() == (1, 110.0, False)
 
 
@@ -74,13 +77,14 @@ def test_chains_bookkeeping_and_key_survive_a_restart(tmp_path):
     first = ObserverStore(path)
     aid = first.key().aid
     first.restart_sequence("n1")
-    _apply(first, 1, {"EReg": b"rip+iss+rev"}, full=True)
+    _apply(first, 1, {"EReg": b"rip+iss+rev"}, full=True, subscription="n1")
     first.close()
     second = ObserverStore(path)
     try:
         assert second.key().aid == aid
         assert second.subscription() == "n1"
-        assert _apply(second, 2, {"EReg": b"rip+iss"}) == {"EReg": "stale"}, \
+        assert _apply(second, 2, {"EReg": b"rip+iss"}, subscription="n1") == \
+            {"EReg": "stale"}, \
             "F-K7N4: no regression"
         assert second.sequence() == (2, 100.0, False)
     finally:
@@ -112,8 +116,18 @@ def test_the_store_is_owner_only(tmp_path):
 
 def test_a_failed_batch_leaves_nothing_behind_and_the_store_usable(store):
     with pytest.raises(sqlite3.IntegrityError):
-        store.apply(number=1, arrived=100.0, full=True, refused={},
+        store.apply(subscription="n0", number=1, arrived=100.0, full=True, refused={},
                     verified={"EOk": ("EIss", b"a"), "EBad": (None, b"b")})
     assert store.held("EOk") is None, "one batch, one transaction"
     assert store.sequence() == (0, None, True)
     assert _apply(store, 1, {"EOk": b"a"}, full=True) == {"EOk": "kept"}
+
+
+def test_a_batch_no_longer_expected_changes_nothing(store):
+    """The recheck inside the applying transaction (Codex on heti#21)."""
+    _apply(store, 1, {"EReg": b"a"}, full=True)
+    assert _apply(store, 2, {"EReg": b"a+b"}, subscription="n-old") is None
+    assert _apply(store, 3, {"EReg": b"a+b"}) is None, "not the next number"
+    assert _apply(store, 1, {"EReg": b"a+b"}, full=True) is None, "not the next number"
+    assert store.snapshot("EReg") == (b"a", 100.0, False)
+    assert store.sequence() == (1, 100.0, False)

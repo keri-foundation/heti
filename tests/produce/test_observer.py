@@ -292,6 +292,51 @@ async def test_a_captured_batch_1_replayed_across_a_restart_is_refused(world, tm
         reopened.close()
 
 
+async def test_a_batch_whose_subscription_is_replaced_mid_judgment_is_discarded(world):
+    """Codex on heti#21: the nonce was checked before the heads were judged and not again when
+    the batch was applied, so a recovery during judgment let the old batch 1 close the new gap."""
+    box, issuer, registry, issuance, store, registrar, observer = world
+    old = _batch(observer, 1, [_head(registry.regid, issuer.aid, issuance.chain)], full=True)
+    judging, release = asyncio.Event(), asyncio.Event()
+    judge = observer.judge
+
+    async def held_open(chain):
+        judging.set()
+        await release.wait()
+        return await judge(chain)
+
+    observer.judge = held_open
+    receiving = asyncio.create_task(observer.receive(old, now=100.0))
+    await judging.wait()
+    await observer.recover()
+    release.set()
+    assert await receiving == {"ignored": "superseded"}
+    assert store.sequence() == (0, None, True), "the new subscription's gap stays open"
+    assert store.held(registry.regid) is None, "nothing from the discarded batch is kept"
+
+
+async def test_a_batch_overtaken_by_its_successor_mid_judgment_is_discarded(world):
+    box, issuer, registry, issuance, store, registrar, observer = world
+    await observer.receive(_batch(observer, 1, full=True), now=100.0)
+    judging, release = asyncio.Event(), asyncio.Event()
+    judge = observer.judge
+
+    async def held_open(chain):
+        judging.set()
+        await release.wait()
+        return await judge(chain)
+
+    observer.judge = held_open
+    slow = asyncio.create_task(observer.receive(_batch(observer, 2, [_head(
+        registry.regid, issuer.aid, issuance.chain)]), now=105.0))
+    await judging.wait()
+    observer.judge = judge
+    await observer.receive(_batch(observer, 2), now=106.0)
+    release.set()
+    assert await slow == {"ignored": "superseded"}
+    assert store.sequence() == (2, 106.0, False)
+
+
 async def test_the_observer_with_no_subscription_takes_no_batch(tmp_path, home, passcode):
     store = ObserverStore(tmp_path / "fresh.sqlite3")
     try:
@@ -400,6 +445,17 @@ async def test_another_subscriptions_batch_is_answered_as_foreign(served):
     server, key, (*_, observer) = served
     answer = await _post_batch(server, key, _batch(observer, 1, full=True,
                                                    nonce="an-old-subscription"))
+    assert (answer.status_code, answer.json()["code"]) == (409, errors.BATCH_FOREIGN.code)
+
+
+async def test_a_superseded_batch_is_answered_as_foreign(served, monkeypatch):
+    server, key, (*_, observer) = served
+
+    async def superseded(batch, *, now):
+        return {"ignored": "superseded"}
+
+    monkeypatch.setattr(observer, "receive", superseded)
+    answer = await _post_batch(server, key, _batch(observer, 1, full=True))
     assert (answer.status_code, answer.json()["code"]) == (409, errors.BATCH_FOREIGN.code)
 
 

@@ -119,9 +119,14 @@ class ObserverStore:
                          (regid, issuer, chain))
         return outcome
 
-    def apply(self, *, number: int, arrived: float, full: bool, verified: dict,
-              refused) -> dict:
-        """Take one in-order batch in one transaction and return each verified head's outcome.
+    def apply(self, *, subscription: str, number: int, arrived: float, full: bool,
+              verified: dict, refused) -> dict | None:
+        """Take one in-order batch in one transaction and return each verified head's outcome,
+        or None, changing nothing, if the batch is no longer the one expected.
+
+        Judging a batch's heads awaits KEL gathering, and a recovery or the batch's successor can
+        land meanwhile. So ``subscription`` must still be the current nonce and ``number`` still
+        the next one, checked here, inside the transaction that would apply it.
 
         ``verified`` maps a registry to the (issuer, chain) that passed judgment; ``refused``
         names the registries whose head did not. A refused registry is gapped, and so is every
@@ -129,6 +134,8 @@ class ObserverStore:
         A full batch 1 closes the subscription's gap.
         """
         with self._tx():
+            if self._meta("nonce") != subscription or self._meta("number") != number - 1:
+                return None
             outcomes = {regid: self._keep(regid, issuer, chain)
                         for regid, (issuer, chain) in verified.items()}
             for regid in refused:

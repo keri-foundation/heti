@@ -123,7 +123,7 @@ def _handler(owner: ObserverServer, loop):
                 return self._refuse(400, errors.BATCH_MALFORMED)
             if report.get("ignored") == "old":
                 return self._refuse(409, errors.BATCH_OLD)
-            if report.get("ignored") == "foreign":
+            if report.get("ignored") in ("foreign", "superseded"):
                 return self._refuse(409, errors.BATCH_FOREIGN)
             return self._reply(204)
 

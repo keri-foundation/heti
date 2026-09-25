@@ -87,8 +87,10 @@ class Observer:
                 refused[head["registry"]] = getattr(failure, "code", "e.input.format.batch.f")
                 continue
             verified[regid] = (issuer, head["chain"])
-        outcomes = self.store.apply(number=number, arrived=now, full=full, verified=verified,
-                                    refused=refused)
+        outcomes = self.store.apply(subscription=batch["subscription"], number=number,
+                                    arrived=now, full=full, verified=verified, refused=refused)
+        if outcomes is None:  # recovered from, or overtaken, while its heads were judged
+            return {"ignored": "superseded"}
         refused.update({regid: outcome for regid, outcome in outcomes.items()
                         if outcome not in ("kept", "same")})
         return {"kept": [regid for regid, outcome in outcomes.items()
