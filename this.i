@@ -3439,3 +3439,122 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
       nid: 59m2mwe5
       why: >-
         imbu must compare the IAR’s proofed identity with requested State credentials, but its boundary forbids parsing ACDCs or importing keripy. The proof therefore has to leave heti as authenticated data. Both verdicts expose claims copied from the parsed, schema-fitted, SAID-verified ACDC: an expanded a section is a direct JSON claim map; an expanded aggregate A section is an A-keyed JSON map of disclosed blocks by their original decimal positions, excluding its AGID and every withheld digest-only block; a compact whole section yields an empty map. An immutable Mapping facade returns copies of plain JSON values, so a caller cannot alter the verdict by mutating a nested list or object it read. The signing verdict also reports the exact establishment sequence and SAID named by the verified signature and whether that couple equals the issuer’s last establishment event in the KEL observed under this call’s recency bound. A historical signature remains genuine; its acceptability is imbu policy, so heti reports false without refusal. CORRECTED AFTER REVIEW: keripy derives section and nested SAIDs for the credential identity without comparing them to the presented d labels, so heti checks each disclosed section, nested block and aggregate block SAID in the artifact’s own encoding before exposing any claim. Structural d labels and concealed nested blocks are omitted from claims; the values exposed are the disclosed application values, identical across honest JSON, CBOR and MGPK encodings. The additions have defaults and leave frozen verdict hashability intact. Current establishment means current as of observed[0].age: a retryable gather may reuse state within the caller’s recency window, so a recent rotation can remain unseen until observation refreshes. Rejected using the IAR’s self-asserted proofingDatetime to decide key currency: it does not prove signing time, especially after a key compromise.
+    A verifier learns TEL state from an Observer it controls, never from the issuer at verification time = decision:
+      nid: 0q284rh8
+      why: >-
+        A verifier must refuse a revoked credential even when the holder withholds the revocation,
+        and it must do so without asking the issuer at the moment of verification: "a registry
+        consulted at verification time is a phone-home in disguise" (keri-bible 05 §9). The spec's
+        split is a Registrar under the Issuer and an Observer under the verifier, and Sam Smith
+        presents it as the witness/watcher governance split replayed one layer up (The Digital
+        Identity Tradespace). heti implements the verifier's half, the Observer and the verifier's
+        use of it; bakobo/witness implements the Registrar (witness this.i @r3aonvlz). The Observer
+        is neither a witness nor a watcher: it keeps registry state and depends on heti's own KEL
+        gathering for key state. No spec defines the Registrar/Observer wire protocol and neither
+        component exists upstream (keripy registraring.py is a stub), so the protocol here is ours.
+        Daniel decided the design 2026-09-24 (Q-CW26, R-YSGN); brief 6 implements it for the SEDI
+        Summit. Rejected a holder-supplied TEL alone, which a holder can withhold; rejected
+        fetching from the issuer or its Registrar when verifying, which is the phone-home.
+      children:
+        The Observer is a local process the verifier runs, reached on loopback = decision:
+          nid: 9q7v3enw
+          why: >-
+            The Observer must receive pushes at any time, including when no verification is
+            running, and outlive any one verifier call, so it is a long-lived process with its own
+            store rather than a verb inside a lockbox. heti ships it as a module run as its own
+            process; a verifier reaches it only on loopback. Several verifiers on one host may share
+            one Observer, as "one or more Validators" in the spec allows. Rejected running it inside
+            the verifier's lockbox process, which would couple subscription liveness to whether a
+            verifier happens to be open.
+        The Observer subscribes once and judges every pushed chain itself = decision:
+          nid: 4fgkgc3t
+          why: >-
+            The Observer is configured with one Registrar: its URL and its AID. It subscribes once,
+            naming its callback, and thereafter only receives; it never polls, and nothing a
+            verifier does makes it contact the Registrar. Each batch must be signed by the pinned
+            Registrar AID and carry the next batch number; a new subscription begins with a batch
+            holding every head, because an Observer that subscribes late, or after a gap, knows
+            nothing a later batch would repeat. Every chain in a batch is verified with keripy's v2
+            registry code against the issuer's KEL as heti gathers it under its own recency bound,
+            never against KEL bytes the Registrar supplied: the Observer must not rely on the
+            Registrar's word. A chain that does not verify, forks from the held head, or is older
+            than it is refused, and the head held stays. A gap in batch numbers makes the Observer
+            refuse until it has recovered. Recovery is unsubscribe then subscribe: the Registrar
+            treats a repeated subscription as the same one and continues its sequence (witness
+            this.i @o64bkgtl), so only a new subscription starts again at batch 1 with every head.
+            Each subscription carries a fresh random nonce the Observer chooses, which the
+            Registrar puts in every batch it signs for that subscription, and the Observer refuses
+            a batch carrying any other nonce; otherwise a captured batch 1 from an earlier
+            subscription, still inside its signature's age, could close a later gap with old heads.
+            Freshness is per registry, not per batch. A registry whose pushed head is refused, or
+            that a full batch omits, is gapped until a later batch delivers a verified head for
+            it, so a batch whose revocation head failed verification does not certify the
+            issuance it would have replaced. A resubscription gaps every registry until the new
+            subscription's full batch 1 delivers a verified head for it; an empty full batch
+            closes the subscription's gap and nothing else.
+            The Observer learns each issuer's key history from OOBIs it is configured with, never
+            from the Registrar. Every start counts as a gap, since batches sent while it was down
+            are gone, and while a gap stays open it asks again at a configured interval longer
+            than the Registrar's window; a Registrar it cannot reach leaves the gap open rather
+            than failing the Observer.
+        The Observer's store is persistent and extend-only and holds no credential = decision:
+          nid: 0yw7j8jp
+          why: >-
+            The Observer keeps, per registry, the newest verified chain, plus the last batch number
+            and when it arrived, and keeps them across restarts: after a restart it still refuses a
+            chain that does not extend what it held before. F-K7N4 records the stand-in observer's
+            in-memory heads as a defect for exactly this reason: a restart would let a
+            pre-revocation head back in. It stores registry chains and batch bookkeeping only; it
+            never receives, stores or sees an ACDC, a holder AID or a SMAID, so what it holds says
+            nothing about who holds or presents what. A registry chain is public, and an unblinded
+            one names each credential's SAID in its update events, as it does for every verifier;
+            the Observer holds that and no credential body, attribute value or holder. A blinded
+            registry hides even the SAID.
+        verify_current_acdc answers from the local Observer and nothing else = decision:
+          nid: 347crmn4
+          why: >-
+            A RegistrySource names a configured local Observer. verify_current_acdc verifies a
+            presented credential exactly as verify_acdc does, with the credential's TEL taken from
+            that Observer instead of from the holder. It refuses, by name, when the Observer has
+            never heard of the registry (and fetches nothing), when the Observer is down or
+            unreachable, when the Observer's last batch is older than the caller's freshness bound
+            F, or when the Observer is in a gap; every one of these is a refusal, never an
+            acceptance, and none of them causes Registrar traffic. F is always the caller's
+            configuration, with no default, like recency. Far nodes keep the evidence the holder
+            presented: a verifier that needs their current state subscribes to their issuers'
+            Registrars too, and until then that limit is stated, not hidden (tick ~6h4x). Rejected
+            answering from the holder's TEL when the Observer has nothing, which would let a
+            withheld revocation through.
+          children:
+            The Observer answers a verifier over loopback HTTP and a credential it never sees = decision:
+              nid: 9xdqkfzx
+              why: >-
+                The Observer is its own process with its own lockbox (it gathers issuer KELs, so it
+                needs one, and one lockbox has one opener). It serves two things on one loopback
+                listener: the Registrar's batch callback, and a read of one registry's held chain
+                plus when the last batch arrived and whether a gap is open. A verifier's
+                RegistrySource calls that read with a registry SAID only, never the credential, so
+                the Observer still sees no ACDC. The read answers from the store and nothing else,
+                taking the chain, the arrival time and the gap in one snapshot, so a batch that
+                commits between them cannot pair an old chain with new freshness. The freshness
+                judgment is the verifier's: it compares the last batch's arrival with its own bound
+                F, since F is the verifier's policy and not the Observer's. Loopback alone is not
+                authentication, because anything that takes the port while the Observer is down
+                could serve an old chain marked current (Codex on heti#21). So the verifier sends a
+                fresh random nonce with each read, the Observer signs its answer and that nonce
+                with its own AID, and the RegistrySource is pinned to that AID and refuses an
+                answer that is unsigned, signed by another key, or signed over another nonce. The
+                Observer listens on loopback only and refuses any other host at startup.
+            The Observer's store is SQLite, owned by one process, and never pruned = decision:
+              nid: 8pj9mv50
+              why: >-
+                A chain is kept per registry and replaced only by a verified extension, across
+                restarts, in one SQLite file the Observer locks for its lifetime, the same shape and
+                reasons as the Registrar's store (witness this.i @o64bkgtl). Nothing is pruned: a
+                registry that went quiet must still be answered, and forgetting a head would let an
+                older one back in. Its bookkeeping is the last batch number, its arrival time, the
+                current subscription's nonce, a gap flag for the subscription, and a gap flag per
+                registry. Rejected heti's lockbox stores for this, which hold key state and
+                credentials; a registry cache the verifier queries is a different store with a
+                different owner.
+

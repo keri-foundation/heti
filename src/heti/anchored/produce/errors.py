@@ -1395,3 +1395,100 @@ DECLARATIONS_UNREADABLE = ErrorCode(
          "witness that has since stopped declaring will read as though it never did — which is "
          "why I am telling you rather than doing it.",
 )
+
+# --- verify_current_acdc: registry state from a local Observer (@347crmn4, @9xdqkfzx) ---
+
+OBSERVER_UNAVAILABLE = ErrorCode(
+    "e.env.observer.unavailable.r",
+    "I could not get a usable answer from the Observer, so I will not conclude the credential is current.",
+    detail="The Observer at {url} did not give a usable answer: {cause}.",
+    args=("url", "cause"),
+    hint="Retryable: an Observer that is down or restarting answers again once it is up. Never "
+         "read as acceptance.",
+)
+
+OBSERVED_REGISTRY_UNKNOWN = ErrorCode(
+    "e.state.pending.registry.r",
+    "The Observer has never heard of that credential's registry, so I cannot say it is current.",
+    detail="The Observer holds nothing for registry {regid}, and I fetch from nowhere else.",
+    args=("regid",),
+    hint="Retryable: the registry appears once its issuer publishes it and the Observer's next "
+         "batch arrives. Nothing is fetched from the issuer meanwhile.",
+)
+
+OBSERVER_STALE = ErrorCode(
+    "e.state.pending.freshness.r",
+    "The Observer's last batch is older than your freshness bound, so its registry state may be out of date.",
+    detail="The Observer's last batch arrived {age} seconds ago; your freshness bound is "
+           "{freshness} seconds.",
+    args=("age", "freshness"),
+    hint="Retryable: the Registrar sends a batch every window, and the next one refreshes it.",
+)
+
+OBSERVER_GAP = ErrorCode(
+    "e.state.pending.resync.r",
+    "The Observer missed a batch and is resynchronizing, so its registry state may be incomplete.",
+    hint="Retryable: the Observer resubscribes and the Registrar's next full batch closes the gap.",
+)
+
+OBSERVER_UNAUTHENTICATED = ErrorCode(
+    "e.id.invalid.observer.f",
+    "The answer did not come from the Observer I am pinned to, so I will not use it.",
+    detail="The answer from {url} is not signed by {aid} over the nonce I sent, so it is "
+           "unsigned, signed by another key, or a replay of an earlier read.",
+    args=("url", "aid"),
+    hint="Something other than your Observer may be listening on its port. Check which "
+         "process holds it before trusting any answer from there.",
+)
+
+NO_REGISTRY = ErrorCode(
+    "e.input.missing.registry.f",
+    "That credential names no registry, so there is no current state for an Observer to report.",
+    detail="The ACDC {said} has no rd field; verify it with verify_acdc instead.",
+    args=("said",),
+)
+
+# --- the Observer's batch callback (@4fgkgc3t) ---
+
+BATCH_UNAUTHENTICATED = ErrorCode(
+    "e.id.invalid.batch.f",
+    "That batch is not signed by the Registrar this Observer is subscribed to, so I ignore it.",
+)
+
+BATCH_MALFORMED = ErrorCode(
+    "e.input.format.batch.f",
+    "That batch does not have the shape a Registrar sends, so I ignore it.",
+)
+
+BATCH_FOREIGN = ErrorCode(
+    "e.state.conflict.batch.subscription.f",
+    "That batch belongs to a subscription this Observer no longer holds, so I ignore it.",
+)
+
+BATCH_OLD = ErrorCode(
+    "e.state.conflict.batch.old.f",
+    "I have already taken a batch with that number or a later one, so I ignore this one.",
+)
+
+READ_MALFORMED = ErrorCode(
+    "e.input.format.observer.read.f",
+    "A registry read must carry one nonce of 16 to 64 base64url characters for me to sign over.",
+)
+
+# --- the Observer's subscription to a Registrar (@4fgkgc3t) ---
+
+REGISTRAR_UNAVAILABLE = ErrorCode(
+    "e.env.registrar.unavailable.r",
+    "I could not reach the Registrar to change this Observer's subscription.",
+    detail="The Registrar at {url} did not give a usable answer: {cause}.",
+    args=("url", "cause"),
+    hint="Retryable: the Observer keeps its gap open and asks again; nothing it holds is trusted "
+         "as current meanwhile.",
+)
+
+REGISTRAR_REFUSED = ErrorCode(
+    "e.party.refused.subscription.f",
+    "The Registrar refused this Observer's subscription request.",
+    detail="The Registrar at {url} answered {status} {code}.",
+    args=("url", "status", "code"),
+)

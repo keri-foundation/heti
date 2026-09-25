@@ -76,6 +76,10 @@ _MINTED_HERE = {
     "SIGNED_ACDC_SIGNATURE",
     "SIGNED_ACDC_FIELDS", "SIGNED_ACDC_PROOFING_TIME", "MISSING_NONCE_SEAL",
     "MALFORMED_NONCE_SEAL_REQUEST",
+    "OBSERVER_UNAVAILABLE", "OBSERVED_REGISTRY_UNKNOWN", "OBSERVER_STALE", "OBSERVER_GAP",
+    "NO_REGISTRY", "BATCH_UNAUTHENTICATED", "BATCH_MALFORMED", "BATCH_OLD",
+    "REGISTRAR_UNAVAILABLE", "REGISTRAR_REFUSED", "OBSERVER_UNAUTHENTICATED", "BATCH_FOREIGN",
+    "READ_MALFORMED",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -280,6 +284,19 @@ RAISED_BY = {
     "SIGNED_ACDC_PROOFING_TIME": "test_signed_iar.py",
     "MISSING_NONCE_SEAL": "test_signed_iar.py",
     "MALFORMED_NONCE_SEAL_REQUEST": "test_signed_iar.py",
+    "OBSERVER_UNAVAILABLE": "test_verify_current.py",
+    "OBSERVED_REGISTRY_UNKNOWN": "test_verify_current.py",
+    "OBSERVER_STALE": "test_verify_current.py",
+    "OBSERVER_GAP": "test_verify_current.py",
+    "NO_REGISTRY": "test_verify_current.py",
+    "BATCH_UNAUTHENTICATED": "test_observer.py",
+    "BATCH_MALFORMED": "test_observer.py",
+    "BATCH_OLD": "test_observer.py",
+    "REGISTRAR_UNAVAILABLE": "test_observer_registrar.py",
+    "REGISTRAR_REFUSED": "test_observer_registrar.py",
+    "OBSERVER_UNAUTHENTICATED": "test_verify_current.py",
+    "BATCH_FOREIGN": "test_observer.py",
+    "READ_MALFORMED": "test_observer.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 
@@ -345,7 +362,7 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_thirteen_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_eighteen_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
@@ -362,6 +379,11 @@ def test_exactly_thirteen_codes_are_retryable_and_each_names_a_remedy():
         "e.state.pending.observation.r",    # a fresh gather clears it once a witness answers
         "e.state.pending.establishment.r",  # the named key event may still be in flight
         "e.state.pending.nonce-seal.r",      # the citizen's nonce event may still be in flight
+        "e.env.observer.unavailable.r",     # an Observer that is restarting answers again
+        "e.state.pending.registry.r",       # the Registrar's next full batch may carry it
+        "e.state.pending.freshness.r",      # the next window's batch refreshes the Observer
+        "e.state.pending.resync.r",         # the resubscription's full batch 1 closes the gap
+        "e.env.registrar.unavailable.r",    # a Registrar unreachable now may answer later
     }
 
 
