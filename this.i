@@ -1394,6 +1394,13 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                         address book at all rather than being added on a single witness's word. That
                         is fail-closed in the same direction @0wrjurj0 chose for minting, and the
                         retryable code says which way to push.
+                        AVAILABILITY FOLLOW-UP (2026-09-25): after a first successful resolution,
+                        the verified KEL and signed witness endpoints already give refresh more than
+                        one place to ask. If the stored introducer times out, try the other
+                        designated witnesses' OOBIs under one overall deadline, dividing the
+                        remaining time so one silent host cannot consume it all. Credit only an
+                        answer that establishes the named AID. If none answers, keep the existing
+                        retryable OOBI refusal; never infer a new state from an endpoint alone.
 
                     The address book holds a non-transferable AID by alias, with nothing to resolve = decision:
                       nid: 93zcwvcs
@@ -3497,6 +3504,16 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             are gone, and while a gap stays open it asks again at a configured interval longer
             than the Registrar's window; a Registrar it cannot reach leaves the gap open rather
             than failing the Observer.
+            AVAILABILITY FOLLOW-UP (2026-09-25): a head refused for a retryable KEL, anchor or
+            OOBI condition is retained for later local ticks, since the issuer may publish nothing
+            again after the missing evidence arrives. One latest pending head per registry is
+            retried with exponential backoff; work and retained bytes have hard caps, so an
+            untrusted Registrar cannot turn failures into unbounded memory or per-tick work.
+            A later head or resubscription supersedes the old pending one. Permanent refusals
+            are never retried. The pending queue is in process only: a restart resubscribes for a
+            full batch, while the durable store continues to hold only verified heads. A retry
+            clears a registry's gap only after the chain is judged against independently gathered
+            KEL and extends the held head; an unverified head never earns freshness.
         The Observer's store is persistent and extend-only and holds no credential = decision:
           nid: 0yw7j8jp
           why: >-
@@ -3557,4 +3574,3 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 registry. Rejected heti's lockbox stores for this, which hold key state and
                 credentials; a registry cache the verifier queries is a different store with a
                 different owner.
-
