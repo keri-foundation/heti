@@ -44,9 +44,11 @@ def _inline_keyid(signer):
 
 
 def _sign_vanilla(signer, *, method, path, headers, components, keyid, created=1700000000, alg=None,
-                  query=""):
+                  query="", expires=None):
     """Stand in for an external non-KERI party: emit a standard RFC-9421 signed request."""
     inner_str = "(" + " ".join(f'"{c}"' for c in components) + f');created={created};keyid="{keyid}"'
+    if expires is not None:
+        inner_str += f";expires={expires}"
     if alg is not None:
         inner_str += f';alg="{alg}"'
     parsed = http_sfv.Dictionary()
@@ -125,6 +127,41 @@ def test_alg_ed25519_is_accepted_when_present():
         components=["@method", "@path", "@authority"], keyid=_inline_keyid(signer), alg="ed25519",
     )
     assert VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers).aid == signer.verfer.qb64
+
+
+def test_a_signature_whose_own_expiry_is_still_ahead_verifies():
+    """The acceptance half of the signer's ``expires``, which fiki honours whatever heti declines.
+
+    fiki's before-its-expiry vector is excluded (it poses a clock heti cannot pose, tick 67ic), and
+    every other ``expires`` row asserts refusal — so without this, a verify that refused every
+    request carrying ``expires`` would pass the whole suite (tick 62px). Judged against real time,
+    as heti's verify always is, with an hour of margin either side.
+    """
+    import time
+
+    signer = _signer()
+    now = int(time.time())
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method", "@path", "@authority"], keyid=_inline_keyid(signer),
+        created=now, expires=now + 3600,
+    )
+    result = VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+    assert result.aid == signer.verfer.qb64
+
+
+def test_a_signature_past_its_own_expiry_is_refused(raises_code):
+    import time
+
+    signer = _signer()
+    now = int(time.time())
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method", "@path", "@authority"], keyid=_inline_keyid(signer),
+        created=now - 7200, expires=now - 3600,
+    )
+    with raises_code(errors.SIG_EXPIRED):
+        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
 
 
 # --- fail-closed unhappy paths ---
