@@ -171,6 +171,17 @@ def test_a_met_threshold_reports_every_source_that_met_it(kel):
     assert verdict.agreement.agreed == ("BOne", "BTwo")
 
 
+def test_one_source_counts_once_however_many_segments_it_supplied(kel):
+    """``threshold`` is how many sources independently establish the state, so two segments from
+    one witness are one source. Two watchers configured for the same witness produced exactly this,
+    and met a threshold of two on one witness's word (codex, 2026-09-26 health review)."""
+    twice = kel.evidence(sources=("BOne", "BOne"))
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=kel.aid, evidence=twice, threshold=2)
+    assert caught.value.code == errors.PENDING_AGREEMENT.code
+    assert resolve_key_state(aid=kel.aid, evidence=twice).agreement.agreed == ("BOne",)
+
+
 def test_a_relayed_segment_cannot_yet_be_counted(kel):
     # Until the endorsement attachment format is pinned (tick 6mov), only first-hand provenance
     # establishes a source, so a relayed segment is fail-closed rather than trusted (@hba6o7).
