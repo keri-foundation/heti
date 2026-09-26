@@ -539,15 +539,15 @@ NOTHING_TO_CONCEAL = ErrorCode(
 ALREADY_REVOKED = ErrorCode(
     "e.state.conflict.revoked.f",
     "That credential is already revoked, and revoking it again would add nothing but noise.",
-    detail="The registry {regid} already records {said} as revoked at its head, so the chain "
-           "gains nothing from another revocation.",
+    detail="The registry {regid} already records {said} as revoked, so the chain gains nothing "
+           "from another revocation.",
     args=("regid", "said"),
 )
 
 NOT_ISSUED = ErrorCode(
     "e.state.missing.issuance.f",
     "This registry does not currently attest that credential, so there is nothing to revoke.",
-    detail="The registry {regid} does not commit to {said} at its head. A revocation of it here "
+    detail="The registry {regid} does not record {said} as issued. A revocation of it here "
            "would attest a state nothing established.",
     args=("regid", "said"),
 )

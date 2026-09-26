@@ -716,7 +716,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.input.format.schema.f` | A schema that does not address itself; `learn_schema` refuses to store it. |
 | `e.state.missing.schema.f` | The named schema is not in the lockbox — an issuer refuses before anything anchors, a verifier before anything is gathered. |
 | `e.input.format.acdc.f` | The ACDC built from the caller's attributes fails its own schema; nothing was issued. |
-| `e.state.missing.issuance.f` | Revoking what this registry's head does not commit to. |
+| `e.state.missing.issuance.f` | Revoking what this registry's chain does not record as issued. |
 | `e.state.conflict.revoked.f` | Revoking what is already revoked; the chain gains nothing. |
 | `e.state.pending.prior.r` | A mutator found a *different* act short of toad, settled it, and stopped (`@0jqunqv7`). |
 | `e.input.format.acdc.bytes.f` | The presented bytes don't read as one ACDC. |

@@ -143,8 +143,8 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
                                    "name different registries",
     produce_errors.UNSEALED_PROPOSAL: "multisig join/assemble: the anchoring event seals "
                                       "something other than the registry event carried",
-    produce_errors.NOT_ISSUED: "revoke, multisig revoke: the registry does not attest that "
-                               "credential at its head",
+    produce_errors.NOT_ISSUED: "revoke, multisig revoke: the registry does not record that "
+                               "credential as issued",
     produce_errors.ALREADY_REVOKED: "revoke, multisig revoke: the registry already records it "
                                     "as revoked",
     produce_errors.SCHEMA_MISMATCH: "issue, multisig issue: the answers do not fit the schema "
