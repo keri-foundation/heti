@@ -121,6 +121,17 @@ async def test_omission_is_invisible_from_one_source_and_caught_by_two(kel):
     assert verdict.agreement.lagging == ("BWithholds",), "and names who was behind"
 
 
+@pytest.mark.asyncio
+async def test_silence_is_recorded_when_the_watchers_arrive_as_a_one_shot_iterable(kel):
+    """``gather`` walked ``watchers`` twice — once to ask, once to name who stayed quiet — so a
+    generator was exhausted by the first walk and every silence vanished from the evidence
+    (codex, 2026-09-26 health review)."""
+    watchers = (w for w in [FakeWatcher(aid="BOne", material=kel),
+                            FakeWatcher(aid="BSilent", silent=True)])
+    evidence = await gather(aid=kel.aid, watchers=watchers)
+    assert evidence.silent == ("BSilent",)
+
+
 # --- W6: a threshold the set cannot meet ---
 
 @pytest.mark.asyncio

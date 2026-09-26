@@ -43,6 +43,7 @@ async def gather(*, aid: str, watchers, timeout: float = DEFAULT_TIMEOUT) -> Evi
     service — so who stayed quiet travels on the evidence and the caller's threshold decides what
     it means. The one case with nothing to decide is nobody answering at all.
     """
+    watchers = tuple(watchers)  # walked twice below: once to ask, once to name who stayed quiet
     answers = await asyncio.gather(
         *(_ask(watcher, aid, timeout) for watcher in watchers), return_exceptions=False,
     )
