@@ -718,10 +718,10 @@ def _source(server, store):
     return RegistrySource(server.url, aid=store.key().aid)
 
 
-async def _post_batch(server, key, batch, *, sign=True, raw=None, wait=True):
+async def _post_batch(server, key, batch, *, sign=True, raw=None, wait=True, created=None):
     body = raw if raw is not None else json.dumps(batch).encode()
-    headers = fiki.sign_request(key=key, method="POST", url=server.callback, body=body) \
-        if sign else {}
+    headers = fiki.sign_request(key=key, method="POST", url=server.callback, body=body,
+                                created=created) if sign else {}
     async with httpx.AsyncClient(timeout=10) as client:
         answer = await client.post(server.callback, content=body,
                                    headers={**headers, "Content-Type": "application/json"})
@@ -1306,6 +1306,20 @@ async def test_a_malformed_batch_is_refused(served, raw):
     server, key, _ = served
     answer = await _post_batch(server, key, None, raw=raw)
     assert (answer.status_code, answer.json()["code"]) == (400, errors.BATCH_MALFORMED.code)
+
+
+async def test_a_batch_signed_longer_ago_than_max_age_is_refused_as_unauthenticated(served):
+    """A recorded batch replayed later is the attack max_age exists for. The wrong-signer row
+    already reaches the 401 branch, so without this one ``max_age=None`` would pass the gate
+    (health panel TST-F4). The same batch signed now is accepted, so the age is what refused it."""
+    import time
+
+    server, key, (*_, observer) = served
+    stale = await _post_batch(server, key, _batch(observer, 1, full=True),
+                              created=int(time.time()) - server.max_age - 30)
+    assert (stale.status_code, stale.json()["code"]) == (401, errors.BATCH_UNAUTHENTICATED.code)
+    fresh = await _post_batch(server, key, _batch(observer, 1, full=True))
+    assert fresh.status_code == 204
 
 
 async def test_an_old_batch_is_answered_as_already_seen(served):
