@@ -17,12 +17,8 @@ uv add git+https://github.com/bakobo/heti          # or add it to your pyproject
 heti has two feature bundles, distinguished by the kind of evidence each deals in — never call them
 layers or L0/L1/L2 (`@vyv56d`).
 
-- **`heti.ephemeral`** — **shipped**, and the subject of this guide. A bare Ed25519 key applied to a
-  raw sign/verify usage. It answers exactly one question: *does this verify right now?*
-- **`heti.anchored`** — **designed, not built**. KEL/TEL evidence: replay someone's key history, place
-  a signature against the key state at a point in that history, verify anchored ACDCs. The contract is
-  in [`anchored-api.md`](anchored-api.md), adjudicated in
-  [`../reviews/2026-08-06-anchored-contract/`](../reviews/2026-08-06-anchored-contract/).
+- **`heti.ephemeral`** — **shipped**. A bare Ed25519 key applied to a raw sign/verify usage. It answers exactly one question: *does this verify right now?* Most of this guide is about it.
+- **`heti.anchored`** — **shipped**. KEL/TEL evidence: replay someone's key history, place a signature against the key state at a point in that history, verify anchored ACDCs. It has two halves: `heti.anchored.consume` verifies and holds no keys, and `heti.anchored.produce` maintains your own identifiers in a lockbox. [Verifying a transferable AID](#verifying-a-transferable-aid) below covers the consume half. The contract for both is in [`anchored-api.md`](anchored-api.md), adjudicated in [`../reviews/2026-08-06-anchored-contract/`](../reviews/2026-08-06-anchored-contract/).
 
 The version is 0.0.0 and the polished public surface is still gated on the first real external
 consumer (`@r5w4np`), so names can still move. Pin a commit.
@@ -123,10 +119,39 @@ material is read, so it never crosses a wire and gets no wire-facing code (`@coh
 from the AID string itself with no key history. A transferable AID (`D…`) raises
 `e.feature.unsupported.aid.trans.f`.
 
-That refusal is the point. A transferable AID's current key can only be established by replaying its
-KEL, so "verifying now" against whatever key the AID string encodes would be an ephemeral check
-wearing anchored clothing — exactly the retrograde-defenceless confusion the bundle split exists to
-prevent (`@p3w5kq`, `@z5n3rp`). When the anchored bundle lands, that error is your handoff.
+That refusal is the point. A transferable AID's current key can only be established by replaying its KEL, so "verifying now" against whatever key the AID string encodes would be an ephemeral check wearing anchored clothing — exactly the retrograde-defenceless confusion the bundle split exists to prevent (`@p3w5kq`, `@z5n3rp`). That error is your handoff to the anchored bundle, which the next section covers.
+
+## Verifying a transferable AID
+
+`heti.anchored.consume` holds no keys and accepts nobody's answer: it fetches an identifier's key history from sources you name, replays it locally, and judges the signature against the key state the replay established. Fetching and judging are separate calls, so a third party holding the same bytes can repeat the judgment exactly.
+
+```python
+from heti.anchored.consume import WitnessWatcher, gather, resolve_key_state, verify, verify_request
+
+watchers = [WitnessWatcher(aid=witness_aid, url=witness_url) for witness_aid, witness_url in witnesses]
+evidence = await gather(aid=signer, watchers=watchers)    # the only I/O, so the only async call
+
+verdict = verify_request(method="POST", path="/things", headers=request_headers,
+                         evidence=evidence, threshold=2)
+verdict = verify(aid=signer, data=payload, signature=signature, evidence=evidence, threshold=2)
+verdict = resolve_key_state(aid=signer, evidence=evidence, as_of=3)    # key state only, no signature
+```
+
+A `WitnessWatcher` asks one witness over plain HTTP for one identifier's key history; `url` is the witness's base URL, e.g. `http://witness.example:5631`. For `verify_request` the signer is the AID in the request's `Signify-Resource` header, so read it from there before you gather. `verify` takes a CESR-qualified indexed signature as `bytes` or `str`, or a sequence of them for a multi-key identifier, and succeeds only when the identifier's own signing threshold is met. `verify_request` has the same name and nearly the same signature as the ephemeral one on purpose: it is the call the ephemeral bundle refuses to make.
+
+If you would rather not gather by hand, `Verifier(watchers=watchers)` offers the same three verbs as `async` methods that gather first — `await verifier.verify_request(method=..., path=..., headers=...)` reads the signer from the headers itself. It serializes replay under its own lock, which is the thread-safety promise in [Threads](#threads). By default it reuses nothing; `max_age=` (seconds) lets it reuse a recent gather for the same AID.
+
+`gather` treats a source that fails, times out (`timeout=`, default 10 seconds) or sends more than 32 MiB for one key history as silent rather than fatal. The oversize answer is refused as `e.input.range.kel.f` inside the watcher, and `gather` records it as silence like any other failure. Who stayed silent travels on the evidence as `evidence.silent` and into the verdict, because silence is the only sign of omission — a source that withholds a rotation hands over bytes that are perfectly consistent. Only when nobody answers does `gather` raise, with `e.env.watcher.timeout.r`.
+
+`threshold` is how many sources must independently reach the same key state before heti reports it. A source counts once, however many segments it supplied, and only when something establishes who supplied it; a `WitnessWatcher` fetch always does, because heti observed the delivery itself. Too few raises `e.state.pending.agreement.r`. The threshold defaults to none required, because the pure functions also serve a caller replaying bytes it already holds, with no sources to count; if you gathered, pass one. It never decides which key state is current: the highest state the evidence validly establishes wins, and sources that lag behind it do not outvote a valid rotation. Two conflicting versions of one event, in the identifier's KEL or any delegator's, raise `e.state.conflict.duplicity.f` regardless of threshold (a lawful recovery rotation is reconciled, not reported), and that error carries an `agreement` naming which sources supplied the conflict. heti cannot tell whether your sources are independent — three endpoints run by one operator are three sources and one observation — so that judgement stays yours.
+
+`as_of` addresses a point in the identifier's own history: an `int` is a sequence number, a `str` is an event SAID, and the default `None` means the latest event in the evidence, which is not the same as now. A datetime, or a string that parses as one, raises `e.feature.unsupported.addressing.time.f`, because a KEL cannot map a wall-clock instant to a position without trusting somebody's clock. A point the evidence does not reach raises `e.state.missing.kel.r`. The verdict then says the signature verifies under the keys authoritative at that point; it never says the signed thing dates from there.
+
+The verdict is an `AnchoredVerdict`. `key_state` is the `KeyState` the check ran against — `sn`, `said`, `keys`, `threshold`, `next_keys`, `witnesses`, `delegator` and the rest, with `abandoned` true when the controller rotated to an empty next-key list. `agreement` records the `threshold` applied and which sources `agreed`, lagged or stayed `silent`. `delegation` lists the delegators' key states, immediate delegator first, and is empty for a root AID; evidence that establishes a delegated AID's own events but not its delegator's raises `e.state.missing.kel.r` naming the delegator. `covered` is filled by `verify_request` only. As with the ephemeral verdict, a returned value means it verified, and nothing in it is a judgement about the signer's authority.
+
+The anchored codes use both dispositions. Those ending `.r` — a missing KEL, events still waiting on witnesses or escrow, too little agreement, silent sources — can clear with more evidence or more time, so retry by gathering again; those ending `.f` cannot. A non-transferable AID raises `e.feature.unsupported.aid.nontrans.f`, the mirror of the ephemeral refusal, because it has no key history to replay; verify it with `heti.ephemeral`. [`anchored-api.md`](anchored-api.md) sections 2.2, 2.3 and 4 give the full contract and error table.
+
+Credentials are verified by the produce half, which needs a lockbox: `await lockbox.verify_acdc(acdc=..., tel=..., recency=...)` on a `heti.anchored.produce.Lockbox` gathers the issuer's KEL for itself and returns an `AcdcVerdict`. `recency` (seconds) is required and has no default, because only your policy knows how old an observation of the issuer may be. The issuer must already be a contact, added with `await lockbox.add_other(oobi=...)`, or it raises `e.state.missing.kel.r`; the schema must already be known to the lockbox, through `learn_schema` or `resolve_schema`, or it raises `e.state.missing.schema.f`. Section 2.5 of [`anchored-api.md`](anchored-api.md) describes that surface.
 
 ## Verifying parties who don't speak KERI
 
@@ -136,9 +161,14 @@ the signer through a KERI lens (`@s4v6kd`, `@c3m5wp`).
 ```python
 from heti.ephemeral import VanillaRfc9421Dialect
 
-verdict = VanillaRfc9421Dialect().verify(method="POST", path="/foo", headers=request_headers)
+verdict = VanillaRfc9421Dialect().verify(method="POST", path="/foo?page=2", headers=request_headers,
+                                          body=request_body)
 verdict.aid                               # a pseudonymous non-transferable AID
 ```
+
+Pass `path` exactly as the request carried it, query string included. The dialect splits it into the RFC 9421 `@path` and `@query` components, so a signature that covers `@query` fails to verify if you strip the query first — and covering the query is the main reason to use this dialect.
+
+Pass `body` (the raw request body, as `bytes`) whenever the request has one. When the signature covers `content-digest`, the dialect recomputes the digest over the body you pass; a body that does not match raises `e.proof.request.digest.f`, and so does leaving `body` out, since a covered digest with nothing to check it against is refused rather than skipped. The reverse gap is yours to close: a signature that does not cover `content-digest` protects no body at all, so check `verdict.covered` for it when the body matters. The authority comes from the `Host` header, as RFC 9421 prescribes for HTTP/1.1.
 
 The verifying key is recovered two ways, both pure:
 
@@ -186,5 +216,4 @@ scale with threads. Use more sessions, or more processes.
 2. **Raising, not statuses.** A returned value means it verified.
 3. **A protocol plus implementations, plus module-level conveniences** binding the default one.
 4. **Plain data crosses the boundary** — `str`, `bytes`, `dict`, `tuple`, frozen dataclasses.
-5. **Sync, because pure.** Nothing in this bundle does I/O, so nothing here is `async`. That changes
-   when the anchored bundle's `gather` arrives (`@y3f6nk`).
+5. **Sync, because pure.** Nothing in the ephemeral bundle does I/O, so nothing in it is `async`. In the anchored bundle the calls that fetch — `gather`, a watcher's `key_state`, and the `Verifier` methods that gather first — are `async`, and the pure functions that judge evidence stay synchronous (`@y3f6nk`).
