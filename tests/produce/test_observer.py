@@ -1327,6 +1327,11 @@ async def test_reads_need_a_nonce_unknown_registries_are_404_and_only_get_and_po
             refused = await client.get(read, params=params)
             assert (refused.status_code, refused.json()["code"]) == (
                 400, errors.READ_MALFORMED.code), params
+        for regid in ("E" * 129, "E%20x", "E.x", ""):
+            refused = await client.get(f"{server.url}/v1/observer/registry/{regid}",
+                                       params={"nonce": "a" * 32})
+            assert (refused.status_code, refused.json()["code"]) == (
+                400, errors.READ_MALFORMED.code), regid
         assert (await client.get(f"{server.url}/elsewhere")).status_code == 404
         assert (await client.post(f"{server.url}/elsewhere")).status_code == 404
         assert (await client.put(f"{server.url}/v1/observer/batch")).status_code == 405

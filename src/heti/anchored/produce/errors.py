@@ -1478,7 +1478,8 @@ BATCH_BACKLOG = ErrorCode(
 
 READ_MALFORMED = ErrorCode(
     "e.input.format.observer.read.f",
-    "A registry read must carry one nonce of 16 to 64 base64url characters for me to sign over.",
+    "A registry read must name one registry by its identifier and carry one nonce of 16 to 64 "
+    "base64url characters for me to sign over.",
 )
 
 # --- the Observer's subscription to a Registrar (@4fgkgc3t) ---

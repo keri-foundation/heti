@@ -36,6 +36,9 @@ LOOPBACK = ("127.0.0.1", "::1", "localhost")
 """The only hosts the Observer listens on: its read answers a verifier on the same machine."""
 
 _NONCE = re.compile(r"[A-Za-z0-9_-]{16,64}")
+_REGID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+"""A registry identifier is a qb64 SAID: base64url, and 128 characters covers the longest digest
+code. Bounded and shaped before the store sees it, as the nonce beside it is (@43yrwwmz)."""
 
 
 class ObserverServer:
@@ -134,9 +137,9 @@ def _handler(owner: ObserverServer, loop):
             if not parts.path.startswith(_REGISTRY_PATH):
                 return self._reply(404, {"code": "e.state.missing.route.f"})
             nonces = parse_qs(parts.query).get("nonce", [])
-            if len(nonces) != 1 or not _NONCE.fullmatch(nonces[0]):
-                return self._refuse(400, errors.READ_MALFORMED)
             regid = parts.path[len(_REGISTRY_PATH):]
+            if len(nonces) != 1 or not _NONCE.fullmatch(nonces[0]) or not _REGID.fullmatch(regid):
+                return self._refuse(400, errors.READ_MALFORMED)
             snapshot = owner.observer.store.snapshot(regid)
             if snapshot is None:
                 return self._refuse(404, errors.OBSERVED_REGISTRY_UNKNOWN)
