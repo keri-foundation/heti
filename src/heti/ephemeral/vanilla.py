@@ -107,8 +107,10 @@ class VanillaRfc9421Dialect:
 
         ``path`` may now carry a query string, and it should: fiki splits it per RFC 9421 into
         ``@path`` and ``@query``, and a signature that covers ``@query`` is the whole reason to
-        prefer this dialect. ``body`` is new and optional; supply it whenever the request has one,
-        because a covered ``Content-Digest`` is only checked against a body fiki was given.
+        prefer this dialect. ``body`` is optional; supply it whenever the request has one. A signature
+        that covers ``Content-Digest`` is refused without the body it digests, so leaving it off
+        fails closed — but a signature that does not cover the digest says nothing about the body
+        at all, and ``verdict.covered`` is where a caller sees that.
 
         The authority comes from the ``Host`` header, which is what RFC 9421 section 2.2.3 says it
         is in HTTP/1.1. Nothing here synthesizes an absolute URL, because doing so would mean
