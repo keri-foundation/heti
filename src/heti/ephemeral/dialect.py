@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
-from keri.core.coring import Prefixer, Verfer
+from keri.core.coring import MtrDex, Prefixer, Verfer
 from keri.end import ending
 from keri.help import helping
 
@@ -33,6 +33,7 @@ from .errors import (
     MISSING_SIG_LABEL,
     SIG_MISMATCH,
     TRANSFERABLE_AID,
+    UNSUPPORTED_ALG,
     UNSUPPORTED_COMP,
 )
 
@@ -164,12 +165,23 @@ def _reject_unsupported(fields):
 
 
 def _nontransferable_verfer(resource):
+    """The key an Ed25519N resource AID encodes, and nothing looser (@p3w5kq).
+
+    keripy's ``Prefixer`` reads one primitive off the front and ignores what trails it, so the
+    header must BE the AID it parses to: otherwise one key signs under as many identity strings as
+    it likes, and the verdict returns whichever it was handed. And the floor is Ed25519N exactly —
+    another non-transferable code verifies genuinely, but it is not the algorithm this path claims.
+    """
     try:
         prefixer = Prefixer(qb64=resource)
     except Exception as ex:
         raise MALFORMED_RESOURCE(resource=resource) from ex
+    if prefixer.qb64 != resource:
+        raise MALFORMED_RESOURCE(resource=resource)
     if prefixer.transferable:
         raise TRANSFERABLE_AID(resource=resource)
+    if prefixer.code != MtrDex.Ed25519N:
+        raise UNSUPPORTED_ALG(alg=prefixer.name)
     return Verfer(qb64=resource)
 
 
