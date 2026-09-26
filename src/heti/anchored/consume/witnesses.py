@@ -17,11 +17,19 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from .. import errors
 from .resolve import genusify
 from .types import Segment, Source
 
 CESR_CONTENT_TYPE = "application/cesr"
 """What keripy's witness serves a key history as."""
+
+ANSWER_CAP = 32 * 1024 * 1024
+"""The most heti reads from one witness answer (`this.i` @43yrwwmz): a flood guard, not an opinion.
+
+The produce half's OOBI fetch carries the same number for the same reason — the largest legitimate
+answer either takes is one identifier's whole key history with its receipts — and a test holds the
+two together, since the consume half may not import the produce half to share it (@r5w4np)."""
 
 
 @dataclass
@@ -60,8 +68,24 @@ class WitnessWatcher:
             aid=self.aid, first_hand=True, fn=0, observed_at="",
         ))
 
-    async def _get(self, endpoint: str, params):
+    async def _get(self, endpoint: str, params) -> httpx.Response:
+        """One GET, its body read in chunks and stopped at :data:`ANSWER_CAP` (@43yrwwmz).
+
+        Never a ``Content-Length`` check: the witness chooses that header, may lie in it, and
+        leaves it off a chunked answer altogether. Stopping while reading is what means heti never
+        holds more than the bound, whatever the far end sends.
+        """
         if self.client is not None:
-            return await self.client.get(endpoint, params=params, timeout=self.timeout)
+            return await self._read(self.client, endpoint, params)
         async with httpx.AsyncClient(timeout=self.timeout) as client:
-            return await client.get(endpoint, params=params)
+            return await self._read(client, endpoint, params)
+
+    async def _read(self, client, endpoint: str, params) -> httpx.Response:
+        async with client.stream("GET", endpoint, params=params, timeout=self.timeout) as answer:
+            held = bytearray()
+            async for chunk in answer.aiter_bytes():
+                held += chunk
+                if len(held) > ANSWER_CAP:
+                    raise errors.KEL_OVERSIZE(source=self.aid, cap=str(ANSWER_CAP))
+            return httpx.Response(answer.status_code, content=bytes(held),
+                                  request=answer.request)

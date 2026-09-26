@@ -222,3 +222,40 @@ async def test_the_fallback_cannot_establish_a_delegated_identifier_and_says_so(
 
     assert caught.value.code == errors.MISSING_KEL.code
     assert chain.delegator_aid in caught.value.detail
+
+
+# --- the size of an answer, bounded while it is read (@43yrwwmz) ---
+
+
+async def test_an_answer_larger_than_the_bound_is_refused_while_it_is_read(
+        kel, url, monkeypatch):
+    """A witness is somebody else's server, so what it sends is bounded before heti holds it.
+
+    Read in chunks and stopped, never checked against Content-Length, exactly as the produce half's
+    OOBI fetch is — the watcher is a door the first sweep missed (codex, 2026-09-26 health review).
+    The mechanism runs against a small bound; the shipped value has a row of its own.
+    """
+    from heti.anchored.consume import witnesses
+
+    monkeypatch.setattr(witnesses, "ANSWER_CAP", len(kel.stream()) - 1)
+    with pytest.raises(Exception) as caught:
+        await WitnessWatcher(aid="BWit", url=url).key_state(aid=kel.aid)
+    assert caught.value.code == errors.KEL_OVERSIZE.code
+    assert "BWit" in caught.value.detail
+
+
+async def test_an_answer_at_the_bound_is_read_whole(kel, url, monkeypatch):
+    from heti.anchored.consume import witnesses
+
+    monkeypatch.setattr(witnesses, "ANSWER_CAP", len(kel.stream()))
+    segment = await WitnessWatcher(aid="BWit", url=url).key_state(aid=kel.aid)
+    assert segment.stream == kel.stream()
+
+
+def test_the_shipped_bound_is_the_produce_half_s_fetch_bound():
+    """One number for one rule: a key history is the largest thing either door takes."""
+    from heti.anchored.consume import witnesses
+    from heti.anchored.produce import lockbox
+
+    assert witnesses.ANSWER_CAP == lockbox.FETCH_CAP == 32 * 1024 * 1024
+

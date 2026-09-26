@@ -697,6 +697,7 @@ first `.r` codes — everything ephemeral is `.f` because it is pure (`@x2r7mv`)
 | `e.state.pending.escrow.r` | Out-of-order events awaiting a predecessor. |
 | `e.state.pending.agreement.r` | The source threshold is not met *yet*. |
 | `e.env.watcher.timeout.r` | A watcher did not answer. |
+| `e.input.range.kel.f` | A witness sent more than 32 MiB for one key history; read in chunks and stopped at the bound. |
 | `e.feature.unsupported.addressing.time.f` | `as_of` was given a wall-clock instant; only sequence numbers and event SAIDs are answerable from evidence alone. |
 
 The produce half adds its own leaves in `heti.anchored.produce.errors`, graded the same way and
