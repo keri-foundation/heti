@@ -1,4 +1,7 @@
-"""Credential fitness against the schema, including its format promises (@9mmqt8kh)."""
+"""Credential fitness against the schema, including its format promises (@9mmqt8kh).
+
+Not :mod:`heti.tui.fitness`, which judges whether an identifier is built well enough to rely on.
+"""
 
 import json
 

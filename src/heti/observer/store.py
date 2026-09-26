@@ -15,6 +15,7 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 import fiki
 
@@ -23,6 +24,19 @@ _SCHEMA = (
     "chain BLOB NOT NULL, gap INTEGER NOT NULL DEFAULT 1)",
     "CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value)",
 )
+
+
+class RetryStamp(NamedTuple):
+    """A compare-and-swap token: what a retry saw before it awaited KEL judgment. The retry is
+    kept only if all three still match when it lands, so no batch can have gapped or grown the
+    registry, or the subscription, in between."""
+
+    registry_changes: int
+    """How many times this registry's held state or gap has changed in this process."""
+    global_changes: int
+    """How many times the subscription-wide missing flag has changed in this process."""
+    gap: int | None
+    """This registry's gap flag, or None when the store holds nothing for it."""
 
 
 class StoreBusy(RuntimeError):
@@ -184,23 +198,22 @@ class ObserverStore:
                 self._set("missing", int(missing))
                 self._global_changes += 1
 
-    def retry_stamp(self, regid: str) -> tuple[int, int, int | None]:
+    def retry_stamp(self, regid: str) -> RetryStamp:
         """The gap generation a retry saw before it awaited KEL judgment."""
         with self._lock:
-            row = self._db.execute("SELECT gap FROM registries WHERE regid=?",
-                                   (regid,)).fetchone()
-            return (self._registry_changes.get(regid, 0), self._global_changes,
-                    None if row is None else int(row[0]))
+            return self._stamp(regid)
+
+    def _stamp(self, regid: str) -> RetryStamp:
+        row = self._db.execute("SELECT gap FROM registries WHERE regid=?", (regid,)).fetchone()
+        return RetryStamp(registry_changes=self._registry_changes.get(regid, 0),
+                          global_changes=self._global_changes,
+                          gap=None if row is None else int(row[0]))
 
     def accept_retry(self, regid: str, issuer: str, chain: bytes, *, expected,
                      queued_for) -> str | None:
         """Keep a retry only if its gap generation and queue still match, atomically."""
         with self._tx():
-            row = self._db.execute("SELECT gap FROM registries WHERE regid=?",
-                                   (regid,)).fetchone()
-            current = (self._registry_changes.get(regid, 0), self._global_changes,
-                       None if row is None else int(row[0]))
-            if (current != expected or self._meta("gap") or self._meta("missing") or
+            if (self._stamp(regid) != expected or self._meta("gap") or self._meta("missing") or
                     queued_for()):
                 return None
             return self._keep(regid, issuer, chain)
