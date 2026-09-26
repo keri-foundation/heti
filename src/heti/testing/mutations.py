@@ -17,6 +17,8 @@ from typing import Callable
 from keri.core.counting import Counter
 from keri.kering import Version, Versionage
 
+from heti.anchored.consume.resolve import GENUS_CODE, genus_stated
+
 GENUS_LENGTH = len(Counter.makeGVC(version=Version))
 """Width of the KERI/ACDC genus-version count code every segment is prefixed with."""
 
@@ -161,7 +163,7 @@ def strip_genus() -> StreamOp:
     adds the code rather than assuming one (@4ixjgb).
     """
     def apply(stream):
-        return stream[GENUS_LENGTH:] if stream.startswith(b"-_A") else stream
+        return stream[GENUS_LENGTH:] if genus_stated(stream) else stream
 
     return StreamOp(apply)
 
@@ -173,8 +175,8 @@ def unknown_genus(*, code: str = "DAA") -> StreamOp:
     version it does not know — which is the point: only a stranger's stream can carry one.
     """
     def apply(stream):
-        body = stream[GENUS_LENGTH:] if stream.startswith(b"-_A") else stream
-        return b"-_AAA" + code.encode() + body
+        body = stream[GENUS_LENGTH:] if genus_stated(stream) else stream
+        return GENUS_CODE + code.encode() + body
 
     return StreamOp(apply)
 
@@ -187,7 +189,7 @@ def regenus(*, major: int, minor: int) -> StreamOp:
     cosmetic.
     """
     def apply(stream):
-        body = stream[GENUS_LENGTH:] if stream.startswith(b"-_A") else stream
+        body = stream[GENUS_LENGTH:] if genus_stated(stream) else stream
         return bytes(Counter.makeGVC(version=Versionage(major=major, minor=minor))) + body
 
     return StreamOp(apply)
