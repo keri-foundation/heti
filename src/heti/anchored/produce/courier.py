@@ -306,7 +306,8 @@ class Courier:
         asked = serdering.SerderKERI(raw=signed)
         headers = {"Content-Type": _CESR,
                    "CESR-ATTACHMENT": signed[asked.size:].decode("utf-8"),
-                   "CESR-DESTINATION": chosen}
+                   "CESR-DESTINATION": chosen,
+                   "Accept-Encoding": "identity"}
 
         async with httpx.AsyncClient(timeout=httpx.Timeout(bound, read=bound)) as client:
             try:
@@ -426,11 +427,17 @@ async def _read(answer, *, bound: float, cap: int, limit: int) -> bytes:
     Reaching a bound is how a read ends, not a failure: the response is a stream keripy never
     terminates. Every way it can stop arriving therefore means the same thing here, which is why
     one handler covers the deadline and the transport alike.
+
+    Identity encoding only, read raw: the cap counts bytes that arrived, and decoding a compressed
+    answer would count bytes heti manufactured, so an answer that ignores the request delivers
+    nothing — the same as one that stops arriving.
     """
     chunks = bytearray()
+    if answer.headers.get("Content-Encoding", "identity").lower() != "identity":
+        return b""
     try:
         async with asyncio.timeout(bound):
-            async for chunk in answer.aiter_bytes():
+            async for chunk in answer.aiter_raw():
                 chunks.extend(chunk)
                 if len(chunks) >= cap or chunks.count(_FRAME) > limit:
                     break

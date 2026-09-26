@@ -250,3 +250,36 @@ async def test_a_witness_that_can_never_bind_gives_up_rather_than_looping(home, 
 
     with pytest.raises(RuntimeError):
         await harness.Pool(count=1).start()
+
+
+async def test_an_encoded_answer_is_refused_rather_than_decoded():
+    """``FETCH_CAP`` counts bytes as they arrive, and decoding a compressed answer counts bytes heti
+    manufactured itself, so one small gzip could expand far past the bound. heti asks for identity
+    encoding and treats any other as an answer it cannot use."""
+    import gzip
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    packed = gzip.compress(b"x" * 65536)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(packed)))
+            self.end_headers()
+            self.wfile.write(packed)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(errors.BakoboError) as caught:
+            await boxing._fetch(f"http://127.0.0.1:{server.server_port}/oobi", 5.0)
+        assert caught.value.code == errors.OOBI_UNANSWERED.code
+        assert "DecodingError" in str(caught.value)
+    finally:
+        server.shutdown()
+

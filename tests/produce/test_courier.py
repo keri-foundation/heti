@@ -682,6 +682,21 @@ async def test_the_read_is_cut_off_at_a_byte_cap(first, second, pool):
     assert arrived == ()
 
 
+async def test_an_encoded_mailbox_answer_delivers_nothing():
+    """C23's cap counts bytes as they arrive; decoding would count bytes heti manufactured, so one
+    small gzip could expand far past it inside a single chunk. heti asks for identity encoding and
+    takes nothing from an answer that ignores the request (codex, 2026-09-26 health review)."""
+    import gzip
+
+    import httpx
+
+    from heti.anchored.produce import courier
+
+    answer = httpx.Response(200, headers={"Content-Encoding": "gzip"},
+                            content=gzip.compress(b"x" * 65536))
+    assert await courier._read(answer, bound=1.0, cap=64, limit=4) == b""
+
+
 async def test_the_read_is_cut_off_at_a_frame_limit(first, second, pool):
     """C24. The third bound, over how many artifacts one call will hand back.
 

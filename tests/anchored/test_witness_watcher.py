@@ -259,3 +259,40 @@ def test_the_shipped_bound_is_the_produce_half_s_fetch_bound():
 
     assert witnesses.ANSWER_CAP == lockbox.FETCH_CAP == 32 * 1024 * 1024
 
+
+def _compressed_witness(body: bytes):
+    """A witness that gzips its answer whatever it is asked for — a bomb's shape, since what is
+    held after decoding can be far larger than what crossed the wire."""
+    import gzip
+
+    packed = gzip.compress(body)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(packed)))
+            self.end_headers()
+            self.wfile.write(packed)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+async def test_an_encoded_answer_is_refused_rather_than_decoded(kel):
+    """The bound counts bytes as they arrive; decoding would count bytes heti manufactured. So heti
+    asks for identity encoding and refuses anything else, rather than bounding the wrong quantity
+    (codex, reviewing the fix above)."""
+    server = _compressed_witness(kel.stream())
+    try:
+        with pytest.raises(Exception) as caught:
+            await WitnessWatcher(aid="BWit", url=f"http://127.0.0.1:{server.server_port}"
+                                 ).key_state(aid=kel.aid)
+        assert "encod" in str(caught.value)
+    finally:
+        server.shutdown()
+

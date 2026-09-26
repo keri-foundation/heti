@@ -73,7 +73,9 @@ class WitnessWatcher:
 
         Never a ``Content-Length`` check: the witness chooses that header, may lie in it, and
         leaves it off a chunked answer altogether. Stopping while reading is what means heti never
-        holds more than the bound, whatever the far end sends.
+        holds more than the bound, whatever the far end sends. And only identity encoding, read
+        raw: decoding a compressed answer would count bytes heti manufactured rather than bytes
+        that arrived, so one small gzip could expand far past the bound before it was checked.
         """
         if self.client is not None:
             return await self._read(self.client, endpoint, params)
@@ -81,9 +83,13 @@ class WitnessWatcher:
             return await self._read(client, endpoint, params)
 
     async def _read(self, client, endpoint: str, params) -> httpx.Response:
-        async with client.stream("GET", endpoint, params=params, timeout=self.timeout) as answer:
+        async with client.stream("GET", endpoint, params=params, timeout=self.timeout,
+                                 headers={"Accept-Encoding": "identity"}) as answer:
+            if answer.headers.get("Content-Encoding", "identity").lower() != "identity":
+                raise httpx.DecodingError("heti reads only identity-encoded answers",
+                                          request=answer.request)
             held = bytearray()
-            async for chunk in answer.aiter_bytes():
+            async for chunk in answer.aiter_raw():
                 held += chunk
                 if len(held) > ANSWER_CAP:
                     raise errors.KEL_OVERSIZE(source=self.aid, cap=str(ANSWER_CAP))
