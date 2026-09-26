@@ -644,6 +644,16 @@ TOO_MANY_FAR_NODES = ErrorCode(
     hint="Present only the credentials this one's edges actually rest on.",
 )
 
+ACDC_OVERSIZE = ErrorCode(
+    "e.input.range.acdc.oversize.f",
+    "The credential you handed me, or its registry evidence, is larger than I will read.",
+    detail="The {part} is {size} bytes, and I read at most {limit} bytes of it. The bound is "
+           "checked before anything is parsed.",
+    args=("part", "size", "limit"),
+    hint="A credential is a few kilobytes. Present the credential and its registry chain "
+         "themselves, not a stream that carries more than they do.",
+)
+
 FAR_NODE_OVERSIZE = ErrorCode(
     "e.input.range.farnode.oversize.f",
     "One of the far nodes you handed me is larger than I will read.",

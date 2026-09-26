@@ -735,6 +735,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.proof.blind.f` | A blinded registry head has no verifiable disclosed state, or the presented blinder does not match it. |
 | `e.input.missing.blinder.f` | A blinded registry head was presented without its disclosed state. |
 | `e.input.range.blinder.f` | The disclosed blinded state exceeds the input byte limit. |
+| `e.input.range.acdc.oversize.f` | The credential passed to `verify_acdc` exceeds 256 KiB, or its registry evidence exceeds 16 MiB; checked before either is parsed. |
 | `e.feature.unsupported.group.direct.f` | A group has no joint anchoring ceremony for registry-less direct issuance. |
 | `e.proof.anchor.f` | The only seal sits in somebody else's KEL: an endorsement, not a commitment. |
 | `e.state.pending.anchor.r` | No anchoring seal in the issuer's KEL as held — the anchor may be in flight, so nothing is established. |
