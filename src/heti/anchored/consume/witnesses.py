@@ -85,6 +85,10 @@ class WitnessWatcher:
     async def _read(self, client, endpoint: str, params) -> httpx.Response:
         async with client.stream("GET", endpoint, params=params, timeout=self.timeout,
                                  headers={"Accept-Encoding": "identity"}) as answer:
+            if answer.status_code >= 400:
+                # A refusal's body is never used, so it is never read and its encoding cannot
+                # matter; a gzipped 404 must still reach the /query fallback.
+                return httpx.Response(answer.status_code, request=answer.request)
             if answer.headers.get("Content-Encoding", "identity").lower() != "identity":
                 raise httpx.DecodingError("heti reads only identity-encoded answers",
                                           request=answer.request)

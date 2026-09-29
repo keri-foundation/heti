@@ -283,6 +283,44 @@ def _compressed_witness(body: bytes):
     return server
 
 
+async def test_an_encoded_404_still_falls_back_to_the_query_route(kel):
+    """A refusal's body is never read, so its encoding cannot matter. A witness that gzips its 404
+    page would otherwise turn a lawful fallback into silence (Copilot, PR #24)."""
+    import gzip
+
+    page = gzip.compress(b"<html>not found</html>")
+    stream = kel.stream()
+    asked = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path.split("?")[0])
+            if self.path.startswith("/oobi/"):
+                self.send_response(404)
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Content-Length", str(len(page)))
+                self.end_headers()
+                self.wfile.write(page)
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(stream)))
+            self.end_headers()
+            self.wfile.write(stream)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        segment = await WitnessWatcher(aid="BWit", url=f"http://127.0.0.1:{server.server_port}"
+                                       ).key_state(aid=kel.aid)
+        assert segment.stream == stream
+        assert asked == [f"/oobi/{kel.aid}/witness/BWit", "/query"], "fell back, not skipped"
+    finally:
+        server.shutdown()
+
+
 async def test_an_encoded_answer_is_refused_rather_than_decoded(kel):
     """The bound counts bytes as they arrive; decoding would count bytes heti manufactured. So heti
     asks for identity encoding and refuses anything else, rather than bounding the wrong quantity
