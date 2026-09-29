@@ -15,6 +15,10 @@ from time import monotonic as _monotonic
 from keri import kering
 from keri.acdc import regeventing
 
+# The Observer judges a registry chain exactly as verify_acdc does, so it reuses the verifier's own
+# parse (_chain), KEL gather (_observe) and refusal translation (_translated) rather than a second
+# copy that could drift. They stay underscored on purpose: they are shared inside heti, where both
+# callers hold the same invariants, and are not API for anyone outside it (verifying's __all__).
 from heti.anchored.produce import verifying
 from heti.errors import BakoboError
 
@@ -22,6 +26,10 @@ logger = logging.getLogger(__name__)
 
 _batch_observations: ContextVar[dict[str, _BatchObservation] | None] = ContextVar(
     "observer_batch_observations", default=None)
+"""One KEL observation per issuer per batch (@4fgkgc3t's 2026-09-25 follow-up), set by `receive`
+around its head loop and read by `judge`. A ContextVar rather than a parameter because `judge` is
+also reached from `retry`, outside any batch, where each call must gather afresh: the default None
+means "no batch", so neither caller has to say which kind of call it is."""
 
 MAX_PENDING_HEADS = 64
 MAX_PENDING_BYTES = 16 * 1024 * 1024
@@ -277,6 +285,7 @@ class Observer:
                     continue
                 if failure.retryable:
                     item.attempts += 1
+                    # The inner min is not dead: it bounds 2**n should RETRY_CEILING ever be raised.
                     item.due = now + min(RETRY_CEILING, RETRY_BASE * 2 ** min(item.attempts, 16))
                 else:
                     del self._pending[regid]

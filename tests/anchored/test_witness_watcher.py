@@ -222,3 +222,115 @@ async def test_the_fallback_cannot_establish_a_delegated_identifier_and_says_so(
 
     assert caught.value.code == errors.MISSING_KEL.code
     assert chain.delegator_aid in caught.value.detail
+
+
+# --- the size of an answer, bounded while it is read (@43yrwwmz) ---
+
+
+async def test_an_answer_larger_than_the_bound_is_refused_while_it_is_read(
+        kel, url, monkeypatch):
+    """A witness is somebody else's server, so what it sends is bounded before heti holds it.
+
+    Read in chunks and stopped, never checked against Content-Length, exactly as the produce half's
+    OOBI fetch is — the watcher is a door the first sweep missed (codex, 2026-09-26 health review).
+    The mechanism runs against a small bound; the shipped value has a row of its own.
+    """
+    from heti.anchored.consume import witnesses
+
+    monkeypatch.setattr(witnesses, "ANSWER_CAP", len(kel.stream()) - 1)
+    with pytest.raises(Exception) as caught:
+        await WitnessWatcher(aid="BWit", url=url).key_state(aid=kel.aid)
+    assert caught.value.code == errors.KEL_OVERSIZE.code
+    assert "BWit" in caught.value.detail
+
+
+async def test_an_answer_at_the_bound_is_read_whole(kel, url, monkeypatch):
+    from heti.anchored.consume import witnesses
+
+    monkeypatch.setattr(witnesses, "ANSWER_CAP", len(kel.stream()))
+    segment = await WitnessWatcher(aid="BWit", url=url).key_state(aid=kel.aid)
+    assert segment.stream == kel.stream()
+
+
+def test_the_shipped_bound_is_the_produce_half_s_fetch_bound():
+    """One number for one rule: a key history is the largest thing either door takes."""
+    from heti.anchored.consume import witnesses
+    from heti.anchored.produce import lockbox
+
+    assert witnesses.ANSWER_CAP == lockbox.FETCH_CAP == 32 * 1024 * 1024
+
+
+def _compressed_witness(body: bytes):
+    """A witness that gzips its answer whatever it is asked for — a bomb's shape, since what is
+    held after decoding can be far larger than what crossed the wire."""
+    import gzip
+
+    packed = gzip.compress(body)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(packed)))
+            self.end_headers()
+            self.wfile.write(packed)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+async def test_an_encoded_404_still_falls_back_to_the_query_route(kel):
+    """A refusal's body is never read, so its encoding cannot matter. A witness that gzips its 404
+    page would otherwise turn a lawful fallback into silence (Copilot, PR #24)."""
+    import gzip
+
+    page = gzip.compress(b"<html>not found</html>")
+    stream = kel.stream()
+    asked = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path.split("?")[0])
+            if self.path.startswith("/oobi/"):
+                self.send_response(404)
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Content-Length", str(len(page)))
+                self.end_headers()
+                self.wfile.write(page)
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(stream)))
+            self.end_headers()
+            self.wfile.write(stream)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        segment = await WitnessWatcher(aid="BWit", url=f"http://127.0.0.1:{server.server_port}"
+                                       ).key_state(aid=kel.aid)
+        assert segment.stream == stream
+        assert asked == [f"/oobi/{kel.aid}/witness/BWit", "/query"], "fell back, not skipped"
+    finally:
+        server.shutdown()
+
+
+async def test_an_encoded_answer_is_refused_rather_than_decoded(kel):
+    """The bound counts bytes as they arrive; decoding would count bytes heti manufactured. So heti
+    asks for identity encoding and refuses anything else, rather than bounding the wrong quantity
+    (codex, reviewing the fix above)."""
+    server = _compressed_witness(kel.stream())
+    try:
+        with pytest.raises(Exception) as caught:
+            await WitnessWatcher(aid="BWit", url=f"http://127.0.0.1:{server.server_port}"
+                                 ).key_state(aid=kel.aid)
+        assert "encod" in str(caught.value)
+    finally:
+        server.shutdown()
+

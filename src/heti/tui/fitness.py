@@ -1,5 +1,7 @@
 """Whether an identifier is built well enough to rely on, and what to do when it is not.
 
+Not :mod:`heti.anchored.produce.fitness`, which checks a credential against its schema.
+
 `this.i` @4dyjv053. COIA's unfit flag is the one the convention hands back to the application:
 §6.4 makes it mandatory that an implementation have a policy governing when the flag is re-set,
 and deliberately supplies none, because the right policy depends on what an application inspects

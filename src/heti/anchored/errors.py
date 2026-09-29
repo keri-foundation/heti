@@ -170,6 +170,16 @@ PENDING_AGREEMENT = ErrorCode(
 
 # --- the world outside ---
 
+KEL_OVERSIZE = ErrorCode(
+    "e.input.range.kel.f",
+    "A source sent more than I will read for one key history, so I stopped reading.",
+    detail="The source {source} sent more than {cap} bytes for one key history. I read in chunks "
+           "and stopped at that bound rather than trusting any length it announced.",
+    args=("source", "cap"),
+    hint="An identifier with ten thousand events is an order of magnitude inside the bound, so "
+         "an answer this large is not a key history. Another source can still answer.",
+)
+
 WATCHER_TIMEOUT = ErrorCode(
     "e.env.watcher.timeout.r",
     "A source I asked didn't answer in time.",

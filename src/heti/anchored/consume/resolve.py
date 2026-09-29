@@ -508,7 +508,11 @@ def _agreement(aid, evidence, key_state, threshold) -> Agreement:
 
     A source counts only when something establishes who it is: heti observed the delivery itself,
     or the segment carries an endorsement that verifies (@4ixjgb, @hba6o7). An unattributed segment
-    still contributes its bytes — they are the same bytes — but supports no threshold.
+    still contributes its bytes — they are the same bytes — but supports no threshold. And a source
+    counts ONCE: the threshold is how many sources independently establish the state, so two
+    segments from one witness — two watchers configured for it, say — are still one witness's word.
+    That source lands in one list only: if any of its segments established the state, it agreed,
+    and naming it as lagging too would say it withheld what it supplied.
     """
     required = 0 if threshold is None else threshold
     agreed, lagging = [], []
@@ -517,11 +521,11 @@ def _agreement(aid, evidence, key_state, threshold) -> Agreement:
         if part.source is None or not part.source.first_hand:
             continue  # nothing establishes who supplied this, so it counts for nobody
         reached = _replay([part.stream]).get(aid)
-        if reached is not None and reached.d == key_state.said:
-            agreed.append(part.source.aid)
-        else:
-            lagging.append(part.source.aid)
+        found = agreed if reached is not None and reached.d == key_state.said else lagging
+        if part.source.aid not in found:
+            found.append(part.source.aid)
 
+    lagging = [source for source in lagging if source not in agreed]
     if len(agreed) < required:
         raise errors.PENDING_AGREEMENT(count=len(agreed), threshold=required)
 

@@ -149,6 +149,36 @@ def test_verify_rejects_a_malformed_resource_aid(raises_code):
         verify_request(method="POST", path="/boot", headers=headers)
 
 
+def test_verify_rejects_a_resource_aid_with_anything_after_it(raises_code):
+    """keripy's Prefixer reads a qb64 prefix off the front and ignores what trails it, so the
+    header has to be the AID exactly — or one key could sign under many identity strings and the
+    verdict would return whichever one it was handed (codex, 2026-09-26 health review)."""
+    key = EphemeralKey.generate()
+
+    class Padded(EphemeralKey):
+        @property
+        def aid(self):
+            return key.aid + "GARBAGE"
+
+    padded = Padded(key._signer)
+    headers = sign_request(key=padded, method="POST", path="/boot")
+    with raises_code(errors.MALFORMED_RESOURCE):
+        verify_request(method="POST", path="/boot", headers=headers)
+
+
+def test_verify_accepts_only_an_ed25519_resource_aid(raises_code):
+    """@p3w5kq's floor is Ed25519N ("B..."). A non-transferable P-256 AID signs genuinely, but it
+    is not what this path verifies, and the signature it sends still claims ed25519."""
+    from keri.core.coring import MtrDex
+    from keri.core.signing import Signer
+
+    key = EphemeralKey(Signer(code=MtrDex.ECDSA_256r1_Seed, transferable=False))
+    assert not key.aid.startswith("B")
+    headers = sign_request(key=key, method="POST", path="/boot")
+    with raises_code(errors.UNSUPPORTED_ALG):
+        verify_request(method="POST", path="/boot", headers=headers)
+
+
 def test_verify_rejects_an_unparseable_signature_input(raises_code):
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")

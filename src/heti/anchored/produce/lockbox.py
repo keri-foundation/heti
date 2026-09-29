@@ -1583,14 +1583,20 @@ async def _fetch(oobi: str, timeout: float) -> bytes:
     chunked response, so testing it protects nothing while looking as though it does. Reading and
     stopping means heti never holds more than the bound whatever the far end sends — which is the
     property worth having, since a URL is somebody else's choice and every check heti makes about
-    what bytes mean runs after they are in memory (@43yrwwmz).
+    what bytes mean runs after they are in memory (@43yrwwmz). Only identity encoding, read raw:
+    decoding a compressed answer would count bytes heti manufactured rather than bytes that
+    arrived, so one small gzip could expand far past the bound before it was checked.
     """
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            async with client.stream("GET", oobi) as answer:
+            async with client.stream("GET", oobi,
+                                     headers={"Accept-Encoding": "identity"}) as answer:
                 answer.raise_for_status()
+                if answer.headers.get("Content-Encoding", "identity").lower() != "identity":
+                    raise httpx.DecodingError("heti reads only identity-encoded answers",
+                                              request=answer.request)
                 held = bytearray()
-                async for chunk in answer.aiter_bytes():
+                async for chunk in answer.aiter_raw():
                     held += chunk
                     if len(held) > FETCH_CAP:
                         raise errors.OVERSIZE(where=oobi, cap=str(FETCH_CAP))
