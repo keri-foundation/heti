@@ -33,7 +33,7 @@ from keri.kering import Ilks, Version, Vrsn_2_0
 
 from heti.anchored.consume.resolve import meets_threshold, read_key_state, satisfied_by
 
-from . import errors, fitness, schemas
+from . import errors, fitness, observed, schemas
 from .registries import REVOKED
 
 __all__ = ["AcdcVerdict", "Observation", "SignedAcdcVerdict", "WardAuthorizationEvidence"]
@@ -172,6 +172,15 @@ FAR_BYTES_LIMIT = 256 * 1024
 """The most bytes one far node's credential, or its registry evidence, may carry (@7x58x34w).
 Checked on every pair before any is parsed, so ``FAR_LIMIT`` oversized pairs cannot multiply
 parse, schema and registry work; a real ACDC or TEL chain is a few kilobytes."""
+
+ACDC_BYTES_LIMIT = FAR_BYTES_LIMIT
+"""The most bytes the credential being verified may carry, bounded before it is parsed. The
+same object as a far node's credential, so the same bound."""
+
+TEL_BYTES_LIMIT = observed.MAX_ANSWER
+"""The most bytes the credential's own registry evidence may carry. Larger than a credential's,
+because one registry commits many credentials and its chain grows with each act; the Observer's
+answer bound, so :meth:`Lockbox.verify_current_acdc` never refuses what its Observer delivered."""
 
 BLINDER_BYTES_LIMIT = 8192
 """A disclosed blinded-state block is a short CESR value, bounded before vet parses it."""
@@ -362,6 +371,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
     if tel is not None and not isinstance(tel, (bytes, bytearray)):
         raise TypeError(f"tel must be bytes or None, not {type(tel).__name__}")
     _demand_recency(recency)
+    _demand_near_bounded(acdc, tel)
     presented = _presented(far)
     if blinder is not None:
         if not isinstance(blinder, (Blinder, str, bytes)):
@@ -496,6 +506,14 @@ def _verified_claims(serder, schemer) -> Mapping[str, object]:
                                        for index, block in enumerate(aggregate)
                                        if index and isinstance(block, Mapping)}})
     return _ImmutableClaims({})
+
+
+def _demand_near_bounded(acdc, tel) -> None:
+    """The credential and its registry evidence, bounded before either is parsed (@7x58x34w)."""
+    for part, value, limit in (("credential", acdc, ACDC_BYTES_LIMIT),
+                               ("registry evidence", tel, TEL_BYTES_LIMIT)):
+        if value is not None and len(value) > limit:
+            raise errors.ACDC_OVERSIZE(part=part, size=len(value), limit=limit)
 
 
 def _presented(far):

@@ -539,15 +539,15 @@ NOTHING_TO_CONCEAL = ErrorCode(
 ALREADY_REVOKED = ErrorCode(
     "e.state.conflict.revoked.f",
     "That credential is already revoked, and revoking it again would add nothing but noise.",
-    detail="The registry {regid} already records {said} as revoked at its head, so the chain "
-           "gains nothing from another revocation.",
+    detail="The registry {regid} already records {said} as revoked, so the chain gains nothing "
+           "from another revocation.",
     args=("regid", "said"),
 )
 
 NOT_ISSUED = ErrorCode(
     "e.state.missing.issuance.f",
     "This registry does not currently attest that credential, so there is nothing to revoke.",
-    detail="The registry {regid} does not commit to {said} at its head. A revocation of it here "
+    detail="The registry {regid} does not record {said} as issued. A revocation of it here "
            "would attest a state nothing established.",
     args=("regid", "said"),
 )
@@ -642,6 +642,16 @@ TOO_MANY_FAR_NODES = ErrorCode(
            "key-history gather and a registry check, so the bound is set before any is read.",
     args=("count", "limit"),
     hint="Present only the credentials this one's edges actually rest on.",
+)
+
+ACDC_OVERSIZE = ErrorCode(
+    "e.input.range.acdc.oversize.f",
+    "The credential you handed me, or its registry evidence, is larger than I will read.",
+    detail="The {part} is {size} bytes, and I read at most {limit} bytes of it. The bound is "
+           "checked before anything is parsed.",
+    args=("part", "size", "limit"),
+    hint="A credential is a few kilobytes. Present the credential and its registry chain "
+         "themselves, not a stream that carries more than they do.",
 )
 
 FAR_NODE_OVERSIZE = ErrorCode(

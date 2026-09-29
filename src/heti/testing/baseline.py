@@ -24,6 +24,7 @@ from keri.core.counting import Counter
 from keri.kering import Version
 
 from heti.anchored.consume import Evidence, Segment, Source
+from heti.anchored.consume.resolve import genus_stated
 from heti.testing.mutations import GENUS_LENGTH, BuildOp
 
 DEFAULT_SALT = b"heti-baseline!!!"
@@ -467,7 +468,7 @@ class _Forked(Material):
 
 
 def _ungenus(stream: bytes) -> bytes:
-    return stream[GENUS_LENGTH:] if stream.startswith(b"-_A") else stream
+    return stream[GENUS_LENGTH:] if genus_stated(stream) else stream
 
 
 @dataclass(frozen=True)

@@ -405,6 +405,30 @@ def test_a_genus_the_build_does_speak_is_honoured_not_merely_tolerated(kel):
     )
 
 
+def test_whether_a_stream_states_its_genus_is_asked_of_keripy_s_code_not_a_literal():
+    """One definition of "already pinned", taken from keripy's own count-code table.
+
+    ``genusify`` and the test operators each carried ``b"-_A"`` while every pin was built by
+    ``Counter.makeGVC`` — two sources for one fact, only one of which a keripy change would move.
+    The code is the same in both tables heti speaks, and every pin this build makes begins with it.
+    """
+    from keri.core import counting
+    from keri.core.counting import Counter
+    from keri.kering import Vrsn_1_0, Vrsn_2_0
+
+    from heti.anchored.consume.resolve import GENUS_CODE, genus_stated, genusify
+
+    assert GENUS_CODE == counting.CtrDex_2_0.KERIACDCGenusVersion.encode()
+    assert GENUS_CODE == counting.CtrDex_1_0.KERIACDCGenusVersion.encode()
+    for version in (Vrsn_1_0, Vrsn_2_0):
+        pin = bytes(Counter.makeGVC(version=version))
+        assert genus_stated(pin + b"{}")
+        assert genusify(pin + b"{}") == pin + b"{}", "a stated genus is left as stated"
+    assert not genus_stated(b"-_A{}"), "a prefix of the code is not the code"
+    bare = genusify(b"{}")
+    assert genus_stated(bare) and bare.endswith(b"{}")
+
+
 # --- short versus desynced, which only the parser can tell us (@wrhnq3) ---
 
 def test_a_stream_cut_too_short_to_establish_anything_is_retryable(kel):

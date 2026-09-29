@@ -448,7 +448,7 @@ class Registry:
     async def revoke(self, *, said: str, timeout: float | None = None) -> Revocation:
         """Revoke the credential this registry currently attests, by its SAID.
 
-        The refusals are the point. A credential the head does not commit to is refused —
+        The refusals are the point. A credential the chain does not commit to is refused —
         a chain-valid revocation of something never issued would attest a state nothing
         established — and one already revoked is refused so the chain gains nothing (Y8).
         """
@@ -470,11 +470,8 @@ class Registry:
             raise errors.PRIOR_SETTLED(aid=self._aid)
 
         lockbox._drain()
+        _demand_revocable(lockbox, self._regid, said)
         head = self._head()
-        if head.ilk != Ilks.upd or head.sad["td"] != said:
-            raise errors.NOT_ISSUED(regid=self._regid, said=said)
-        if head.sad["ts"] == REVOKED:
-            raise errors.ALREADY_REVOKED(regid=self._regid, said=said)
         upd = messaging.update(regid=self._regid, prior=head.said, acdc=said,
                                state=REVOKED, sn=_following(head), stamp=nowIso8601())
         lockbox._ingest(upd)
@@ -988,6 +985,41 @@ def _settled_act(lockbox, aid: str):
         if "d" in seal and (found := lockbox._reger.evts.get(keys=seal["d"])) is not None:
             return found
     return None
+
+
+def committed_state(lockbox, regid: str, said: str) -> str | None:
+    """The transaction state this registry's settled chain leaves one credential in.
+
+    **Walked, not read off the head**, and the difference is not academic: one registry commits
+    MANY credentials on ONE chain, so its head names only the most recent act. Asking the head
+    whether a credential is issued answers about the wrong credential the moment a second one is
+    issued — measured 2026-08-19, where a group that had issued two could propose granting,
+    revoking, or (single-signature) revoke only the later of them. The last update naming the
+    credential is its state, which is the latest-state rule the ACDC spec pins. ``None`` where the
+    chain never mentions it at all.
+    """
+    reger = lockbox._reger
+    state, on = None, 0
+    while (accepted := reger.tels.get(keys=regid, on=on)) is not None:
+        event = reger.evts.get(keys=accepted.qb64)
+        if event.ilk == Ilks.upd and event.sad.get("td") == said:
+            state = event.sad.get("ts")
+        on += 1
+    return state
+
+
+def _demand_revocable(lockbox, regid: str, said: str) -> None:
+    """A credential can be revoked only while this registry's chain leaves it issued.
+
+    A chain-valid revocation of something never issued would attest a state nothing established,
+    and revoking twice gains the chain nothing (Y8). Asked by the single-signature ``revoke`` and
+    by the group ceremony from both of its ends, so the three cannot drift apart.
+    """
+    state = committed_state(lockbox, regid, said)
+    if state == REVOKED:
+        raise errors.ALREADY_REVOKED(regid=regid, said=said)
+    if state != ISSUED:
+        raise errors.NOT_ISSUED(regid=regid, said=said)
 
 
 def _following(head) -> int:

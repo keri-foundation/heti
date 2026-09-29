@@ -994,6 +994,7 @@ class Lockbox:
         if isinstance(freshness, bool) or not isinstance(freshness, (int, float)) or \
                 not 0 < freshness < float("inf"):
             raise TypeError("freshness is required: a positive, finite number of seconds")
+        verifying._demand_near_bounded(acdc, None)
         serder = verifying._acdc(bytes(acdc))
         regid = serder.sad.get("rd")
         if not regid:

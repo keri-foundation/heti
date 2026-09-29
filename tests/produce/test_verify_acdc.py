@@ -311,6 +311,54 @@ async def test_the_programmer_errors_are_type_errors(box, issuance):
         await box.verify_acdc(acdc=issuance.acdc, tel="not bytes", recency=60)
 
 
+async def test_an_oversized_credential_or_chain_is_refused_before_anything_is_read(
+        box, issuance, raises_code):
+    """The near node is bounded like every far node, before any parse (@7x58x34w, @43yrwwmz).
+
+    The credential takes the far node's bound; its registry evidence takes the Observer's answer
+    bound, because one registry's chain grows with every act a busy issuer commits to it.
+    """
+    from heti.anchored.produce import verifying
+
+    cases = (
+        (b"x" * (verifying.ACDC_BYTES_LIMIT + 1), issuance.chain, "credential",
+         verifying.ACDC_BYTES_LIMIT),
+        (issuance.acdc, b"x" * (verifying.TEL_BYTES_LIMIT + 1), "registry evidence",
+         verifying.TEL_BYTES_LIMIT),
+    )
+    for acdc, tel, part, limit in cases:
+        with raises_code(errors.ACDC_OVERSIZE) as caught:
+            await box.verify_acdc(acdc=acdc, tel=tel, recency=60)
+        assert part in caught.value.detail and str(limit) in caught.value.detail
+
+
+async def test_a_near_node_at_its_bounds_is_not_refused_for_its_size(box, issuance, raises_code):
+    from heti.anchored.produce import verifying
+
+    with raises_code(errors.NOT_AN_ACDC):
+        await box.verify_acdc(acdc=b"x" * verifying.ACDC_BYTES_LIMIT, recency=60)
+    with raises_code(errors.MALFORMED_REGISTRY):
+        await box.verify_acdc(acdc=issuance.acdc, tel=b"x" * verifying.TEL_BYTES_LIMIT,
+                              recency=60)
+
+
+async def test_the_bounds_hold_the_near_node_and_the_shipped_values(box, raises_code):
+    """The credential bound is the far node's; the chain bound is what an Observer may answer,
+    so verify_current_acdc never refuses a chain its own Observer was allowed to deliver."""
+    from heti.anchored.produce import observed, verifying
+
+    assert verifying.ACDC_BYTES_LIMIT == verifying.FAR_BYTES_LIMIT == 256 * 1024
+    assert verifying.TEL_BYTES_LIMIT == observed.MAX_ANSWER == 16 * 1024 * 1024
+
+    class Unasked:
+        async def read(self, regid):
+            raise AssertionError("an oversized credential must refuse before the Observer")
+
+    with raises_code(errors.ACDC_OVERSIZE):
+        await box.verify_current_acdc(acdc=b"x" * (verifying.ACDC_BYTES_LIMIT + 1),
+                                      source=Unasked(), freshness=60, recency=60)
+
+
 async def test_verify_acdc_on_a_closed_lockbox_raises(home, passcode, raises_code):
     box = produce.Lockbox.create(path=home, passcode=passcode)
     facet = await box.mint(**NONE)

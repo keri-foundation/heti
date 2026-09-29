@@ -1813,13 +1813,9 @@ def _demand_ours(lockbox, gid: str, regid: str) -> None:
 
 def _demand_revocable(lockbox, regid: str, said: str) -> None:
     """What the single-signature ``revoke`` demands, asked one artifact earlier."""
-    from .registries import REVOKED
+    from .registries import _demand_revocable as demand
 
-    head = _head_of(lockbox, regid)
-    if head is None or head.ilk != Ilks.upd or head.sad["td"] != said:
-        raise errors.NOT_ISSUED(regid=regid, said=said)
-    if head.sad["ts"] == REVOKED:
-        raise errors.ALREADY_REVOKED(regid=regid, said=said)
+    demand(lockbox, regid, said)
 
 
 def _head_of(lockbox, regid: str):
@@ -2411,34 +2407,13 @@ def _demand_conveyable(lockbox, described: GroupGrant) -> None:
     more. One condition rather than several, because what a person can act on is the same in every
     case: this is not a credential this group can hand over now.
     """
+    from .registries import committed_state
+
     regid = described.regid
     rip = lockbox._reger.evts.get(keys=regid)
     if (rip is None or rip.sad["i"] != described.gid
-            or _committed_state(lockbox, regid, described.said_acdc) != _issued()):
+            or committed_state(lockbox, regid, described.said_acdc) != _issued()):
         raise errors.NOT_ISSUED(regid=regid, said=described.said_acdc)
-
-
-def _committed_state(lockbox, regid: str, said: str) -> str | None:
-    """The transaction state this registry's settled chain leaves one credential in.
-
-    **Walked, not read off the head**, and the difference is not academic: one registry commits
-    MANY credentials on ONE chain, so its head names only the most recent act. Asking the head
-    whether a credential is issued therefore answers about the wrong credential the moment a
-    second one is issued — measured 2026-08-19, where a group that had issued two could propose
-    granting only the later of them. ``None`` where the chain never mentions it at all.
-
-    The single-signature ``Registry.revoke`` and :func:`_demand_revocable` read the head this
-    same way and have the same fault (~7qus); that is recorded rather than fixed here, because
-    it is shipped behaviour with its own rows and does not belong in a grant commission.
-    """
-    reger = lockbox._reger
-    state, on = None, 0
-    while (accepted := reger.tels.get(keys=regid, on=on)) is not None:
-        event = reger.evts.get(keys=accepted.qb64)
-        if event.ilk == Ilks.upd and event.sad.get("td") == said:
-            state = event.sad.get("ts")
-        on += 1
-    return state
 
 
 def _derived_grant(facet, described: GroupGrant, body):

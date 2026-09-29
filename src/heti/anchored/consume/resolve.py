@@ -20,7 +20,7 @@ import datetime
 from dataclasses import replace
 
 from keri.core import Kevery, Parser, coring, indexing, routing
-from keri.core.counting import Counter
+from keri.core.counting import CtrDex_2_0, Counter
 from keri.kering import Version, Vrsn_1_0, Vrsn_2_0
 
 from heti.anchored import errors
@@ -97,6 +97,17 @@ def _chain(kevery, state) -> tuple[KeyState, ...]:
 
 GENUS_CODE_LENGTH = len(Counter.makeGVC(version=Version))
 """Width of the KERI/ACDC genus-version count code every segment must begin with."""
+
+GENUS_CODE = CtrDex_2_0.KERIACDCGenusVersion.encode()
+"""The count code a genus pin opens with, whatever version it names — keripy's, not a literal.
+
+The same in the v1 and v2 tables, so it answers "does this stream state its genus" for either;
+which genus it states is :func:`_check_genus`'s question, not this one's."""
+
+
+def genus_stated(stream: bytes) -> bool:
+    """Whether ``stream`` opens with a genus pin, leaving which one to :func:`_check_genus`."""
+    return stream.startswith(GENUS_CODE)
 
 SUPPORTED_GENERA = frozenset({(Vrsn_1_0.major, Vrsn_1_0.minor), (Vrsn_2_0.major, Vrsn_2_0.minor)})
 """The CESR genus versions this build has count-code tables for."""
@@ -230,7 +241,7 @@ def genusify(stream: bytes) -> bytes:
     Shared by the consume half's watcher and the produce half's corroboration, which fetch from the
     same servers over different paths and would otherwise each carry a copy of this rule.
     """
-    return stream if stream.startswith(b"-_A") else bytes(Counter.makeGVC(version=Version)) + stream
+    return stream if genus_stated(stream) else bytes(Counter.makeGVC(version=Version)) + stream
 
 
 def establishes(*, aid: str, stream: bytes) -> bool:

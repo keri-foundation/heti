@@ -432,6 +432,30 @@ async def test_y8_revoking_an_already_revoked_credential_gains_the_chain_nothing
     assert len(_events(registry.chain())) == 3, "rip, issue, revoke — and nothing more"
 
 
+async def test_the_older_of_two_credentials_in_one_registry_can_be_revoked(
+        box, facet, schema, raises_code):
+    """One registry commits many credentials on one chain, so its head names only the latest act.
+
+    Every other row here issues one credential per registry, which is how asking the head whether
+    a credential is issued survived: the older of two was refused ``NOT_ISSUED`` although the chain
+    plainly issued it and never revoked it. Its state is the last update naming it.
+    """
+    registry = await facet.create_registry()
+    older = await registry.issue(schema=schema, attributes={"name": "older"})
+    newer = await registry.issue(schema=schema, attributes={"name": "newer"})
+
+    revocation = await registry.revoke(said=older.said)
+
+    rip, *updates = _events(revocation.chain)
+    record = vet(rip, updates, db=box._hby.db)
+    assert record.state == "revoked" and record.sn == 3 and record.acdc == older.said
+    with raises_code(errors.ALREADY_REVOKED):
+        await registry.revoke(said=older.said)
+    later = await registry.revoke(said=newer.said)
+    rip, *updates = _events(later.chain)
+    assert vet(rip, updates, db=box._hby.db).acdc == newer.said
+
+
 async def test_revoking_what_this_registry_never_attested_is_refused(facet, schema, raises_code):
     """The other unhappy revocation: a chain-valid revocation of a credential the registry never
     issued would attest a state nothing established, so it is refused before it exists."""

@@ -100,12 +100,16 @@ def test_the_verdict_says_which_state_it_judged_against_not_when_the_artifact_is
     # @vky5rj: key_state reporting sn 1 says the signature verifies under the keys authoritative
     # at sn 1, never that the artifact dates from there. Only a seal could establish that.
     data = b"x"
+    rotated = signed.rotate()
     verdict = verify(
         aid=signed.aid, data=data, signature=signed.sign(data),
-        evidence=signed.rotate().evidence(), as_of=1,
+        evidence=rotated.evidence(), as_of=1,
     )
+    before = resolve.resolve_key_state(aid=signed.aid, evidence=signed.evidence()).key_state
+    after = resolve.resolve_key_state(aid=signed.aid, evidence=rotated.evidence()).key_state
     assert verdict.key_state.sn == 1
-    assert verdict.key_state.said == verdict.key_state.said
+    assert verdict.key_state.said == before.said, "the state it judged against is sn 1's"
+    assert verdict.key_state.said != after.said, "not the rotation the evidence runs on to"
 
 
 def _grouped(*, threshold):

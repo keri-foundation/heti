@@ -836,6 +836,30 @@ async def test_revoking_a_credential_twice_is_refused(first, second, pool, raise
         registry.propose_revocation(said=said)
 
 
+async def test_the_group_can_revoke_the_older_of_two_credentials_in_one_registry(
+        first, second, pool, raises_code):
+    """X1 and X2 with two credentials on one chain, where the head names only the later one.
+
+    Both rows above issue one credential per registry, which is how asking the head survived: the
+    older of two was refused ``NOT_ISSUED`` although the chain issued it and never revoked it.
+    """
+    ga, gb, _ = await grouped(pool, first, second)
+    schema = first.learn_schema(raw=SCHEMA_RAW)
+    second.learn_schema(raw=SCHEMA_RAW)
+    registry = await registry_of(ga, gb)
+    older = await jointly(ga, gb, registry.propose_issuance(
+        schema=schema, attributes={"name": "older"}))
+    await jointly(ga, gb, registry.propose_issuance(schema=schema, attributes={"name": "newer"}))
+    said = serdering.SerderACDC(raw=_bare(older.acdc)).said
+
+    await jointly(ga, gb, registry.propose_revocation(said=said))
+
+    with raises_code(errors.ACDC_REVOKED):
+        await ga.recheck(said=said, recency=60)
+    with raises_code(errors.ALREADY_REVOKED):
+        registry.propose_revocation(said=said)
+
+
 # --- what the bytes and the arguments must be ---
 
 

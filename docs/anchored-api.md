@@ -716,7 +716,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.input.format.schema.f` | A schema that does not address itself; `learn_schema` refuses to store it. |
 | `e.state.missing.schema.f` | The named schema is not in the lockbox — an issuer refuses before anything anchors, a verifier before anything is gathered. |
 | `e.input.format.acdc.f` | The ACDC built from the caller's attributes fails its own schema; nothing was issued. |
-| `e.state.missing.issuance.f` | Revoking what this registry's head does not commit to. |
+| `e.state.missing.issuance.f` | Revoking what this registry's chain does not record as issued. |
 | `e.state.conflict.revoked.f` | Revoking what is already revoked; the chain gains nothing. |
 | `e.state.pending.prior.r` | A mutator found a *different* act short of toad, settled it, and stopped (`@0jqunqv7`). |
 | `e.input.format.acdc.bytes.f` | The presented bytes don't read as one ACDC. |
@@ -735,6 +735,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.proof.blind.f` | A blinded registry head has no verifiable disclosed state, or the presented blinder does not match it. |
 | `e.input.missing.blinder.f` | A blinded registry head was presented without its disclosed state. |
 | `e.input.range.blinder.f` | The disclosed blinded state exceeds the input byte limit. |
+| `e.input.range.acdc.oversize.f` | The credential passed to `verify_acdc` exceeds 256 KiB, or its registry evidence exceeds 16 MiB; checked before either is parsed. |
 | `e.feature.unsupported.group.direct.f` | A group has no joint anchoring ceremony for registry-less direct issuance. |
 | `e.proof.anchor.f` | The only seal sits in somebody else's KEL: an endorsement, not a commitment. |
 | `e.state.pending.anchor.r` | No anchoring seal in the issuer's KEL as held — the anchor may be in flight, so nothing is established. |

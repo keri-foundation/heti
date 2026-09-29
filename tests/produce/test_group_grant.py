@@ -349,7 +349,7 @@ async def test_a_member_will_not_finish_granting_what_the_group_has_since_revoke
 
 async def test_a_credential_is_grantable_after_another_is_issued_beside_it(
         first, second, pool, outsider):
-    """J8c. One registry commits many credentials, so its head is not the question (~7qus).
+    """J8c. One registry commits many credentials, so its head is not the question.
 
     Reading the head rather than walking the chain made the FIRST of two credentials in one
     registry ungrantable — refused as never issued, while the chain plainly issued it and never
