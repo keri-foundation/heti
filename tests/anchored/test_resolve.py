@@ -182,6 +182,18 @@ def test_one_source_counts_once_however_many_segments_it_supplied(kel):
     assert resolve_key_state(aid=kel.aid, evidence=twice).agreement.agreed == ("BOne",)
 
 
+@pytest.mark.parametrize("order", ["behind first", "ahead first"])
+def test_a_source_that_establishes_the_state_anywhere_is_never_also_lagging(kel, order):
+    """One witness, two segments reaching different valid points — two watchers straddling a
+    rotation. Agreement supersedes lagging in either order: a source that established the state
+    did not withhold it, and a source appears in one list only (Copilot, PR #24)."""
+    parts = (kel.mutate(truncate()).segment(source_aid="BOne"), kel.segment(source_aid="BOne"))
+    evidence = Evidence(parts=parts if order == "behind first" else parts[::-1])
+    agreement = resolve_key_state(aid=kel.aid, evidence=evidence).agreement
+    assert agreement.agreed == ("BOne",)
+    assert agreement.lagging == ()
+
+
 def test_a_relayed_segment_cannot_yet_be_counted(kel):
     # Until the endorsement attachment format is pinned (tick 6mov), only first-hand provenance
     # establishes a source, so a relayed segment is fail-closed rather than trusted (@hba6o7).
