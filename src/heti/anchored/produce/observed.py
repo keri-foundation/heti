@@ -108,9 +108,12 @@ async def _bounded(client, url: str, params) -> tuple[int, bytes | None]:
                                       request=answer.request)
         held = bytearray()
         async for chunk in answer.aiter_raw():
-            held += chunk
-            if len(held) > MAX_ANSWER:
+            # Measured before it is kept: one transport chunk may be far larger
+            # than what is left of the bound, and appending first would hold all of
+            # it (Copilot on #25).
+            if len(held) + len(chunk) > MAX_ANSWER:
                 return answer.status_code, None
+            held += chunk
         return answer.status_code, bytes(held)
 
 

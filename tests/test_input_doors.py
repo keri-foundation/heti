@@ -42,25 +42,37 @@ def _modules() -> list[pathlib.Path]:
     return sorted(SRC.rglob("*.py"))
 
 
-def _imports_httpx(tree: ast.AST) -> bool:
-    return any(
-        (isinstance(node, ast.Import) and any(a.name == "httpx" for a in node.names))
-        or (isinstance(node, ast.ImportFrom) and node.module == "httpx")
-        for node in ast.walk(tree)
-    )
+def _httpx_names(tree: ast.AST) -> tuple[set[str], set[str]]:
+    """What this module calls httpx, and what it calls httpx's client classes.
+
+    Resolved from its imports, because ``import httpx as h`` and ``from httpx import AsyncClient
+    as C`` are ordinary syntax, and a detector matching only the spelling ``httpx.AsyncClient``
+    is walked past by either (Copilot on #25)."""
+    modules, classes = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(a.asname or a.name for a in node.names if a.name == "httpx")
+        elif isinstance(node, ast.ImportFrom) and node.module == "httpx":
+            classes.update(a.asname or a.name for a in node.names
+                           if a.name in ("AsyncClient", "Client"))
+    return modules, classes
 
 
-def _is_httpx_client(node) -> bool:
-    """``httpx.AsyncClient`` / ``httpx.Client`` as a constructor call or an annotation."""
+def _is_httpx_client(node, httpx_names) -> bool:
+    """An httpx client class, as a constructor call or an annotation, under any imported name."""
+    modules, classes = httpx_names
     if isinstance(node, ast.BinOp):  # an annotation, ``httpx.AsyncClient | None``
-        return _is_httpx_client(node.left) or _is_httpx_client(node.right)
+        return (_is_httpx_client(node.left, httpx_names)
+                or _is_httpx_client(node.right, httpx_names))
     if isinstance(node, ast.Call):
         node = node.func
+    if isinstance(node, ast.Name):
+        return node.id in classes
     return (isinstance(node, ast.Attribute) and node.attr in ("AsyncClient", "Client")
-            and isinstance(node.value, ast.Name) and node.value.id == "httpx")
+            and isinstance(node.value, ast.Name) and node.value.id in modules)
 
 
-def _client_names(function: ast.AST, tree: ast.AST) -> set[str]:
+def _client_names(function: ast.AST, tree: ast.AST, httpx_names) -> set[str]:
     """Every name a function may hold an httpx client under.
 
     By binding, not by convention alone: a ``with httpx.AsyncClient(...) as c`` target, an
@@ -69,25 +81,25 @@ def _client_names(function: ast.AST, tree: ast.AST) -> set[str]:
     as well, because an UNANNOTATED injected client cannot be recognised by type; that is the
     convention this test enforces — inject a client annotated, or under the name ``client``.
     ``httpx`` itself is a receiver too, for the module-level ``httpx.get(...)`` shortcuts."""
-    names = {"client", "self.client", "httpx"}
+    names = {"client", "self.client", *httpx_names[0]}
     for node in ast.walk(function):
         if isinstance(node, (ast.With, ast.AsyncWith)):
             for item in node.items:
-                if _is_httpx_client(item.context_expr) and isinstance(item.optional_vars,
-                                                                      ast.Name):
+                if _is_httpx_client(item.context_expr, httpx_names) \
+                        and isinstance(item.optional_vars, ast.Name):
                     names.add(item.optional_vars.id)
-        elif isinstance(node, ast.Assign) and _is_httpx_client(node.value):
+        elif isinstance(node, ast.Assign) and _is_httpx_client(node.value, httpx_names):
             names.update(_bound(t) for t in node.targets)
         elif isinstance(node, ast.arg) and node.annotation is not None \
-                and _is_httpx_client(node.annotation):
+                and _is_httpx_client(node.annotation, httpx_names):
             names.add(node.arg)
     for node in ast.walk(tree):  # a client a class keeps, set up in one method, used in another
         if isinstance(node, ast.ClassDef):
             for field in node.body:
                 if isinstance(field, ast.AnnAssign) and isinstance(field.target, ast.Name) \
-                        and _is_httpx_client(field.annotation):
+                        and _is_httpx_client(field.annotation, httpx_names):
                     names.add(f"self.{field.target.id}")
-        elif isinstance(node, ast.Assign) and _is_httpx_client(node.value):
+        elif isinstance(node, ast.Assign) and _is_httpx_client(node.value, httpx_names):
             names.update(_bound(t) for t in node.targets if isinstance(t, ast.Attribute))
     names.discard(None)
     return names
@@ -122,15 +134,20 @@ def _calls(function: ast.AST, attr: str):
 def violations(source: str, where: str) -> list[str]:
     """Every unbounded HTTP read in one module's source, as ``where:line function: why``."""
     tree = ast.parse(source)
-    if not _imports_httpx(tree):
+    if not any((isinstance(node, ast.Import) and any(a.name == "httpx" for a in node.names))
+               or (isinstance(node, ast.ImportFrom) and node.module == "httpx")
+               for node in ast.walk(tree)):
         return []
+    # Gated on ANY httpx import, not on binding a client class: a module importing only
+    # Response for an annotation can still take an injected `client` and call client.get().
+    httpx_names = _httpx_names(tree)
     functions = [node for node in ast.walk(tree)
                  if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
     found = []
     for function in functions:
         if (where, function.name) in EXEMPT:
             continue
-        clients = _client_names(function, tree)
+        clients = _client_names(function, tree, httpx_names)
         streams = [c for c in _calls(function, "stream") if _receiver(c) in clients]
         for verb in WHOLE_BODY_VERBS:
             for call in _calls(function, verb):
@@ -272,6 +289,32 @@ def lookup(session, key):
     return session.get(key)
 '''
 
+_FROM_IMPORT = '''
+from httpx import AsyncClient
+async def fetch(url):
+    http = AsyncClient()
+    return await http.get(url)
+'''
+
+_ALIASED_CLASS = '''
+from httpx import AsyncClient as Web
+async def fetch(url):
+    async with Web() as http:
+        return await http.put(url)
+'''
+
+_ALIASED_MODULE = '''
+import httpx as h
+async def fetch(url):
+    return h.get(url)
+'''
+
+_OTHER_IMPORT = '''
+from httpx import Response
+async def fetch(client, url) -> Response:
+    return await client.get(url)
+'''
+
 _NOT_HTTP = '''
 def lookup(client, key):
     return client.get(key)
@@ -285,7 +328,9 @@ def test_the_detector_catches_a_whole_body_read_under_any_client_name():
     assert len(violations(_INJECTED, "x.py")) == 1
 
 
-@pytest.mark.parametrize("source", [_ANNOTATED, _MODULE_LEVEL, _ASSIGNED, _FIELD, _SET_ON_SELF])
+@pytest.mark.parametrize("source", [_ANNOTATED, _MODULE_LEVEL, _ASSIGNED, _FIELD, _SET_ON_SELF,
+                                    _FROM_IMPORT, _ALIASED_CLASS, _ALIASED_MODULE,
+                                    _OTHER_IMPORT])
 def test_the_detector_catches_a_client_under_any_binding(source):
     """Copilot on #25: matching the name ``client`` alone let another name walk past."""
     assert len(violations(source, "x.py")) == 1

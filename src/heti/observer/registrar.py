@@ -49,13 +49,16 @@ class RegistrarClient:
                                                   request=answer.request)
                     held = bytearray()
                     async for chunk in answer.aiter_raw():
-                        held += chunk
-                        if len(held) > ANSWER_CAP:
+                        # Measured before it is kept: one transport chunk may be far larger
+                        # than what is left of the bound, and appending first would hold all of
+                        # it (Copilot on #25).
+                        if len(held) + len(chunk) > ANSWER_CAP:
                             if answer.status_code < 400:
                                 raise errors.REGISTRAR_UNAVAILABLE(
                                     url=self.url,
                                     cause=f"its answer ran past the {ANSWER_CAP}-byte bound")
                             return answer.status_code, None  # a refusal still refuses
+                        held += chunk
                     status = answer.status_code
         except httpx.HTTPError as failure:
             raise errors.REGISTRAR_UNAVAILABLE(url=self.url, cause=type(failure).__name__)

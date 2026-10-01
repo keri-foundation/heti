@@ -94,8 +94,11 @@ class WitnessWatcher:
                                           request=answer.request)
             held = bytearray()
             async for chunk in answer.aiter_raw():
-                held += chunk
-                if len(held) > ANSWER_CAP:
+                # Measured before it is kept: one transport chunk may be far larger
+                # than what is left of the bound, and appending first would hold all of
+                # it (Copilot on #25).
+                if len(held) + len(chunk) > ANSWER_CAP:
                     raise errors.KEL_OVERSIZE(source=self.aid, cap=str(ANSWER_CAP))
+                held += chunk
             return httpx.Response(answer.status_code, content=bytes(held),
                                   request=answer.request)

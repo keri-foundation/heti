@@ -200,7 +200,9 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
             far_nests.append(ipexing._normalizeNodeStream(bytes(node.raw)))
             far_nests.extend(ipexing._normalizeNestedStream(bytes(event.raw))
                              for event in far_events)
-    body_size = len(json.dumps(attributes, separators=(",", ":"), ensure_ascii=False).encode())
+    # The recipient is the one other caller-chosen field in the body (Copilot on #25).
+    body_size = (len(json.dumps(attributes, separators=(",", ":"), ensure_ascii=False).encode())
+                 + len(json.dumps(recipient, ensure_ascii=False).encode()))
     if body_size + _EXN_FIXED_FIELDS > _EXN_BODY_LIMIT:
         raise errors.GRANT_BODY_OVERSIZE(size=body_size + _EXN_FIXED_FIELDS,
                                          limit=_EXN_BODY_LIMIT)

@@ -657,11 +657,12 @@ ACDC_OVERSIZE = ErrorCode(
 FAR_NODE_OVERSIZE = ErrorCode(
     "e.input.range.farnode.oversize.f",
     "One of the far nodes you handed me is larger than I will read.",
-    detail="The {part} of far node {index} is {size} bytes, and I read at most {limit} of "
-           "either part of a far node. The bound is checked on every far node before any is "
+    detail="The {part} of far node {index} is {size} bytes, and I read at most {limit} bytes "
+           "of a far node's {part}. The bound is checked on every far node before any is "
            "parsed, so a bundle of oversized ones costs nothing to refuse.",
     args=("index", "part", "size", "limit"),
-    hint="A real credential or registry chain is a few kilobytes. Present the far node itself, "
+    hint="A real credential is a few kilobytes, and a registry chain grows only with its acts. "
+         "Present the far node itself, "
          "not a stream that carries more than it.",
 )
 

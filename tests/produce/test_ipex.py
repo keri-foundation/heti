@@ -437,6 +437,8 @@ async def test_grant_refuses_by_name_an_exchange_body_one_keri_message_cannot_ca
     with raises_code(errors.GRANT_BODY_OVERSIZE) as caught:
         issuer.grant(issuance=issuance, recipient=holder.aid, message="x" * (64 ** 4))
     assert str(64 ** 4 - 1) in caught.value.detail
+    with raises_code(errors.GRANT_BODY_OVERSIZE):  # the recipient is in the body too
+        issuer.grant(issuance=issuance, recipient="E" * (64 ** 4), message="")
 
 
 async def test_grant_refuses_an_oversized_utf8_message_before_signing(
