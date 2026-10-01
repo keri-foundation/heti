@@ -225,6 +225,10 @@ async def test_assembling_the_same_registry_twice_incepts_one(first, second, poo
     assert once.regid == twice.regid
     assert len(ga.registries()) == 1
     assert ga.key_state.sn == settled, "resuming a settled ceremony writes no second anchor"
+    # Tick 4wur: the accepted sn alone cannot see a junk anchor, because a second interaction
+    # signed by one member of a two-of-two waits in escrow rather than landing.
+    assert [row for row in first.pending() if row.aid == ga.aid] == [], \
+        "resuming signed a second anchoring event over the same seal"
 
 
 # --- V6: the refusal everything else rests on ---
@@ -1031,6 +1035,8 @@ async def test_assembling_the_same_issuance_twice_issues_one_credential(first, s
     assert once.acdc == twice.acdc
     assert once.chain == twice.chain, "the chain did not grow on the second assembly"
     assert ga.key_state.sn == settled, "resuming a settled act writes no second anchor"
+    assert [row for row in first.pending() if row.aid == ga.aid] == [], \
+        "resuming signed a second anchoring event over the same seal (tick 4wur)"
 
 
 async def test_the_proposing_verbs_refuse_arguments_of_the_wrong_shape(first, second, pool):
