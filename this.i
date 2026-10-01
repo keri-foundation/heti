@@ -11,7 +11,9 @@
 # human or a model, which is what keeps meaning out of ids at the source. `id:` holds a grandfathered
 # legacy id ([a-z2-7]{6,12}); readers prefer `nid:` where a node carries both. Format owned by
 # dhh1128/intent — see its code-format.md §3.2.
-# The hand-made legacy declarations merged in #12/#13 await migration (~6oo2).
+# Hand-made ids merged before the minter was enforced (#12/#13, and four that sat in `nid:`) are
+# grandfathered under `id:` rather than re-minted, as code-format.md §3.2 requires, because other
+# repos and the tick ledger cite them by those values.
 
 heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = goal:
   id: q4m7tk
@@ -2593,7 +2595,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             the difference between verifying a credential and verifying its bytes.
 
         The issuee is whatever the fork's iseaid says, never a hand-read a.i = decision:
-          nid: u75gb3uv
+          id: u75gb3uv
           why: >
             @8sgnrd8g says presenter-binding is checked against "the AID named in a.i", and that
             phrasing was the whole bug: heti read the attribute section directly and an aggregate
@@ -2822,7 +2824,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 upstream conversation rather than hidden in it.
               children:
                 heti's grant is the fork's own builder, widened by exactly one field = decision:
-                  nid: 9su7b26h
+                  id: 9su7b26h
                   why: >-
                     THE PREMISE ABOVE EXPIRED, AND THE DIVERGENCE OUTLIVED IT. @6kennwp9 keys a.acdc plus a.tel because "the fork's ipexing.grant offers three artifact slots (acdc, iss, anc)" and a revoked chain is longer than three. Upstream 213faae8 (Keanu, 2026-08-20, "Refactor V2 IPEX thread semantics and message shapes") replaced those slots with grant(hab, recp, message, origin, artifacts=None, ..., attrs=None), where artifacts is an OPEN LIST appended as nests after origin -- and heti's own pin 1913269 (2026-08-28) already carries it. So since that bump heti has been hand-building an exn to work around a constraint its own dependency no longer has, and the docstring at ipex.py:17 has been stating the three-slot claim as present fact. What the divergence cost meanwhile was not theoretical: a stock v2 IPEX receiver REFUSES a heti grant, so heti's credentials could only ever be admitted by heti.
 
@@ -3267,7 +3269,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
               why: >-
                 Channel derivations — normalization, fingerprint, cell alignment, palette — must stay single-sourced in the entviz project rather than re-derived here, so heti consumes entviz.terminal (first shipped in 0.18.1; the module is absent from 0.18.0, which makes that floor a correctness constraint rather than a preference). The seam returns structured spans plus a printable width, because an escape has width in bytes and none on screen, so a host laying out columns must measure without stripping escapes. Colour has two rungs, 256 and none — truecolor is unsupported on the target terminal by measurement, not taste — and capability detection stays the host's. The import is lazy and confined to one module because a base install carries no entviz and heti --help must still answer; its absence becomes a refusal naming the install command, never a traceback. The pill sits second in a listing, after the alias, because a column is padded to its widest cell and a pill in the last column would make the reported width decorative.
             The uncolored rung is a substitution, not the painted rung with its escapes removed = decision:
-              nid: j8j0tlw0
+              id: j8j0tlw0
               why: >-
                 entviz 0.18.3 made ansi(color="none") swap glyphs rather than merely drop escapes: the four-glyph prefix and the separators come back as braille that carries what colour would otherwise have said — which band is which palette colour, which entry is the background, and each separator's colour pair — because a braille cell is 256 code points where a block glyph is nine (entviz docs/terminal-pill.md section 4.3). heti's suite rested on strip_ansi(colored) == plain, a property that had been true and was never promised; entviz's own section 4.3 had disclaimed glyph stability before heti relied on it, and its test_both_rungs_print_the_same_width already quoted the disclaimer while assert_plain_parity and test_the_uncolored_rung_is_the_plain_form_exactly assumed the opposite. RESTATED, NOT RESTORED. What section 4.3 actually promises is printable width, so that is what parity now asserts across the rungs, plus the two things the old property was really guarding: the uncolored form carries no escapes at all, and the two renderings agree everywhere outside the pill. EVERY SCREEN EXPECTATION NAMES ITS RUNG. A test comparing an uncolored screen now builds its expectation with ansi(pill(value), color="none") rather than Pill.plain — .plain is the painted rung's text, and using it as the uncolored expectation was a coincidence that read like a contract. The expectations still come from entviz rather than from a literal or from heti's own paint(), because the pill is entviz's rendering and asserting it against heti's wrapper would only prove heti agrees with itself. THE SCRUB RESIDUE CHECK GAINS THE BRAILLE RANGE, since a transcript renders uncolored and an unnamed value now leaves braille where it left blocks; the frozenset of block characters would have gone silently blind, which is the precise defect its own docstring says it was written after hitting once already. The entviz floor moves to 0.18.3 on the same footing as the 0.18.1 floor before it — a correctness constraint, because the screens assert against the substituting rung and an older entviz would fail them. Recorded because a suite-wide expectation change looks like churn in a diff, and the reason it is not churn is that the property being replaced was never guaranteed.
             Untrusted text is filtered twice before a person reads it, and a fitness test keeps it that way = decision:
@@ -3370,7 +3372,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
       why: >-
         heti validates what bytes MEAN with real rigour -- an OOBI's replies are verified against the inception event and unverified content is dropped (@6rhk39t8), a schema's SAID must reproduce from its own bytes, a seal's shape is checked against the four KERI defines, the settings file refuses a key it does not read -- and until now it never asked HOW MANY bytes there are. lockbox._fetch did `answer.content` on an httpx GET to a URL a stranger chose, with a timeout and no size limit, so a hostile endpoint could return gigabytes into memory before anything looked at them; commands._read_bytes did source.read() on a whole file, and every ceremony artifact -- grant, proposal, signature -- arrives through it. Both are one typed line away. EVERYTHING THAT CROSSES INTO HETI CROSSES THROUGH A DOOR THAT BOUNDS IT. THE BOUND IS A FLOOD GUARD AND NOT A PROTOCOL OPINION, which is what fixes its size: it is set well above any real payload, because its job is to stop unbounded allocation rather than to second-guess what a KEL may weigh. The largest legitimate answer heti fetches is a witness's replay of an identifier's whole key history with its receipts, and an identifier with ten thousand events would still be an order of magnitude inside the bound. A STREAMING READ THAT STOPS AT THE BOUND, never a length check. Rejected trusting Content-Length: it is chosen by the same party as the body, it may lie, and a chunked response does not carry one at all -- so a check against it protects nothing while looking like it does. Reading in chunks and stopping means heti never holds more than the bound whatever the server sends, which is the property worth having. THE REFUSAL IS PERMANENT rather than retryable. A server that sent too much will send too much again, and a file that big will not shrink; saying 'try again' would be false comfort, and the retryability line is part of the error standard rather than decoration. TRADEOFF ACCEPTED: an implausibly long key history would be refused rather than absorbed. heti would rather refuse an identifier it cannot hold than exhaust the memory of the process that was asked to look at it, and the refusal names the bound so the person can see what happened. Rejected leaving it alone, which is where this started: the failure mode is that any address a person pastes can exhaust memory before a single check has run, and no amount of careful semantic validation downstream helps, because none of it has happened yet.
     A facet states its signing algorithm at mint, and keeps it for life = decision:
-      nid: xln7d5dw
+      id: xln7d5dw
       why: >-
         heti minted Ed25519 facets and offered no way to ask for anything else, because keripy's
         default is Ed25519 and nothing had needed otherwise. The EU digital identity ecosystem
