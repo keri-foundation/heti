@@ -45,6 +45,8 @@ class RegistrarClient:
             async with httpx.AsyncClient(timeout=TIMEOUT, transport=self._transport) as client:
                 async with client.stream(method, url, content=body, headers=headers) as answer:
                     if answer.headers.get("Content-Encoding", "identity").lower() != "identity":
+                        if answer.status_code != 200:  # unread, so judged by its status alone
+                            return answer.status_code, None
                         raise httpx.DecodingError("heti reads only identity-encoded answers",
                                                   request=answer.request)
                     held = bytearray()

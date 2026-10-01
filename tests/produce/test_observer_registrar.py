@@ -191,3 +191,16 @@ async def test_an_oversized_204_still_unsubscribes():
 
     _, client = _client(handler)
     await client.unsubscribe()
+
+
+async def test_a_compressed_non_200_answer_is_judged_by_its_status():
+    """Copilot on #25: the encoding refusal is for a body heti would read, which only a 200 has."""
+    def handler(request):
+        status = 401 if request.method == "POST" else 204
+        return _streamed(status, content=b"\x1f\x8b", headers={"Content-Encoding": "gzip"})
+
+    _, client = _client(handler)
+    with pytest.raises(BakoboError) as caught:
+        await client.subscribe(NONCE)
+    assert caught.value.code == errors.REGISTRAR_REFUSED.code
+    await client.unsubscribe()

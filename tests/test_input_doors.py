@@ -165,7 +165,9 @@ def violations(source: str, where: str) -> list[str]:
                              f"client.stream()")
         for verb in WHOLE_BODY_VERBS:
             for call in _calls(function, verb):
-                if _receiver(call) not in clients:
+                # ``httpx.AsyncClient().get(url)``: the constructor is the receiver itself.
+                if _receiver(call) not in clients \
+                        and not _is_httpx_client(call.func.value, httpx_names):
                     continue
                 if any(k.arg == "stream" and isinstance(k.value, ast.Constant) and k.value.value
                        for k in call.keywords):
@@ -343,6 +345,12 @@ def fetch(url):
             return b"".join(answer.iter_bytes())
 '''
 
+_CONSTRUCTED_INLINE = '''
+import httpx
+async def fetch(url):
+    return await httpx.AsyncClient().get(url)
+'''
+
 _NOT_HTTP = '''
 def lookup(client, key):
     return client.get(key)
@@ -358,7 +366,8 @@ def test_the_detector_catches_a_whole_body_read_under_any_client_name():
 
 @pytest.mark.parametrize("source", [_ANNOTATED, _MODULE_LEVEL, _ASSIGNED, _FIELD, _SET_ON_SELF,
                                     _FROM_IMPORT, _ALIASED_CLASS, _ALIASED_MODULE,
-                                    _OTHER_IMPORT, _IMPORTED_VERB, _SYNC_DECODED])
+                                    _OTHER_IMPORT, _IMPORTED_VERB, _SYNC_DECODED,
+                                    _CONSTRUCTED_INLINE])
 def test_the_detector_catches_a_client_under_any_binding(source):
     """Copilot on #25: matching the name ``client`` alone let another name walk past."""
     assert len(violations(source, "x.py")) == 1

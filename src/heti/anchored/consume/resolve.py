@@ -30,7 +30,7 @@ from heti.ephemeral.dialect import read_signed_request, rebuild_signed_request
 from .scratch import scratch
 from .types import Agreement, AnchoredVerdict, Evidence, KeyState
 
-Signature = str | bytes | Iterable[str | bytes]
+Signature = str | bytes | bytearray | Iterable[str | bytes | bytearray]
 """One CESR-qualified indexed signature, or several — the members' signatures for a group."""
 
 
