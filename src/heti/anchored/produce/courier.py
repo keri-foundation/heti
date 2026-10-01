@@ -258,10 +258,12 @@ class Courier:
                 # analysis and the seam that would serve both paths are on that tick; do not
                 # re-derive them, and do not solve it here.
                 try:
-                    answer = await client.put(url, content=bytes(stream),
-                                              headers={"Content-Type": _CESR,
-                                                       "connection": "close"})
-                    answer.raise_for_status()
+                    # Streamed and never read: a send learns only the status, so the witness's
+                    # body is left on the wire rather than taken whole (tick 4jvf).
+                    async with client.stream("PUT", url, content=bytes(stream),
+                                             headers={"Content-Type": _CESR,
+                                                      "connection": "close"}) as answer:
+                        answer.raise_for_status()
                     accepted.append(witness)
                 except httpx.HTTPError as failure:
                     refused.append(type(failure).__name__)

@@ -3027,6 +3027,8 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
 
             THE NEAR NODE IS BOUNDED TOO (2026-09-26, tick 44qa). The per-part cap above left the credential being verified, and its own registry evidence, unbounded: `verify_acdc` parsed whatever it was handed. Both are now bounded before any parse, refusing as `e.input.range.acdc.oversize.f`, permanent. The credential takes the far node's 256 KiB, since a near credential and a far one are the same kind of object. Its registry evidence does NOT take 256 KiB, because @43yrwwmz makes a bound a flood guard and not a protocol opinion, and a near TEL is a whole registry chain: one registry commits many credentials, so a busy issuer's chain grows with every issuance and revocation, and at a few hundred bytes an event 256 KiB is under a thousand acts. The near TEL is capped at the Observer's answer bound instead (16 MiB, `observed.MAX_ANSWER`), which is also the only value that keeps `verify_current_acdc` from refusing a chain its own Observer was allowed to deliver. Rejected one shared number for both parts, which either refuses a legitimate busy registry or lets a credential weigh megabytes. What this does not settle: the far node's registry evidence has the same growth and still carries 256 KiB, so a far credential in a busy registry refuses as oversize; that is a separate question about the far bound, recorded on tick 44qa rather than changed here.
 
+            THE FAR REGISTRY EVIDENCE TAKES THE NEAR ONE'S BOUND (2026-10-01, Daniel, tick 44qa). A far credential's registry evidence is the same object as the near credential's, a whole registry chain that grows with every act its registry commits, so the 256 KiB per-part cap refused a far credential from any registry past roughly a thousand acts, which contradicts @43yrwwmz's flood-guard-not-protocol-opinion rule as plainly as the near bound did. It is now 16 MiB, the near TEL's bound, so the two kinds of registry evidence are bounded by one number for one reason. A far node's CREDENTIAL keeps 256 KiB, since a credential does not grow with its registry. Rejected a smaller far-only number: any value under the near bound refuses, as a far node, a chain heti would accept as a near one, and which node a credential sits at is the presenter's choice of question rather than a property of the bytes. Rejected a total budget shared across all far registry evidence: it would make one far node's admissibility depend on what else was presented beside it, a refusal nobody could diagnose from the node that tripped it. Tradeoff: sixteen far nodes may now carry up to 256 MiB of registry evidence between them, so the per-part bound is no longer what keeps a verify call small; the grant envelope (@rhiwlxp4) and every fetch door are, and a caller handing verify_acdc far pairs directly holds them in memory already.
+
 
             NOT AND DI2I ARE EVALUATED, AND THAT GOES FURTHER THAN THE FORK'S OWN IPEX PATH. `NOT` is the Kleene negation of the far node's verdict, the spec's text (spec-body.md:1211), and withholding cannot satisfy it because not-unknown is unknown. `DI2I` climbs the near issuer's delegators through the KELs heti already holds. `feat/edge-operators` leaves both unevaluated; the divergence is recorded in `keri.acdc.edging`'s docstring so whichever lands second reconciles it knowingly.
 
@@ -3049,14 +3051,36 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             complete sequence of nested artifacts against those names before gathering or signing,
             then passes the recovered pairs to verify_acdc's one judgment path. The far evidence
             follows the same count and per-part byte bounds as verify_acdc; the whole grant is
-            capped at nine MiB before its parser runs, allowing sixteen 256 KiB ACDC/TEL pairs
-            plus one MiB for the near artifact and exchange. No uncommitted extra nest is
+            capped before its parser runs (see the ceiling paragraph below). No uncommitted extra nest is
             accepted. Absent far evidence keeps the old grant shape and old unwalked
             verdict for callers that have not opted into chain judgment. AdmitResult returns the
             verified pairs so a holder can regrant the same chain without reconstructing it.
             Chose explicit evidence over fetching by edge SAID because the grant is an offline
             artifact and fetching would make admission depend on an untrusted network source.
-            THE NINE-MiB CEILING APPLIES AT THE SENDER TOO. The first cut bounded only
+            THE CEILING IS 32 MiB, the most heti takes from any one answer (`FETCH_CAP`,
+            @43yrwwmz) (2026-10-01, tick 44qa). It was nine MiB, sized as sixteen 256 KiB far pairs
+            plus one MiB, and that arithmetic stopped describing anything once registry evidence
+            was allowed 16 MiB per part: nine MiB already refused a grant whose near registry was
+            busy. A sum of the per-part bounds (seventeen times 16.25 MiB) would be a ceiling no
+            fetch door could deliver, so it would bound nothing real. 32 MiB is the largest single
+            answer any heti door accepts (`FETCH_CAP` for OOBIs, `ANSWER_CAP` for witnesses; the
+            courier defaults to 4 MiB and takes a per-call cap), so a grant at the ceiling is one a
+            caller could actually have received. Within it, a near and a far
+            credential from two busy registries fit together. Tradeoff: a grant whose far chain
+            carries several busy registries refuses as oversize even though each part is within
+            its own bound, which is the envelope doing its job; such a chain is presented to
+            verify_acdc directly instead.
+
+            ONE KERI MESSAGE CANNOT EXCEED 64**4 - 1 BYTES, and the exchange body is one message.
+            A v2 version string spends four base64 characters on the size (measured 2026-10-01:
+            a body past it fails keripy's own round trip with an uncoded ValidationError). The
+            nine-MiB ceiling hid this, since nothing could reach it; at 32 MiB a long message or a
+            busy registry's list of event SAIDs in `a.tel` can. So grant estimates the body before
+            building it and refuses as `e.input.range.grant.body.oversize.f`, with headroom for
+            the fixed fields so the estimate errs toward refusing. Attachments ride outside the
+            body, which is why the envelope ceiling and the body limit are two bounds.
+
+            THE CEILING APPLIES AT THE SENDER TOO. The first cut bounded only
             received grants, so an unbounded message could make grant emit bytes its own admit
             and spurn would refuse. Grant checks the encoded message before building and then
             the complete signed wire before returning it; the second check includes every
@@ -3194,6 +3218,19 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 because the duplication @q4m7tk exists to prevent outweighs a shape that is nearly
                 settled. Tradeoff: imbu and other consumers may each write a stopgap fixture meanwhile, which is
                 that same duplication, accepted for a shorter window than the breakage would have run.
+
+        Three conventional line classes may be excluded from coverage by a pragma = deviation:
+          nid: 2l8n5g9x
+          deviates-from: g7t4mp
+          scope: >-
+            A '# pragma: no cover' comment is permitted on exactly three kinds of line, and on nothing
+            else: a module's own 'if __name__ == "__main__":' guard, an 'if TYPE_CHECKING:' block, and a
+            __repr__ that exists for debugging. Each pragma carries a short reason after a dash. The four
+            sites at approval were observer/__main__.py (the guard), coia.py (__repr__), tui/pill.py and
+            tui/session.py (TYPE_CHECKING).
+          approved-by: Daniel Hardman, 2026-10-01
+          why: >-
+            Exempts exactly three conventional classes of line from the 100% branch gate, each of which no test can usefully execute: an 'if __name__ == "__main__":' guard on a module that is also importable, whose body only calls a function the suite already drives; an 'if TYPE_CHECKING:' block, which is false at run time by definition and exists so annotations can name a type without importing it; and a __repr__ that is a debugging affordance, not part of any contract a caller relies on. Testing any of them would add a test that asserts nothing a reader cares about, or (for TYPE_CHECKING) would require the very import the block exists to avoid. Rejected moving the rules to [tool.coverage.report] exclude_lines: a configured pattern exempts every future match silently, whereas a pragma at the site makes each use visible in review and greppable, and this node bounds what may carry one. Rejected testing them anyway: the gate exists to catch untested unhappy paths in security substrate, and none of these classes is a path. Tradeoff: a reviewer must check each new pragma against this node's three classes rather than trusting the gate; a pragma on anything else is a defect.
     'heti grows an interactive surface: the heti REPL, a subproject of the library = decision':
       nid: 33ccysjl
       why: >-

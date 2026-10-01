@@ -169,18 +169,20 @@ FAR_LIMIT = 16
 vet, so this is a flood bound set before any of them is read; a real chain is a handful deep."""
 
 FAR_BYTES_LIMIT = 256 * 1024
-"""The most bytes one far node's credential, or its registry evidence, may carry (@7x58x34w).
-Checked on every pair before any is parsed, so ``FAR_LIMIT`` oversized pairs cannot multiply
-parse, schema and registry work; a real ACDC or TEL chain is a few kilobytes."""
+"""The most bytes one far node's credential may carry (@7x58x34w). Checked on every pair before
+any is parsed, so ``FAR_LIMIT`` oversized pairs cannot multiply parse and schema work; a real ACDC
+is a few kilobytes. A far node's registry evidence takes :data:`TEL_BYTES_LIMIT` instead, since it
+is a whole registry chain like the near node's (tick 44qa)."""
 
 ACDC_BYTES_LIMIT = FAR_BYTES_LIMIT
 """The most bytes the credential being verified may carry, bounded before it is parsed. The
 same object as a far node's credential, so the same bound."""
 
 TEL_BYTES_LIMIT = observed.MAX_ANSWER
-"""The most bytes the credential's own registry evidence may carry. Larger than a credential's,
-because one registry commits many credentials and its chain grows with each act; the Observer's
-answer bound, so :meth:`Lockbox.verify_current_acdc` never refuses what its Observer delivered."""
+"""The most bytes any credential's registry evidence may carry, near or far. Larger than a
+credential's, because one registry commits many credentials and its chain grows with each act;
+the Observer's answer bound, so :meth:`Lockbox.verify_current_acdc` never refuses what its
+Observer delivered."""
 
 BLINDER_BYTES_LIMIT = 8192
 """A disclosed blinded-state block is a short CESR value, bounded before vet parses it."""
@@ -532,10 +534,11 @@ def _presented(far):
             raise TypeError("each far node is an (acdc, tel) pair: the credential's bytes, "
                             "and its registry evidence as bytes or None for a direct one")
     for index, (raw, evidence) in enumerate(far):
-        for part, value in (("credential", raw), ("registry evidence", evidence)):
-            if value is not None and len(value) > FAR_BYTES_LIMIT:
+        for part, value, limit in (("credential", raw, FAR_BYTES_LIMIT),
+                                   ("registry evidence", evidence, TEL_BYTES_LIMIT)):
+            if value is not None and len(value) > limit:
                 raise errors.FAR_NODE_OVERSIZE(index=index, part=part, size=len(value),
-                                               limit=FAR_BYTES_LIMIT)
+                                               limit=limit)
     return [(bytes(raw), None if evidence is None else bytes(evidence))
             for raw, evidence in far]
 

@@ -1597,9 +1597,12 @@ async def _fetch(oobi: str, timeout: float) -> bytes:
                                               request=answer.request)
                 held = bytearray()
                 async for chunk in answer.aiter_raw():
-                    held += chunk
-                    if len(held) > FETCH_CAP:
+                    # Measured before it is kept: one transport chunk may be far larger
+                    # than what is left of the bound, and appending first would hold all of
+                    # it (Copilot on #25).
+                    if len(held) + len(chunk) > FETCH_CAP:
                         raise errors.OVERSIZE(where=oobi, cap=str(FETCH_CAP))
+                    held += chunk
     except httpx.HTTPError as failure:
         raise errors.OOBI_UNANSWERED(oobi=oobi, cause=type(failure).__name__) from failure
     return bytes(held)

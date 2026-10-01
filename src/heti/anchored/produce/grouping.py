@@ -1828,7 +1828,7 @@ def _head_of(lockbox, regid: str):
 # --- deriving this member's own copy ---
 
 
-def _anchored(lockbox, gid: str, seals):
+def _anchored(lockbox, gid: str, seals, proposed: str | None):
     """This member's own copy of the anchoring interaction event: signed once, reused ever after.
 
     An ``ixn`` is a pure function of the group's current key history and the seals it carries — no
@@ -1838,10 +1838,16 @@ def _anchored(lockbox, gid: str, seals):
     history until a peer's copy was folded.
 
     Idempotent for :func:`_rotated`'s reason: signing is what deriving *does*, so a second call
-    must not sign again, and that is what makes assembling re-runnable (@7eqlgph8).
+    must not sign again, and that is what makes assembling re-runnable (@7eqlgph8). Once the
+    ``proposed`` anchor has landed it is the head (``None`` when proposing, before there is one), and a prospective event derived from that head
+    would be a NEW interaction over the same seal one sequence number later — signed, escrowed,
+    and accepted the moment every member resumed (tick 4wur). So a landed anchor is returned as
+    it stands, the way :func:`_resuming` stands the refusals down.
     """
     hab = lockbox._hab(gid)
     kever = lockbox._hby.kevers[gid]
+    if kever.serder.said == proposed:
+        return hab, kever.serder
     serder = _prospective(lockbox, gid, seals)
     with lockbox._locks.environment:
         if not _signed_by_me(lockbox, hab, serder.said, tuple(hab.smids)):
@@ -1855,7 +1861,8 @@ def _seal(serder) -> dict:
     return {"s": serder.sad["n"], "d": serder.said}
 
 
-def _drafted(lockbox, gid: str, route: str, payload: dict, carried, anchored) -> _Draft:
+def _drafted(lockbox, gid: str, route: str, payload: dict, carried, anchored,
+             proposed: str | None) -> _Draft:
     """Ingest this member's own registry events, then anchor them — in that order.
 
     The order is @7wd9j4m4's and it is load-bearing: heti runs its own events through the verifier
@@ -1871,7 +1878,7 @@ def _drafted(lockbox, gid: str, route: str, payload: dict, carried, anchored) ->
     """
     for event in anchored:
         lockbox._ingest(event)
-    hab, anchor = _anchored(lockbox, gid, [_seal(event) for event in anchored])
+    hab, anchor = _anchored(lockbox, gid, [_seal(event) for event in anchored], proposed)
     return _Draft(hab=hab, route=route, payload=dict(payload), sn=anchor.sn,
                   events=tuple(carried))
 
@@ -1886,7 +1893,8 @@ def _derived_registry(facet, described: GroupRegistry, body):
     rip = messaging.regcept(israid=described.gid, uuid=described.nonce, stamp=described.stamp)
     return _drafted(facet._lockbox, described.gid, REGISTRY,
                     {"gid": described.gid, "rd": rip.said,
-                     "u": described.nonce, "dt": described.stamp}, [rip], [rip])
+                     "u": described.nonce, "dt": described.stamp}, [rip], [rip],
+                    described.said)
 
 
 def _derived_issuance(facet, described: GroupIssuance, body):
@@ -1901,7 +1909,7 @@ def _derived_issuance(facet, described: GroupIssuance, body):
     acdc, upd = described.events
     return _drafted(facet._lockbox, described.gid, ISSUANCE,
                     {"gid": described.gid, "rd": described.regid, "acdc": acdc.said,
-                     "upd": upd.said}, [acdc, upd], [upd])
+                     "upd": upd.said}, [acdc, upd], [upd], described.said)
 
 
 def _derived_revocation(facet, described: GroupRevocation, body):
@@ -1909,7 +1917,8 @@ def _derived_revocation(facet, described: GroupRevocation, body):
     (upd,) = described.events
     return _drafted(facet._lockbox, described.gid, REVOCATION,
                     {"gid": described.gid, "rd": described.regid,
-                     "acdc": described.said_acdc, "upd": upd.said}, [upd], [upd])
+                     "acdc": described.said_acdc, "upd": upd.said}, [upd], [upd],
+                    described.said)
 
 
 # --- the envelope, and whether the act landed ---
@@ -2076,7 +2085,7 @@ def propose_registry(*, facet, nonce, stamp, alias) -> bytes:
     _demand_one_act(lockbox, facet.aid, _prospective(lockbox, facet.aid, [_seal(rip)]).said)
     draft = _drafted(lockbox, facet.aid, REGISTRY,
                      {"gid": facet.aid, "rd": rip.said,
-                      "u": rip.sad["u"], "dt": rip.sad["dt"]}, [rip], [rip])
+                      "u": rip.sad["u"], "dt": rip.sad["dt"]}, [rip], [rip], None)
     if alias is not None:
         lockbox._set_alias(rip.said, alias)
     return _artifact(RITES[REGISTRY], draft, roster=(), rotators=(), sn=draft.sn)
@@ -2136,7 +2145,7 @@ def propose_issuance(*, registry, schema, attributes, issuee, rules, compact_rul
     _demand_one_act(lockbox, facet.aid, _prospective(lockbox, facet.aid, [_seal(upd)]).said)
     draft = _drafted(lockbox, facet.aid, ISSUANCE,
                      {"gid": facet.aid, "rd": registry.regid, "acdc": acdc.said,
-                      "upd": upd.said}, [acdc, upd], [upd])
+                      "upd": upd.said}, [acdc, upd], [upd], None)
     return _artifact(RITES[ISSUANCE], draft, roster=(), rotators=(), sn=draft.sn)
 
 
@@ -2157,7 +2166,7 @@ def propose_revocation(*, registry, said, stamp) -> bytes:
     _demand_one_act(lockbox, facet.aid, _prospective(lockbox, facet.aid, [_seal(upd)]).said)
     draft = _drafted(lockbox, facet.aid, REVOCATION,
                      {"gid": facet.aid, "rd": registry.regid, "acdc": said,
-                      "upd": upd.said}, [upd], [upd])
+                      "upd": upd.said}, [upd], [upd], None)
     return _artifact(RITES[REVOCATION], draft, roster=(), rotators=(), sn=draft.sn)
 
 

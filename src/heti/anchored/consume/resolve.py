@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 
 import datetime
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
 from keri.core import Kevery, Parser, coring, indexing, routing
@@ -27,10 +28,14 @@ from heti.anchored import errors
 from heti.ephemeral.dialect import read_signed_request, rebuild_signed_request
 
 from .scratch import scratch
-from .types import Agreement, AnchoredVerdict, KeyState
+from .types import Agreement, AnchoredVerdict, Evidence, KeyState
+
+Signature = str | bytes | bytearray | Iterable[str | bytes | bytearray]
+"""One CESR-qualified indexed signature, or several — the members' signatures for a group."""
 
 
-def resolve_key_state(*, aid: str, evidence, as_of=None, threshold: int | None = None):
+def resolve_key_state(*, aid: str, evidence: Evidence, as_of: int | str | None = None,
+                      threshold: int | None = None) -> AnchoredVerdict:
     """Establish ``aid``'s key state from ``evidence``, or raise saying why it could not be.
 
     ``threshold`` is how many sources must independently establish the state before heti will
@@ -538,7 +543,8 @@ def _agreement(aid, evidence, key_state, threshold) -> Agreement:
     )
 
 
-def verify(*, aid: str, data: bytes, signature, evidence, as_of=None, threshold: int | None = None):
+def verify(*, aid: str, data: bytes, signature: Signature, evidence: Evidence,
+           as_of: int | str | None = None, threshold: int | None = None) -> AnchoredVerdict:
     """Verify a signature over ``data`` against the key state at a place in ``aid``'s history.
 
     This is historical key-state resolution, which the ephemeral bundle cannot do at all. It is
@@ -617,8 +623,9 @@ def _check_raw_signature(key_state, data, raw) -> None:
         raise errors.DATA_SIG_MISMATCH(aid=key_state.aid)
 
 
-def verify_request(*, method: str, path: str, headers, evidence, as_of=None,
-                   threshold: int | None = None):
+def verify_request(*, method: str, path: str, headers: Mapping[str, str], evidence: Evidence,
+                   as_of: int | str | None = None,
+                   threshold: int | None = None) -> AnchoredVerdict:
     """Verify an HTTP request signed by a transferable identifier.
 
     Deliberately the same name and nearly the same signature as the ephemeral bundle's, because

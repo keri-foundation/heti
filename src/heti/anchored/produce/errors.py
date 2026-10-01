@@ -657,11 +657,12 @@ ACDC_OVERSIZE = ErrorCode(
 FAR_NODE_OVERSIZE = ErrorCode(
     "e.input.range.farnode.oversize.f",
     "One of the far nodes you handed me is larger than I will read.",
-    detail="The {part} of far node {index} is {size} bytes, and I read at most {limit} of "
-           "either part of a far node. The bound is checked on every far node before any is "
+    detail="The {part} of far node {index} is {size} bytes, and I read at most {limit} bytes "
+           "of a far node's {part}. The bound is checked on every far node before any is "
            "parsed, so a bundle of oversized ones costs nothing to refuse.",
     args=("index", "part", "size", "limit"),
-    hint="A real credential or registry chain is a few kilobytes. Present the far node itself, "
+    hint="A real credential is a few kilobytes, and a registry chain grows only with its acts. "
+         "Present the far node itself, "
          "not a stream that carries more than it.",
 )
 
@@ -971,6 +972,17 @@ GRANT_OVERSIZE = ErrorCode(
     detail="The grant is {size} bytes, and I read at most {limit} bytes before parsing it.",
     args=("size", "limit"),
     hint="Convey one credential and its bounded far evidence in one grant.",
+)
+
+GRANT_BODY_OVERSIZE = ErrorCode(
+    "e.input.range.grant.body.oversize.f",
+    "That grant's exchange would be larger than one KERI message can be.",
+    detail="Its exchange body would be about {size} bytes, and a KERI message carries at most "
+           "{limit}.",
+    args=("size", "limit"),
+    hint="The body holds the message and one SAID per registry event conveyed, so a shorter "
+         "message is the usual remedy; a credential from a very busy registry may not fit "
+         "beside a long one.",
 )
 
 MALFORMED_GRANT = ErrorCode(

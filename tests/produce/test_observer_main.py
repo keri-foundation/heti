@@ -18,6 +18,23 @@ from heti.observer.service import Observer
 
 from .test_registries import ATTRS, SCHEMA_RAW
 
+
+def _streamed(status, *, document=None, content=b"", headers=None):
+    """A mock answer that arrives as a stream, the way a real one does. httpx reads a bytes body
+    into the Response when it is built, after which aiter_raw() refuses it as consumed; heti reads
+    every answer raw (tick 4jvf), so a mock must not arrive pre-read."""
+    if document is not None:
+        content = json.dumps(document).encode()
+    if isinstance(content, bytes):
+        whole = content
+
+        async def chunks():
+            yield whole
+
+        content = chunks()
+    return httpx.Response(status, content=content, headers=headers)
+
+
 NONE = dict(witnesses=(), toad=0)
 PASSCODE = "observer-passcode-0123456789"
 
@@ -32,8 +49,8 @@ class Registrar:
     def handle(self, request):
         self.requests.append(request)
         if request.method == "DELETE":
-            return httpx.Response(404)
-        return httpx.Response(self.status, json={"subscriber": "x", "registrar": "BReg"})
+            return _streamed(404)
+        return _streamed(self.status, document={"subscriber": "x", "registrar": "BReg"})
 
 
 def _args(tmp_path, *extra):

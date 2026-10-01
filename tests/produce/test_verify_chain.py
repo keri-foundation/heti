@@ -452,12 +452,29 @@ async def test_more_far_nodes_than_the_bound_are_refused_before_anything_is_read
 async def test_an_oversized_far_node_is_refused_before_anything_is_read(box, sedi, raises_code):
     from heti.anchored.produce import verifying
 
-    huge = b"x" * (verifying.FAR_BYTES_LIMIT + 1)
-    for pair in ((huge, None), (b"never parsed", huge)):
+    cases = ((b"x" * (verifying.FAR_BYTES_LIMIT + 1), None, verifying.FAR_BYTES_LIMIT),
+             (b"never parsed", b"x" * (verifying.TEL_BYTES_LIMIT + 1),
+              verifying.TEL_BYTES_LIMIT))
+    for raw, evidence, limit in cases:
         with raises_code(errors.FAR_NODE_OVERSIZE) as caught:
             await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
-                                  far=[_pair(sedi.agent), pair])
-        assert str(verifying.FAR_BYTES_LIMIT) in caught.value.detail
+                                  far=[_pair(sedi.agent), (raw, evidence)])
+        assert str(limit) in caught.value.detail
+
+
+async def test_far_registry_evidence_takes_the_near_registry_bound(box, sedi, raises_code):
+    """Tick 44qa: a far credential's registry evidence is a whole registry chain, like the near
+    one's, so a far node from a busy registry is not refused at the credential's 256 KiB."""
+    from heti.anchored.produce import verifying
+
+    busy = b"x" * (verifying.FAR_BYTES_LIMIT + 1)
+    with raises_code(errors.NOT_AN_ACDC):
+        await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                              far=[(b"never parsed", busy)])
+    exact = b"x" * verifying.TEL_BYTES_LIMIT
+    with raises_code(errors.NOT_AN_ACDC):
+        await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                              far=[(b"never parsed", exact)])
 
 
 async def test_a_far_node_at_the_byte_bound_is_not_refused_for_its_size(box, sedi, raises_code):

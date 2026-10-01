@@ -175,11 +175,13 @@ def registry(board, parties, session, tmp_path):
     live = session(board)
     assert run_line(f"multisig registry create {path} --alias 9-membership", live) == 0
     # Assembling is what DRAINS the escrow, so it is needed even here, where one member's own
-    # signature already met the threshold and the anchor was accepted as it was derived. It
-    # costs a second anchor over the same seal — measured 2026-08-18, and reported as a library
-    # finding rather than worked around: `_anchored` builds its prospective event against the
-    # head that its own first anchor has already become.
+    # signature already met the threshold and the anchor was accepted as it was derived. Until
+    # tick 4wur it also cost a second anchor over the same seal, and with a threshold of one that
+    # junk event LANDED: `_anchored` built its prospective event against the head its own first
+    # anchor had already become. Pinned here so the fixture cannot quietly come to rely on it.
+    anchored = board.key_state.sn
     assert run_line(f"multisig assemble 9-membership {path}", session(board)) == 0
+    assert board.key_state.sn == anchored, "assembling a landed registry wrote a second anchor"
     assert board.registries(), "the registry is open, which is what the issuance rows need"
     return path
 
@@ -728,7 +730,7 @@ def test_review_of_an_issuance_shows_what_is_attested_and_under_which_schema(
     assert f"Issued by 9-the-board  {_pill(board.aid)}, in its registry 9-membership" in plain
     assert f"Issued to 9-carol-as-clerk  {_pill(carol.aid)}." in plain
     assert "What it says:\n  grade: gold\n  note: steady\n" in plain
-    assert ("What you would actually sign is key event 3 in 9-the-board's key history: an "
+    assert ("What you would actually sign is key event 2 in 9-the-board's key history: an "
             "entry that seals this credential and the registry entry recording it.") in plain
     # Alias first, pill second, and the bare value nowhere beside it (docs/tui-design.md §4):
     # the registry is named the way every other party and artifact is named on a screen.
