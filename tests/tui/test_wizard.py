@@ -11,15 +11,18 @@ more restrictive makes a valid credential unissuable (`this.i` @29fgxphv). So ev
 row proving it yields when the same answer comes back.
 """
 
+from datetime import datetime, timezone
+
 import pytest
 
 from heti.anchored.produce import SchemaField
 from heti.tui import wizard
 
 
-def _ask(console_factory, answers, *, acting="EME", contacts=None, prompts=None):
+def _ask(console_factory, answers, *, acting="EME", contacts=None, prompts=None, clock=None):
     console = console_factory(answers=answers, prompts=prompts)
-    return wizard.Ask(console=console, acting=acting, contacts=contacts or {}), console
+    extra = {} if clock is None else {"clock": clock}
+    return wizard.Ask(console=console, acting=acting, contacts=contacts or {}, **extra), console
 
 
 def _field(name="grade", **kwargs):
@@ -142,6 +145,14 @@ def test_now_becomes_a_timestamp(console_factory):
     ask, _ = _ask(console_factory, ("<NOW>",))
     (value,) = wizard.asked(ask, (_field("dt"),)).values()
     assert value.endswith("+00:00") and "T" in value
+
+
+def test_now_is_the_instant_the_clock_names(console_factory):
+    """Tick 3drf: with the clock injected, `<NOW>` is checked against a known instant rather
+    than for its shape alone, so a wrong field order or a dropped microsecond would fail."""
+    instant = datetime(2026, 10, 1, 12, 34, 56, 789, tzinfo=timezone.utc)
+    ask, _ = _ask(console_factory, ("<NOW>",), clock=lambda: instant)
+    assert wizard.asked(ask, (_field("dt"),)) == {"dt": "2026-10-01T12:34:56.000789+00:00"}
 
 
 def test_me_becomes_the_acting_identifier(console_factory):

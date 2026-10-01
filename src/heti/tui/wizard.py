@@ -26,6 +26,7 @@ construction rather than by getting every case right.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -63,6 +64,9 @@ class Ask:
     contacts: dict
     """Alias to AID, for `<@alias>`. Passed in rather than looked up here, so this module never
     reaches into a lockbox and stays a pure function of (schema, answers)."""
+
+    clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+    """What `<NOW>` reads, injected so a test can pose a known instant."""
 
 
 def asked(ask: Ask, shape) -> dict:
@@ -207,7 +211,7 @@ def _substituted(ask: Ask, given: str):
     if macro == "NOW":
         # keripy's own stamp shape, composed here rather than imported: nothing under
         # `heti.tui` reaches into keripy, and this is a format rather than a behaviour.
-        return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+        return ask.clock().isoformat(timespec="microseconds")
     if macro == "ME":
         return ask.acting
     if macro.startswith("@"):
