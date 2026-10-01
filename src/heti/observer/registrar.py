@@ -53,11 +53,13 @@ class RegistrarClient:
                         # than what is left of the bound, and appending first would hold all of
                         # it (Copilot on #25).
                         if len(held) + len(chunk) > ANSWER_CAP:
-                            if answer.status_code < 400:
+                            if answer.status_code == 200:  # only a 200 needs its body
                                 raise errors.REGISTRAR_UNAVAILABLE(
                                     url=self.url,
                                     cause=f"its answer ran past the {ANSWER_CAP}-byte bound")
-                            return answer.status_code, None  # a refusal still refuses
+                            # Any other status is judged by its code alone, as it would be
+                            # with a short body: a refusal still refuses, a 204 still succeeds.
+                            return answer.status_code, None
                         held += chunk
                     status = answer.status_code
         except httpx.HTTPError as failure:

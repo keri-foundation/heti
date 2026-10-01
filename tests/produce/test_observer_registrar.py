@@ -170,3 +170,24 @@ async def test_a_registrar_answer_that_is_not_identity_encoded_is_refused():
     with pytest.raises(BakoboError) as caught:
         await client.subscribe(NONCE)
     assert caught.value.code == errors.REGISTRAR_UNAVAILABLE.code
+
+
+@pytest.mark.parametrize("status", [302, 401])
+async def test_an_oversized_non_200_answer_is_judged_by_its_status(status):
+    """Copilot on #25: only a 200 needs a body, so an oversized refusal stays a refusal rather
+    than turning retryable because of its length."""
+    def handler(request):
+        return _streamed(status, content=b"x" * (128 * 1024))
+
+    _, client = _client(handler)
+    with pytest.raises(BakoboError) as caught:
+        await client.subscribe(NONCE)
+    assert caught.value.code == errors.REGISTRAR_REFUSED.code
+
+
+async def test_an_oversized_204_still_unsubscribes():
+    def handler(request):
+        return _streamed(204, content=b"x" * (128 * 1024))
+
+    _, client = _client(handler)
+    await client.unsubscribe()

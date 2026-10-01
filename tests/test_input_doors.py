@@ -31,7 +31,7 @@ WHOLE_BODY_VERBS = frozenset({"get", "post", "put", "patch", "delete", "head", "
 #: How a streamed response can still be read whole, or decoded, so that the stream bounds nothing.
 #: A stream read only with ``aiter_raw()``, or not read at all, passes.
 WHOLE_OR_DECODED_CALLS = frozenset({"aread", "read", "aiter_bytes", "aiter_text", "aiter_lines",
-                                    "json"})
+                                    "iter_bytes", "iter_text", "iter_lines", "json"})
 WHOLE_BODY_ATTRIBUTES = frozenset({"content", "text"})
 
 #: (module path relative to src/heti, function name) -> why it may differ. Empty is the goal.
@@ -56,6 +56,13 @@ def _httpx_names(tree: ast.AST) -> tuple[set[str], set[str]]:
             classes.update(a.asname or a.name for a in node.names
                            if a.name in ("AsyncClient", "Client"))
     return modules, classes
+
+
+def _imported_verbs(tree: ast.AST) -> set[str]:
+    """``from httpx import get [as g]``: the whole-body shortcuts, called by a bare name."""
+    return {a.asname or a.name for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.module == "httpx"
+            for a in node.names if a.name in WHOLE_BODY_VERBS}
 
 
 def _is_httpx_client(node, httpx_names) -> bool:
@@ -141,6 +148,7 @@ def violations(source: str, where: str) -> list[str]:
     # Gated on ANY httpx import, not on binding a client class: a module importing only
     # Response for an annotation can still take an injected `client` and call client.get().
     httpx_names = _httpx_names(tree)
+    verbs = _imported_verbs(tree)
     functions = [node for node in ast.walk(tree)
                  if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
     found = []
@@ -149,6 +157,12 @@ def violations(source: str, where: str) -> list[str]:
             continue
         clients = _client_names(function, tree, httpx_names)
         streams = [c for c in _calls(function, "stream") if _receiver(c) in clients]
+        for call in ast.walk(function):
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) \
+                    and call.func.id in verbs:
+                found.append(f"{where}:{call.lineno} {function.name}: httpx.{call.func.id}() "
+                             f"reads the whole body before anything counts it; use "
+                             f"client.stream()")
         for verb in WHOLE_BODY_VERBS:
             for call in _calls(function, verb):
                 if _receiver(call) not in clients:
@@ -315,6 +329,20 @@ async def fetch(client, url) -> Response:
     return await client.get(url)
 '''
 
+_IMPORTED_VERB = '''
+from httpx import get as fetch_url
+def fetch(url):
+    return fetch_url(url)
+'''
+
+_SYNC_DECODED = '''
+import httpx
+def fetch(url):
+    with httpx.Client() as http:
+        with http.stream("GET", url) as answer:
+            return b"".join(answer.iter_bytes())
+'''
+
 _NOT_HTTP = '''
 def lookup(client, key):
     return client.get(key)
@@ -330,7 +358,7 @@ def test_the_detector_catches_a_whole_body_read_under_any_client_name():
 
 @pytest.mark.parametrize("source", [_ANNOTATED, _MODULE_LEVEL, _ASSIGNED, _FIELD, _SET_ON_SELF,
                                     _FROM_IMPORT, _ALIASED_CLASS, _ALIASED_MODULE,
-                                    _OTHER_IMPORT])
+                                    _OTHER_IMPORT, _IMPORTED_VERB, _SYNC_DECODED])
 def test_the_detector_catches_a_client_under_any_binding(source):
     """Copilot on #25: matching the name ``client`` alone let another name walk past."""
     assert len(violations(source, "x.py")) == 1
