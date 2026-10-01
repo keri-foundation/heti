@@ -315,6 +315,38 @@ TRANSFERABLE_CONTACT = ErrorCode(
          "own key, where there is no key state to learn (@93zcwvcs).",
 )
 
+DATA_OOBI = ErrorCode(
+    "e.input.format.oobi.data.f",
+    "That address serves a document, not an identifier, so there is no key state in it.",
+    detail="{oobi} answered with a schema whose SAID is {said}, the value its path names, so it "
+           "is a data OOBI rather than an identifier's.",
+    args=("oobi", "said"),
+    hint="Learn the schema from it with resolve_schema (`schema learn` on screen). An "
+         "identifier's OOBI names a role as well, as in /oobi/<aid>/witness (@9kvpvtr5).",
+)
+
+ROLELESS_OOBI_EMPTY = ErrorCode(
+    "e.state.missing.kel.roleless.r",
+    "That address established no identifier, and since it names no role it may name a document.",
+    detail="{oobi} names no role, and what it answered established nothing for {aid}. keripy "
+           "serves an identifier's key history at a role-less /oobi/<aid>, and also hands out "
+           "documents at /oobi/<said>, so the path alone cannot say which this is.",
+    args=("oobi", "aid"),
+    hint="If it names a schema, learn it with resolve_schema (`schema learn` on screen). If it "
+         "names an identifier, try again later or ask for its OOBI with a role, "
+         "/oobi/<aid>/witness/<eid> (@9kvpvtr5).",
+)
+
+IDENTIFIER_OOBI = ErrorCode(
+    "e.input.format.oobi.aid.f",
+    "That address names an identifier and a role, not a document, so it holds no schema.",
+    detail="{oobi} has the shape /oobi/<aid>/<role>, which every reading takes as an "
+           "identifier's OOBI, so I did not fetch it as a schema.",
+    args=("oobi",),
+    hint="Resolve an identifier with add_other or learn_witness (`resolve` or `witness` on "
+         "screen). A schema's OOBI names its SAID and nothing after it (@9kvpvtr5).",
+)
+
 NO_OOBI = ErrorCode(
     "e.state.missing.oobi.f",
     "I hold no address for that identifier, so there is nothing to fetch.",

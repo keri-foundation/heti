@@ -365,3 +365,48 @@ async def test_a_closed_lockbox_refuses_every_schema_verb(home, passcode, raises
         box.note_schema(said=A_SAID, oobi="http://host/oobi/E")
     with raises_code(errors.LOCKBOX_CLOSED):
         await box.resolve_schema(said=A_SAID)
+
+
+# --- tick 6cbj: one door per kind of OOBI, and a misdirected one named (@9kvpvtr5) ---
+
+
+@pytest.mark.parametrize("verb", ["add_other", "learn_witness"])
+async def test_a_schemas_oobi_handed_to_the_identifier_door_is_named_as_one(
+        box, host, raises_code, verb):
+    """A role-less /oobi/<x> is keripy's server form for an identifier and its client form for a
+    document. heti takes the first; when what comes back is a schema whose SAID is the segment
+    the path named, it is certainly the second, and the refusal says so outright."""
+    with raises_code(errors.DATA_OOBI) as caught:
+        await getattr(box, verb)(oobi=_oobi(host, SCHEMA_SAID))
+    assert SCHEMA_SAID in caught.value.detail
+    assert box.schemas() == (), "naming it is not learning it"
+
+
+async def test_a_role_less_oobi_that_establishes_nothing_says_it_may_name_a_document(
+        box, host, raises_code):
+    host.body = b"nothing anybody signed"
+    with raises_code(errors.ROLELESS_OOBI_EMPTY) as caught:
+        await box.add_other(oobi=_oobi(host, SCHEMA_SAID))
+    assert caught.value.retryable, "an identifier not yet fully witnessed also establishes nothing"
+
+
+async def test_an_oobi_with_a_role_that_establishes_nothing_is_still_a_missing_kel(
+        box, host, raises_code):
+    """The role says whose key state this is by every reading, so no document is suspected."""
+    with raises_code(errors.MISSING_KEL):
+        await box.add_other(oobi=f"{_oobi(host, SCHEMA_SAID)}/witness")
+
+
+async def test_an_identifiers_oobi_handed_to_the_schema_door_is_refused_before_any_fetch(
+        box, host, raises_code):
+    with raises_code(errors.IDENTIFIER_OOBI) as caught:
+        await box.resolve_schema(oobi=f"{_oobi(host, SCHEMA_SAID)}/witness/BWit")
+    assert "add_other" in caught.value.hint
+    assert host.served == 0
+
+
+async def test_a_schema_under_another_segment_is_not_called_a_data_oobi(box, host, raises_code):
+    """Outright only when the SAID matches the segment; a schema served under some other name
+    is a host misbehaving, not proof the URL named a document."""
+    with raises_code(errors.ROLELESS_OOBI_EMPTY):
+        await box.add_other(oobi=_oobi(host, OTHER_SAID))

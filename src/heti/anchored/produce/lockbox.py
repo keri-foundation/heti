@@ -427,6 +427,7 @@ class Lockbox:
         with self._locks.environment:
             _absorb_replies(self._hby.db, content)
         if not _endpoints(self._hby.db, named):
+            _misdirected(str(oobi), content, named)
             raise errors.NO_ENDPOINT(aid=named)
         return named
 
@@ -579,7 +580,13 @@ class Lockbox:
 
         with self._locks.environment:
             _absorb_replies(self._hby.db, content)
-            state = self._established(aid)
+            try:
+                state = self._established(aid)
+            except errors.BakoboError as failure:
+                if failure.code != errors.MISSING_KEL.code or previous is not None:
+                    raise
+                _misdirected(where, content, aid)
+                raise
 
         # The introducing witness counts only if the state it just proved still designates it. An
         # OOBI written down before a witness rotation names somebody who no longer witnesses
@@ -1480,10 +1487,13 @@ def _demand_safe_witness_change(serder, prior) -> None:
 def _aid_in(oobi: str) -> str:
     """The AID an OOBI names, read out of its path.
 
-    heti resolves ``/oobi/<cid>/<role>`` and nothing else. The forms keripy also serves — a bare
-    ``/oobi`` self-introduction, a ``.well-known`` path, a data OOBI naming a SAID — either do not
-    say whose they are or are not about a witness at all, and guessing between them is how the
-    wrong key state gets learned.
+    heti resolves ``/oobi/<aid>/<role>[/<eid>]`` and the role-less ``/oobi/<aid>``. The role-less
+    form is ambiguous in keripy itself: its server serves that AID's key history there, and its
+    client reads the same path as a data OOBI naming a document's SAID. heti takes the server's
+    reading on purpose, since that is what a keripy witness actually serves, and when the guess is
+    wrong :func:`_misdirected` says so rather than reporting an empty key history (@9kvpvtr5).
+    Schemas have their own door, :meth:`Lockbox.resolve_schema`. A bare ``/oobi`` and the
+    ``.well-known`` form do not say whose they are, and are refused.
     """
     parts = [part for part in urllib.parse.urlparse(oobi).path.split("/") if part]
     if len(parts) < 2 or parts[0] != "oobi":
@@ -1491,6 +1501,25 @@ def _aid_in(oobi: str) -> str:
             f"{oobi!r} is not an /oobi/<aid>/<role> URL, which is the only form heti resolves."
         )
     return parts[1]
+
+
+def _misdirected(oobi: str, content: bytes, aid: str) -> None:
+    """Why a role-less OOBI established nothing, when the reason is that it names a document.
+
+    Called only once nothing was established. A role means the path is an identifier's by every
+    reading, so there is nothing to suspect. Without one, a schema whose SAID is the segment the
+    path named settles it, and anything else may still be either (@9kvpvtr5).
+    """
+    parts = [part for part in urllib.parse.urlparse(oobi).path.split("/") if part]
+    if len(parts) > 2:
+        return
+    try:
+        said = _demand_schema(content).said
+    except errors.BakoboError:
+        raise errors.ROLELESS_OOBI_EMPTY(oobi=oobi, aid=aid) from None
+    if said == aid:
+        raise errors.DATA_OOBI(oobi=oobi, said=said)
+    raise errors.ROLELESS_OOBI_EMPTY(oobi=oobi, aid=aid)
 
 
 def _eid_in(oobi: str) -> str | None:
@@ -1546,6 +1575,9 @@ def _demand_data_oobi(oobi) -> str:
     parsed = urllib.parse.urlparse(oobi)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise TypeError(f"{oobi!r} is not an http or https URL, which is what heti can fetch.")
+    parts = [part for part in parsed.path.split("/") if part]
+    if len(parts) >= 3 and parts[0] == "oobi":
+        raise errors.IDENTIFIER_OOBI(oobi=oobi)  # the mirror of _misdirected (@9kvpvtr5)
     return oobi
 
 
