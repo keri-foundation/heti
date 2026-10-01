@@ -1756,3 +1756,14 @@ async def test_an_int_threshold_derives_the_group_its_count_describes(first):
                                        signatures=[bob.join_group(proposal=proposal)])
     assert group.complete
     assert group.key_state.threshold == "2"
+
+
+async def test_the_second_local_member_can_assemble_as_itself(first):
+    """Either member may assemble (G12), including the one the cached group hab does not carry."""
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2", witnesses=(),
+                                   toad=0)
+    signature = bob.join_group(proposal=proposal)
+    group = await bob.assemble_group(proposal=proposal, signatures=[proposal, signature])
+    assert group.complete
