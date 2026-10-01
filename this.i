@@ -3194,6 +3194,19 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 because the duplication @q4m7tk exists to prevent outweighs a shape that is nearly
                 settled. Tradeoff: imbu and other consumers may each write a stopgap fixture meanwhile, which is
                 that same duplication, accepted for a shorter window than the breakage would have run.
+
+        Three conventional line classes may be excluded from coverage by a pragma = deviation:
+          nid: 2l8n5g9x
+          deviates-from: g7t4mp
+          scope: >-
+            A '# pragma: no cover' comment is permitted on exactly three kinds of line, and on nothing
+            else: a module's own 'if __name__ == "__main__":' guard, an 'if TYPE_CHECKING:' block, and a
+            __repr__ that exists for debugging. Each pragma carries a short reason after a dash. The four
+            sites at approval were observer/__main__.py (the guard), coia.py (__repr__), tui/pill.py and
+            tui/session.py (TYPE_CHECKING).
+          approved-by: Daniel Hardman, 2026-10-01
+          why: >-
+            Exempts exactly three conventional classes of line from the 100% branch gate, each of which no test can usefully execute: an 'if __name__ == "__main__":' guard on a module that is also importable, whose body only calls a function the suite already drives; an 'if TYPE_CHECKING:' block, which is false at run time by definition and exists so annotations can name a type without importing it; and a __repr__ that is a debugging affordance, not part of any contract a caller relies on. Testing any of them would add a test that asserts nothing a reader cares about, or (for TYPE_CHECKING) would require the very import the block exists to avoid. Rejected moving the rules to [tool.coverage.report] exclude_lines: a configured pattern exempts every future match silently, whereas a pragma at the site makes each use visible in review and greppable, and this node bounds what may carry one. Rejected testing them anyway: the gate exists to catch untested unhappy paths in security substrate, and none of these classes is a path. Tradeoff: a reviewer must check each new pragma against this node's three classes rather than trusting the gate; a pragma on anything else is a defect.
     'heti grows an interactive surface: the heti REPL, a subproject of the library = decision':
       nid: 33ccysjl
       why: >-
