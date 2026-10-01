@@ -3071,6 +3071,15 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             its own bound, which is the envelope doing its job; such a chain is presented to
             verify_acdc directly instead.
 
+            ONE KERI MESSAGE CANNOT EXCEED 64**4 - 1 BYTES, and the exchange body is one message.
+            A v2 version string spends four base64 characters on the size (measured 2026-10-01:
+            a body past it fails keripy's own round trip with an uncoded ValidationError). The
+            nine-MiB ceiling hid this, since nothing could reach it; at 32 MiB a long message or a
+            busy registry's list of event SAIDs in `a.tel` can. So grant estimates the body before
+            building it and refuses as `e.input.range.grant.body.oversize.f`, with headroom for
+            the fixed fields so the estimate errs toward refusing. Attachments ride outside the
+            body, which is why the envelope ceiling and the body limit are two bounds.
+
             THE CEILING APPLIES AT THE SENDER TOO. The first cut bounded only
             received grants, so an unbounded message could make grant emit bytes its own admit
             and spurn would refuse. Grant checks the encoded message before building and then
