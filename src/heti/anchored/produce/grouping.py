@@ -84,6 +84,7 @@ a weighted threshold binds by index.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import secrets
 import typing
@@ -94,7 +95,7 @@ from keri.app.grouping import multisigInceptExn, multisigRotateExn
 from keri.core import Counter, Number, coring, eventing, exchange, parsing, serdering
 from keri.core.signing import Salter
 from keri.help import nowIso8601
-from keri.kering import Ilks, Kinds, Version
+from keri.kering import Ilks, Kinds, MissingSignatureError, Version
 from keri.peer.exchanging import serializeParsedSubstream
 
 from . import designation, errors, fitness
@@ -1107,10 +1108,43 @@ def join(*, facet, proposal) -> bytes:
     """
     facet._lockbox._open_or_raise()
     described, body, rite = _described(facet, proposal)
-    rite.demanded(facet, described, body)
-    hab = rite.derived(facet, described, body)
-    return _artifact(rite, hab, roster=_roster(described),
-                     rotators=_rotators(described), sn=_sn(described))
+    with _as_member(facet, described.gid) as swapped:
+        if swapped:  # read again as this member, so `is_me` and the acting member are its own
+            described, body, rite = _described(facet, proposal)
+        rite.demanded(facet, described, body)
+        hab = rite.derived(facet, described, body)
+        return _artifact(rite, hab, roster=_roster(described),
+                         rotators=_rotators(described), sn=_sn(described))
+
+
+@contextlib.contextmanager
+def _as_member(facet, gid: str):
+    """Act as the member ``facet`` is, even where the lockbox's group hab carries another one.
+
+    keripy keys a group hab by its prefix, so one lockbox holds ONE hab per group, and that hab
+    carries one member hab (``mhab``) — whichever local member derived it first. Everything that
+    signs or endorses for the group goes through ``mhab``: ``GroupHab.sign`` walks its KEL to
+    find its index, and every envelope is sent as ``mhab.pre``. So a second local member acting
+    through the cached hab re-emitted the FIRST member's endorsement and a two-of-two never met
+    its threshold (tick 6vtg). Two identifiers of one group in one lockbox is ordinary — facets
+    accrete at password-manager scale — so for the duration of one verb the hab's ``mhab`` is
+    the member actually acting, and it is put back afterwards.
+
+    Only a member facet swaps. A caller holding the GROUP facet speaks for whichever member the
+    hab carries, exactly as before, and a lockbox that does not hold the group has nothing to
+    swap. Yields whether it swapped.
+    """
+    habs = facet._lockbox._hby.habs
+    hab = habs.get(gid)
+    if hab is None or facet.aid == gid or facet.aid not in habs or hab.mhab.pre == facet.aid:
+        yield False
+        return
+    cached = hab.mhab
+    hab.mhab = habs[facet.aid]
+    try:
+        yield True
+    finally:
+        hab.mhab = cached
 
 
 def _sn(described) -> int:
@@ -1241,7 +1275,20 @@ def _local_group(facet, described: GroupProposal, body):
     """
     lockbox = facet._lockbox
     if described.gid in lockbox._hby.habs:
-        return lockbox._hby.habs[described.gid]
+        hab = lockbox._hby.habs[described.gid]
+        roster = tuple(member.aid for member in described.members)
+        if not _signed_by_me(lockbox, hab, body.said, roster):
+            # A second local member (tick 6vtg): the hab exists because another member of this
+            # lockbox derived it, so only that member signed. `_as_member` has made this one the
+            # hab's `mhab`, and this is keripy's own `make` step — sign, then process, with a
+            # short tally tolerated — taken again for it.
+            with lockbox._locks.environment:
+                sigers = hab.sign(ser=body.raw, verfers=body.verfers)
+                try:
+                    hab.kvy.processEvent(serder=body, sigers=sigers)
+                except MissingSignatureError:
+                    pass
+        return hab
     traits = body.ked["c"]
     # This branch is LIVE even though heti cannot originate it: `propose` hardcodes
     # establishment_only=False, so heti never emits an `EO` group — but a `kli`-proposed one can
@@ -1344,8 +1391,11 @@ async def assemble(*, facet, proposal, signatures, alias=None, timeout=None):
     """
     facet._lockbox._open_or_raise()
     described, body, rite = _described(facet, proposal)
-    rite.demanded(facet, described, body)
-    return await rite.assembled(rite, facet, described, body, signatures, alias, timeout)
+    with _as_member(facet, described.gid) as swapped:
+        if swapped:
+            described, body, rite = _described(facet, proposal)
+        rite.demanded(facet, described, body)
+        return await rite.assembled(rite, facet, described, body, signatures, alias, timeout)
 
 
 async def _assembled_event(rite, facet, described, body, signatures, alias, timeout) -> GroupFacet:

@@ -1672,3 +1672,55 @@ async def test_a_departure_needs_a_weighted_threshold(first, second, third, pool
     with pytest.raises(TypeError, match="weight"):
         ours.propose_rotation(members=[alice.aid, bob.aid], isith="2",
                               departing=[carol.aid], nsith="2")
+
+
+# --- tick 6vtg: two members of one group in one lockbox ---
+
+
+async def test_two_members_in_one_lockbox_each_sign_with_their_own_key(first):
+    """Tick 6vtg. keripy keys a group hab by its prefix, so one lockbox holds one group hab per
+    group, carrying ONE member hab. A second local member's join used to sign through that cached
+    member hab, re-emitting the first member's endorsement, so a two-of-two never met its
+    threshold and nothing said why. Holding two identifiers of one group in one wallet is
+    ordinary (facets accrete at password-manager scale), so each must sign as itself."""
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2", witnesses=(),
+                                   toad=0)
+    signature = bob.join_group(proposal=proposal)
+    group = await alice.assemble_group(proposal=proposal, signatures=[signature], alias="pair")
+    assert group.complete, "the second local member's signature never counted"
+
+
+async def test_a_second_local_member_short_of_the_tally_waits_like_any_other(first):
+    """The inception step tolerates a short tally, as keripy's own does: of three local members
+    at three-of-three, the second to sign leaves the group waiting, and the third completes it."""
+    alice, bob, carol = [await first.mint(witnesses=(), toad=0, alias=name)
+                         for name in ("alice", "bob", "carol")]
+    proposal = alice.propose_group(members=[alice.aid, bob.aid, carol.aid], isith="3",
+                                   witnesses=(), toad=0)
+    second = bob.join_group(proposal=proposal)
+    group = await alice.assemble_group(proposal=proposal, signatures=[second])
+    assert not group.complete
+    third = carol.join_group(proposal=proposal)
+    group = await alice.assemble_group(proposal=proposal, signatures=[second, third])
+    assert group.complete
+
+
+async def test_two_local_members_rotate_their_group_each_signing_as_itself(first):
+    """The rotation half of tick 6vtg. A rotation is signed through `GroupHab.sign`, which walks
+    the cached member hab's KEL for its index, so the second local member's join used to sign at
+    the FIRST member's index; acting as itself, it signs at its own."""
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2", witnesses=(),
+                                   toad=0)
+    group = await alice.assemble_group(proposal=proposal,
+                                       signatures=[bob.join_group(proposal=proposal)])
+    await alice.rotate()
+    await bob.rotate()
+
+    rotation = group.propose_rotation(nsith="2")
+    signature = bob.join_group(proposal=rotation)
+    rotated = await alice.assemble_group(proposal=rotation, signatures=[signature])
+    assert rotated.key_state.sn == 1, "the rotation never met its two-of-two"
