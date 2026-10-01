@@ -427,7 +427,8 @@ class Lockbox:
         with self._locks.environment:
             _absorb_replies(self._hby.db, content)
         if not _endpoints(self._hby.db, named):
-            _misdirected(str(oobi), content, named)
+            if named not in self._hby.kevers:  # an identifier without endpoints is not a document
+                _misdirected(str(oobi), content, named)
             raise errors.NO_ENDPOINT(aid=named)
         return named
 

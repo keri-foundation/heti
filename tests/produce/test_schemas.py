@@ -410,3 +410,15 @@ async def test_a_schema_under_another_segment_is_not_called_a_data_oobi(box, hos
     is a host misbehaving, not proof the URL named a document."""
     with raises_code(errors.ROLELESS_OOBI_EMPTY):
         await box.add_other(oobi=_oobi(host, OTHER_SAID))
+
+
+async def test_a_role_less_oobi_that_establishes_an_identifier_without_endpoints_is_no_endpoint(
+        box, host, raises_code, tmp_path, passcode):
+    """Copilot on #26: a missing endpoint is not a missing identifier. When the answer DID
+    establish the AID the path named, the document fallback does not apply."""
+    with produce.Lockbox.create(path=str(tmp_path / "elsewhere"), passcode=passcode,
+                                timeout=8.0) as elsewhere:
+        stranger = await elsewhere.mint(witnesses=(), toad=0)
+        host.body = stranger.kel()
+        with raises_code(errors.NO_ENDPOINT):
+            await box.learn_witness(oobi=_oobi(host, stranger.aid))

@@ -85,6 +85,7 @@ a weighted threshold binds by index.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import dataclasses
 import secrets
 import typing
@@ -1158,10 +1159,23 @@ def _as_member(facet, gid: str):
         return
     cached = hab.mhab
     hab.mhab = habs[facet.aid]
+
+    def release():
+        hab.mhab = cached
+
+    token = _RELEASE.set(release)
     try:
         yield True
     finally:
-        hab.mhab = cached
+        release()
+        _RELEASE.reset(token)
+
+
+_RELEASE = contextvars.ContextVar("_RELEASE", default=lambda: None)
+"""Puts a swapped member back early. The hab is shared by every task in the process, and a
+verb that awaits with the swap in force would let another verb sign or envelope through the
+wrong member (Copilot on #26). Signing and enveloping are synchronous, so a verb releases the
+swap before its first await; releasing twice is harmless."""
 
 
 def _sn(described) -> int:
@@ -1443,6 +1457,7 @@ async def _assembled_event(rite, facet, described, body, signatures, alias, time
         # seen an event nobody has sealed. keripy accepts the group's own `dip` locally, so this
         # facet looks ready and is not (@8vhr5458).
         return rite.yielded(lockbox, described, alias)
+    _RELEASE.get()()  # everything that signs is done; nothing from here on may see the swap
     await group._demand_witnessed(timeout)
     # The anchor has settled at toad, so a TEL event that was waiting on it can be accepted now.
     # Harmless for a KEL rite, which has nothing escrowed to drain — and the reason this is here

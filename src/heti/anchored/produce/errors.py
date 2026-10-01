@@ -322,7 +322,8 @@ DATA_OOBI = ErrorCode(
            "is a data OOBI rather than an identifier's.",
     args=("oobi", "said"),
     hint="Learn the schema from it with resolve_schema (`schema learn` on screen). An "
-         "identifier's OOBI names a role as well, as in /oobi/<aid>/witness (@9kvpvtr5).",
+         "identifier's OOBI may also name a role, as in /oobi/<aid>/witness, which removes the "
+         "ambiguity (@9kvpvtr5).",
 )
 
 ROLELESS_OOBI_EMPTY = ErrorCode(
@@ -333,8 +334,8 @@ ROLELESS_OOBI_EMPTY = ErrorCode(
            "documents at /oobi/<said>, so the path alone cannot say which this is.",
     args=("oobi", "aid"),
     hint="If it names a schema, learn it with resolve_schema (`schema learn` on screen). If it "
-         "names an identifier, try again later or ask for its OOBI with a role, "
-         "/oobi/<aid>/witness/<eid> (@9kvpvtr5).",
+         "names an identifier, try again later; an OOBI that also names a role, "
+         "/oobi/<aid>/witness/<eid>, removes the ambiguity (@9kvpvtr5).",
 )
 
 IDENTIFIER_OOBI = ErrorCode(

@@ -1767,3 +1767,22 @@ async def test_the_second_local_member_can_assemble_as_itself(first):
     signature = bob.join_group(proposal=proposal)
     group = await bob.assemble_group(proposal=proposal, signatures=[proposal, signature])
     assert group.complete
+
+
+async def test_the_swapped_member_is_put_back_before_assembly_awaits(first, monkeypatch):
+    """Copilot on #26: the group hab is shared by every task in the process, so a member swapped
+    in for one verb must not stay swapped across an await another verb could run during."""
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2", witnesses=(),
+                                   toad=0)
+    signature = bob.join_group(proposal=proposal)
+    gid = produce.grouping.review(facet=alice, proposal=proposal).gid
+    seen = []
+
+    async def witnessed(self, timeout):
+        seen.append(first._hby.habs[gid].mhab.pre)
+
+    monkeypatch.setattr(produce.grouping.GroupFacet, "_demand_witnessed", witnessed)
+    await bob.assemble_group(proposal=proposal, signatures=[proposal, signature])
+    assert seen == [alice.aid], "bob's swap was still in force while the assembly awaited"
