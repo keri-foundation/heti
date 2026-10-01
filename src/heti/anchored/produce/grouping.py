@@ -457,6 +457,8 @@ class GroupFacet(OwnFacet):
         because heti has no posture of its own to fall back on (@0wrjurj0). ``members`` is the
         roster the rotation *sets*, sorted on the way out so that two members proposing the same
         rotation converge instead of forking, with weights reordered as pairs (@0zv3wt9w).
+        ``isith`` and ``nsith`` say what they mean by their type, as on ``propose_group``: an int
+        is a count, a str is KERI's hexadecimal ``kt`` form, a list is weights (@5r0q6m9l).
 
         **Every member must have rotated its own AID first.** A group's new keys are its members'
         current keys and its prior next commitment is over their next keys, so until a member
@@ -816,12 +818,27 @@ def _canonical(members, isith, nsith):
     once sorted. Equal weights hide this and unequal weights would silently reassign voting power.
     """
     given = _demand_roster(members)
-    nsith = isith if nsith is None else nsith
+    isith = _wire_sith(isith)
+    nsith = isith if nsith is None else _wire_sith(nsith)
     _demand_flat(isith)
     _demand_flat(nsith)
     order = sorted(range(len(given)), key=lambda index: given[index])
     roster = tuple(given[index] for index in order)
     return roster, _reordered(isith, order, roster), _reordered(nsith, order, roster)
+
+
+def _wire_sith(sith):
+    """A threshold as the caller's datatype says, in the shape keripy reads (@5r0q6m9l).
+
+    An int is a COUNT and is hex-encoded here; a str is KERI's own ``kt`` form, hex for m-of-n,
+    and passes as written; a list is weights. A bool is an int to Python and a threshold to
+    nobody, so it is refused rather than read as one signature or none.
+    """
+    if isinstance(sith, bool):
+        raise TypeError(f"a threshold is a count, a kt string or weights, not {sith!r}.")
+    if isinstance(sith, int):
+        return format(sith, "x")
+    return sith
 
 
 def _reordered(sith, order, roster):

@@ -1724,3 +1724,35 @@ async def test_two_local_members_rotate_their_group_each_signing_as_itself(first
     signature = bob.join_group(proposal=rotation)
     rotated = await alice.assemble_group(proposal=rotation, signatures=[signature])
     assert rotated.key_state.sn == 1, "the rotation never met its two-of-two"
+
+
+# --- tick 6hpq: a threshold's datatype carries its meaning (@5r0q6m9l) ---
+
+
+def test_an_int_threshold_is_a_count_and_a_str_is_the_wire_form():
+    """An int used to be stringified and then read as hex, so isith=10 meant sixteen."""
+    from heti.anchored.produce import grouping
+
+    roster = [f"E{index:02d}" for index in range(12)]
+    _, signing, rotating = grouping._canonical(roster, 10, None)
+    assert (signing, rotating) == ("a", "a"), "ten, hex-encoded for the wire"
+    _, signing, rotating = grouping._canonical(roster, "10", 12)
+    assert (signing, rotating) == ("10", "c"), "a str is kt as written; an int still a count"
+
+
+@pytest.mark.parametrize("wrong", [True, False])
+def test_a_bool_is_not_a_threshold(wrong):
+    from heti.anchored.produce import grouping
+
+    with pytest.raises(TypeError, match="count"):
+        grouping._canonical(["EA", "EB"], wrong, None)
+
+
+async def test_an_int_threshold_derives_the_group_its_count_describes(first):
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith=2, witnesses=(), toad=0)
+    group = await alice.assemble_group(proposal=proposal,
+                                       signatures=[bob.join_group(proposal=proposal)])
+    assert group.complete
+    assert group.key_state.threshold == "2"
