@@ -123,7 +123,7 @@ That refusal is the point. A transferable AID's current key can only be establis
 
 ## Verifying a transferable AID
 
-`heti.anchored.consume` holds no keys and accepts nobody's answer: it fetches an identifier's key history from sources you name, replays it locally, and judges the signature against the key state the replay established. Fetching and judging are separate calls, so a third party holding the same bytes can repeat the judgment exactly.
+`heti.anchored.consume` holds no keys and accepts nobody's answer: it fetches an identifier's key history from sources you name, replays it locally, and judges the signature against the key state the replay established. Fetching and judging are separate calls, so a third party holding the same bytes can repeat the replay and the signature check exactly. It cannot repeat the agreement between sources: a source counts toward a threshold only when heti observed the delivery itself or the segment carries an endorsement, and first-hand attribution does not survive being forwarded (see [anchored-api.md](anchored-api.md)). A recipient that needs agreement establishes it with its own `gather`.
 
 ```python
 from heti.anchored.consume import WitnessWatcher, gather, resolve_key_state, verify, verify_request
