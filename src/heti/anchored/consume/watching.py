@@ -12,6 +12,7 @@ Nothing here touches hio. Driving keripy's own witness-querying posture does, an
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterable
 from typing import Protocol, runtime_checkable
 
 from heti.anchored import errors
@@ -35,7 +36,8 @@ class Watcher(Protocol):
     async def key_state(self, *, aid: str) -> Segment: ...
 
 
-async def gather(*, aid: str, watchers, timeout: float = DEFAULT_TIMEOUT) -> Evidence:
+async def gather(*, aid: str, watchers: Iterable[Watcher],
+                 timeout: float = DEFAULT_TIMEOUT) -> Evidence:
     """Ask every watcher for ``aid``'s key history and collect what comes back.
 
     Silence is **recorded, not fatal**. A source that does not answer is exactly what a second
