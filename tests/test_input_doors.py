@@ -20,6 +20,8 @@ from __future__ import annotations
 import ast
 import pathlib
 
+import pytest
+
 SRC = pathlib.Path(__file__).resolve().parent.parent / "src" / "heti"
 
 #: The httpx client methods that read a whole response body into memory before returning.
@@ -48,20 +50,57 @@ def _imports_httpx(tree: ast.AST) -> bool:
     )
 
 
-def _client_names(function: ast.AST) -> set[str]:
-    """Names a function binds to an httpx client: ``async with httpx.AsyncClient(...) as c``,
-    plus the conventional ``client`` parameter and ``self.client`` attribute an injected client
-    arrives under."""
-    names = {"client"}
+def _is_httpx_client(node) -> bool:
+    """``httpx.AsyncClient`` / ``httpx.Client`` as a constructor call or an annotation."""
+    if isinstance(node, ast.BinOp):  # an annotation, ``httpx.AsyncClient | None``
+        return _is_httpx_client(node.left) or _is_httpx_client(node.right)
+    if isinstance(node, ast.Call):
+        node = node.func
+    return (isinstance(node, ast.Attribute) and node.attr in ("AsyncClient", "Client")
+            and isinstance(node.value, ast.Name) and node.value.id == "httpx")
+
+
+def _client_names(function: ast.AST, tree: ast.AST) -> set[str]:
+    """Every name a function may hold an httpx client under.
+
+    By binding, not by convention alone: a ``with httpx.AsyncClient(...) as c`` target, an
+    assignment from that constructor, a parameter annotated as a client, and any attribute a
+    class in the module annotates as one (reached as ``self.<name>``). ``client`` is included
+    as well, because an UNANNOTATED injected client cannot be recognised by type; that is the
+    convention this test enforces — inject a client annotated, or under the name ``client``.
+    ``httpx`` itself is a receiver too, for the module-level ``httpx.get(...)`` shortcuts."""
+    names = {"client", "self.client", "httpx"}
     for node in ast.walk(function):
         if isinstance(node, (ast.With, ast.AsyncWith)):
             for item in node.items:
-                call = item.context_expr
-                if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
-                        and call.func.attr in ("AsyncClient", "Client")
-                        and isinstance(item.optional_vars, ast.Name)):
+                if _is_httpx_client(item.context_expr) and isinstance(item.optional_vars,
+                                                                      ast.Name):
                     names.add(item.optional_vars.id)
+        elif isinstance(node, ast.Assign) and _is_httpx_client(node.value):
+            names.update(_bound(t) for t in node.targets)
+        elif isinstance(node, ast.arg) and node.annotation is not None \
+                and _is_httpx_client(node.annotation):
+            names.add(node.arg)
+    for node in ast.walk(tree):  # a client a class keeps, set up in one method, used in another
+        if isinstance(node, ast.ClassDef):
+            for field in node.body:
+                if isinstance(field, ast.AnnAssign) and isinstance(field.target, ast.Name) \
+                        and _is_httpx_client(field.annotation):
+                    names.add(f"self.{field.target.id}")
+        elif isinstance(node, ast.Assign) and _is_httpx_client(node.value):
+            names.update(_bound(t) for t in node.targets if isinstance(t, ast.Attribute))
+    names.discard(None)
     return names
+
+
+def _bound(target) -> str | None:
+    """The receiver spelling an assignment target binds: ``c``, or ``self.c``."""
+    if isinstance(target, ast.Name):
+        return target.id
+    if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) \
+            and target.value.id == "self":
+        return f"self.{target.attr}"
+    return None
 
 
 def _receiver(call: ast.Call) -> str | None:
@@ -70,7 +109,7 @@ def _receiver(call: ast.Call) -> str | None:
         return target.id
     if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) \
             and target.value.id == "self":
-        return target.attr
+        return f"self.{target.attr}"
     return None
 
 
@@ -91,7 +130,7 @@ def violations(source: str, where: str) -> list[str]:
     for function in functions:
         if (where, function.name) in EXEMPT:
             continue
-        clients = _client_names(function)
+        clients = _client_names(function, tree)
         streams = [c for c in _calls(function, "stream") if _receiver(c) in clients]
         for verb in WHOLE_BODY_VERBS:
             for call in _calls(function, verb):
@@ -189,6 +228,50 @@ async def fetch(url, cap):
     return bytes(held)
 '''
 
+_ANNOTATED = '''
+import httpx
+async def fetch(http: httpx.AsyncClient, url):
+    return await http.get(url)
+'''
+
+_MODULE_LEVEL = '''
+import httpx
+def fetch(url):
+    return httpx.get(url)
+'''
+
+_ASSIGNED = '''
+import httpx
+async def fetch(url):
+    http = httpx.AsyncClient()
+    return await http.post(url)
+'''
+
+_FIELD = '''
+import httpx
+class W:
+    session: httpx.AsyncClient | None = None
+    async def fetch(self, url):
+        return await self.session.get(url)
+'''
+
+_SET_ON_SELF = '''
+import httpx
+class W:
+    def __init__(self):
+        self.http = httpx.AsyncClient()
+    async def fetch(self, url):
+        return await self.http.get(url)
+'''
+
+_FIELD_NAME_ELSEWHERE = '''
+import httpx
+class W:
+    session: httpx.AsyncClient | None = None
+def lookup(session, key):
+    return session.get(key)
+'''
+
 _NOT_HTTP = '''
 def lookup(client, key):
     return client.get(key)
@@ -202,6 +285,12 @@ def test_the_detector_catches_a_whole_body_read_under_any_client_name():
     assert len(violations(_INJECTED, "x.py")) == 1
 
 
+@pytest.mark.parametrize("source", [_ANNOTATED, _MODULE_LEVEL, _ASSIGNED, _FIELD, _SET_ON_SELF])
+def test_the_detector_catches_a_client_under_any_binding(source):
+    """Copilot on #25: matching the name ``client`` alone let another name walk past."""
+    assert len(violations(source, "x.py")) == 1
+
+
 def test_the_detector_catches_a_stream_that_is_read_whole():
     (found,) = violations(_STREAMED_BUT_DECODED, "x.py")
     assert ".aread" in found
@@ -211,3 +300,4 @@ def test_the_detector_passes_a_bounded_read_and_ignores_modules_without_httpx():
     assert violations(_BOUNDED, "x.py") == []
     assert violations(_DELEGATED, "x.py") == []
     assert violations(_NOT_HTTP, "x.py") == []
+    assert violations(_FIELD_NAME_ELSEWHERE, "x.py") == [], "a field name is self.<name> only"
