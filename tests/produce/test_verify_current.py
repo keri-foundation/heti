@@ -41,6 +41,7 @@ def _source(url):
 class _Stub(BaseHTTPRequestHandler):
     answers: dict = {}
     asked: list = []
+    headers_out: dict = {}
 
     def log_message(self, *args):
         pass
@@ -61,13 +62,15 @@ class _Stub(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        for name, value in type(self).headers_out.items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
 
 @pytest.fixture
 def observer():
-    _Stub.answers, _Stub.asked = {}, []
+    _Stub.answers, _Stub.asked, _Stub.headers_out = {}, [], {}
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Stub)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
@@ -179,6 +182,30 @@ async def test_an_observer_error_status_is_a_refusal(issued, observer, raises_co
     with raises_code(errors.OBSERVER_UNAVAILABLE):
         await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=30, recency=60)
+
+
+async def test_an_observer_answer_past_the_bound_is_refused_while_it_is_read(
+        observer, monkeypatch, raises_code):
+    """Tick 4jvf: the body is counted as it arrives and the read stops at MAX_ANSWER, rather than
+    being taken whole and measured afterwards. Lowered here so an ordinary answer exceeds it."""
+    from heti.anchored.produce import observed
+
+    _Stub.answers["/v1/observer/registry/Ereg"] = (200, {"registry": "Ereg", "chain": "",
+                                                         "arrived": 1.0, "gap": False})
+    monkeypatch.setattr(observed, "MAX_ANSWER", 64)
+    with raises_code(errors.OBSERVER_UNAVAILABLE) as caught:
+        await _source(observer).read("Ereg")
+    assert "64" in caught.value.detail
+
+
+async def test_an_observer_answer_that_is_not_identity_encoded_is_refused(observer, raises_code):
+    """A compressed body would be counted after heti expanded it, so it is never decoded."""
+    _Stub.answers["/v1/observer/registry/Ereg"] = (200, {"registry": "Ereg", "chain": "",
+                                                         "arrived": 1.0, "gap": False})
+    _Stub.headers_out = {"Content-Encoding": "gzip"}
+    with raises_code(errors.OBSERVER_UNAVAILABLE) as caught:
+        await _source(observer).read("Ereg")
+    assert "DecodingError" in caught.value.detail
 
 
 async def test_a_credential_with_no_registry_cannot_be_current(home, passcode, observer,

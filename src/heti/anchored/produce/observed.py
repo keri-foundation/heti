@@ -66,16 +66,18 @@ class RegistrySource:
         nonce = secrets.token_urlsafe(24)
         try:
             async with httpx.AsyncClient(timeout=READ_TIMEOUT) as client:
-                answer = await client.get(f"{self.url}/v1/observer/registry/{regid}",
-                                          params={"nonce": nonce})
+                status, body = await _bounded(client, f"{self.url}/v1/observer/registry/{regid}",
+                                              {"nonce": nonce})
         except httpx.HTTPError as failure:
             raise errors.OBSERVER_UNAVAILABLE(url=self.url, cause=type(failure).__name__)
-        if answer.status_code == 404:
+        if status == 404:
             raise errors.OBSERVED_REGISTRY_UNKNOWN(regid=regid)
-        if answer.status_code != 200 or len(answer.content) > MAX_ANSWER:
-            raise errors.OBSERVER_UNAVAILABLE(url=self.url,
-                                              cause=f"it answered {answer.status_code}")
-        return _observed(self._verified(answer.content), regid, nonce, self)
+        if status != 200:
+            raise errors.OBSERVER_UNAVAILABLE(url=self.url, cause=f"it answered {status}")
+        if body is None:
+            raise errors.OBSERVER_UNAVAILABLE(
+                url=self.url, cause=f"its answer ran past the {MAX_ANSWER}-byte bound")
+        return _observed(self._verified(body), regid, nonce, self)
 
     def _verified(self, body: bytes) -> bytes:
         """The signed answer's bytes, or a refusal: unsigned, or signed by any other key."""
@@ -87,6 +89,29 @@ class RegistrySource:
         except (ValueError, KeyError, TypeError, binascii.Error, InvalidSignature):
             raise errors.OBSERVER_UNAUTHENTICATED(url=self.url, aid=self.aid) from None
         return answer
+
+
+async def _bounded(client, url: str, params) -> tuple[int, bytes | None]:
+    """One GET, its body read raw in chunks and stopped at :data:`MAX_ANSWER` (tick 4jvf).
+
+    The status, and the body or None when it ran past the bound. The Observer is on loopback, but
+    a buggy or compromised local process is exactly what the bound is for, so the body is counted
+    as it arrives rather than taken whole and measured afterwards. A refusal's body is never read.
+    Identity encoding only: a compressed body would be counted after heti expanded it.
+    """
+    async with client.stream("GET", url, params=params,
+                             headers={"Accept-Encoding": "identity"}) as answer:
+        if answer.status_code != 200:
+            return answer.status_code, b""
+        if answer.headers.get("Content-Encoding", "identity").lower() != "identity":
+            raise httpx.DecodingError("heti reads only identity-encoded answers",
+                                      request=answer.request)
+        held = bytearray()
+        async for chunk in answer.aiter_raw():
+            held += chunk
+            if len(held) > MAX_ANSWER:
+                return answer.status_code, None
+        return answer.status_code, bytes(held)
 
 
 def _observed(body: bytes, regid: str, nonce: str, source: RegistrySource) -> ObservedTel:
