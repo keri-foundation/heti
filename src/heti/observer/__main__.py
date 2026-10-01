@@ -128,5 +128,5 @@ def main(argv=None) -> int:
     return 0
 
 
-if __name__ == "__main__":  # pragma: no cover - the module's own entry
+if __name__ == "__main__":  # pragma: no cover - @2l8n5g9x: the module's own entry
     sys.exit(main())

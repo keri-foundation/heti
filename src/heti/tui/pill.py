@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING
 from heti.tui import errors
 from heti.tui.style import Style
 
-if TYPE_CHECKING:  # pragma: no cover - the import that must not happen at run time
+if TYPE_CHECKING:  # pragma: no cover - @2l8n5g9x: the import that must not happen at run time
     from entviz.terminal import Pill
 
 __all__ = ["paint", "render_pill", "render_whois"]

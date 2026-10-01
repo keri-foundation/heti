@@ -18,7 +18,7 @@ from heti.tui import errors
 from heti.tui.console import Console
 from heti.tui.safe import safe
 
-if TYPE_CHECKING:  # pragma: no cover - imports for annotations only
+if TYPE_CHECKING:  # pragma: no cover - @2l8n5g9x: imports for annotations only
     from heti.anchored.produce import Lockbox, OwnFacet
     from heti.tui.throwaway import Witness
 
