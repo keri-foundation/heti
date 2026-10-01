@@ -403,18 +403,40 @@ async def test_far_grant_inputs_are_bounded_before_parsing(box, raises_code):
     with pytest.raises(TypeError, match="far must be"):
         sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid, far="bad")
     with raises_code(errors.GRANT_OVERSIZE):
-        await sedi.guy.admit(grant=b"x" * (9 * 1024 * 1024 + 1), recency=60)
+        await sedi.guy.admit(grant=b"x" * (32 * 1024 * 1024 + 1), recency=60)
 
 
-async def test_grant_accepts_a_message_near_the_wire_ceiling(
+def test_the_grant_ceiling_is_the_largest_answer_a_fetch_door_accepts():
+    """Tick 44qa: the envelope is bounded by what heti could actually have received, not by a
+    sum of per-part bounds no fetch could deliver."""
+    from heti.anchored.consume import witnesses
+    from heti.anchored.produce import ipex, lockbox
+
+    assert ipex._GRANT_BYTES_LIMIT == lockbox.FETCH_CAP == witnesses.ANSWER_CAP
+
+
+async def test_grant_accepts_a_message_past_the_old_nine_mib_ceiling(
         issuer, holder, issuance):
-    limit = 9 * 1024 * 1024
-    base = issuer.grant(issuance=issuance, recipient=holder.aid)
-    wire = issuer.grant(issuance=issuance, recipient=holder.aid,
-                        message="x" * (limit - len(base) - 100))
-    assert len(wire) <= limit
+    """Tick 44qa: the ceiling moved from nine MiB, so a message the old bound refused builds and
+    admits. It must still fit one KERI message body, which is the next row's bound."""
+    wire = issuer.grant(issuance=issuance, recipient=holder.aid, message="x" * (10 * 1024 * 1024))
+    assert len(wire) > 9 * 1024 * 1024
     admitted = await holder.admit(grant=wire, recency=60)
     assert admitted.verdict.state == "issued"
+
+
+async def test_grant_refuses_by_name_an_exchange_body_one_keri_message_cannot_carry(
+        issuer, holder, issuance, monkeypatch, raises_code):
+    """A v2 version string spends four base64 characters on the size, so one message body tops
+    out at 64**4 - 1 bytes. Past that keripy fails with an uncoded ValidationError; heti refuses
+    first, by name, and before signing."""
+    def must_not_sign(**kwargs):
+        raise AssertionError("an oversized body reached the signer")
+
+    monkeypatch.setattr(ipexing, "_sign", must_not_sign)
+    with raises_code(errors.GRANT_BODY_OVERSIZE) as caught:
+        issuer.grant(issuance=issuance, recipient=holder.aid, message="x" * (64 ** 4))
+    assert str(64 ** 4 - 1) in caught.value.detail
 
 
 async def test_grant_refuses_an_oversized_utf8_message_before_signing(
@@ -423,20 +445,24 @@ async def test_grant_refuses_an_oversized_utf8_message_before_signing(
         raise AssertionError("an oversized message reached the signer")
 
     monkeypatch.setattr(ipexing, "_sign", must_not_sign)
-    for message in ("x" * (9 * 1024 * 1024 + 1),
-                    "\U0001f642" * (9 * 1024 * 1024 // 4 + 1)):
+    for message in ("x" * (32 * 1024 * 1024 + 1),
+                    "\U0001f642" * (32 * 1024 * 1024 // 4 + 1)):
         with raises_code(errors.GRANT_OVERSIZE):
             issuer.grant(issuance=issuance, recipient=holder.aid, message=message)
 
 
 async def test_grant_refuses_the_complete_wire_if_far_evidence_pushes_it_over(
-        issuer, holder, issuance, raises_code):
-    limit = 9 * 1024 * 1024
+        issuer, holder, issuance, monkeypatch, raises_code):
+    """The ceiling is checked again over the signed wire, so attachments that each pass their own
+    bound cannot add up past it. Lowered here, since reaching 32 MiB for real takes a busy
+    registry's worth of evidence; the comparison is the same one."""
+    from heti.anchored.produce import ipex
+
     base = issuer.grant(issuance=issuance, recipient=holder.aid)
-    message = "x" * (limit - len(base) - 100)
+    monkeypatch.setattr(ipex, "_GRANT_BYTES_LIMIT", len(base) + 100)
     with raises_code(errors.GRANT_OVERSIZE):
         issuer.grant(issuance=issuance, recipient=holder.aid,
-                     message=message, far=[(issuance.acdc, issuance.chain)])
+                     far=[(issuance.acdc, issuance.chain)])
 
 
 async def test_i1_issuer_grants_and_the_issuee_admits_end_to_end(box, issuer, holder, issuance):

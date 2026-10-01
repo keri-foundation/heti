@@ -45,6 +45,7 @@ plausible-but-wrong verdict @wrhnq3's taxonomy exists to prevent. The cost is st
 from __future__ import annotations
 
 import dataclasses
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -56,6 +57,7 @@ from heti.anchored.consume.resolve import (meets_threshold, read_key_state,
                                            satisfied_by)
 
 from . import credentials, errors, escrow, verifying
+from . import lockbox as boxing
 
 __all__ = ["AdmitResult", "HeldGrant"]
 
@@ -66,9 +68,18 @@ because the presenter chooses the wire form (@2ce9tr0y, @4ixjgb)."""
 _DEFERRED = ("apply", "offer", "agree")
 """The negotiation verbs, refused by name (tick 3fyx, @6me0wc5r)."""
 
-_GRANT_BYTES_LIMIT = 9 * 1024 * 1024
-"""An envelope bound before Parser sees nests: 16 far ACDC/TEL pairs at 256 KiB per
-part plus one MiB for the near credential, TEL, exchange and attachments."""
+_EXN_BODY_LIMIT = 64 ** 4 - 1
+"""The most bytes one KERI v2 message body can be: its version string spends four base64
+characters on the size. Past it keripy fails with an uncoded round-trip error, so heti refuses
+first (tick 44qa)."""
+
+_EXN_FIXED_FIELDS = 1024
+"""Headroom for the exchange body's fields other than ``a`` — version, ilk, SAIDs, timestamp and
+route run to a few hundred bytes — so the estimate errs toward refusing."""
+
+_GRANT_BYTES_LIMIT = boxing.FETCH_CAP
+"""An envelope bound before Parser sees nests: the largest single answer any heti fetch door
+accepts, so a grant at the ceiling is one a caller could have received (@rhiwlxp4, tick 44qa)."""
 
 
 @dataclass(frozen=True)
@@ -189,6 +200,10 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
             far_nests.append(ipexing._normalizeNodeStream(bytes(node.raw)))
             far_nests.extend(ipexing._normalizeNestedStream(bytes(event.raw))
                              for event in far_events)
+    body_size = len(json.dumps(attributes, separators=(",", ":"), ensure_ascii=False).encode())
+    if body_size + _EXN_FIXED_FIELDS > _EXN_BODY_LIMIT:
+        raise errors.GRANT_BODY_OVERSIZE(size=body_size + _EXN_FIXED_FIELDS,
+                                         limit=_EXN_BODY_LIMIT)
     exn = exchange(
         sender=hab.pre, receiver=recipient, xid=Diger(ser=Noncer().qb64b).qb64,
         route="/ipex/grant", pvrsn=Vrsn_2_0, gvrsn=Vrsn_2_0, kind=hab.kever.serder.kind,

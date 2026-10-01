@@ -973,6 +973,17 @@ GRANT_OVERSIZE = ErrorCode(
     hint="Convey one credential and its bounded far evidence in one grant.",
 )
 
+GRANT_BODY_OVERSIZE = ErrorCode(
+    "e.input.range.grant.body.oversize.f",
+    "That grant's exchange would be larger than one KERI message can be.",
+    detail="Its exchange body would be about {size} bytes, and a KERI message carries at most "
+           "{limit}.",
+    args=("size", "limit"),
+    hint="The body holds the message and one SAID per registry event conveyed, so a shorter "
+         "message is the usual remedy; a credential from a very busy registry may not fit "
+         "beside a long one.",
+)
+
 MALFORMED_GRANT = ErrorCode(
     "e.input.format.grant.f",
     "That is not an IPEX grant I can act on, so I stopped before judging anything.",
