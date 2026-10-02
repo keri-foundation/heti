@@ -207,20 +207,21 @@ Nothing in :func:`verify` reads the attribute section, so admitting ``acg`` is t
 up with the spec rather than a second verification path. What the aggregate form does add is one
 check keripy does not make, in :func:`_aggregated`."""
 
-_GUARDIAN_SAID = "EGpQePxZPKq9nPF99rI9IawvJgMukfPxjI6WKN8GFVfV"
-_WARD_CORE_SAID = "ELadqKgkbacswVsGfxVCYHy4jyfN7W24vGHIR5pPjC18"
-_WARD_AUTHZ_SAID = "EJBGTT5-5SAAWjQloHV69kcvg6vMLgNk-6tjzjEv2SSO"
-_COUNTY_SAID = "EB8EAlIHO4QP1crmlXMm8a-rt3k4xZPXN0uAixvtvhSA"
-_AGE_PORTRAIT_SAID = "EJa3e-HPIKURXlx9zxw2Wqzgs7wefdQQDX18pNycYz68"
+_GUARDIAN_SAID = "ECY9m207KdsKfiu3uYUyb02VYmpOP9vDgwKDFPMjoCVp"
+_WARD_AUTHZ_SAID = "EJjrclOqob8req1mLuuhg5Q8Ap2qZ2gUL5sk_gb-B8FN"
+_COUNTY_SAID = "EE6o5cfqMmRAcTu0WfMMOTd9xniPbWVqoL85FlivvOix"
+_AGE_PORTRAIT_SAID = "EGQpseOOtheu3i-_UCik0QkPT_UZt6W3pE6p-Fdv51mJ"
 
 _SEDI_PROFILE_PINS = {
     (_GUARDIAN_SAID, "3.0.0"): "SEDI_Guardian",
-    (_WARD_CORE_SAID, "1.0.0"): "SEDI_Ward_Core_ACDC_acm_message",
     (_WARD_AUTHZ_SAID, "1.0.0"): "SEDI_Ward_AuthZ",
     (_COUNTY_SAID, "2.0.0"): "SEDI_CountyPresentation",
     (_AGE_PORTRAIT_SAID, "4.0.0"): "SEDI_AgePortraitPresentation",
 }
-_SEDI_PROFILE_TYPES = frozenset(_SEDI_PROFILE_PINS.values())
+_RETIRED_SEDI_PROFILE_TYPES = frozenset({"SEDI_Ward_Core_ACDC_acm_message"})
+"""Profiles no longer reviewed: Bakobo's Ward Core gave way to Sam Smith's Core with its guardians
+group (@tvesqc77), so a credential claiming it refuses rather than verifying unchecked."""
+_SEDI_PROFILE_TYPES = frozenset(_SEDI_PROFILE_PINS.values()) | _RETIRED_SEDI_PROFILE_TYPES
 """Reviewed schema identities; a credentialType label alone cannot select a profile."""
 
 _PRESENTATION_IDENTITY_EDGES = {
@@ -237,21 +238,24 @@ _PRESENTATION_CLAIMS = {
 
 
 _SAM_AGE_SAID = "EH-ZOEzzWm5hw351zL3IBJiEMDnJiKrv17lQp2JFj8Sb"
-_SAM_CORE_SAID = "EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs"
+_SAM_CORE_SAID = "ECxPtf9IpBUT1pRZK4eaLA8O2jlc1oXYioYjcHo09eUC"
+"""Sam Smith's Core at keripy 80f77b73, with its optional guardians edge group (@tvesqc77)."""
 _SAM_AGE_OPERATORS = frozenset(("E1E", "NI2I"))
+"""The operators Sam's own Age vector carries; anything else could weaken or invert E1E."""
+_GUARDIAN_MEMBERS = ("first", "second", "third", "fourth")
+"""The guardian edges Sam's Core guardians group may hold."""
 _SAM_RESIDENCE_SAID = "EH7ayivQLHwfBKwFhg7mcpOzHEWcvvJ24EO0OyzvPVKQ"
 _SAME_SCHEMA_EDGES = {
-    _SAM_CORE_SAID: ("utahAgent",),
+    _SAM_CORE_SAID: ("utahAgent", "guardians"),
     _SAM_RESIDENCE_SAID: ("coreIdentity",),
     _SAM_AGE_SAID: ("coreIdentity",),
     _COUNTY_SAID: ("identity", "residence"),
     _AGE_PORTRAIT_SAID: ("identity", "age"),
     _GUARDIAN_SAID: ("citizen", "authorization", "constraints"),
-    _WARD_CORE_SAID: ("utahAgent", "guardian"),
     _WARD_AUTHZ_SAID: ("authority", "subject"),
 }
-"""Reviewed SEDI profile edges whose pin names the far node's own schema, not a constraint."""
-"""The operators Sam's own Age vector carries; anything else could weaken or invert E1E."""
+"""Reviewed SEDI profile edges whose pin names the far node's own schema, not a constraint. A
+label naming an edge group (Core's guardians) holds each of its member edges to the same rule."""
 
 
 def _demand_sedi_age_binding(serder) -> None:
@@ -295,15 +299,64 @@ def _far_schemas_named(serder, reached, table) -> None:
         labels = _SAME_SCHEMA_EDGES.get(node.sad.get("s"), ())
         section = node.sad.get("e")
         for label in labels if isinstance(section, Mapping) else ():
-            edge = section.get(label)
-            if not isinstance(edge, Mapping):
-                continue  # withheld or absent: the fork and the profile checks name it
-            pinned, far = edge.get("s"), table.get(edge.get("n"))
-            if isinstance(pinned, str) and far is not None and far.sad.get("s") != pinned:
-                raise errors.EDGE_UNSATISFIED(
-                    said=node.said,
-                    cause=f"its {label} edge reaches {far.said}, issued under schema "
-                          f"{far.sad.get('s')} rather than the {pinned} it pins")
+            for edge in _member_edges(section.get(label)):
+                _far_schema_named(node, label, edge, table)
+
+
+def _member_edges(block):
+    """The expanded edges a section label holds: the edge itself, or a group's members."""
+    if not isinstance(block, Mapping):
+        return ()  # withheld or absent: the fork and the profile checks name it
+    if "n" in block:
+        return (block,)
+    return tuple(block[member] for member in _GUARDIAN_MEMBERS
+                 if isinstance(block.get(member), Mapping))
+
+
+def _far_schema_named(node, label, edge, table) -> None:
+    """One edge of a reviewed profile must reach a far node issued under the schema it pins."""
+    pinned, far = edge.get("s"), table.get(edge.get("n"))
+    if isinstance(pinned, str) and far is not None and far.sad.get("s") != pinned:
+        raise errors.EDGE_UNSATISFIED(
+            said=node.said,
+            cause=f"its {label} edge reaches {far.said}, issued under schema "
+                  f"{far.sad.get('s')} rather than the {pinned} it pins")
+
+
+_GUARDIANS_OPERATORS = frozenset(("AND", "OR"))
+
+
+def _demand_sedi_guardians(serder) -> None:
+    """Hold a Sam Smith Core's guardians group to guardianship (@tvesqc77, Codex on schema#16).
+
+    His schema leaves the group optional and its operator and each member's far schema and
+    operator free, so a member naming another schema would otherwise count as guardianship.
+    """
+    if serder.sad.get("s") != _SAM_CORE_SAID:
+        return
+    edges = serder.sad.get("e")
+    group = edges.get("guardians") if isinstance(edges, Mapping) else None
+    if group is None or isinstance(group, str):
+        return  # absent, or withheld whole: the ward checks and the fork decide those
+    cause = None
+    if not isinstance(group, Mapping) or group.get("o") not in _GUARDIANS_OPERATORS:
+        cause = "its operator is not AND or OR"
+    else:
+        for label, member in group.items():
+            if label in ("d", "u", "o"):
+                continue
+            if label not in _GUARDIAN_MEMBERS:
+                cause = f"it holds {label!r}, which is not one of first to fourth"
+            elif not isinstance(member, Mapping):
+                cause = f"its {label} edge is withheld, so it cannot be checked"
+            elif member.get("s") != _GUARDIAN_SAID:
+                cause = f"its {label} edge does not name the guardianship schema"
+            elif member.get("o") != "NI2I":
+                cause = f"its {label} edge's operator is not NI2I"
+            if cause is not None:
+                break
+    if cause is not None:
+        raise errors.SEDI_GUARDIANS_UNBOUND(said=serder.said, cause=cause)
 
 
 def _demand_sedi_profile_pin(said, schemer) -> None:
@@ -467,6 +520,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
     _fitted(schemer, serder)
     _demand_sedi_profile_pin(schema, schemer)
     _demand_sedi_age_binding(serder)
+    _demand_sedi_guardians(serder)
     rules = _rules(serder)
     chain = _chain(bytes(tel)) if tel is not None else None
 
@@ -633,6 +687,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
         _fitted(schemer, far)
         _demand_sedi_profile_pin(far_schema, schemer)
         _demand_sedi_age_binding(far)
+        _demand_sedi_guardians(far)
         if far.said in nodes or far.said == serder.said:
             raise errors.FAR_NODE_UNNEEDED(said=serder.said, far=far.said,
                                            cause="it was presented twice")
@@ -677,26 +732,29 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
 
 
 def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence | None:
-    """Check SEDI ward equalities the edge operators do not express (@7fmmstlv)."""
+    """Check SEDI ward equalities the edge operators do not express (@7fmmstlv, @tvesqc77).
+
+    The ward's identity is Sam Smith's Core with a guardians edge group; each member reaches a
+    guardianship that must name the Core's issuee as its ward.
+    """
     for node in (serder, *(table[said] for said in reached)):
-        if node.sad["s"] != _WARD_CORE_SAID:
+        if node.sad["s"] != _SAM_CORE_SAID:
             continue
         edge = node.sad.get("e")
-        guardian_edge = edge.get("guardian") if isinstance(edge, Mapping) else None
-        if not isinstance(guardian_edge, Mapping):
-            continue  # the fork names a withheld or malformed edge
-        guardian = table.get(guardian_edge.get("n"))
-        if guardian is None:
-            continue  # the fork names a missing far node
-        attributes = guardian.sad.get("a")
-        ward = attributes.get("ward") if isinstance(attributes, Mapping) else None
-        found = ward.get("i") if isinstance(ward, Mapping) else None
-        core_attrs = node.sad.get("a")
-        expected = core_attrs.get("i") if isinstance(core_attrs, Mapping) else None
-        if not isinstance(found, str) or not found or found != expected:
-            raise errors.WARD_ISSUEE_MISMATCH(
-                core=node.said, found=found if found is not None else "no disclosed ward",
-                expected=expected if expected is not None else "no disclosed issuee")
+        group = edge.get("guardians") if isinstance(edge, Mapping) else None
+        for member in _member_edges(group):
+            guardian = table.get(member.get("n"))
+            if guardian is None:
+                continue  # the fork names a missing far node
+            attributes = guardian.sad.get("a")
+            ward = attributes.get("ward") if isinstance(attributes, Mapping) else None
+            found = ward.get("i") if isinstance(ward, Mapping) else None
+            core_attrs = node.sad.get("a")
+            expected = core_attrs.get("i") if isinstance(core_attrs, Mapping) else None
+            if not isinstance(found, str) or not found or found != expected:
+                raise errors.WARD_ISSUEE_MISMATCH(
+                    core=node.said, found=found if found is not None else "no disclosed ward",
+                    expected=expected if expected is not None else "no disclosed issuee")
 
     projection = None
     for node in (serder, *(table[said] for said in reached)):
@@ -711,13 +769,18 @@ def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence
         if core is None:
             continue  # the fork names a missing far node
         core_edges = core.sad.get("e")
-        guardian_edge = core_edges.get("guardian") if isinstance(core_edges, Mapping) else None
-        if not isinstance(guardian_edge, Mapping):
-            continue  # the fork names a withheld or malformed edge
-        named, linked = authority.get("n"), guardian_edge.get("n")
-        if named != linked:
+        if not isinstance(core_edges, Mapping):
+            continue  # the fork names a withheld edge section
+        group = core_edges.get("guardians")
+        if isinstance(group, str):
+            continue  # the fork names a withheld group
+        # An absent group is a Core with no guardian at all, which authorizes no one.
+        linked = tuple(member.get("n") for member in _member_edges(group))
+        named = authority.get("n")
+        if named not in linked:
             raise errors.WARD_AUTHORITY_MISMATCH(
-                authorization=node.said, named=named, core=core.said, linked=linked)
+                authorization=node.said, named=named, core=core.said,
+                linked=", ".join(str(said) for said in linked) or "no guardianship")
         if node is not serder:
             continue  # far evidence is checked, never projected as the root's action facts
         guardian = table.get(named)
@@ -777,7 +840,7 @@ def _presentation_claims(lockbox, serder, table) -> None:
         block = source.sad["a"]["county"]
         counterpart = block.get("value") if isinstance(block, Mapping) else None
     else:
-        # Sam Smith's Age (keripy 9a8b7aa7, @yhabpcdt) names its block over21; the
+        # Sam Smith's Age (keripy 9a8b7aa7 and 80f77b73, @yhabpcdt) names its block over21; the
         # presentation's own summary keeps the name ageOver21.
         counterparts = [block["over21"] for block in source.sad["A"]
                         if isinstance(block, Mapping) and "over21" in block]

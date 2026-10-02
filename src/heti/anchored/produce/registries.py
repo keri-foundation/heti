@@ -907,19 +907,50 @@ def _edged(edges, nonce, prior=None) -> tuple[dict, tuple[str, ...]]:
                 f"the edge {name!r} may not arrive with its own `d`: heti derives that slot from "
                 "the edge's contents. Leave it empty or drop it."
             )
-        mad[name] = {"d": "", "u": block.get("u") or reused(name) or Noncer().qb64,
-                     **{label: value for label, value in block.items() if label not in ("d", "u")}}
+        mad[name] = _edge_block(name, block, reused(name),
+                                before.get(name) if isinstance(before.get(name), Mapping) else {})
 
     compactor = Compactor(mad=mad, makify=True, kind=Kinds.json)
     compactor.compact()
     # `compact()` leaves the section's own `d` derived over the compact form and every edge
     # reduced to its bare SAID; the leaves hold each edge expanded with that same SAID in place.
     # Reassembling from both is what produces the expanded section whose `d` a later compaction
-    # will still agree with.
+    # will still agree with. An edge group (Sam Smith's Core guardians, @tvesqc77) is a leaf of
+    # its own whose members are leaves below it, so the reassembly recurses.
+    def expanded(path):
+        block = dict(compactor.leaves[path].mad)
+        for label, value in block.items():
+            if isinstance(value, str) and f"{path}.{label}" in compactor.leaves and label != "d":
+                block[label] = expanded(f"{path}.{label}")
+        return block
+
     section = dict(compactor.mad)
     for name in named:
-        section[name] = dict(compactor.leaves[f".{name}"].mad)
+        section[name] = expanded(f".{name}")
     return section, ("e",)
+
+
+def _edge_block(name, block, nonce, before) -> dict:
+    """One edge, or an edge group whose member edges are nonced the same way (@tvesqc77).
+
+    A group is a block with no far node of its own, ``n``, whose other members are mappings:
+    each member is an edge block (or a group) in turn. Every block is nonced, for the reason
+    every edge is: withheld, it travels as its bare SAID.
+    """
+    out = {"d": "", "u": block.get("u") or nonce or Noncer().qb64}
+    for label, value in block.items():
+        if label in ("d", "u"):
+            continue
+        if "n" not in block and isinstance(value, Mapping):
+            if value.get("d"):
+                raise TypeError(
+                    f"the edge {name}.{label!r} may not arrive with its own `d`: heti derives "
+                    "that slot from the edge's contents. Leave it empty or drop it."
+                )
+            prior = before.get(label) if isinstance(before.get(label), Mapping) else {}
+            value = _edge_block(f"{name}.{label}", value, prior.get("u"), prior)
+        out[label] = value
+    return out
 
 
 async def create(*, facet, alias, nonce, timeout) -> Registry:
