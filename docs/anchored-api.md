@@ -730,6 +730,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.state.missing.conceal.f` | `conceal` named a path this credential carries nothing at — a malformed path, an absent sub-block, or a credential whose `a` heti never saidified. |
 | `e.proof.binding.f` | A binding equality failed (`td != acdc.d`, `rd != rip.d`) — the substitution refusal (`@89kk7cft`). |
 | `e.proof.binding.presentation-registry.f` | A holder-issued presentation's `rd` differs from an identity source's `a.rd`, or that source withheld or omitted `a.rd`. |
+| `e.proof.binding.sedi-age-identity.f` | A credential naming Sam Smith's Age schema is not an `acg`, withholds its edge section, or has no `coreIdentity` edge naming Sam's Core with `E1E` (`@qemq7k3l`). |
 | `e.proof.binding.ward-issuee.f` | Guardian `a.ward.i` is missing, withheld, or differs from Ward Core's issuee. |
 | `e.proof.binding.ward-authority.f` | Ward AuthZ and its Ward Core name different Guardian credentials. |
 | `e.feature.unsupported.sedi-profile.f` | A schema claims a SEDI profile label without a reviewed SAID and version pin. |

@@ -791,6 +791,15 @@ UNSUPPORTED_SEDI_PROFILE = ErrorCode(
     hint="Use a pinned SEDI schema, or add a reviewed revision to the verifier's allowlist.",
 )
 
+SEDI_AGE_UNBOUND = ErrorCode(
+    "e.proof.binding.sedi-age-identity.f",
+    "That age credential does not bind itself to a Core identity, so I refuse it.",
+    detail="Age credential {said} does not bind its holder to a SEDI Core: {cause}.",
+    args=("said", "cause"),
+    hint="Present an acg Age whose expanded coreIdentity edge names Sam Smith's Core schema "
+         "with E1E among its operators (@qemq7k3l).",
+)
+
 WARD_ISSUEE_MISMATCH = ErrorCode(
     "e.proof.binding.ward-issuee.f",
     "The guardianship does not name this Ward Core's issuee, so I refuse the graph.",

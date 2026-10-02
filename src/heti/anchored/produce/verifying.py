@@ -236,6 +236,37 @@ _PRESENTATION_CLAIMS = {
 """The holder's summary claim and the source edge that must disclose its counterpart."""
 
 
+_SAM_AGE_SAID = "EH-ZOEzzWm5hw351zL3IBJiEMDnJiKrv17lQp2JFj8Sb"
+_SAM_CORE_SAID = "EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs"
+
+
+def _demand_sedi_age_binding(serder) -> None:
+    """Refuse a Sam Smith Age that leaves its Core binding open (@qemq7k3l).
+
+    His schema types coreIdentity's far schema and operators as any string and list, and makes
+    the message type optional, so the bindings Bakobo's own sedi-age pinned are checked here.
+    """
+    if serder.sad.get("s") != _SAM_AGE_SAID:
+        return
+    cause = None
+    edges = serder.sad.get("e")
+    edge = edges.get("coreIdentity") if isinstance(edges, Mapping) else None
+    operators = edge.get("o") if isinstance(edge, Mapping) else None
+    operators = (operators,) if isinstance(operators, str) else operators
+    if serder.sad.get("t") != Ilks.acg:
+        cause = "its message type is not acg"
+    elif not isinstance(edges, Mapping):
+        cause = "its edge section is not expanded, so its binding cannot be checked"
+    elif not isinstance(edge, Mapping):
+        cause = "it discloses no expanded coreIdentity edge"
+    elif edge.get("s") != _SAM_CORE_SAID:
+        cause = f"its coreIdentity edge names schema {edge.get('s')}, not SEDI Core"
+    elif not isinstance(operators, (list, tuple)) or "E1E" not in operators:
+        cause = "its coreIdentity edge does not carry the E1E operator"
+    if cause is not None:
+        raise errors.SEDI_AGE_UNBOUND(said=serder.said, cause=cause)
+
+
 def _demand_sedi_profile_pin(said, schemer) -> None:
     """Refuse a claimed SEDI profile unless its schema SAID and version were reviewed."""
     version = schemer.sed.get("version")
@@ -396,6 +427,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
     schemer = lockbox._schema(schema)
     _fitted(schemer, serder)
     _demand_sedi_profile_pin(schema, schemer)
+    _demand_sedi_age_binding(serder)
     rules = _rules(serder)
     chain = _chain(bytes(tel)) if tel is not None else None
 
@@ -561,6 +593,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
         schemer = lockbox._schema(far_schema)
         _fitted(schemer, far)
         _demand_sedi_profile_pin(far_schema, schemer)
+        _demand_sedi_age_binding(far)
         if far.said in nodes or far.said == serder.said:
             raise errors.FAR_NODE_UNNEEDED(said=serder.said, far=far.said,
                                            cause="it was presented twice")
