@@ -1099,3 +1099,13 @@ async def test_a_grant_addressed_to_someone_else_is_not_admitted(
 
     with pytest.raises(ValueError, match="receiver"):
         await verifier.admit(grant=wire, recency=60)
+
+
+@pytest.mark.parametrize("attributes,expected", [
+    ({"m": "signed", "o": []}, "signed"), ({"m": "", "o": []}, ""),
+    ({"o": []}, None), ({"m": {"nested": 1}, "o": []}, None), ({"m": 7, "o": []}, None)])
+def test_a_grant_message_that_is_absent_or_not_text_is_none_never_empty(attributes, expected):
+    """Codex on #27: a caller binding an exact message must tell 'none signed' from ''."""
+    from heti.anchored.produce import ipex
+
+    assert ipex._signed_message(attributes) == expected

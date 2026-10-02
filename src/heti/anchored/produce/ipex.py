@@ -140,8 +140,9 @@ class AdmitResult:
     """The AID the grant is addressed to (its ``ri``). admit does not refuse a grant addressed to
     another AID, so a caller binding a presentation to itself compares this (@ofn7heuc)."""
 
-    message: str = ""
-    """The grant's ``a.m`` exactly as signed, for a caller that binds it to a challenge."""
+    message: str | None = None
+    """The grant's ``a.m`` exactly as signed, for a caller that binds it to a challenge, or
+    ``None`` when the signed grant carries no text message, which is never the same as ``""``."""
 
 
 def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
@@ -306,7 +307,13 @@ async def admit(*, facet, grant, recency, timeout, message,
                        presenter=sender if issuee is not None else None,
                        acdc=acdc, tel=tel, far=() if far is None else tuple(far),
                        grant_said=dom.serder.said, recipient=dom.serder.sad.get("ri", ""),
-                       message=dom.serder.sad["a"].get("m", ""))
+                       message=_signed_message(dom.serder.sad["a"]))
+
+
+def _signed_message(attributes) -> str | None:
+    """A grant's signed ``a.m`` if it is text, else ``None`` (@ofn7heuc; Codex on #27)."""
+    message = attributes.get("m")
+    return message if isinstance(message, str) else None
 
 
 def spurn(*, facet, grant, message) -> bytes:

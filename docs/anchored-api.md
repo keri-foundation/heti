@@ -530,7 +530,7 @@ class AdmitResult:
     far: tuple[tuple[bytes, bytes | None], ...]  # verified far nodes, ready to regrant
     grant_said: str                  # the admitted grant's SAID, from the verified exn
     recipient: str                   # the grant's ri; a grant addressed elsewhere does not admit
-    message: str                     # the grant's a.m exactly as signed
+    message: str | None              # the grant's a.m exactly as signed; None if not text
 ```
 
 `grant_said`, `recipient` and `message` are read from the exn whose signature admit checked, so a
