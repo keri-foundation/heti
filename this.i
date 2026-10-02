@@ -2826,7 +2826,10 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 protocol or a new direct keripy dependency. heti.anchored.consume.saidify(sad,
                 label="d") returns a copy with the label set to the Blake3-256 SAID that keripy's
                 Saider computes over compact JSON in the mapping's own key order; a caller verifies
-                a received mapping by comparing its label with saidify's. It lives in consume
+                a received mapping by comparing its label with saidify's. It refuses anything that
+                would not round-trip through JSON exactly (a non-text key, NaN, bytes), since no
+                receiver could recompute that SAID, and a top-level v, which keripy reads as a KERI
+                version string (Codex on #27). It lives in consume
                 because it needs no keys. Rejected issuing the request as a signed ACDC through
                 issue_signed: it needs a schema and an issuee the request does not have, and its
                 CESR attachments roughly double what a printed QR code must carry.
