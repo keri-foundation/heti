@@ -231,6 +231,28 @@ async def test_an_e1e_edge_is_accepted_and_surfaced_unwalked(box, facet, schema)
     assert verdict.said == serdering.SerderACDC(raw=_acdc_raw(issuance)).said
 
 
+@pytest.mark.parametrize("operator", (["E1E", "NI2I"], ["NI2I", "E1E"]))
+async def test_sams_e1e_with_ni2i_pair_is_surfaced_unwalked(box, facet, schema, operator):
+    """Sam Smith's Age edges to Core with this pair. NI2I suppresses the default I2I and asserts
+    no authority, so the pair claims less than a bare E1E and is surfaced as one is."""
+    registry = await facet.create_registry()
+    issuance = await registry.issue(schema=schema, attributes=ATTRS,
+                                    edge={"identity": {"n": E, "s": E, "o": operator}})
+
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+
+    assert json.loads(verdict.unwalked_edges)["identity"]["o"] == operator
+
+
+@pytest.mark.parametrize("operator", (["E1E", "NI2I", "NI2I"], ["E1E", "E1E"], ["NI2I"],
+                                      ["E1E", "NOT"], ["E1E", "NI2I", "I2I"], ["E1E"], [],
+                                      ["E1E", None], [1, "E1E"]))
+async def test_any_other_operator_list_still_refuses(verifier, raises_code, operator):
+    acdc = messaging.acdcmap(israid=E, schema=E, attribute=dict(ATTRS), edge=_edge(operator))
+    with raises_code(errors.EDGE_BEARING):
+        await verifier.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+
+
 async def test_a_credential_with_no_edges_surfaces_none_rather_than_an_empty_section(
         box, issuance):
     """An ``acm`` with no edges carries no ``e``; an ``acg`` carries it as an empty map. Neither
