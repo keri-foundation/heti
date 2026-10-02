@@ -962,7 +962,7 @@ exploitable in exactly one direction: a ``u`` heti skips is a ``u`` keripy reads
 """
 
 _SURFACED_OP = "E1E"
-_SURFACED_PAIR = ["E1E", "NI2I"]
+_SURFACED_PAIRS = (["E1E", "NI2I"], ["NI2I", "E1E"])
 """Sam Smith's Age operator pair, surfaced as E1E is: its one delegative operator, NI2I, asserts
 no authority, so there is no latest-wins resolution to reimplement (@lnslpjnt)."""
 """The one edge operator heti will accept without walking the chain (@7glgxqpp).
@@ -1029,9 +1029,8 @@ def _unwalked(serder) -> str | None:
                       "it asserts",
             )
         operator = edge.get("o")
-        surfaced = operator == _SURFACED_OP or (
-            isinstance(operator, list) and len(operator) == 2
-            and sorted(operator) == _SURFACED_PAIR)
+        # Compared as whole sequences, never sorted: a list mixing types would raise (Codex).
+        surfaced = operator == _SURFACED_OP or operator in _SURFACED_PAIRS
         if not surfaced:
             raise errors.EDGE_BEARING(
                 said=serder.said,

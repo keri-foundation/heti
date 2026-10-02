@@ -245,7 +245,8 @@ async def test_sams_e1e_with_ni2i_pair_is_surfaced_unwalked(box, facet, schema, 
 
 
 @pytest.mark.parametrize("operator", (["E1E", "NI2I", "NI2I"], ["E1E", "E1E"], ["NI2I"],
-                                      ["E1E", "NOT"], ["E1E", "NI2I", "I2I"], ["E1E"], []))
+                                      ["E1E", "NOT"], ["E1E", "NI2I", "I2I"], ["E1E"], [],
+                                      ["E1E", None], [1, "E1E"]))
 async def test_any_other_operator_list_still_refuses(verifier, raises_code, operator):
     acdc = messaging.acdcmap(israid=E, schema=E, attribute=dict(ATTRS), edge=_edge(operator))
     with raises_code(errors.EDGE_BEARING):
