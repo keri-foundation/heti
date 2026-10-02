@@ -556,7 +556,8 @@ def test_heti_holds_no_witness_of_its_own_anywhere_in_the_produce_source():
     fixtures = _SRC.parents[1] / "tests" / "fixtures" / "sedi"
     profile_saids = {
         scheming.Schemer(raw=(fixtures / f"current-{name}.schema.json").read_bytes()).said
-        for name in ("guardian", "ward-core", "ward-authz", "county", "age-portrait")
+        for name in ("guardian", "ward-core", "ward-authz", "county", "age-portrait", "age", "core",
+                     "residence")
     }
     found = [
         f"{py.name}:{number}: {line.strip()}"

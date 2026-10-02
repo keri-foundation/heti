@@ -16,7 +16,7 @@ def _attributes(guy):
     vector = VECTORS[0]
     return {
         "d": "", "i": guy.aid, "givenName": vector[0], "middleName": vector[1],
-        "familyName": "Brown", "birthDate": vector[2], "facialImageProof": "",
+        "familyName": "Brown", "nameSuffix": "", "birthDate": vector[2], "facialImageProof": "",
         "legalPresenceStatus": "citizen", "residence": dict(RESIDENCE),
         "proofingDatetime": vector[3], "sediURL": "https://example.com/sedi/here",
     }

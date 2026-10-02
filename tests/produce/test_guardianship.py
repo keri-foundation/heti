@@ -34,6 +34,8 @@ CLAIMS = (("givenName", "Wyn"), ("middleName", ""), ("familyName", "Brown"),
           ("legalPresenceStatus", "citizen"),
           ("issuedDate", "2026-09-23T00:00:00+00:00"),
           ("expirationDate", "2028-09-01T00:00:00+00:00"))
+CORE_CLAIMS = (*CLAIMS[:3], ("nameSuffix", ""), *CLAIMS[3:])
+"""Sam Smith's Core at keripy 9a8b7aa7 adds a nameSuffix block; Bakobo's Ward Core keeps CLAIMS."""
 
 
 def _pair(issuance, chain=None):
@@ -127,18 +129,18 @@ async def _graph(box, *, guardian_ward=None, authz_powers=("read", "message"),
     ward_core_schema = box.learn_schema(raw=WARD_CORE_RAW)
     ward_authz_schema = box.learn_schema(raw=WARD_AUTHZ_RAW)
     assert scheming.Schemer(raw=GUARDIAN_RAW).said == \
-        "EMQmtKXdW2bAgtzn9sUJ8VcWwasXvkL5JneYwU83m6Eh"
+        "EGpQePxZPKq9nPF99rI9IawvJgMukfPxjI6WKN8GFVfV"
     assert scheming.Schemer(raw=WARD_CORE_RAW).said == \
-        "EHM6a9atXNYYta67ZKp8VknJ0KiQ8m5BU6RkMWoK5_1Y"
+        "ELadqKgkbacswVsGfxVCYHy4jyfN7W24vGHIR5pPjC18"
     assert scheming.Schemer(raw=WARD_AUTHZ_RAW).said == \
-        "EPtKrKbreCiM9b0pY5aKk3d8qfRwCq7x7wVc2A70jKVF"
+        "EJBGTT5-5SAAWjQloHV69kcvg6vMLgNk-6tjzjEv2SSO"
 
     agent = await (await utah.create_registry()).issue(
         schema=agency_schema, attributes=AGENCY, issuee=sue.aid)
     instrument = await (await court.create_registry()).issue(
         schema=agency_schema, attributes={"agency": "Court appointment"}, issuee=utah.aid)
     ues = [Noncer().qb64 for _ in range(24)]
-    gal_attrs = _attributes(gal.aid, "", ues, (1, CLAIMS))
+    gal_attrs = _attributes(gal.aid, "", ues, (1, CORE_CLAIMS), primary=True)
     gal_core = await (await sue.create_registry()).issue(
         schema=core_schema, attributes=gal_attrs, issuee=gal.aid,
         edge={"utahAgent": {"n": agent.said, "s": agency_schema, "o": "I2I"}},

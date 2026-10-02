@@ -207,11 +207,11 @@ Nothing in :func:`verify` reads the attribute section, so admitting ``acg`` is t
 up with the spec rather than a second verification path. What the aggregate form does add is one
 check keripy does not make, in :func:`_aggregated`."""
 
-_GUARDIAN_SAID = "EMQmtKXdW2bAgtzn9sUJ8VcWwasXvkL5JneYwU83m6Eh"
-_WARD_CORE_SAID = "EHM6a9atXNYYta67ZKp8VknJ0KiQ8m5BU6RkMWoK5_1Y"
-_WARD_AUTHZ_SAID = "EPtKrKbreCiM9b0pY5aKk3d8qfRwCq7x7wVc2A70jKVF"
-_COUNTY_SAID = "EOkso5ZxAnIOO4j8D8zsfxx2ECn0MB0Ml8A0sZx-6qT0"
-_AGE_PORTRAIT_SAID = "EHcc2Ow86VVg37zhILHFz942GEYfQ8PGTwKb2h4KdJFU"
+_GUARDIAN_SAID = "EGpQePxZPKq9nPF99rI9IawvJgMukfPxjI6WKN8GFVfV"
+_WARD_CORE_SAID = "ELadqKgkbacswVsGfxVCYHy4jyfN7W24vGHIR5pPjC18"
+_WARD_AUTHZ_SAID = "EJBGTT5-5SAAWjQloHV69kcvg6vMLgNk-6tjzjEv2SSO"
+_COUNTY_SAID = "EB8EAlIHO4QP1crmlXMm8a-rt3k4xZPXN0uAixvtvhSA"
+_AGE_PORTRAIT_SAID = "EJa3e-HPIKURXlx9zxw2Wqzgs7wefdQQDX18pNycYz68"
 
 _SEDI_PROFILE_PINS = {
     (_GUARDIAN_SAID, "3.0.0"): "SEDI_Guardian",
@@ -234,6 +234,76 @@ _PRESENTATION_CLAIMS = {
     _AGE_PORTRAIT_SAID: ("age", "ageOver21"),
 }
 """The holder's summary claim and the source edge that must disclose its counterpart."""
+
+
+_SAM_AGE_SAID = "EH-ZOEzzWm5hw351zL3IBJiEMDnJiKrv17lQp2JFj8Sb"
+_SAM_CORE_SAID = "EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs"
+_SAM_AGE_OPERATORS = frozenset(("E1E", "NI2I"))
+_SAM_RESIDENCE_SAID = "EH7ayivQLHwfBKwFhg7mcpOzHEWcvvJ24EO0OyzvPVKQ"
+_SAME_SCHEMA_EDGES = {
+    _SAM_CORE_SAID: ("utahAgent",),
+    _SAM_RESIDENCE_SAID: ("coreIdentity",),
+    _SAM_AGE_SAID: ("coreIdentity",),
+    _COUNTY_SAID: ("identity", "residence"),
+    _AGE_PORTRAIT_SAID: ("identity", "age"),
+    _GUARDIAN_SAID: ("citizen", "authorization", "constraints"),
+    _WARD_CORE_SAID: ("utahAgent", "guardian"),
+    _WARD_AUTHZ_SAID: ("authority", "subject"),
+}
+"""Reviewed SEDI profile edges whose pin names the far node's own schema, not a constraint."""
+"""The operators Sam's own Age vector carries; anything else could weaken or invert E1E."""
+
+
+def _demand_sedi_age_binding(serder) -> None:
+    """Refuse a Sam Smith Age that leaves its Core binding open (@qemq7k3l).
+
+    His schema types coreIdentity's far schema and operators as any string and list, and makes
+    the message type optional, so the bindings Bakobo's own sedi-age pinned are checked here.
+    """
+    if serder.sad.get("s") != _SAM_AGE_SAID:
+        return
+    cause = None
+    edges = serder.sad.get("e")
+    edge = edges.get("coreIdentity") if isinstance(edges, Mapping) else None
+    operators = edge.get("o") if isinstance(edge, Mapping) else None
+    operators = (operators,) if isinstance(operators, str) else operators
+    if serder.sad.get("t") != Ilks.acg:
+        cause = "its message type is not acg"
+    elif not isinstance(edges, Mapping):
+        cause = "its edge section is not expanded, so its binding cannot be checked"
+    elif not isinstance(edge, Mapping):
+        cause = "it discloses no expanded coreIdentity edge"
+    elif edge.get("s") != _SAM_CORE_SAID:
+        cause = f"its coreIdentity edge names schema {edge.get('s')}, not SEDI Core"
+    elif not isinstance(operators, (list, tuple)) or "E1E" not in operators:
+        cause = "its coreIdentity edge does not carry the E1E operator"
+    elif not set(operators) <= _SAM_AGE_OPERATORS:
+        # An inverting operator such as NOT would turn a revoked Core into a valid edge (Codex).
+        cause = f"its coreIdentity edge carries operators {sorted(operators)} beyond E1E and NI2I"
+    if cause is not None:
+        raise errors.SEDI_AGE_UNBOUND(said=serder.said, cause=cause)
+
+
+def _far_schemas_named(serder, reached, table) -> None:
+    """Refuse a reviewed SEDI profile edge that reaches a credential under another schema.
+
+    The fork treats an edge's ``s`` as a constraint and never compares the far node's own ``s``,
+    so a lookalike credential whose shape satisfies the pin would pass. Where Bakobo's reviewed
+    profiles mean identity, the far node must be issued under the pinned schema (@dfkpoaqi).
+    """
+    for node in (serder, *(table[said] for said in reached)):
+        labels = _SAME_SCHEMA_EDGES.get(node.sad.get("s"), ())
+        section = node.sad.get("e")
+        for label in labels if isinstance(section, Mapping) else ():
+            edge = section.get(label)
+            if not isinstance(edge, Mapping):
+                continue  # withheld or absent: the fork and the profile checks name it
+            pinned, far = edge.get("s"), table.get(edge.get("n"))
+            if isinstance(pinned, str) and far is not None and far.sad.get("s") != pinned:
+                raise errors.EDGE_UNSATISFIED(
+                    said=node.said,
+                    cause=f"its {label} edge reaches {far.said}, issued under schema "
+                          f"{far.sad.get('s')} rather than the {pinned} it pins")
 
 
 def _demand_sedi_profile_pin(said, schemer) -> None:
@@ -396,6 +466,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
     schemer = lockbox._schema(schema)
     _fitted(schemer, serder)
     _demand_sedi_profile_pin(schema, schemer)
+    _demand_sedi_age_binding(serder)
     rules = _rules(serder)
     chain = _chain(bytes(tel)) if tel is not None else None
 
@@ -561,6 +632,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
         schemer = lockbox._schema(far_schema)
         _fitted(schemer, far)
         _demand_sedi_profile_pin(far_schema, schemer)
+        _demand_sedi_age_binding(far)
         if far.said in nodes or far.said == serder.said:
             raise errors.FAR_NODE_UNNEEDED(said=serder.said, far=far.said,
                                            cause="it was presented twice")
@@ -591,6 +663,9 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
     except edging.EdgeShapeError as failure:
         raise errors.EDGE_MALFORMED(said=serder.said, cause=str(failure)) from failure
     _judged(serder, verdict)
+    # After the fork's judgment, so a pin naming a schema heti does not hold keeps its own
+    # refusal; before acceptance, so a lookalike far node never passes (@dfkpoaqi).
+    _far_schemas_named(serder, reached, table)
 
     unneeded = [said for said in nodes if said not in reached]
     if unneeded:
@@ -702,8 +777,10 @@ def _presentation_claims(lockbox, serder, table) -> None:
         block = source.sad["a"]["county"]
         counterpart = block.get("value") if isinstance(block, Mapping) else None
     else:
-        counterparts = [block["ageOver21"] for block in source.sad["A"]
-                        if isinstance(block, Mapping) and "ageOver21" in block]
+        # Sam Smith's Age (keripy 9a8b7aa7, @yhabpcdt) names its block over21; the
+        # presentation's own summary keeps the name ageOver21.
+        counterparts = [block["over21"] for block in source.sad["A"]
+                        if isinstance(block, Mapping) and "over21" in block]
         counterpart = counterparts[0] if len(counterparts) == 1 else None
     if counterpart is None:
         raise errors.EDGE_UNSATISFIED(

@@ -19,7 +19,9 @@ dependencies = [
     # pin restored (PyPI's hio 0.7.20 lacks the temp-root cleanup). Merged rather than
     # cherry-picked: the fixture churn @39j9vrt2 feared did not materialise. The branch must not
     # be rewritten or deleted until this commit is reachable from the fork's main.
-    "keri @ git+https://github.com/bakobo/keripy@429edc9a4256617de1f5d6ec48dea4d21ed48872",
+    # sedi-substrate-v2 (@yhabpcdt) is that branch merged with upstream main at 9a8b7aa7, Sam
+    # Smith's SEDI work through 2026-09-30 (#1693-#1700); the same rule holds for it.
+    "keri @ git+https://github.com/bakobo/keripy@32c2146653109dfa5d49203f340b28b8e94b00d5",
     "httpx>=0.27",
     # The vanilla RFC-9421 dialect is a translation layer over this now (@4n9m4xfz); heti no
     # longer owns an RFC-9421 implementation of its own. Pinned by commit for the same reason
