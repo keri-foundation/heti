@@ -771,11 +771,9 @@ def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence
         core_edges = core.sad.get("e")
         if not isinstance(core_edges, Mapping):
             continue  # the fork names a withheld edge section
-        group = core_edges.get("guardians")
-        if isinstance(group, str):
-            continue  # the fork names a withheld group
-        # An absent group is a Core with no guardian at all, which authorizes no one.
-        linked = tuple(member.get("n") for member in _member_edges(group))
+        # An absent group is a Core with no guardian at all, which authorizes no one. Sam's schema
+        # offers no compact arm for the group, so it is never withheld on its own.
+        linked = tuple(member.get("n") for member in _member_edges(core_edges.get("guardians")))
         named = authority.get("n")
         if named not in linked:
             raise errors.WARD_AUTHORITY_MISMATCH(

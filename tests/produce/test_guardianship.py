@@ -524,3 +524,12 @@ def test_other_credentials_and_well_bound_groups_pass(sad):
         if isinstance(group, dict) and member in group:
             group[member]["s"] = verifying._GUARDIAN_SAID
     verifying._demand_sedi_guardians(SimpleNamespace(said="Ecore", sad=sad))
+
+
+async def test_a_group_member_may_not_arrive_with_its_own_said(box):
+    """heti derives every member's SAID, as it does every edge's (@tvesqc77)."""
+    graph = await _graph(box)
+    with pytest.raises(TypeError, match="guardians.'first'"):
+        await _ward_core(graph, {"guardians": {"o": "OR", "first": {
+            "d": "Eclaimed", "n": graph.guardian.said, "s": graph.guardian_schema,
+            "o": "NI2I"}}})
