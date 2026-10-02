@@ -527,7 +527,21 @@ class AdmitResult:
     presenter: str | None            # proven against CURRENT keys; None for an untargeted affidavit
     acdc: bytes
     tel: bytes | None                # None for a direct credential; both forms can be re-granted
+    far: tuple[tuple[bytes, bytes | None], ...]  # verified far nodes, ready to regrant
+    issuer: str                      # the credential's issuer, as admit judged it
+    issuee: str | None               # its issuee; None for an untargeted affidavit
+    grant_said: str                  # the admitted grant's SAID, from the verified exn
+    recipient: str                   # the grant's ri; one addressed elsewhere is refused by name
+    message: str | None              # the grant's a.m exactly as signed; None if not text
 ```
+
+`grant_said`, `recipient` and `message` are read from the exn whose signature admit checked, so a
+verifier binding a presentation to its own challenge needs no second parser (`@2lkvruwz`).
+
+`heti.anchored.consume.saidify(sad, label="d")` returns a copy of a plain JSON mapping with `label`
+set to the SAID keripy's `Saider` computes over compact JSON in the mapping's own key order. A
+caller that signs something that is not an ACDC, such as a presentation request, names it this
+way and signs the SAID; a receiver verifies by recomputing (`@5gp47zn5`).
 
 `verify_signed_acdc` accepts one ACDC with attached CESR transferable indexed signatures in
 JSON, CBOR or MGPK form. It fits the learned schema and checks the issuer's signature threshold

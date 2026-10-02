@@ -26,6 +26,7 @@ import asyncio
 import dataclasses
 
 import pytest
+from bakobo.errors import BakoboError
 from keri import Vrsn_2_0
 from keri.acdc import ipexing
 from keri.acdc.messaging import acdcagg, acdcmap
@@ -1074,3 +1075,46 @@ async def test_the_verbs_demand_an_open_lockbox(home, passcode, raises_code):
         await holder.admit(grant=wire, recency=60)
     with raises_code(errors.LOCKBOX_CLOSED):
         holder.spurn(grant=wire)
+
+
+async def test_admit_names_the_grant_it_admitted_from_the_verified_exn(
+        box, issuer, holder, verifier, issuance):
+    """@2lkvruwz. The grant's SAID, receiver and message come from the serder admit verified,
+    so a verifier binding a presentation to its own challenge reads them without re-parsing."""
+    wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=verifier.aid,
+                        message='{"request":"Ereq","nonce":"0Anonce"}')
+    dom = _parsed(wire)
+
+    result = await verifier.admit(grant=wire, recency=60)
+
+    assert result.grant_said == dom.serder.said
+    assert result.recipient == verifier.aid
+    assert result.issuer == issuer.aid and result.issuee == holder.aid
+    assert result.message == '{"request":"Ereq","nonce":"0Anonce"}'
+
+
+async def test_a_grant_addressed_to_someone_else_is_refused_by_name_before_any_gather(
+        box, issuer, holder, verifier, issuance, monkeypatch):
+    """@2lkvruwz: a relayed grant is refused early and named, not by keripy's late ValueError."""
+    from heti.anchored.produce import verifying
+
+    wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=issuer.aid)
+    gathered = []
+    monkeypatch.setattr(verifying, "_observe", lambda *a, **k: gathered.append(a))
+
+    with pytest.raises(BakoboError) as caught:
+        await verifier.admit(grant=wire, recency=60)
+
+    assert caught.value.code == errors.GRANT_MISADDRESSED.code
+    assert gathered == [], "refused before any KEL was gathered"
+    assert issuer.aid in str(caught.value) and verifier.aid in str(caught.value)
+
+
+@pytest.mark.parametrize("attributes,expected", [
+    ({"m": "signed", "o": []}, "signed"), ({"m": "", "o": []}, ""),
+    ({"o": []}, None), ({"m": {"nested": 1}, "o": []}, None), ({"m": 7, "o": []}, None)])
+def test_a_grant_message_that_is_absent_or_not_text_is_none_never_empty(attributes, expected):
+    """Codex on #27: a caller binding an exact message must tell 'none signed' from ''."""
+    from heti.anchored.produce import ipex
+
+    assert ipex._signed_message(attributes) == expected
