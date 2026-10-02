@@ -2805,11 +2805,15 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 Rejected leaving each caller to re-parse the grant bytes with keripy: that is a
                 second parser of a heti wire shape outside heti, which imbu already pays for once
                 with a private import (imbu tick 2aba), and a caller parsing different bytes from
-                the ones admitted is the gap a binding check exists to close. A grant addressed to
-                another AID does not admit: keripy's admit builder refuses to receipt it, measured
-                while writing this node. It refuses late and unnamed, though, with a bare
-                ValueError after the whole verification and gathering have run, which is recorded
-                as a tick for an early, named refusal rather than changed in this additive step.
+                the ones admitted is the gap a binding check exists to close. For the same verifier
+                AdmitResult also names the credential's issuer and issuee as admit judged them, so
+                a caller checking that the issuer is one it trusts and that the presenter is the
+                issuee does not parse the credential either. A grant addressed to another AID is
+                now refused early and by name (e.proof.grant.recipient.f), before any KEL is
+                gathered: keripy's admit builder already refused to receipt one, but late, with a
+                bare ValueError after the whole verification had run (heti tick 656a). Refusing a
+                relayed grant is fail-closed, and since it never admitted before, no caller loses
+                a success, only gets a named refusal sooner.
             heti computes a SAID over a plain JSON mapping for its callers = decision:
               nid: 5gp47zn5
               why: >
