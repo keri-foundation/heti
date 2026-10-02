@@ -1,4 +1,4 @@
-"""Sam Smith's SEDI identifiers, pinned to ec307cd74:tests/sedi/test_sedi.py:1566-1752."""
+"""Sam Smith's SEDI identifiers, pinned to 9a8b7aa7:tests/sedi/test_sedi.py (test_sedi_acdcs)."""
 
 import pytest
 from keri.acdc import messaging
@@ -15,7 +15,7 @@ SIGNERS = Salter(raw=b"sediacdcworksalt").signers(count=10, transferable=True, t
 WITNESSES = Salter(raw=b"sediacdcworkwits").signers(
     count=5, transferable=False, temp=True
 )
-STAMP = "2026-09-00T08:30:00.000000+00:00"
+STAMP = "2026-09-01T08:30:00.000000+00:00"
 AIDS = (
     "EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5qz7Li-Sl-",  # Sue
     "EAgq2LY03zk9NUempbqdLzG4PiGnmVMqTD0DfrY9Whwh",  # Pat
@@ -23,15 +23,20 @@ AIDS = (
     "EIaSWASllNlAuAFcDG1xbXGEkVw_oL0CX8_o1XkFTegY",  # Gal
     "EKr8JLtfqWCmHrxO3yu8ocS2n9o0Tlspeaqm9ZOf3FM1",  # Wyn
 )
-SUE_RIP = "ECvi_BgZw_Jp3qaVoNC-kOjW7X33i7fVQ0vIITy8Nfr5"
+SUE_RIP = "EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn"
 GUY_PRESENTATION_RIPS = (
-    "ELVWDaNYJW8uOv-_D92PvlTO7Syyy2MH04q2wi7cd-zK",
-    "ELb9THYBfn68rUybNhAc-7ZHhJHSlfJ7WxNEN2zLAgtF",
+    "ELUW5D0X0pMFM30ZHZKB997lad86PISushrKkKzlhQrl",
+    "EKhN2CBz3b_4fFj9mA3j5URZf2ULQTG7on32rX7V9yFe",
 )
 
 
+def _sue_registry_nonce():
+    """Sam's first registry nonce for Sue, from her registry salt."""
+    return Noncer(raw=Salter(raw=b"suesregistrysalt").stretch(size=16, path="0", temp=True)).qb64
+
+
 def test_sam_source_vectors_are_stable_and_expose_the_next_key_mismatch():
-    """ec307cd74:1566-1752 constructs these SAIDs, but its `n` is a public key."""
+    """9a8b7aa7's test_sedi_acdcs constructs these SAIDs, but its `n` is a public key."""
     events = [eventing.incept(
         keys=[SIGNERS[2 * i].verfer.qb64],
         ndigs=[SIGNERS[2 * i + 1].verfer.qb64],
@@ -43,9 +48,9 @@ def test_sam_source_vectors_are_stable_and_expose_the_next_key_mismatch():
     with pytest.raises(InvalidCodeError, match="Unsupported Digest code=D"):
         _ = events[0].ndigers
 
-    sue_nonce = Noncer(raw=b"sediacdcworkreg0").qb64
+    sue_nonce = _sue_registry_nonce()
     assert messaging.regcept(israid=AIDS[0], uuid=sue_nonce, stamp=STAMP).said == SUE_RIP
-    salter = Salter(raw=b"sedipresregisalt")
+    salter = Salter(raw=b"guypresntregsalt")
     nonces = [Noncer(raw=salter.stretch(size=16, path=f"{i:x}", temp=True)).qb64
               for i in range(2)]
     assert tuple(messaging.regcept(israid=AIDS[2], uuid=nonce, stamp=STAMP).said
@@ -85,12 +90,12 @@ async def test_seeded_heti_mint_and_registry_use_the_sam_inputs(home, passcode, 
 
             monkeypatch.setattr(registries, "nowIso8601", lambda: STAMP)
             sue = facets[0]
-            nonce = Noncer(raw=b"sediacdcworkreg0").qb64
+            nonce = _sue_registry_nonce()
             assert (await sue.create_registry(nonce=nonce)).regid == messaging.regcept(
                 israid=sue.aid, uuid=nonce, stamp=STAMP).said
 
             guy = facets[2]
-            salter = Salter(raw=b"sedipresregisalt")
+            salter = Salter(raw=b"guypresntregsalt")
             nonces = [Noncer(raw=salter.stretch(size=16, path=f"{i:x}", temp=True)).qb64
                       for i in range(2)]
             assert tuple([(await guy.create_registry(nonce=nonce)).regid

@@ -207,11 +207,11 @@ Nothing in :func:`verify` reads the attribute section, so admitting ``acg`` is t
 up with the spec rather than a second verification path. What the aggregate form does add is one
 check keripy does not make, in :func:`_aggregated`."""
 
-_GUARDIAN_SAID = "EMQmtKXdW2bAgtzn9sUJ8VcWwasXvkL5JneYwU83m6Eh"
-_WARD_CORE_SAID = "EHM6a9atXNYYta67ZKp8VknJ0KiQ8m5BU6RkMWoK5_1Y"
-_WARD_AUTHZ_SAID = "EPtKrKbreCiM9b0pY5aKk3d8qfRwCq7x7wVc2A70jKVF"
-_COUNTY_SAID = "EOkso5ZxAnIOO4j8D8zsfxx2ECn0MB0Ml8A0sZx-6qT0"
-_AGE_PORTRAIT_SAID = "EHcc2Ow86VVg37zhILHFz942GEYfQ8PGTwKb2h4KdJFU"
+_GUARDIAN_SAID = "EGpQePxZPKq9nPF99rI9IawvJgMukfPxjI6WKN8GFVfV"
+_WARD_CORE_SAID = "ELadqKgkbacswVsGfxVCYHy4jyfN7W24vGHIR5pPjC18"
+_WARD_AUTHZ_SAID = "EJBGTT5-5SAAWjQloHV69kcvg6vMLgNk-6tjzjEv2SSO"
+_COUNTY_SAID = "EB8EAlIHO4QP1crmlXMm8a-rt3k4xZPXN0uAixvtvhSA"
+_AGE_PORTRAIT_SAID = "EJa3e-HPIKURXlx9zxw2Wqzgs7wefdQQDX18pNycYz68"
 
 _SEDI_PROFILE_PINS = {
     (_GUARDIAN_SAID, "3.0.0"): "SEDI_Guardian",
@@ -702,8 +702,10 @@ def _presentation_claims(lockbox, serder, table) -> None:
         block = source.sad["a"]["county"]
         counterpart = block.get("value") if isinstance(block, Mapping) else None
     else:
-        counterparts = [block["ageOver21"] for block in source.sad["A"]
-                        if isinstance(block, Mapping) and "ageOver21" in block]
+        # Sam Smith's Age (keripy 9a8b7aa7, @yhabpcdt) names its block over21; the
+        # presentation's own summary keeps the name ageOver21.
+        counterparts = [block["over21"] for block in source.sad["A"]
+                        if isinstance(block, Mapping) and "over21" in block]
         counterpart = counterparts[0] if len(counterparts) == 1 else None
     if counterpart is None:
         raise errors.EDGE_UNSATISFIED(

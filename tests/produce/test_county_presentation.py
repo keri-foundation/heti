@@ -1,7 +1,8 @@
 """The holder's county presentation and the verifier's disclosure footprint.
 
-The schema fixtures are from bakobo/schema presentation-rd at f536bba: the
-county presentation has ``rd`` and Residence can withhold its named blocks.
+The schema fixtures are bakobo/schema's after its re-pin to Sam Smith's keripy 9a8b7aa7
+(schema this.i @3x2jtfxc): Core, Residence and Age are Sam's, the county presentation has ``rd``,
+and Residence can withhold its named blocks.
 """
 
 from pathlib import Path
@@ -26,15 +27,15 @@ RESIDENCE_RAW = (FIXTURES / "current-residence.schema.json").read_bytes()
 COUNTY_RAW = (FIXTURES / "current-county.schema.json").read_bytes()
 AGE_PORTRAIT_RAW = (FIXTURES / "current-age-portrait.schema.json").read_bytes()
 NONE = {"witnesses": (), "toad": 0}
-CORE_HIDDEN = ("givenName", "middleName", "familyName", "birthDate",
+CORE_HIDDEN = ("givenName", "middleName", "familyName", "nameSuffix", "birthDate",
                "facialImageProof", "legalPresenceStatus", "issuedDate",
                "expirationDate")
-RESIDENCE_HIDDEN = ("street", "city", "state", "postcode", "country",
-                    "issuedDate", "expirationDate")
+RESIDENCE_HIDDEN = ("street", "city", "state", "postcode", "country", "issuedDate")
 CORE_VALUES = {
     "givenName": "Aster-Given-91f0",
     "middleName": "Marlow-Middle-3a11",
     "familyName": "Quill-Family-8bc2",
+    "nameSuffix": "Suffix-5e07",
     "birthDate": "2002-08-22T01:02:03+00:00",
     "facialImageProof": "EIQw_2CqmmC96YYUFXTW8XSkLQU2-v9bDCyItazmKhTW",
     "legalPresenceStatus": "citizen-59e7",
@@ -49,7 +50,6 @@ RESIDENCE_VALUES = {
     "postcode": "84713-3f92",
     "country": "United States-Country-81d0",
     "issuedDate": "2020-08-23T10:11:12+00:00",
-    "expirationDate": "2028-09-02T13:14:15+00:00",
 }
 
 
@@ -72,7 +72,7 @@ async def _graph(box, verifier_aid, *, witness=None, core_rd=_SAME,
         schema=agent_schema, attributes=AGENCY, issuee=sue.aid)
     ues = [Noncer().qb64 for _ in range(32)]
     core_attrs = _attributes(holder.aid, presentation_registry.regid, ues,
-                             (1, tuple(CORE_VALUES.items())))
+                             (1, tuple(CORE_VALUES.items())), primary=False)
     if core_rd is not _SAME:
         if core_rd is None:
             core_attrs.pop("rd")
@@ -85,13 +85,15 @@ async def _graph(box, verifier_aid, *, witness=None, core_rd=_SAME,
         rules=RULES, nonce=ues[0])
     age = await (await sue.create_registry()).issue(
         schema=age_schema, issuee=holder.aid,
-        aggregate=({"asOf": "2026-09-23"}, {"ageOver21": True}, {"ageOver65": False}),
-        edge={"identity": {"n": core.said, "s": core_schema, "o": "E1E"}},
+        aggregate=({"issuedDate": "2026-09-23T00:00:00.000000+00:00"},
+                   {"expirationDate": "2028-09-01T00:00:00.000000+00:00"},
+                   {"over21": True}, {"over65": False}),
+        edge={"coreIdentity": {"n": core.said, "s": core_schema, "o": ["E1E", "NI2I"]}},
         rules=RULES["d"])
-    age_disclosed = produce.disclose(acdc=age.acdc, reveal=(2, 3))
+    age_disclosed = produce.disclose(acdc=age.acdc, reveal=(4,))
     age_blocks = verifying._acdc(age_disclosed).sad["A"]
-    assert age_blocks[3]["ageOver21"] is True
-    assert isinstance(age_blocks[4], str)
+    assert age_blocks[4]["over21"] is True
+    assert isinstance(age_blocks[5], str)
     residence_attrs = _attributes(holder.aid, presentation_registry.regid, ues,
                                   (12, tuple(RESIDENCE_VALUES.items())))
     if residence_rd is not _SAME:

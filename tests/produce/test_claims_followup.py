@@ -190,8 +190,11 @@ async def test_current_sedi_age_with_expanded_rules_issues_and_verifies(box):
     registry = await graph.sue.create_registry()
     issued = await registry.issue(
         schema=age_schema, issuee=graph.holder.aid,
-        aggregate=({"asOf": "2026-09-23"}, {"ageOver21": True}),
-        edge={"identity": {"n": graph.core.said, "s": core_schema, "o": "E1E"}},
+        aggregate=({"issuedDate": "2026-09-23T00:00:00.000000+00:00"},
+                   {"expirationDate": "2028-09-01T00:00:00.000000+00:00"},
+                   {"over21": True}),
+        edge={"coreIdentity": {"n": graph.core.said, "s": core_schema,
+                               "o": ["E1E", "NI2I"]}},
         rules=RULES)
 
     verdict = await box.verify_acdc(
@@ -199,5 +202,5 @@ async def test_current_sedi_age_with_expanded_rules_issues_and_verifies(box):
         far=((graph.core.acdc, graph.core.chain),
              (graph.agent.acdc, graph.agent.chain)))
     assert verdict.state == "issued"
-    assert verdict.claims["A"]["3"]["ageOver21"] is True
+    assert verdict.claims["A"]["4"]["over21"] is True
     assert json.loads(verdict.rules) == RULES

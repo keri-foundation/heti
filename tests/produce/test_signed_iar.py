@@ -75,7 +75,7 @@ def iar(box, pat, guy, schema, *, kind=Kinds.json, proofed=None, signer=None,
     challenge = signing.Salter(raw=vector[4]).qb64
     attributes = {
         "d": "", "i": guy.aid, "givenName": vector[0], "middleName": vector[1],
-        "familyName": "Brown", "birthDate": vector[2], "facialImageProof": "",
+        "familyName": "Brown", "nameSuffix": "", "birthDate": vector[2], "facialImageProof": "",
         "legalPresenceStatus": "citizen", "residence": RESIDENCE,
         "proofingDatetime": vector[3] if proofed is None else proofed,
         "sediURL": "https://example.com/sedi/here",
