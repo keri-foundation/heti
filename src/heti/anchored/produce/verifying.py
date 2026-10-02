@@ -220,7 +220,7 @@ _SEDI_PROFILE_PINS = {
 }
 _RETIRED_SEDI_PROFILE_TYPES = frozenset({"SEDI_Ward_Core_ACDC_acm_message"})
 """Profiles no longer reviewed: Bakobo's Ward Core gave way to Sam Smith's Core with its guardians
-group (@tvesqc77), so a credential claiming it refuses rather than verifying unchecked."""
+group (@4xtrpk5s), so a credential claiming it refuses rather than verifying unchecked."""
 _SEDI_PROFILE_TYPES = frozenset(_SEDI_PROFILE_PINS.values()) | _RETIRED_SEDI_PROFILE_TYPES
 """Reviewed schema identities; a credentialType label alone cannot select a profile."""
 
@@ -239,7 +239,7 @@ _PRESENTATION_CLAIMS = {
 
 _SAM_AGE_SAID = "EH-ZOEzzWm5hw351zL3IBJiEMDnJiKrv17lQp2JFj8Sb"
 _SAM_CORE_SAID = "ECxPtf9IpBUT1pRZK4eaLA8O2jlc1oXYioYjcHo09eUC"
-"""Sam Smith's Core at keripy 80f77b73, with its optional guardians edge group (@tvesqc77)."""
+"""Sam Smith's Core at keripy 80f77b73, with its optional guardians edge group (@4xtrpk5s)."""
 _SAM_AGE_OPERATORS = frozenset(("E1E", "NI2I"))
 """The operators Sam's own Age vector carries; anything else could weaken or invert E1E."""
 _GUARDIAN_MEMBERS = ("first", "second", "third", "fourth")
@@ -327,7 +327,7 @@ _GUARDIANS_OPERATORS = frozenset(("AND", "OR"))
 
 
 def _demand_sedi_guardians(serder) -> None:
-    """Hold a Sam Smith Core's guardians group to guardianship (@tvesqc77, Codex on schema#16).
+    """Hold a Sam Smith Core's guardians group to guardianship (@4xtrpk5s, Codex on schema#16).
 
     His schema leaves the group optional and its operator and each member's far schema and
     operator free, so a member naming another schema would otherwise count as guardianship.
@@ -732,7 +732,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
 
 
 def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence | None:
-    """Check SEDI ward equalities the edge operators do not express (@7fmmstlv, @tvesqc77).
+    """Check SEDI ward equalities the edge operators do not express (@7fmmstlv, @4xtrpk5s).
 
     The ward's identity is Sam Smith's Core with a guardians edge group; each member reaches a
     guardianship that must name the Core's issuee as its ward.

@@ -302,7 +302,9 @@ class Registry:
         ``4gnp``).
 
         ``edge`` is the credential's edge section as a mapping of named edge blocks — each
-        naming its far node, that node's schema, and the operator — and heti fills the structure
+        naming its far node, that node's schema, and the operator, or an edge group with no far
+        node of its own whose members are such blocks, as Sam Smith's Core ``guardians`` group is
+        (@4xtrpk5s) — and heti fills the structure
         around them: every ``d`` derived through the fork's own ``Compactor``, every ``u`` minted.
         It has to, because the fork's builders pass ``edge=`` through verbatim and a schema
         declaring the edge's ``d`` as a bare string accepts the empty one they leave. An edge
@@ -915,7 +917,7 @@ def _edged(edges, nonce, prior=None) -> tuple[dict, tuple[str, ...]]:
     # `compact()` leaves the section's own `d` derived over the compact form and every edge
     # reduced to its bare SAID; the leaves hold each edge expanded with that same SAID in place.
     # Reassembling from both is what produces the expanded section whose `d` a later compaction
-    # will still agree with. An edge group (Sam Smith's Core guardians, @tvesqc77) is a leaf of
+    # will still agree with. An edge group (Sam Smith's Core guardians, @4xtrpk5s) is a leaf of
     # its own whose members are leaves below it, so the reassembly recurses.
     def expanded(path):
         block = dict(compactor.leaves[path].mad)
@@ -931,7 +933,7 @@ def _edged(edges, nonce, prior=None) -> tuple[dict, tuple[str, ...]]:
 
 
 def _edge_block(name, block, nonce, before) -> dict:
-    """One edge, or an edge group whose member edges are nonced the same way (@tvesqc77).
+    """One edge, or an edge group whose member edges are nonced the same way (@4xtrpk5s).
 
     A group is a block with no far node of its own, ``n``, whose other members are mappings:
     each member is an edge block (or a group) in turn. Every block is nonced, for the reason

@@ -134,7 +134,7 @@ async def _graph(box, *, guardian_ward=None, authz_powers=("read", "message"),
     agency_schema = box.learn_schema(raw=AGENCY_RAW)
     core_schema = box.learn_schema(raw=CORE_RAW)
     guardian_schema = box.learn_schema(raw=GUARDIAN_RAW)
-    ward_core_schema = core_schema  # Sam Smith's Core with its guardians group (@tvesqc77)
+    ward_core_schema = core_schema  # Sam Smith's Core with its guardians group (@4xtrpk5s)
     ward_authz_schema = box.learn_schema(raw=WARD_AUTHZ_RAW)
     assert scheming.Schemer(raw=CORE_RAW).said == \
         "ECxPtf9IpBUT1pRZK4eaLA8O2jlc1oXYioYjcHo09eUC"
@@ -445,7 +445,7 @@ async def _authz(graph, authority, core):
 
 
 async def test_an_authorization_may_rest_on_any_guardianship_the_group_names(box):
-    """@tvesqc77: Sam's guardians group names up to four guardianships under its operator."""
+    """@4xtrpk5s: Sam's guardians group names up to four guardianships under its operator."""
     graph = await _graph(box)
     second = await _second_guardianship(graph)
     core = await _ward_core(graph, _guardians(graph.guardian.said, graph.guardian_schema,
@@ -527,7 +527,7 @@ def test_other_credentials_and_well_bound_groups_pass(sad):
 
 
 async def test_a_group_member_may_not_arrive_with_its_own_said(box):
-    """heti derives every member's SAID, as it does every edge's (@tvesqc77)."""
+    """heti derives every member's SAID, as it does every edge's (@4xtrpk5s)."""
     graph = await _graph(box)
     with pytest.raises(TypeError, match="guardians.'first'"):
         await _ward_core(graph, {"guardians": {"o": "OR", "first": {

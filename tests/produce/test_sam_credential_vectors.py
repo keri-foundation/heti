@@ -1,7 +1,7 @@
 """Reproduce Sam Smith's credential bytes without treating his KEL as valid.
 
 The source is WebOfTrust/keripy 80f77b73:tests/sedi/test_sedi.py (test_sedi_acdcs), the
-frozen re-pin of heti this.i @tvesqc77 (only Core's schema changed since 9a8b7aa7). Its inception events put a raw next public key in ``n``;
+frozen re-pin of heti this.i @4xtrpk5s (only Core's schema changed since 9a8b7aa7). Its inception events put a raw next public key in ``n``;
 keripy cannot validate those as a KEL. These construction vectors deliberately use Sam's AID
 strings, and his Core now names a real far node, Sue's Issuing Agent credential, by SAID. Live
 issuance uses digest commitments, fresh per-copy holder AIDs, and a real Utah-agent credential,

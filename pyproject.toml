@@ -21,6 +21,9 @@ dependencies = [
     # be rewritten or deleted until this commit is reachable from the fork's main.
     # sedi-substrate-v2 (@yhabpcdt) is that branch merged with upstream main at 9a8b7aa7, Sam
     # Smith's SEDI work through 2026-09-30 (#1693-#1700); the same rule holds for it.
+    # sedi-substrate-v3 (@4xtrpk5s, pinned below) is v2 merged with upstream main at 80f77b73
+    # (#1705, Sam's Core guardians group), the pin the Summit freezes at on 2026-10-16; v2 is kept
+    # as it was, and v3 must likewise never be rewritten or deleted while anything pins it.
     "keri @ git+https://github.com/bakobo/keripy@6f95d31487874a3c426ea06d470c268bf5997561",
     "httpx>=0.27",
     # The vanilla RFC-9421 dialect is a translation layer over this now (@4n9m4xfz); heti no
