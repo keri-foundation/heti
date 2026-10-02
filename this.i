@@ -2799,6 +2799,50 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             brings its own conveyance, which is the price @8vhr5458 already set for ceremonies.
           children:
 
+            AdmitResult names the grant it admitted = decision:
+              nid: 2lkvruwz
+              why: >
+                A verifier that binds a presentation to its own challenge needs three facts about
+                the grant itself, as verified: its SAID, the AID it is addressed to (ri), and its
+                message (a.m). The SEDI Summit's mail-in ballot clerk (imbu) is the first: the
+                holder answers the clerk's signed request by granting with a message naming the
+                request and its single-use nonce, the clerk's receipt names the grant by SAID, and
+                the clerk must refuse a grant addressed to somebody else. admit already parses the
+                exn and checks its signature against the sender's current keys, so AdmitResult now
+                carries grant_said, recipient and message read from that same verified serder.
+                message is None when the signed a.m is absent or not text, never "": a caller
+                binding an exact message must be able to tell no message from an empty one.
+                Rejected leaving each caller to re-parse the grant bytes with keripy: that is a
+                second parser of a heti wire shape outside heti, which imbu already pays for once
+                with a private import (imbu tick 2aba), and a caller parsing different bytes from
+                the ones admitted is the gap a binding check exists to close. For the same verifier
+                AdmitResult also names the credential's issuer and issuee as admit judged them, so
+                a caller checking that the issuer is one it trusts and that the presenter is the
+                issuee does not parse the credential either. A grant addressed to another AID is
+                now refused early and by name (e.proof.grant.recipient.f), before any KEL is
+                gathered: keripy's admit builder already refused to receipt one, but late, with a
+                bare ValueError after the whole verification had run (heti tick 656a). Refusing a
+                relayed grant is fail-closed, and since it never admitted before, no caller loses
+                a success, only gets a named refusal sooner.
+            heti computes a SAID over a plain JSON mapping for its callers = decision:
+              nid: 5gp47zn5
+              why: >
+                The same verifier signs a presentation request that is not an ACDC: a small JSON
+                object a wallet reads from a printed QR code. Naming it by a SAID lets the verifier
+                sign one digest instead of agreeing a byte canonicalization of JSON with every
+                wallet, and lets a receipt name the request the way it names everything else.
+                imbu imports no keripy at all (@dmumkb's boundary, kept by its own tests), so
+                computing a SAID there would mean either a second implementation of the SAID
+                protocol or a new direct keripy dependency. heti.anchored.consume.saidify(sad,
+                label="d") returns a copy with the label set to the Blake3-256 SAID that keripy's
+                Saider computes over compact JSON in the mapping's own key order; a caller verifies
+                a received mapping by comparing its label with saidify's. It refuses anything that
+                would not round-trip through JSON exactly (a non-text key, NaN, bytes), since no
+                receiver could recompute that SAID, and a top-level v, which keripy reads as a KERI
+                version string (Codex on #27). It lives in consume
+                because it needs no keys. Rejected issuing the request as a signed ACDC through
+                issue_signed: it needs a schema and an issuee the request does not have, and its
+                CESR attachments roughly double what a printed QR code must carry.
             The grant carries the whole TEL chain, and an issuer may present = decision:
               nid: 6kennwp9
               why: >

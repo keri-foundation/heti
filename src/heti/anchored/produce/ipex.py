@@ -133,6 +133,23 @@ class AdmitResult:
     far: tuple[tuple[bytes, bytes | None], ...] = ()
     """The verified far nodes and registry evidence, ready for a holder to regrant."""
 
+    issuer: str = ""
+    """The admitted credential's issuer, as admit judged it (@2lkvruwz)."""
+
+    issuee: str | None = None
+    """The admitted credential's issuee as the fork reads it, ``None`` for an untargeted one."""
+
+    grant_said: str = ""
+    """The admitted grant's own SAID, read from the exn whose signature was checked (@2lkvruwz)."""
+
+    recipient: str = ""
+    """The AID the grant is addressed to (its ``ri``). It is always the admitting facet, since a
+    grant addressed to any other AID is refused by name before anything is gathered (@2lkvruwz)."""
+
+    message: str | None = None
+    """The grant's ``a.m`` exactly as signed, for a caller that binds it to a challenge, or
+    ``None`` when the signed grant carries no text message, which is never the same as ``""``."""
+
 
 def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
     """The body of :meth:`OwnFacet.grant`: build and sign the grant exn, return the bytes."""
@@ -239,6 +256,12 @@ async def admit(*, facet, grant, recency, timeout, message,
 
     dom = _exn(bytes(grant))
     acdc, tel, far = _carried(dom)
+    recipient = dom.serder.sad.get("ri", "")
+    if recipient != facet.aid:
+        # After substream integrity (I9) and before any gather (@2lkvruwz): keripy's admit
+        # builder would refuse this too, but only after the whole verification, and with a bare
+        # ValueError.
+        raise errors.GRANT_MISADDRESSED(recipient=recipient, aid=facet.aid)
     sender = dom.serder.sad["i"]
 
     # The sender's key state under the caller's recency, before anything is judged against it
@@ -293,7 +316,16 @@ async def admit(*, facet, grant, recency, timeout, message,
                          acdc=acdc, tel=tel, blinder=blinder)
     return AdmitResult(admit=_GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
                        presenter=sender if issuee is not None else None,
-                       acdc=acdc, tel=tel, far=() if far is None else tuple(far))
+                       acdc=acdc, tel=tel, far=() if far is None else tuple(far),
+                       issuer=issuer, issuee=issuee,
+                       grant_said=dom.serder.said, recipient=recipient,
+                       message=_signed_message(dom.serder.sad["a"]))
+
+
+def _signed_message(attributes) -> str | None:
+    """A grant's signed ``a.m`` if it is text, else ``None`` (@2lkvruwz; Codex on #27)."""
+    message = attributes.get("m")
+    return message if isinstance(message, str) else None
 
 
 def spurn(*, facet, grant, message) -> bytes:
