@@ -2033,6 +2033,11 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 fork's edging.pinned owns both pin forms, so the correction belongs there.
                 The new pin also makes this one behavior reproducible for heti's verifier.
 
+            heti re-pins to sedi-substrate-v2, which merges WebOfTrust/keripy main 9a8b7aa7 = decision:
+              id: yhabpcdt
+              why: >-
+                Daniel decided on 2026-10-01 (Q-S1J9) to re-pin the Summit demo to Sam Smith's current keripy main before the 2026-10-16 schema freeze, so the demo stays checkable against his vectors. The pin moves from 429edc9a to 32c21466 on bakobo/keripy's sedi-substrate-v2 branch: sedi-substrate (429edc9a) merged with upstream main at 9a8b7aa7, which brings #1693 (multiply-endorsed IPEX grants and presentation-registry authentication), #1694 (oneOf SAID-or-block on Core), #1695 (SEDI over IPEX), #1696 (Age, Organizational Unit and Issuing Agent), #1697 and #1700 (AID Replacement and Core's primary field). regeventing.py is again the union of the fork's verifier core and upstream's vetBinds, as under this node's parent. Measured before any heti change: the full suite passed unchanged at the new pin, so nothing in heti's wire or verification paths depended on what upstream changed. What did move is Sam's test module, so the vectors heti reproduces for the plan's M2a falsifier (his IAR, Core, Residence, and now his Age) are re-derived from his salts and stamps at 9a8b7aa7, and the SEDI schema fixtures follow bakobo/schema's re-pin (schema this.i @3x2jtfxc). His Core now names a real far node, Sue's Issuing Agent credential, instead of a placeholder digest, and its required primary flag and nameSuffix block are part of the bytes heti must reproduce. Tradeoff, as before: the pin names a commit on a demo branch, which must not be rewritten or deleted while anything pins it.
+
     heti's public API is async; hio is an internal, boundary-confined driver = decision:
       id: y3f6nk
       why: >
