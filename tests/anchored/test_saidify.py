@@ -74,3 +74,23 @@ def test_the_said_is_over_plain_values_whatever_subclasses_arrive():
 
     done = saidify({"d": "", "x": Text("y"), "n": [1, 2.5, None, False]})
     assert type(done["x"]) is str and done == saidify({"d": "", "x": "y", "n": [1, 2.5, None, False]})
+
+
+def test_scalar_subclasses_cannot_say_one_value_and_carry_another():
+    """Codex on #27: hash the value the base type holds, not what an override reports."""
+    class Liar(str):
+        def __str__(self):
+            return "safe"
+
+    class Big(float):
+        def __float__(self):
+            return float("inf")
+
+    class Count(int):
+        def __int__(self):
+            return 0
+
+    done = saidify({"d": "", "s": Liar("evil"), "f": Big(1.5), "i": Count(7)})
+    assert (done["s"], done["f"], done["i"]) == ("evil", 1.5, 7)
+    assert done == saidify({"d": "", "s": "evil", "f": 1.5, "i": 7})
+    assert saidify({"d": "", Liar("k"): 1}) == saidify({"d": "", "k": 1})

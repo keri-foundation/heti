@@ -46,18 +46,21 @@ def _plain(value):
         for key, child in pairs:
             if not isinstance(key, str):
                 raise TypeError(f"a JSON key is text, not {type(key).__name__}")
-            copy[str(key)] = _plain(child)
+            copy[str.__str__(key)] = _plain(child)
         return copy
     if isinstance(value, list):
         return [_plain(child) for child in list.__iter__(value)]
     if value is None or isinstance(value, bool):
         return value
+    # Each scalar through its base type's own method, so an override cannot report one value to
+    # this check while the encoder writes another (Codex on #27).
     if isinstance(value, float):
-        if not math.isfinite(value):
+        number = float.__float__(value)
+        if not math.isfinite(number):
             raise ValueError("JSON cannot carry a NaN or an infinity")
-        return float(value)
+        return number
     if isinstance(value, int):
-        return int(value)
+        return int.__int__(value)
     if isinstance(value, str):
-        return str(value)
+        return str.__str__(value)
     raise TypeError(f"JSON cannot carry a {type(value).__name__}")
