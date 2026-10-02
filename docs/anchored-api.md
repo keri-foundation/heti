@@ -611,8 +611,9 @@ Six things worth reading twice, each of which cost a design argument:
   pins with a `const`. `rd` is not lost by that — `acg` is fixed-field with no optional fields,
   so `rd` is *required* rather than permitted, and the revocability the earlier `acm` choice was
   protecting was never at risk. `edge` is a mapping of named edge blocks carrying each far node,
-  its schema and the operator, or edge groups (an operator and member edge blocks, no far node of
-  their own, like Sam Smith's Core `guardians`, `@4xtrpk5s`); heti derives every `d` through the fork's own `Compactor` (the
+  its schema and the operator, or edge groups (no far node of their own; members are edge blocks or
+  further groups; the operator `o` is optional and the fork reads an omitted one as `AND`; Sam
+  Smith's Core `guardians` is one, `@4xtrpk5s`); heti derives every `d` through the fork's own `Compactor` (the
   section's over the *compact* form, each edge's over the edge alone) and mints every nonce,
   because the fork's builders pass `edge=` through verbatim and a schema declaring that `d` as a
   bare string accepts the empty one they leave. An edge arriving with its own `d` is refused.
@@ -637,8 +638,9 @@ Six things worth reading twice, each of which cost a design argument:
   Ward AuthZ, `ward_authorization` exposes the Guardian's `scope` and `powers` and the AuthZ
   route/capability rows as immutable facts. The caller decides whether its requested action is
   authorized; heti does not map an application route to statutory scope. Standard edge validity
-  means revoking a Guardian invalidates any AuthZ resting on it, and invalidates the Core when its
-  group is `AND`, or when it is `OR` and no other member guardianship remains valid.
+  means revoking a Guardian invalidates any AuthZ resting on it. The Core is refused when its group
+  is `AND`; under `OR` it still verifies while another member guardianship is valid, is refused
+  when none is, and cannot be decided while another member's standing is unknown.
   Profile behavior is pinned to Guardian 3.0.0 and Ward AuthZ 1.0.0 schema SAIDs; Bakobo's
   retired Ward Core label refuses. County 2.0.0 and age-portrait 4.0.0 are pinned the same way. A different SAID
   declaring one of those `credentialType` labels refuses under
