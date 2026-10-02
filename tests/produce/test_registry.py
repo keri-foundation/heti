@@ -42,6 +42,7 @@ _MINTED_HERE = {
     "WITNESS_CUT_AND_ADDED", "BAD_TOAD", "ALREADY_MINE", "MALFORMED_SEAL", "TRAIT_FORBIDS",
     "UNKNOWN_ALGORITHM",
     "MALFORMED_CONTACT", "TRANSFERABLE_CONTACT", "NO_OOBI", "OVERSIZE",
+    "DATA_OOBI", "ROLELESS_OOBI_EMPTY", "IDENTIFIER_OOBI",
     "OOBI_UNANSWERED", "NO_ENDPOINT", "ABANDONED", "ROTATION_DIGEST_MISMATCH",
     "PENDING_CORROBORATION", "PENDING_APPROVAL", "WRONG_DELEGATOR",
     "MALFORMED_REQUEST", "UNSAFE_WITNESS_CHANGE", "NOT_DELEGATED",
@@ -187,6 +188,9 @@ RAISED_BY = {
     "MALFORMED_CONTACT": "test_others.py",
     "TRANSFERABLE_CONTACT": "test_others.py",
     "NO_OOBI": "test_others.py",
+    "DATA_OOBI": "test_schemas.py",
+    "ROLELESS_OOBI_EMPTY": "test_schemas.py",
+    "IDENTIFIER_OOBI": "test_schemas.py",
     "MISSING_KEL": "test_others.py",
     "DUPLICITY": "test_others.py",
     "PENDING_CORROBORATION": "test_corroboration.py",
@@ -367,7 +371,7 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_nineteen_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_twenty_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
@@ -376,6 +380,7 @@ def test_exactly_nineteen_codes_are_retryable_and_each_names_a_remedy():
         "e.env.mailbox.timeout.r",          # a witness unreachable now may answer later
         "e.state.pending.witness.r",        # more receipts arrive, and the event is in the KEL
         "e.state.missing.kel.r",            # better material answers it
+        "e.state.missing.kel.roleless.r",   # an identifier not yet witnessed may establish
         "e.env.oobi.timeout.r",             # nothing was written, so asking again is honest
         "e.state.pending.corroboration.r",  # a witness that was unreachable may reply later
         "e.state.pending.approval.r",       # the delegator may still seal it

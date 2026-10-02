@@ -1672,3 +1672,169 @@ async def test_a_departure_needs_a_weighted_threshold(first, second, third, pool
     with pytest.raises(TypeError, match="weight"):
         ours.propose_rotation(members=[alice.aid, bob.aid], isith="2",
                               departing=[carol.aid], nsith="2")
+
+
+# --- tick 6vtg: two members of one group in one lockbox ---
+
+
+async def test_two_members_in_one_lockbox_each_sign_with_their_own_key(first):
+    """Tick 6vtg. keripy keys a group hab by its prefix, so one lockbox holds one group hab per
+    group, carrying ONE member hab. A second local member's join used to sign through that cached
+    member hab, re-emitting the first member's endorsement, so a two-of-two never met its
+    threshold and nothing said why. Holding two identifiers of one group in one wallet is
+    ordinary (facets accrete at password-manager scale), so each must sign as itself."""
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2", witnesses=(),
+                                   toad=0)
+    signature = bob.join_group(proposal=proposal)
+    group = await alice.assemble_group(proposal=proposal, signatures=[signature], alias="pair")
+    assert group.complete, "the second local member's signature never counted"
+
+
+async def test_a_second_local_member_short_of_the_tally_waits_like_any_other(first):
+    """The inception step tolerates a short tally, as keripy's own does: of three local members
+    at three-of-three, the second to sign leaves the group waiting, and the third completes it."""
+    alice, bob, carol = [await first.mint(witnesses=(), toad=0, alias=name)
+                         for name in ("alice", "bob", "carol")]
+    proposal = alice.propose_group(members=[alice.aid, bob.aid, carol.aid], isith="3",
+                                   witnesses=(), toad=0)
+    second = bob.join_group(proposal=proposal)
+    group = await alice.assemble_group(proposal=proposal, signatures=[second])
+    assert not group.complete
+    third = carol.join_group(proposal=proposal)
+    group = await alice.assemble_group(proposal=proposal, signatures=[second, third])
+    assert group.complete
+
+
+async def test_two_local_members_rotate_their_group_each_signing_as_itself(first):
+    """The rotation half of tick 6vtg. A rotation is signed through `GroupHab.sign`, which walks
+    the cached member hab's KEL for its index, so the second local member's join used to sign at
+    the FIRST member's index; acting as itself, it signs at its own."""
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2", witnesses=(),
+                                   toad=0)
+    group = await alice.assemble_group(proposal=proposal,
+                                       signatures=[bob.join_group(proposal=proposal)])
+    await alice.rotate()
+    await bob.rotate()
+
+    rotation = group.propose_rotation(nsith="2")
+    signature = bob.join_group(proposal=rotation)
+    rotated = await alice.assemble_group(proposal=rotation, signatures=[signature])
+    assert rotated.key_state.sn == 1, "the rotation never met its two-of-two"
+
+
+# --- tick 6hpq: a threshold's datatype carries its meaning (@5r0q6m9l) ---
+
+
+def test_an_int_threshold_is_a_count_and_a_str_is_the_wire_form():
+    """An int used to be stringified and then read as hex, so isith=10 meant sixteen."""
+    from heti.anchored.produce import grouping
+
+    roster = [f"E{index:02d}" for index in range(12)]
+    _, signing, rotating = grouping._canonical(roster, 10, None)
+    assert (signing, rotating) == ("a", "a"), "ten, hex-encoded for the wire"
+    _, signing, rotating = grouping._canonical(roster, "10", 12)
+    assert (signing, rotating) == ("10", "c"), "a str is kt as written; an int still a count"
+
+
+@pytest.mark.parametrize("wrong", [True, False])
+def test_a_bool_is_not_a_threshold(wrong):
+    from heti.anchored.produce import grouping
+
+    with pytest.raises(TypeError, match="count"):
+        grouping._canonical(["EA", "EB"], wrong, None)
+
+
+async def test_an_int_threshold_derives_the_group_its_count_describes(first):
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith=2, witnesses=(), toad=0)
+    group = await alice.assemble_group(proposal=proposal,
+                                       signatures=[bob.join_group(proposal=proposal)])
+    assert group.complete
+    assert group.key_state.threshold == "2"
+
+
+async def test_the_second_local_member_can_assemble_as_itself(first):
+    """Either member may assemble (G12), including the one the cached group hab does not carry."""
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2", witnesses=(),
+                                   toad=0)
+    signature = bob.join_group(proposal=proposal)
+    group = await bob.assemble_group(proposal=proposal, signatures=[proposal, signature])
+    assert group.complete
+
+
+async def test_another_thread_never_sees_the_member_one_verb_acts_as(first, monkeypatch):
+    """Copilot on #26: the group hab is shared by every thread and task in the process, so the
+    member one verb acts as must be visible to that verb alone. Checked from inside the
+    assembly's own await, where the acting member is in force for this task and must not be
+    for a thread that reads the same hab at the same moment."""
+    import threading
+
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2", witnesses=(),
+                                   toad=0)
+    signature = bob.join_group(proposal=proposal)
+    gid = produce.grouping.review(facet=alice, proposal=proposal).gid
+    seen = {}
+
+    async def witnessed(self, timeout):
+        hab = first._hby.habs[gid]
+        seen["this task"] = hab.mhab.pre
+        reader = threading.Thread(target=lambda: seen.__setitem__("a thread", hab.mhab.pre))
+        reader.start()
+        reader.join()
+
+    monkeypatch.setattr(produce.grouping.GroupFacet, "_demand_witnessed", witnessed)
+    await bob.assemble_group(proposal=proposal, signatures=[proposal, signature])
+    assert seen == {"this task": bob.aid, "a thread": alice.aid}
+    assert first._hby.habs[gid].mhab.pre == alice.aid, "and nothing was left behind"
+
+
+async def test_a_sibling_task_never_sees_the_member_one_verb_acts_as(first, monkeypatch):
+    """The asyncio half of the same guarantee: a task started before the verb, reading the hab
+    while the verb is suspended at its await, sees the hab's own member."""
+    import asyncio
+
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2", witnesses=(),
+                                   toad=0)
+    signature = bob.join_group(proposal=proposal)
+    gid = produce.grouping.review(facet=alice, proposal=proposal).gid
+    suspended, read = asyncio.Event(), asyncio.Event()
+    seen = {}
+
+    async def sibling():
+        await suspended.wait()
+        seen["sibling"] = first._hby.habs[gid].mhab.pre
+        read.set()
+
+    async def witnessed(self, timeout):
+        suspended.set()
+        await read.wait()
+
+    monkeypatch.setattr(produce.grouping.GroupFacet, "_demand_witnessed", witnessed)
+    task = asyncio.create_task(sibling())
+    await bob.assemble_group(proposal=proposal, signatures=[proposal, signature])
+    await task
+    assert seen == {"sibling": alice.aid}
+
+
+async def test_an_overridable_group_hab_still_takes_a_new_member(first):
+    """keripy writes ``mhab`` when it reloads a group hab (habbing.py: habs[hid].mhab = ...), so
+    the property keeps a setter, and a write lands on the hab's own member."""
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2", witnesses=(),
+                                   toad=0)
+    bob.join_group(proposal=proposal)  # the second member's join makes the hab overridable
+    hab = first._hby.habs[produce.grouping.review(facet=alice, proposal=proposal).gid]
+    hab.mhab = first._hby.habs[bob.aid]
+    assert hab.mhab.pre == bob.aid

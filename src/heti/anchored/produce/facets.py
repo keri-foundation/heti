@@ -757,6 +757,10 @@ class OwnFacet(Facet):
         What comes back is raw CESR: keripy's own ``/multisig/icp`` exchange message, genus-pinned,
         byte-identical to what a courier would put on a mailbox and to what ``kli multisig join``
         emits. heti carries no transport, so conveying it is the caller's (@8vhr5458).
+
+        ``isith`` and ``nsith`` say what they mean by their type (@5r0q6m9l): an int is a count
+        of signatures, a str is KERI's own ``kt`` wire form (hexadecimal, so ``"10"`` is
+        sixteen), and a list is fractional weights, one per member.
         """
         from . import grouping
 
