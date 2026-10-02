@@ -70,7 +70,7 @@ def test_witness_translates_a_url_the_library_calls_a_contract_breach(home, pass
         status, _, err = _run("witness not-a-url", _session(console_factory, box))
         assert status == 2
         assert "e.input.format.command.f" in err
-        assert "/oobi/<aid>/<role>" in err
+        assert "/oobi/<aid>[/<role>[/<eid>]]" in err
 
 
 # --- mint: the shapes, refused before anything is created ---
