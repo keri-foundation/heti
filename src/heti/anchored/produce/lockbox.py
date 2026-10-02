@@ -1499,7 +1499,8 @@ def _aid_in(oobi: str) -> str:
     parts = [part for part in urllib.parse.urlparse(oobi).path.split("/") if part]
     if len(parts) < 2 or parts[0] != "oobi":
         raise TypeError(
-            f"{oobi!r} is not an /oobi/<aid>/<role> URL, which is the only form heti resolves."
+            f"{oobi!r} is not an /oobi/<aid>[/<role>[/<eid>]] URL, which is the form heti "
+            f"resolves an identifier from."
         )
     return parts[1]
 
@@ -1568,8 +1569,9 @@ def _demand_data_oobi(oobi) -> str:
     ``/oobi/<cid>/<role>`` says whose key state to fetch; a *data* OOBI names a SAID and has no
     role, because what comes back addresses itself — its SAID reproduces from the bytes or the
     bytes are refused, and nobody has to have signed anything for that to hold. So the path is
-    not parsed at all here, and the only thing demanded is that this is somewhere heti can send
-    a GET.
+    read for one thing only: ``/oobi/<aid>/<role>``, an identifier's OOBI by every reading, is
+    refused by name before anything is fetched (@9kvpvtr5). Any other http or https URL is
+    somewhere heti can send a GET, and the bytes decide.
     """
     if not isinstance(oobi, str):
         raise TypeError(f"an oobi must be a str URL, not {type(oobi).__name__}")

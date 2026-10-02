@@ -1769,20 +1769,72 @@ async def test_the_second_local_member_can_assemble_as_itself(first):
     assert group.complete
 
 
-async def test_the_swapped_member_is_put_back_before_assembly_awaits(first, monkeypatch):
-    """Copilot on #26: the group hab is shared by every task in the process, so a member swapped
-    in for one verb must not stay swapped across an await another verb could run during."""
+async def test_another_thread_never_sees_the_member_one_verb_acts_as(first, monkeypatch):
+    """Copilot on #26: the group hab is shared by every thread and task in the process, so the
+    member one verb acts as must be visible to that verb alone. Checked from inside the
+    assembly's own await, where the acting member is in force for this task and must not be
+    for a thread that reads the same hab at the same moment."""
+    import threading
+
     alice = await first.mint(witnesses=(), toad=0, alias="alice")
     bob = await first.mint(witnesses=(), toad=0, alias="bob")
     proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2", witnesses=(),
                                    toad=0)
     signature = bob.join_group(proposal=proposal)
     gid = produce.grouping.review(facet=alice, proposal=proposal).gid
-    seen = []
+    seen = {}
 
     async def witnessed(self, timeout):
-        seen.append(first._hby.habs[gid].mhab.pre)
+        hab = first._hby.habs[gid]
+        seen["this task"] = hab.mhab.pre
+        reader = threading.Thread(target=lambda: seen.__setitem__("a thread", hab.mhab.pre))
+        reader.start()
+        reader.join()
 
     monkeypatch.setattr(produce.grouping.GroupFacet, "_demand_witnessed", witnessed)
     await bob.assemble_group(proposal=proposal, signatures=[proposal, signature])
-    assert seen == [alice.aid], "bob's swap was still in force while the assembly awaited"
+    assert seen == {"this task": bob.aid, "a thread": alice.aid}
+    assert first._hby.habs[gid].mhab.pre == alice.aid, "and nothing was left behind"
+
+
+async def test_a_sibling_task_never_sees_the_member_one_verb_acts_as(first, monkeypatch):
+    """The asyncio half of the same guarantee: a task started before the verb, reading the hab
+    while the verb is suspended at its await, sees the hab's own member."""
+    import asyncio
+
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2", witnesses=(),
+                                   toad=0)
+    signature = bob.join_group(proposal=proposal)
+    gid = produce.grouping.review(facet=alice, proposal=proposal).gid
+    suspended, read = asyncio.Event(), asyncio.Event()
+    seen = {}
+
+    async def sibling():
+        await suspended.wait()
+        seen["sibling"] = first._hby.habs[gid].mhab.pre
+        read.set()
+
+    async def witnessed(self, timeout):
+        suspended.set()
+        await read.wait()
+
+    monkeypatch.setattr(produce.grouping.GroupFacet, "_demand_witnessed", witnessed)
+    task = asyncio.create_task(sibling())
+    await bob.assemble_group(proposal=proposal, signatures=[proposal, signature])
+    await task
+    assert seen == {"sibling": alice.aid}
+
+
+async def test_an_overridable_group_hab_still_takes_a_new_member(first):
+    """keripy writes ``mhab`` when it reloads a group hab (habbing.py: habs[hid].mhab = ...), so
+    the property keeps a setter, and a write lands on the hab's own member."""
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2", witnesses=(),
+                                   toad=0)
+    bob.join_group(proposal=proposal)  # the second member's join makes the hab overridable
+    hab = first._hby.habs[produce.grouping.review(facet=alice, proposal=proposal).gid]
+    hab.mhab = first._hby.habs[bob.aid]
+    assert hab.mhab.pre == bob.aid

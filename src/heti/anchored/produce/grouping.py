@@ -1145,37 +1145,56 @@ def _as_member(facet, gid: str):
     find its index, and every envelope is sent as ``mhab.pre``. So a second local member acting
     through the cached hab re-emitted the FIRST member's endorsement and a two-of-two never met
     its threshold (tick 6vtg). Two identifiers of one group in one lockbox is ordinary — facets
-    accrete at password-manager scale — so for the duration of one verb the hab's ``mhab`` is
-    the member actually acting, and it is put back afterwards.
+    accrete at password-manager scale — so for the duration of one verb the hab answers ``mhab``
+    with the member actually acting.
 
-    Only a member facet swaps. A caller holding the GROUP facet speaks for whichever member the
-    hab carries, exactly as before, and a lockbox that does not hold the group has nothing to
-    swap. Yields whether it swapped.
+    Without mutating the hab. It is shared by every thread and task in the process, so a swap
+    written onto it would let a concurrent verb sign or envelope through the wrong member, and
+    restore in the wrong order (Copilot on #26, twice). The hab's ``mhab`` is instead read through
+    a context variable (:func:`_overridable`), which a thread or an asyncio task sees only for
+    itself: another verb running meanwhile, on any thread or across any await, sees the hab's own
+    member. Only a member facet overrides; a caller holding the GROUP facet speaks for whichever
+    member the hab carries, exactly as before. Yields whether it overrode.
     """
     habs = facet._lockbox._hby.habs
     hab = habs.get(gid)
     if hab is None or facet.aid == gid or facet.aid not in habs or hab.mhab.pre == facet.aid:
         yield False
         return
-    cached = hab.mhab
-    hab.mhab = habs[facet.aid]
-
-    def release():
-        hab.mhab = cached
-
-    token = _RELEASE.set(release)
+    _overridable(hab)
+    token = _ACTING.set({**_ACTING.get(), id(hab): habs[facet.aid]})
     try:
         yield True
     finally:
-        release()
-        _RELEASE.reset(token)
+        _ACTING.reset(token)
 
 
-_RELEASE = contextvars.ContextVar("_RELEASE", default=lambda: None)
-"""Puts a swapped member back early. The hab is shared by every task in the process, and a
-verb that awaits with the swap in force would let another verb sign or envelope through the
-wrong member (Copilot on #26). Signing and enveloping are synchronous, so a verb releases the
-swap before its first await; releasing twice is harmless."""
+_ACTING: contextvars.ContextVar[dict] = contextvars.ContextVar("_ACTING", default={})
+"""Per thread and per task: which member hab a group hab should answer ``mhab`` with, keyed by
+the group hab's identity. Empty everywhere :func:`_as_member` is not in force."""
+
+_OVERRIDABLE: dict[type, type] = {}
+
+
+def _overridable(hab) -> None:
+    """Give one group hab an ``mhab`` that consults :data:`_ACTING` before its own value.
+
+    Done to the instance, by moving it onto a subclass of its own class whose ``mhab`` is a
+    property, so keripy's code reads it exactly as it always has. The stored member stays in the
+    instance's ``__dict__`` and is what every context without an override sees.
+    """
+    cls = type(hab)
+    if cls in _OVERRIDABLE.values():
+        return
+    if cls not in _OVERRIDABLE:
+        def get(self):
+            return _ACTING.get().get(id(self)) or self.__dict__["mhab"]
+
+        def put(self, value):
+            self.__dict__["mhab"] = value
+
+        _OVERRIDABLE[cls] = type(cls.__name__, (cls,), {"mhab": property(get, put)})
+    hab.__class__ = _OVERRIDABLE[cls]
 
 
 def _sn(described) -> int:
@@ -1457,7 +1476,6 @@ async def _assembled_event(rite, facet, described, body, signatures, alias, time
         # seen an event nobody has sealed. keripy accepts the group's own `dip` locally, so this
         # facet looks ready and is not (@8vhr5458).
         return rite.yielded(lockbox, described, alias)
-    _RELEASE.get()()  # everything that signs is done; nothing from here on may see the swap
     await group._demand_witnessed(timeout)
     # The anchor has settled at toad, so a TEL event that was waiting on it can be accepted now.
     # Harmless for a KEL rite, which has nothing escrowed to drain — and the reason this is here
