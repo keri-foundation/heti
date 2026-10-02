@@ -303,9 +303,9 @@ class Registry:
 
         ``edge`` is the credential's edge section as a mapping of named edge blocks — each
         naming its far node, that node's schema, and the operator, or an edge group with no far
-        node of its own whose members are edge blocks or further groups, its operator optional
-        (the fork reads an omitted one as AND), as Sam Smith's Core ``guardians`` group is
-        (@4xtrpk5s) — and heti fills the structure
+        node of its own whose members are edge blocks or further groups (the fork reads an omitted
+        operator as AND; Sam Smith's Core ``guardians`` group requires AND or OR, @4xtrpk5s) —
+        and heti fills the structure
         around them: every ``d`` derived through the fork's own ``Compactor``, every ``u`` minted.
         It has to, because the fork's builders pass ``edge=`` through verbatim and a schema
         declaring the edge's ``d`` as a bare string accepts the empty one they leave. An edge
