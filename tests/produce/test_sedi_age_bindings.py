@@ -1,13 +1,18 @@
 """Sam Smith's Age leaves its identity binding open; heti's verifier closes it (@qemq7k3l)."""
 
+import json
 from types import SimpleNamespace
 
 import pytest
+from keri.core import Noncer, scheming
+
 from heti.anchored import produce
 from heti.anchored.produce import errors, verifying
 
-from .test_county_presentation import AGE_RAW, CORE_RAW, NONE, RESIDENCE_RAW, _graph
-from .test_sam_credential_vectors import RULES
+from .test_county_presentation import (AGE_RAW, CORE_RAW, CORE_VALUES, NONE, RESIDENCE_RAW,
+                                       _graph)
+from .test_sam_credential_vectors import RULES, _attributes
+from .test_verify_chain import AGENCY_RAW
 
 SAM_AGE = "EH-ZOEzzWm5hw351zL3IBJiEMDnJiKrv17lQp2JFj8Sb"
 SAM_CORE = "EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs"
@@ -38,6 +43,8 @@ def test_a_well_bound_age_and_any_other_credential_pass():
     ({"e": {"d": "E", "coreIdentity": {"n": "E", "s": SAM_CORE, "o": ["NI2I"]}}}, "E1E"),
     ({"e": {"d": "E", "coreIdentity": {"n": "E", "s": SAM_CORE, "o": "NI2I"}}}, "E1E"),
     ({"e": {"d": "E", "coreIdentity": {"n": "E", "s": SAM_CORE}}}, "E1E"),
+    ({"e": {"d": "E", "coreIdentity": {"n": "E", "s": SAM_CORE, "o": ["E1E", "NOT"]}}},
+     "NOT"),
 ])
 def test_an_age_that_leaves_its_identity_open_is_refused(raises_code, changes, cause):
     with raises_code(errors.SEDI_AGE_UNBOUND) as caught:
@@ -65,3 +72,33 @@ async def test_a_far_age_naming_another_schema_refuses_the_presentation(home, pa
                                        (graph.agent.acdc, graph.agent.chain)))
         assert unbound.said in caught.value.detail
         assert box.learn_schema(raw=CORE_RAW) == SAM_CORE
+
+
+async def test_a_far_core_issued_under_another_schema_cannot_satisfy_coreidentity(
+        home, passcode, raises_code):
+    """Codex on heti#28: the fork checks a far node's shape against the edge's s, not its own s."""
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        verifier = await box.mint(**NONE)
+        graph = await _graph(box, verifier.aid)
+        lookalike = json.loads(CORE_RAW)
+        lookalike["$id"], lookalike["title"] = "", "Not SEDI Core"
+        lookalike_schema = box.learn_schema(raw=scheming.Schemer(sed=lookalike).raw)
+        assert lookalike_schema != SAM_CORE
+        ues = [Noncer().qb64 for _ in range(16)]
+        attrs = _attributes(graph.holder.aid, graph.presentation_registry.regid, ues,
+                            (1, tuple(CORE_VALUES.items())), primary=False)
+        fake = await (await graph.sue.create_registry()).issue(
+            schema=lookalike_schema, attributes=attrs, issuee=graph.holder.aid,
+            edge={"utahAgent": {"n": graph.agent.said,
+                                "s": box.learn_schema(raw=AGENCY_RAW), "o": "I2I"}},
+            rules=RULES)
+        age = await (await graph.sue.create_registry()).issue(
+            schema=box.learn_schema(raw=AGE_RAW), issuee=graph.holder.aid,
+            aggregate=({"over21": True},),
+            edge={"coreIdentity": {"n": fake.said, "s": SAM_CORE, "o": ["E1E", "NI2I"]}},
+            rules=RULES["d"])
+        with raises_code(errors.SEDI_AGE_UNBOUND) as caught:
+            await box.verify_acdc(acdc=age.acdc, tel=age.chain, recency=60,
+                                  far=((fake.acdc, fake.chain),
+                                       (graph.agent.acdc, graph.agent.chain)))
+        assert fake.said in caught.value.detail

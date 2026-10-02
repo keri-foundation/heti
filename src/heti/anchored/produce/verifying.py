@@ -238,6 +238,8 @@ _PRESENTATION_CLAIMS = {
 
 _SAM_AGE_SAID = "EH-ZOEzzWm5hw351zL3IBJiEMDnJiKrv17lQp2JFj8Sb"
 _SAM_CORE_SAID = "EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs"
+_SAM_AGE_OPERATORS = frozenset(("E1E", "NI2I"))
+"""The operators Sam's own Age vector carries; anything else could weaken or invert E1E."""
 
 
 def _demand_sedi_age_binding(serder) -> None:
@@ -263,8 +265,29 @@ def _demand_sedi_age_binding(serder) -> None:
         cause = f"its coreIdentity edge names schema {edge.get('s')}, not SEDI Core"
     elif not isinstance(operators, (list, tuple)) or "E1E" not in operators:
         cause = "its coreIdentity edge does not carry the E1E operator"
+    elif not set(operators) <= _SAM_AGE_OPERATORS:
+        # An inverting operator such as NOT would turn a revoked Core into a valid edge (Codex).
+        cause = f"its coreIdentity edge carries operators {sorted(operators)} beyond E1E and NI2I"
     if cause is not None:
         raise errors.SEDI_AGE_UNBOUND(said=serder.said, cause=cause)
+
+
+def _sedi_age_targets(serder, reached, table) -> None:
+    """Require each walked Age's coreIdentity far node to be a SEDI Core itself (@qemq7k3l).
+
+    The fork validates a far node's shape against the edge's ``s`` but does not compare the far
+    node's own ``s`` with it, and Sam's Core schema accepts any string there, so a Core-shaped
+    credential issued under another schema would otherwise satisfy the edge (Codex on heti#28).
+    """
+    for node in (serder, *(table[said] for said in reached)):
+        if node.sad.get("s") != _SAM_AGE_SAID:
+            continue
+        target = table.get(node.sad["e"]["coreIdentity"].get("n"))
+        if target is not None and target.sad.get("s") != _SAM_CORE_SAID:
+            raise errors.SEDI_AGE_UNBOUND(
+                said=node.said,
+                cause=f"its coreIdentity far node {target.said} names schema "
+                      f"{target.sad.get('s')}, not SEDI Core")
 
 
 def _demand_sedi_profile_pin(said, schemer) -> None:
@@ -613,6 +636,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
             observed.append(await _observe(lockbox, aid, recency, timeout))
         standings[said] = _standing(database, far, evidence)
     _presentation_registry(lockbox, serder, table)
+    _sedi_age_targets(serder, reached, table)
     ward = _ward_bindings(lockbox, serder, reached, table)
 
     try:
