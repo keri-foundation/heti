@@ -167,3 +167,26 @@ def test_a_reached_profile_node_is_held_to_it_too(raises_code):
         verifying._far_schemas_named(root, ("Eage",), {
             "Eage": age, "Efar": _node("Efar", "Elookalike")})
     assert "Eage" in caught.value.detail and "Elookalike" in caught.value.detail
+
+
+@pytest.mark.parametrize("profile,label", [
+    (profile, label) for profile, labels in verifying._SAME_SCHEMA_EDGES.items()
+    for label in labels])
+def test_every_reviewed_profile_edge_is_held_to_schema_identity(raises_code, profile, label):
+    """Codex on heti#28: the guardian's authorization and Ward Core's utahAgent were first missed."""
+    node = _node("Enear", profile, {label: {"n": "Efar", "s": "Epinned"}})
+    with raises_code(errors.EDGE_UNSATISFIED):
+        verifying._far_schemas_named(node, (), {"Efar": _node("Efar", "Elookalike")})
+    verifying._far_schemas_named(node, (), {"Efar": _node("Efar", "Epinned")})
+
+
+def test_the_reviewed_profile_edges_are_every_edge_those_schemas_declare():
+    from pathlib import Path
+
+    fixtures = Path(__file__).parents[1] / "fixtures" / "sedi"
+    for name in ("core", "residence", "age", "county", "age-portrait", "guardian", "ward-core",
+                 "ward-authz"):
+        schema = json.loads((fixtures / f"current-{name}.schema.json").read_text())
+        edges = schema["properties"]["e"]["oneOf"][1]["properties"]
+        declared = tuple(label for label in edges if label not in ("d", "u"))
+        assert verifying._SAME_SCHEMA_EDGES[schema["$id"]] == declared, name

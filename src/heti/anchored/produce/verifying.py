@@ -239,12 +239,15 @@ _PRESENTATION_CLAIMS = {
 _SAM_AGE_SAID = "EH-ZOEzzWm5hw351zL3IBJiEMDnJiKrv17lQp2JFj8Sb"
 _SAM_CORE_SAID = "EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs"
 _SAM_AGE_OPERATORS = frozenset(("E1E", "NI2I"))
+_SAM_RESIDENCE_SAID = "EH7ayivQLHwfBKwFhg7mcpOzHEWcvvJ24EO0OyzvPVKQ"
 _SAME_SCHEMA_EDGES = {
+    _SAM_CORE_SAID: ("utahAgent",),
+    _SAM_RESIDENCE_SAID: ("coreIdentity",),
+    _SAM_AGE_SAID: ("coreIdentity",),
     _COUNTY_SAID: ("identity", "residence"),
     _AGE_PORTRAIT_SAID: ("identity", "age"),
-    _SAM_AGE_SAID: ("coreIdentity",),
-    _GUARDIAN_SAID: ("citizen",),
-    _WARD_CORE_SAID: ("guardian",),
+    _GUARDIAN_SAID: ("citizen", "authorization", "constraints"),
+    _WARD_CORE_SAID: ("utahAgent", "guardian"),
     _WARD_AUTHZ_SAID: ("authority", "subject"),
 }
 """Reviewed SEDI profile edges whose pin names the far node's own schema, not a constraint."""
