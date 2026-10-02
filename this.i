@@ -2789,6 +2789,25 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             brings its own conveyance, which is the price @8vhr5458 already set for ceremonies.
           children:
 
+            AdmitResult names the grant it admitted = decision:
+              nid: ofn7heuc
+              why: >
+                A verifier that binds a presentation to its own challenge needs three facts about
+                the grant itself, as verified: its SAID, the AID it is addressed to (ri), and its
+                message (a.m). The SEDI Summit's mail-in ballot clerk (imbu) is the first: the
+                holder answers the clerk's signed request by granting with a message naming the
+                request and its single-use nonce, the clerk's receipt names the grant by SAID, and
+                the clerk must refuse a grant addressed to somebody else. admit already parses the
+                exn and checks its signature against the sender's current keys, so AdmitResult now
+                carries grant_said, recipient and message read from that same verified serder.
+                Rejected leaving each caller to re-parse the grant bytes with keripy: that is a
+                second parser of a heti wire shape outside heti, which imbu already pays for once
+                with a private import (imbu tick 2aba), and a caller parsing different bytes from
+                the ones admitted is the gap a binding check exists to close. A grant addressed to
+                another AID does not admit: keripy's admit builder refuses to receipt it, measured
+                while writing this node. It refuses late and unnamed, though, with a bare
+                ValueError after the whole verification and gathering have run, which is recorded
+                as a tick for an early, named refusal rather than changed in this additive step.
             The grant carries the whole TEL chain, and an issuer may present = decision:
               nid: 6kennwp9
               why: >
