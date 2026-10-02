@@ -2790,7 +2790,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
           children:
 
             AdmitResult names the grant it admitted = decision:
-              nid: ofn7heuc
+              nid: 2lkvruwz
               why: >
                 A verifier that binds a presentation to its own challenge needs three facts about
                 the grant itself, as verified: its SAID, the AID it is addressed to (ri), and its
@@ -2810,6 +2810,22 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 while writing this node. It refuses late and unnamed, though, with a bare
                 ValueError after the whole verification and gathering have run, which is recorded
                 as a tick for an early, named refusal rather than changed in this additive step.
+            heti computes a SAID over a plain JSON mapping for its callers = decision:
+              nid: 5gp47zn5
+              why: >
+                The same verifier signs a presentation request that is not an ACDC: a small JSON
+                object a wallet reads from a printed QR code. Naming it by a SAID lets the verifier
+                sign one digest instead of agreeing a byte canonicalization of JSON with every
+                wallet, and lets a receipt name the request the way it names everything else.
+                imbu imports no keripy at all (@dmumkb's boundary, kept by its own tests), so
+                computing a SAID there would mean either a second implementation of the SAID
+                protocol or a new direct keripy dependency. heti.anchored.consume.saidify(sad,
+                label="d") returns a copy with the label set to the Blake3-256 SAID that keripy's
+                Saider computes over compact JSON in the mapping's own key order; a caller verifies
+                a received mapping by comparing its label with saidify's. It lives in consume
+                because it needs no keys. Rejected issuing the request as a signed ACDC through
+                issue_signed: it needs a schema and an issuee the request does not have, and its
+                CESR attachments roughly double what a printed QR code must carry.
             The grant carries the whole TEL chain, and an issuer may present = decision:
               nid: 6kennwp9
               why: >
