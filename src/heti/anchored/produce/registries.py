@@ -941,7 +941,9 @@ def _edge_block(name, block, nonce, before) -> dict:
     for label, value in block.items():
         if label in ("d", "u"):
             continue
-        if "n" not in block and isinstance(value, Mapping):
+        # The fork's reserved group labels (edging.EdgeGroupLabels) are never members: an inline
+        # schema pin in `s` stays exactly as the caller gave it (Codex on #30).
+        if "n" not in block and label not in ("s", "o", "w") and isinstance(value, Mapping):
             if value.get("d"):
                 raise TypeError(
                     f"the edge {name}.{label!r} may not arrive with its own `d`: heti derives "

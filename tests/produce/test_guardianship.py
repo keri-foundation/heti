@@ -533,3 +533,13 @@ async def test_a_group_member_may_not_arrive_with_its_own_said(box):
         await _ward_core(graph, {"guardians": {"o": "OR", "first": {
             "d": "Eclaimed", "n": graph.guardian.said, "s": graph.guardian_schema,
             "o": "NI2I"}}})
+
+
+async def test_a_groups_inline_schema_pin_is_kept_as_given(box):
+    """Codex on #30: a group's `s` is a reserved label, never a member to be nonced."""
+    from heti.anchored.produce.registries import _edge_block
+    pin = {"$id": "Epin", "type": "object"}
+    block = _edge_block("guardians", {"o": "OR", "s": pin, "first": {"n": "Eg", "o": "NI2I"}},
+                        None, {})
+    assert block["s"] == pin
+    assert set(block["first"]) == {"d", "u", "n", "o"}
