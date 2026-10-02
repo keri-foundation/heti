@@ -97,8 +97,41 @@ async def test_a_far_core_issued_under_another_schema_cannot_satisfy_coreidentit
             aggregate=({"over21": True},),
             edge={"coreIdentity": {"n": fake.said, "s": SAM_CORE, "o": ["E1E", "NI2I"]}},
             rules=RULES["d"])
-        with raises_code(errors.SEDI_AGE_UNBOUND) as caught:
+        with raises_code(errors.EDGE_UNSATISFIED) as caught:  # @dfkpoaqi, for every edge
             await box.verify_acdc(acdc=age.acdc, tel=age.chain, recency=60,
                                   far=((fake.acdc, fake.chain),
                                        (graph.agent.acdc, graph.agent.chain)))
         assert fake.said in caught.value.detail
+
+
+async def test_a_lookalike_age_cannot_back_an_age_portrait_claim(home, passcode, raises_code):
+    """Codex on heti#28 (@dfkpoaqi): the presentation's age edge names Sam's Age, the far node is
+    issued under a lookalike schema, so @qemq7k3l's checks would never run on it."""
+    from .test_county_presentation import AGE_PORTRAIT_RAW
+
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        verifier = await box.mint(**NONE)
+        graph = await _graph(box, verifier.aid)
+        lookalike = json.loads(AGE_RAW)
+        lookalike["$id"], lookalike["title"] = "", "Not SEDI Age"
+        lookalike_schema = box.learn_schema(raw=scheming.Schemer(sed=lookalike).raw)
+        assert lookalike_schema != SAM_AGE
+        unbound = await (await graph.sue.create_registry()).issue(
+            schema=lookalike_schema, issuee=graph.holder.aid, aggregate=({"over21": True},),
+            edge={"coreIdentity": {"n": graph.residence.said,
+                                   "s": box.learn_schema(raw=RESIDENCE_RAW), "o": ["NI2I"]}},
+            rules=RULES["d"])
+        portrait = await graph.presentation_registry.issue(
+            schema=box.learn_schema(raw=AGE_PORTRAIT_RAW), attributes={"ageOver21": True},
+            issuee=verifier.aid,
+            edge={"identity": {"n": graph.core.said, "s": SAM_CORE, "o": "I2I"},
+                  "age": {"n": unbound.said, "s": SAM_AGE, "o": "I2I"}},
+            rules=RULES["d"])
+        with raises_code(errors.EDGE_UNSATISFIED) as caught:
+            await box.verify_acdc(acdc=portrait.acdc, tel=portrait.chain, recency=60,
+                                  far=((unbound.acdc, unbound.chain),
+                                       (graph.residence.acdc, graph.residence.chain),
+                                       (graph.core_hidden, graph.core.chain),
+                                       (graph.agent.acdc, graph.agent.chain)))
+        assert unbound.said in caught.value.detail
+        assert lookalike_schema in caught.value.detail

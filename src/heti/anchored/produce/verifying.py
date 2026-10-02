@@ -272,22 +272,34 @@ def _demand_sedi_age_binding(serder) -> None:
         raise errors.SEDI_AGE_UNBOUND(said=serder.said, cause=cause)
 
 
-def _sedi_age_targets(serder, reached, table) -> None:
-    """Require each walked Age's coreIdentity far node to be a SEDI Core itself (@qemq7k3l).
+def _far_schemas_named(serder, reached, table) -> None:
+    """Refuse a walked edge whose far node names a schema other than the one it pins (@dfkpoaqi).
 
-    The fork validates a far node's shape against the edge's ``s`` but does not compare the far
-    node's own ``s`` with it, and Sam's Core schema accepts any string there, so a Core-shaped
-    credential issued under another schema would otherwise satisfy the edge (Codex on heti#28).
+    The fork validates a far node's fields against the edge's ``s`` but does not compare the far
+    node's own ``s`` with it, so a credential issued under a lookalike schema would pass as one
+    issued under the named schema. An inline schema object has no SAID to compare and is left to
+    the fork's field check (@wtpejdie). Edge groups are walked into, since their members are edges.
     """
+    def edges(section):
+        for label, value in section.items():
+            if label in ("d", "u") or not isinstance(value, Mapping):
+                continue
+            if "n" in value:
+                yield value
+            else:
+                yield from edges(value)
+
     for node in (serder, *(table[said] for said in reached)):
-        if node.sad.get("s") != _SAM_AGE_SAID:
+        section = node.sad.get("e")
+        if not isinstance(section, Mapping):
             continue
-        target = table.get(node.sad["e"]["coreIdentity"].get("n"))
-        if target is not None and target.sad.get("s") != _SAM_CORE_SAID:
-            raise errors.SEDI_AGE_UNBOUND(
-                said=node.said,
-                cause=f"its coreIdentity far node {target.said} names schema "
-                      f"{target.sad.get('s')}, not SEDI Core")
+        for edge in edges(section):
+            pinned, far = edge.get("s"), table.get(edge.get("n"))
+            if isinstance(pinned, str) and far is not None and far.sad.get("s") != pinned:
+                raise errors.EDGE_UNSATISFIED(
+                    said=node.said,
+                    cause=f"far node {far.said} names schema {far.sad.get('s')}, not the "
+                          f"{pinned} its edge pins")
 
 
 def _demand_sedi_profile_pin(said, schemer) -> None:
@@ -636,7 +648,6 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
             observed.append(await _observe(lockbox, aid, recency, timeout))
         standings[said] = _standing(database, far, evidence)
     _presentation_registry(lockbox, serder, table)
-    _sedi_age_targets(serder, reached, table)
     ward = _ward_bindings(lockbox, serder, reached, table)
 
     try:
@@ -648,6 +659,9 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
     except edging.EdgeShapeError as failure:
         raise errors.EDGE_MALFORMED(said=serder.said, cause=str(failure)) from failure
     _judged(serder, verdict)
+    # After the fork's judgment, so a pin naming a schema heti does not hold keeps its own
+    # refusal; before acceptance, so a lookalike far node never passes (@dfkpoaqi).
+    _far_schemas_named(serder, reached, table)
 
     unneeded = [said for said in nodes if said not in reached]
     if unneeded:
