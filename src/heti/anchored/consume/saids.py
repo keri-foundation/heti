@@ -22,33 +22,42 @@ def saidify(sad: Mapping, *, label: str = "d") -> dict:
     """
     if not isinstance(sad, Mapping):
         raise TypeError(f"a SAID is computed over a mapping, not {type(sad).__name__}")
-    if label not in sad:
+    plain = _plain(sad)
+    if label not in plain:
         raise ValueError(f"the mapping has no {label!r} field to hold its SAID")
-    if "v" in sad:
+    if "v" in plain:
         # keripy reads a top-level v as a KERI version string; a KERI message has its own serder.
         raise ValueError("a top-level 'v' is read as a KERI version string, so a plain mapping "
                          "cannot carry one")
-    _plain(sad)
-    _, done = Saider.saidify(sad=dict(sad), label=label, kind=Kinds.json)
+    _, done = Saider.saidify(sad=plain, label=label, kind=Kinds.json)
     return done
 
 
-def _plain(value) -> None:
-    """Refuse anything that would not round-trip through JSON exactly (Codex on #27).
+def _plain(value):
+    """A plain-JSON copy of ``value``, or a refusal (Codex on #27).
 
-    A SAID over a mapping JSON cannot carry, a NaN or a non-string key that collides with a
-    string one once serialized, is a SAID no receiver can recompute.
+    The copy is what gets hashed, so what was checked is exactly what is digested: a mapping that
+    showed one set of keys to a check and another to a copy could otherwise carry a SAID no
+    receiver can recompute. A NaN, a non-text key or a value JSON has no form for is refused.
     """
     if isinstance(value, Mapping):
-        for key, child in value.items():
+        pairs = dict.items(value) if isinstance(value, dict) else value.items()
+        copy = {}
+        for key, child in pairs:
             if not isinstance(key, str):
                 raise TypeError(f"a JSON key is text, not {type(key).__name__}")
-            _plain(child)
-    elif isinstance(value, list):
-        for child in value:
-            _plain(child)
-    elif isinstance(value, float):
+            copy[str(key)] = _plain(child)
+        return copy
+    if isinstance(value, list):
+        return [_plain(child) for child in list.__iter__(value)]
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, float):
         if not math.isfinite(value):
             raise ValueError("JSON cannot carry a NaN or an infinity")
-    elif not (value is None or isinstance(value, (str, int, bool))):
-        raise TypeError(f"JSON cannot carry a {type(value).__name__}")
+        return float(value)
+    if isinstance(value, int):
+        return int(value)
+    if isinstance(value, str):
+        return str(value)
+    raise TypeError(f"JSON cannot carry a {type(value).__name__}")

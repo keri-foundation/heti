@@ -56,3 +56,21 @@ def test_a_top_level_v_is_refused_rather_than_read_as_a_kerI_version():
 def test_nested_plain_json_of_every_kind_is_accepted():
     done = saidify({"d": "", "n": None, "b": True, "i": 3, "f": 1.5, "l": [{"k": "v"}]})
     assert saidify(done) == done
+
+
+def test_a_mapping_that_hides_a_key_from_items_is_still_refused():
+    """Codex on #27: validate and hash one representation, so a dict subclass cannot split them."""
+    class Sly(dict):
+        def items(self):
+            return ((key, value) for key, value in super().items() if isinstance(key, str))
+
+    with pytest.raises(TypeError):
+        saidify(Sly({"d": "", "1": "b", 1: "a"}))
+
+
+def test_the_said_is_over_plain_values_whatever_subclasses_arrive():
+    class Text(str):
+        pass
+
+    done = saidify({"d": "", "x": Text("y"), "n": [1, 2.5, None, False]})
+    assert type(done["x"]) is str and done == saidify({"d": "", "x": "y", "n": [1, 2.5, None, False]})
