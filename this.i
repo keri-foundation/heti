@@ -2800,6 +2800,8 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 the clerk must refuse a grant addressed to somebody else. admit already parses the
                 exn and checks its signature against the sender's current keys, so AdmitResult now
                 carries grant_said, recipient and message read from that same verified serder.
+                message is None when the signed a.m is absent or not text, never "": a caller
+                binding an exact message must be able to tell no message from an empty one.
                 Rejected leaving each caller to re-parse the grant bytes with keripy: that is a
                 second parser of a heti wire shape outside heti, which imbu already pays for once
                 with a private import (imbu tick 2aba), and a caller parsing different bytes from
