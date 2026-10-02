@@ -94,3 +94,16 @@ def test_scalar_subclasses_cannot_say_one_value_and_carry_another():
     assert (done["s"], done["f"], done["i"]) == ("evil", 1.5, 7)
     assert done == saidify({"d": "", "s": "evil", "f": 1.5, "i": 7})
     assert saidify({"d": "", Liar("k"): 1}) == saidify({"d": "", "k": 1})
+
+
+def test_two_keys_that_normalize_to_one_are_refused():
+    """Codex on #27: a field must not vanish before hashing because two keys became one."""
+    class Twin(str):
+        def __hash__(self):
+            return hash("other") + 1
+
+        def __eq__(self, other):
+            return False
+
+    with pytest.raises(ValueError, match="twice"):
+        saidify({"d": "", "role": "user", Twin("role"): "admin"})

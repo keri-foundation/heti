@@ -46,7 +46,10 @@ def _plain(value):
         for key, child in pairs:
             if not isinstance(key, str):
                 raise TypeError(f"a JSON key is text, not {type(key).__name__}")
-            copy[str.__str__(key)] = _plain(child)
+            text = str.__str__(key)
+            if text in copy:
+                raise ValueError(f"the key {text!r} appears twice once read as JSON text")
+            copy[text] = _plain(child)
         return copy
     if isinstance(value, list):
         return [_plain(child) for child in list.__iter__(value)]
