@@ -1074,3 +1074,28 @@ async def test_the_verbs_demand_an_open_lockbox(home, passcode, raises_code):
         await holder.admit(grant=wire, recency=60)
     with raises_code(errors.LOCKBOX_CLOSED):
         holder.spurn(grant=wire)
+
+
+async def test_admit_names_the_grant_it_admitted_from_the_verified_exn(
+        box, issuer, holder, verifier, issuance):
+    """@ofn7heuc. The grant's SAID, receiver and message come from the serder admit verified,
+    so a verifier binding a presentation to its own challenge reads them without re-parsing."""
+    wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=verifier.aid,
+                        message='{"request":"Ereq","nonce":"0Anonce"}')
+    dom = _parsed(wire)
+
+    result = await verifier.admit(grant=wire, recency=60)
+
+    assert result.grant_said == dom.serder.said
+    assert result.recipient == verifier.aid
+    assert result.message == '{"request":"Ereq","nonce":"0Anonce"}'
+
+
+async def test_a_grant_addressed_to_someone_else_is_not_admitted(
+        box, issuer, holder, verifier, issuance):
+    """@ofn7heuc measured it: a relayed grant gets no receipt. ~656a — the refusal is keripy's
+    bare ValueError after verification, not an early named refusal."""
+    wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=issuer.aid)
+
+    with pytest.raises(ValueError, match="receiver"):
+        await verifier.admit(grant=wire, recency=60)

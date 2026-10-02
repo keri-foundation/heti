@@ -527,7 +527,14 @@ class AdmitResult:
     presenter: str | None            # proven against CURRENT keys; None for an untargeted affidavit
     acdc: bytes
     tel: bytes | None                # None for a direct credential; both forms can be re-granted
+    far: tuple[tuple[bytes, bytes | None], ...]  # verified far nodes, ready to regrant
+    grant_said: str                  # the admitted grant's SAID, from the verified exn
+    recipient: str                   # the grant's ri; a grant addressed elsewhere does not admit
+    message: str                     # the grant's a.m exactly as signed
 ```
+
+`grant_said`, `recipient` and `message` are read from the exn whose signature admit checked, so a
+verifier binding a presentation to its own challenge needs no second parser (`@ofn7heuc`).
 
 `verify_signed_acdc` accepts one ACDC with attached CESR transferable indexed signatures in
 JSON, CBOR or MGPK form. It fits the learned schema and checks the issuer's signature threshold
