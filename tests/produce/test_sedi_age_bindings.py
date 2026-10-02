@@ -135,3 +135,35 @@ async def test_a_lookalike_age_cannot_back_an_age_portrait_claim(home, passcode,
                                        (graph.agent.acdc, graph.agent.chain)))
         assert unbound.said in caught.value.detail
         assert lookalike_schema in caught.value.detail
+
+
+def _node(said, schema, e=None):
+    return SimpleNamespace(said=said, sad={"s": schema, "e": e})
+
+
+@pytest.mark.parametrize("edges,table", [
+    ("Ecompact", {}),  # a compact edge section names nothing to compare
+    ({"coreIdentity": "Ewithheld"}, {}),  # a withheld edge, which the fork names
+    ({"coreIdentity": {"n": "Eabsent", "s": SAM_CORE}}, {}),  # a far node not presented
+    ({"coreIdentity": {"n": "Ecore", "s": SAM_CORE}}, {"Ecore": _node("Ecore", SAM_CORE)}),
+    ({"coreIdentity": {"n": "Ecore", "s": {"$id": "Einline"}}},
+     {"Ecore": _node("Ecore", "Eother")}),  # an inline pin is the fork's to judge
+])
+def test_a_profile_edge_that_cannot_or_need_not_be_compared_passes(edges, table):
+    verifying._far_schemas_named(_node("Eage", SAM_AGE, edges), (), table)
+
+
+def test_a_non_profile_credential_is_not_held_to_schema_identity():
+    """Elsewhere the fork's pins are constraints, which a stricter schema may satisfy."""
+    other = _node("Eother", "Enot-a-profile",
+                  {"link": {"n": "Efar", "s": SAM_CORE}})
+    verifying._far_schemas_named(other, (), {"Efar": _node("Efar", "Elookalike")})
+
+
+def test_a_reached_profile_node_is_held_to_it_too(raises_code):
+    age = _node("Eage", SAM_AGE, {"coreIdentity": {"n": "Efar", "s": SAM_CORE}})
+    root = _node("Eroot", "Enot-a-profile")
+    with raises_code(errors.EDGE_UNSATISFIED) as caught:
+        verifying._far_schemas_named(root, ("Eage",), {
+            "Eage": age, "Efar": _node("Efar", "Elookalike")})
+    assert "Eage" in caught.value.detail and "Elookalike" in caught.value.detail

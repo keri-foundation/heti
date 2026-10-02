@@ -239,6 +239,15 @@ _PRESENTATION_CLAIMS = {
 _SAM_AGE_SAID = "EH-ZOEzzWm5hw351zL3IBJiEMDnJiKrv17lQp2JFj8Sb"
 _SAM_CORE_SAID = "EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs"
 _SAM_AGE_OPERATORS = frozenset(("E1E", "NI2I"))
+_SAME_SCHEMA_EDGES = {
+    _COUNTY_SAID: ("identity", "residence"),
+    _AGE_PORTRAIT_SAID: ("identity", "age"),
+    _SAM_AGE_SAID: ("coreIdentity",),
+    _GUARDIAN_SAID: ("citizen",),
+    _WARD_CORE_SAID: ("guardian",),
+    _WARD_AUTHZ_SAID: ("authority", "subject"),
+}
+"""Reviewed SEDI profile edges whose pin names the far node's own schema, not a constraint."""
 """The operators Sam's own Age vector carries; anything else could weaken or invert E1E."""
 
 
@@ -273,33 +282,25 @@ def _demand_sedi_age_binding(serder) -> None:
 
 
 def _far_schemas_named(serder, reached, table) -> None:
-    """Refuse a walked edge whose far node names a schema other than the one it pins (@dfkpoaqi).
+    """Refuse a reviewed SEDI profile edge that reaches a credential under another schema.
 
-    The fork validates a far node's fields against the edge's ``s`` but does not compare the far
-    node's own ``s`` with it, so a credential issued under a lookalike schema would pass as one
-    issued under the named schema. An inline schema object has no SAID to compare and is left to
-    the fork's field check (@wtpejdie). Edge groups are walked into, since their members are edges.
+    The fork treats an edge's ``s`` as a constraint and never compares the far node's own ``s``,
+    so a lookalike credential whose shape satisfies the pin would pass. Where Bakobo's reviewed
+    profiles mean identity, the far node must be issued under the pinned schema (@dfkpoaqi).
     """
-    def edges(section):
-        for label, value in section.items():
-            if label in ("d", "u") or not isinstance(value, Mapping):
-                continue
-            if "n" in value:
-                yield value
-            else:
-                yield from edges(value)
-
     for node in (serder, *(table[said] for said in reached)):
+        labels = _SAME_SCHEMA_EDGES.get(node.sad.get("s"), ())
         section = node.sad.get("e")
-        if not isinstance(section, Mapping):
-            continue
-        for edge in edges(section):
+        for label in labels if isinstance(section, Mapping) else ():
+            edge = section.get(label)
+            if not isinstance(edge, Mapping):
+                continue  # withheld or absent: the fork and the profile checks name it
             pinned, far = edge.get("s"), table.get(edge.get("n"))
             if isinstance(pinned, str) and far is not None and far.sad.get("s") != pinned:
                 raise errors.EDGE_UNSATISFIED(
                     said=node.said,
-                    cause=f"far node {far.said} names schema {far.sad.get('s')}, not the "
-                          f"{pinned} its edge pins")
+                    cause=f"its {label} edge reaches {far.said}, issued under schema "
+                          f"{far.sad.get('s')} rather than the {pinned} it pins")
 
 
 def _demand_sedi_profile_pin(said, schemer) -> None:
