@@ -133,6 +133,12 @@ class AdmitResult:
     far: tuple[tuple[bytes, bytes | None], ...] = ()
     """The verified far nodes and registry evidence, ready for a holder to regrant."""
 
+    issuer: str = ""
+    """The admitted credential's issuer, as admit judged it (@2lkvruwz)."""
+
+    issuee: str | None = None
+    """The admitted credential's issuee as the fork reads it, ``None`` for an untargeted one."""
+
     grant_said: str = ""
     """The admitted grant's own SAID, read from the exn whose signature was checked (@2lkvruwz)."""
 
@@ -250,6 +256,12 @@ async def admit(*, facet, grant, recency, timeout, message,
 
     dom = _exn(bytes(grant))
     acdc, tel, far = _carried(dom)
+    recipient = dom.serder.sad.get("ri", "")
+    if recipient != facet.aid:
+        # After substream integrity (I9) and before any gather (@2lkvruwz): keripy's admit
+        # builder would refuse this too, but only after the whole verification, and with a bare
+        # ValueError.
+        raise errors.GRANT_MISADDRESSED(recipient=recipient, aid=facet.aid)
     sender = dom.serder.sad["i"]
 
     # The sender's key state under the caller's recency, before anything is judged against it
@@ -292,7 +304,6 @@ async def admit(*, facet, grant, recency, timeout, message,
         verdict = dataclasses.replace(verdict, observed=verdict.observed + (observed,))
 
     facet._demand_approved()
-    # ~656a — keripy refuses a grant addressed elsewhere here, late and with a bare ValueError.
     exn, atc = ipexing.admit(hab=lockbox._hab(facet.aid), message=message, grant=dom.serder)
     if issuee == facet.aid:
         # Retention is for what a facet HOLDS or issued (@368skmjs), and holding is being the
@@ -306,7 +317,8 @@ async def admit(*, facet, grant, recency, timeout, message,
     return AdmitResult(admit=_GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
                        presenter=sender if issuee is not None else None,
                        acdc=acdc, tel=tel, far=() if far is None else tuple(far),
-                       grant_said=dom.serder.said, recipient=dom.serder.sad.get("ri", ""),
+                       issuer=issuer, issuee=issuee,
+                       grant_said=dom.serder.said, recipient=recipient,
                        message=_signed_message(dom.serder.sad["a"]))
 
 

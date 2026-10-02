@@ -528,8 +528,10 @@ class AdmitResult:
     acdc: bytes
     tel: bytes | None                # None for a direct credential; both forms can be re-granted
     far: tuple[tuple[bytes, bytes | None], ...]  # verified far nodes, ready to regrant
+    issuer: str                      # the credential's issuer, as admit judged it
+    issuee: str | None               # its issuee; None for an untargeted affidavit
     grant_said: str                  # the admitted grant's SAID, from the verified exn
-    recipient: str                   # the grant's ri; a grant addressed elsewhere does not admit
+    recipient: str                   # the grant's ri; one addressed elsewhere is refused by name
     message: str | None              # the grant's a.m exactly as signed; None if not text
 ```
 

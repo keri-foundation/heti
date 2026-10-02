@@ -1231,6 +1231,16 @@ GRANT_TOO_OLD = ErrorCode(
          "the call, if the people signing genuinely need longer than the window allows.",
 )
 
+GRANT_MISADDRESSED = ErrorCode(
+    "e.proof.grant.recipient.f",
+    "That grant is addressed to somebody else, so I won't admit it.",
+    detail="The grant is addressed to {recipient}, and the facet asked to admit it is {aid}.",
+    args=("recipient", "aid"),
+    hint="A grant is signed for one recipient. Admitting one addressed elsewhere would let any "
+         "party that saw it relay another party's presentation as if it had been made to them "
+         "(@2lkvruwz). Ask the presenter to grant to this facet.",
+)
+
 GRANT_SIG_MISMATCH = ErrorCode(
     "e.proof.sig.grant.f",
     "The grant's signature does not verify against its sender's current key state, so I "
