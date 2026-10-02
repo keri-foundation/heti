@@ -382,7 +382,7 @@ requires-dist = [
     { name = "fiki", git = "https://github.com/bakobo/fiki?subdirectory=py&rev=9ccc07f" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "jsonschema", extras = ["format"], specifier = ">=4.26" },
-    { name = "keri", git = "https://github.com/bakobo/keripy?rev=35fb1980cffb6da32f21a88829eda7c8bfd80028" },
+    { name = "keri", git = "https://github.com/bakobo/keripy?rev=429edc9a4256617de1f5d6ec48dea4d21ed48872" },
     { name = "prompt-toolkit", marker = "extra == 'tui'", specifier = ">=3" },
     { name = "pyzipper", specifier = ">=0.4" },
     { name = "rich", marker = "extra == 'tui'", specifier = ">=13" },
@@ -402,7 +402,7 @@ dev = [
 [[package]]
 name = "hio"
 version = "0.7.20"
-source = { git = "https://github.com/bakobo/hio?rev=7b0350eab3115f42cd6be5dee2b203d052a320aa#7b0350eab3115f42cd6be5dee2b203d052a320aa" }
+source = { git = "https://github.com/bakobo/hio?rev=f818517b4bac749fda17bff3ed504962df6c99c2#f818517b4bac749fda17bff3ed504962df6c99c2" }
 dependencies = [
     { name = "blake3" },
     { name = "cbor2" },
@@ -584,7 +584,7 @@ wheels = [
 [[package]]
 name = "keri"
 version = "2.1.0.dev1"
-source = { git = "https://github.com/bakobo/keripy?rev=35fb1980cffb6da32f21a88829eda7c8bfd80028#35fb1980cffb6da32f21a88829eda7c8bfd80028" }
+source = { git = "https://github.com/bakobo/keripy?rev=429edc9a4256617de1f5d6ec48dea4d21ed48872#429edc9a4256617de1f5d6ec48dea4d21ed48872" }
 dependencies = [
     { name = "apispec" },
     { name = "blake3" },
