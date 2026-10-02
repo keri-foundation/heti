@@ -962,6 +962,9 @@ exploitable in exactly one direction: a ``u`` heti skips is a ``u`` keripy reads
 """
 
 _SURFACED_OP = "E1E"
+_SURFACED_PAIR = ["E1E", "NI2I"]
+"""Sam Smith's Age operator pair, surfaced as E1E is: its one delegative operator, NI2I, asserts
+no authority, so there is no latest-wins resolution to reimplement (@lnslpjnt)."""
 """The one edge operator heti will accept without walking the chain (@7glgxqpp).
 
 keripy declares ``UnaryOps = ('I2I', 'NI2I', 'DI2I', 'E1E', 'NOT')`` and a ``DelegativeOps``
@@ -991,7 +994,8 @@ def _unwalked(serder) -> str | None:
     Everything opaque refuses, because an operator heti cannot read is not an operator heti has
     checked: a section compacted to its SAID, an edge withheld as its SAID inside an expanded
     section, an edge declaring no operator, and a list-valued ``o``, which keripy resolves
-    latest-wins among the delegative ops and heti would have to reimplement that rule to answer.
+    latest-wins among the delegative ops and heti would have to reimplement that rule to answer. The one list surfaced is
+    Sam Smith's E1E-with-NI2I pair, whose only delegative op asserts nothing (@lnslpjnt).
     """
     section = serder.sad.get("e")
     if not section:
@@ -1025,7 +1029,10 @@ def _unwalked(serder) -> str | None:
                       "it asserts",
             )
         operator = edge.get("o")
-        if operator != _SURFACED_OP:
+        surfaced = operator == _SURFACED_OP or (
+            isinstance(operator, list) and len(operator) == 2
+            and sorted(operator) == _SURFACED_PAIR)
+        if not surfaced:
             raise errors.EDGE_BEARING(
                 said=serder.said,
                 cause=f"the edge {name!r} declares the operator {operator!r}, and heti surfaces "

@@ -622,7 +622,7 @@ Six things worth reading twice, each of which cost a design argument:
   asks the fork's edge verifier to judge the operators and schema pins. The same pairs can ride
   in a grant's signed `a.far` manifest. A grant still has one top-level origin in `a.o`; the
   source credentials are evidence for its edges. A caller who omits `far=` gets the older,
-  explicitly `unwalked_edges` verdict only for readable `E1E` edges.
+  explicitly `unwalked_edges` verdict only for readable `E1E` edges, or Sam Smith's `["E1E", "NI2I"]` pair (`@lnslpjnt`).
 - **Holder-issued county and age-portrait presentations bind their registry**
   (`@4t2zqly8`). The presentation's top-level `rd` must equal the Core far node's `a.rd`,
   and a county presentation must also match Residence's `a.rd`. Missing, withheld, or different
@@ -735,7 +735,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.state.conflict.revoked.f` | Revoking what is already revoked; the chain gains nothing. |
 | `e.state.pending.prior.r` | A mutator found a *different* act short of toad, settled it, and stopped (`@0jqunqv7`). |
 | `e.input.format.acdc.bytes.f` | The presented bytes don't read as one ACDC. |
-| `e.feature.unsupported.acdc.edges.f` | An edge heti will not accept unwalked: any operator but readable `E1E`; present its far nodes to judge the chain. |
+| `e.feature.unsupported.acdc.edges.f` | An edge heti will not accept unwalked: any operator but readable `E1E` or the `["E1E", "NI2I"]` pair; present its far nodes to judge the chain. |
 | `e.proof.schema.f` | The ACDC fails validation against the schema it names. |
 | `e.input.format.rules.f` | A `rules` str that is not a digest — heti cannot check what a SAID names, only that it is one (`@6lqnrpkh`). |
 | `e.proof.rules.said.f` | A `rules` block whose own `d` is not what its text derives; `Saider` would overwrite it silently, so heti stops. |
