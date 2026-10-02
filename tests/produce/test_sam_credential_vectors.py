@@ -1,7 +1,7 @@
 """Reproduce Sam Smith's credential bytes without treating his KEL as valid.
 
-The source is WebOfTrust/keripy 9a8b7aa7:tests/sedi/test_sedi.py (test_sedi_acdcs), the
-re-pin of heti this.i @yhabpcdt. Its inception events put a raw next public key in ``n``;
+The source is WebOfTrust/keripy 80f77b73:tests/sedi/test_sedi.py (test_sedi_acdcs), the
+frozen re-pin of heti this.i @4xtrpk5s (only Core's schema changed since 9a8b7aa7). Its inception events put a raw next public key in ``n``;
 keripy cannot validate those as a KEL. These construction vectors deliberately use Sam's AID
 strings, and his Core now names a real far node, Sue's Issuing Agent credential, by SAID. Live
 issuance uses digest commitments, fresh per-copy holder AIDs, and a real Utah-agent credential,
@@ -24,7 +24,7 @@ FIXTURES = Path(__file__).parents[1] / "fixtures" / "sedi"
 SUE = "EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5qz7Li-Sl-"
 SAM_AGENT = "EM62a9na-h-m81HgCPOJpx3h9iJHVmNeIb3n1EGV24HS"
 SAM_AGENT_SCHEMA = "EMnswUTHQ11HzWlqYVUJGVVtOelwW_bRckn622CkObDQ"
-CORE_SCHEMA = "EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs"
+CORE_SCHEMA = "ECxPtf9IpBUT1pRZK4eaLA8O2jlc1oXYioYjcHo09eUC"
 RESIDENCE_SCHEMA = "EH7ayivQLHwfBKwFhg7mcpOzHEWcvvJ24EO0OyzvPVKQ"
 AGE_SCHEMA = "EH-ZOEzzWm5hw351zL3IBJiEMDnJiKrv17lQp2JFj8Sb"
 RULES = {"d": "EFPxq4WPl29szUqbrQIviOh_Ls_RlrYbp4L-fdQH0XrX", "l": ""}
@@ -46,17 +46,17 @@ PEOPLE = (
      "2020-08-22T00:00:00.000000+00:00", "2020-08-22T00:00:00.000000+00:00",
      "EIQw_2CqmmC96YYUFXTW8XSkLQU2-v9bDCyItazmKhTW",
      "EPIuMf4tkzdqVMSuq59rBD14LZpmFtFjhnh8Io1BWdbt",
-     "ENOVdsuMryEUCyZ1qQ26VSqtIMEzgOdyqZ2WCx2S11Nf",
+     "EPTENGZEjGwW1CucdYRWGGfEi7StJgh24L7lzHcblsqA",
      "EMpm7D9f-U9sV_s4xje1kuC3LclwftjFh_g2OvaK15Jd",
-     "EPb1xxIaIvPTckSE80yTOsKwECWvTYW_stqpzWvpI2PH"),
+     "EOKNZS3kf6ikpxx6oXgzOYnL6dOUr1HMg2MPuvuAL2AW"),
     ("Gal", "EIaSWASllNlAuAFcDG1xbXGEkVw_oL0CX8_o1XkFTegY",
      "Parker", "", "2002-11-01T00:00:00.000000+00:00",
      "2020-08-23T00:00:00.000000+00:00", "2020-08-25T00:00:00.000000+00:00",
      "EGh8sVJumVosTZVgT95YAb0Vor_7JRKGjgCX_2C7I9h4",
      "EAOShXJ0qsL90sE1-zoWFXyV7dKYDNhQ9wTzBw8yu2XE",
-     "EA4iEqsUF-Fu6aT1DgBkqPWeT3Rw0W367veAkYSCkRMV",
+     "EFku8VLyTCX2PxavSU2dQNwFXNeK0l8LnwpqQR1JjjO6",
      "EFOYWWemPCfkHO2-rzU_5zqPnz6F-WUj-D7WBrI3KHRv",
-     "EAjNpZVjwiFxiEvLmTureyFdRQxOiSROxGxv1ob49LTg"),
+     "EInILRpkV9gWuYn5imzFfqA_RY5ucj4yxyvloqkS3tH4"),
 )
 
 
@@ -144,7 +144,7 @@ def test_sam_age_said_construction_is_byte_compatible():
     age_schema.verify(raw=age.raw)
     assert age.sad["t"] == "acg"
     assert age.sad["A"][0] == "EPq_ss81RMpzgVaPLdnB8s1qK7yoSpocwPGVeoJ4Ew1L"
-    assert age.said == "EL_TknAe1H0HFAO3GiFL3OFLDVCyIbo5e9C978_sKPwI"
+    assert age.said == "EJpJdvPFzWEYRHDmSGo_KdBd0-17Op9GGgXUfPnfduci"
 
 
 def test_a_supplied_sam_nested_block_said_cannot_be_wrong():

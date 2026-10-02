@@ -15,7 +15,7 @@ from .test_sam_credential_vectors import RULES, _attributes
 from .test_verify_chain import AGENCY_RAW
 
 SAM_AGE = "EH-ZOEzzWm5hw351zL3IBJiEMDnJiKrv17lQp2JFj8Sb"
-SAM_CORE = "EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs"
+SAM_CORE = "ECxPtf9IpBUT1pRZK4eaLA8O2jlc1oXYioYjcHo09eUC"
 
 
 def _age(**changes):
@@ -184,7 +184,7 @@ def test_the_reviewed_profile_edges_are_every_edge_those_schemas_declare():
     from pathlib import Path
 
     fixtures = Path(__file__).parents[1] / "fixtures" / "sedi"
-    for name in ("core", "residence", "age", "county", "age-portrait", "guardian", "ward-core",
+    for name in ("core", "residence", "age", "county", "age-portrait", "guardian",
                  "ward-authz"):
         schema = json.loads((fixtures / f"current-{name}.schema.json").read_text())
         edges = schema["properties"]["e"]["oneOf"][1]["properties"]

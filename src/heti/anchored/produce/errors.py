@@ -833,20 +833,33 @@ SEDI_AGE_UNBOUND = ErrorCode(
          "with E1E among its operators (@qemq7k3l).",
 )
 
+SEDI_GUARDIANS_UNBOUND = ErrorCode(
+    "e.proof.binding.sedi-guardians.f",
+    "That Core's guardians group does not name guardianships the way SEDI does, so I refuse it.",
+    detail="Core {said} carries a guardians group I cannot treat as guardianship: {cause}.",
+    args=("said", "cause"),
+    hint="Group up to four guardianship edges, first to fourth, under AND or OR, each naming the "
+         "SEDI guardianship schema with NI2I (@4xtrpk5s).",
+)
+
 WARD_ISSUEE_MISMATCH = ErrorCode(
     "e.proof.binding.ward-issuee.f",
-    "The guardianship does not name this Ward Core's issuee, so I refuse the graph.",
-    detail="Ward Core {core} names {expected} as issuee, while the guardianship names {found} "
+    "A guardianship this Core's guardians group names does not name the Core's issuee as its "
+    "ward, so I refuse the graph.",
+    detail="The ward's Core {core} names {expected} as issuee, while the guardianship names {found} "
            "in a.ward.i. Those must be the same ward.",
     args=("core", "found", "expected"),
-    hint="Disclose the guardianship's ward block and use a Ward Core issued to that AID.",
+    hint="Disclose the guardianship's ward block, and use a Core issued to that AID whose guardians "
+         "group names the guardianship.",
 )
 
 WARD_AUTHORITY_MISMATCH = ErrorCode(
     "e.proof.binding.ward-authority.f",
-    "The ward authorization and its Ward Core name different guardianships, so I refuse the graph.",
-    detail="Ward AuthZ {authorization} names Guardian {named}, while Ward Core {core} names "
-           "Guardian {linked}. One authorization must rest on the same guardianship as its ward.",
+    "The ward authorization rests on a guardianship its ward's Core does not name, so I refuse "
+    "the graph.",
+    detail="Ward AuthZ {authorization} names Guardian {named}, while the ward's Core {core} names "
+           "{linked} in its guardians group. One authorization must rest on a guardianship the "
+           "ward's Core names.",
     args=("authorization", "named", "core", "linked"),
     hint="Issue the authorization against the live guardianship named by the ward's Core.",
 )

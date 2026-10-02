@@ -1,7 +1,7 @@
 """Reproduce Sam's IAR SAIDs from his exact bytes, including invalid KEL AIDs.
 
 These are construction vectors from WebOfTrust/keripy
-9a8b7aa7:tests/sedi/test_sedi.py (test_sedi_acdcs, guyIarMad and galIarMad). Sam's AIDs put raw next public
+80f77b73:tests/sedi/test_sedi.py (test_sedi_acdcs, guyIarMad and galIarMad). Sam's AIDs put raw next public
 keys in ``n``, so these strings are not valid live KERI identifiers. Direct
 issuance tests use valid AIDs and seal the credential in the issuer's KEL.
 """

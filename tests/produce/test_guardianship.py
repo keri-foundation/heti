@@ -6,6 +6,7 @@ verified credentials, never inferred from the route string.
 """
 
 import copy
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,7 +26,6 @@ from .witnesses import Pool
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "sedi"
 CORE_RAW = (FIXTURES / "current-core.schema.json").read_bytes()
 GUARDIAN_RAW = (FIXTURES / "current-guardian.schema.json").read_bytes()
-WARD_CORE_RAW = (FIXTURES / "current-ward-core.schema.json").read_bytes()
 WARD_AUTHZ_RAW = (FIXTURES / "current-ward-authz.schema.json").read_bytes()
 NONE = {"witnesses": (), "toad": 0}
 CLAIMS = (("givenName", "Wyn"), ("middleName", ""), ("familyName", "Brown"),
@@ -35,7 +35,7 @@ CLAIMS = (("givenName", "Wyn"), ("middleName", ""), ("familyName", "Brown"),
           ("issuedDate", "2026-09-23T00:00:00+00:00"),
           ("expirationDate", "2028-09-01T00:00:00+00:00"))
 CORE_CLAIMS = (*CLAIMS[:3], ("nameSuffix", ""), *CLAIMS[3:])
-"""Sam Smith's Core at keripy 9a8b7aa7 adds a nameSuffix block; Bakobo's Ward Core keeps CLAIMS."""
+"""Sam Smith's Core blocks, for Gal's Core and, since keripy 80f77b73, for Wyn's ward Core."""
 
 
 def _pair(issuance, chain=None):
@@ -119,6 +119,14 @@ async def test_lookalike_authz_missing_rc_refuses_before_evidence_projection(
                               far=graph.far, recency=60)
 
 
+def _guardians(*guardianships, operator="OR"):
+    """Sam Smith's Core guardians group (keripy 80f77b73): each guardianship by NI2I."""
+    members = dict(zip(("first", "second", "third", "fourth"),
+                       ({"n": said, "s": schema, "o": "NI2I"} for said, schema in
+                        zip(guardianships[::2], guardianships[1::2]))))
+    return {"guardians": {"o": operator, **members}}
+
+
 async def _graph(box, *, guardian_ward=None, authz_powers=("read", "message"),
                  authz_guardian=None, witness=None):
     opts = NONE if witness is None else {"witnesses": (witness,), "toad": 1}
@@ -126,14 +134,14 @@ async def _graph(box, *, guardian_ward=None, authz_powers=("read", "message"),
     agency_schema = box.learn_schema(raw=AGENCY_RAW)
     core_schema = box.learn_schema(raw=CORE_RAW)
     guardian_schema = box.learn_schema(raw=GUARDIAN_RAW)
-    ward_core_schema = box.learn_schema(raw=WARD_CORE_RAW)
+    ward_core_schema = core_schema  # Sam Smith's Core with its guardians group (@4xtrpk5s)
     ward_authz_schema = box.learn_schema(raw=WARD_AUTHZ_RAW)
+    assert scheming.Schemer(raw=CORE_RAW).said == \
+        "ECxPtf9IpBUT1pRZK4eaLA8O2jlc1oXYioYjcHo09eUC"
     assert scheming.Schemer(raw=GUARDIAN_RAW).said == \
-        "EGpQePxZPKq9nPF99rI9IawvJgMukfPxjI6WKN8GFVfV"
-    assert scheming.Schemer(raw=WARD_CORE_RAW).said == \
-        "ELadqKgkbacswVsGfxVCYHy4jyfN7W24vGHIR5pPjC18"
+        "ECY9m207KdsKfiu3uYUyb02VYmpOP9vDgwKDFPMjoCVp"
     assert scheming.Schemer(raw=WARD_AUTHZ_RAW).said == \
-        "EJBGTT5-5SAAWjQloHV69kcvg6vMLgNk-6tjzjEv2SSO"
+        "EJjrclOqob8req1mLuuhg5Q8Ap2qZ2gUL5sk_gb-B8FN"
 
     agent = await (await utah.create_registry()).issue(
         schema=agency_schema, attributes=AGENCY, issuee=sue.aid)
@@ -154,11 +162,11 @@ async def _graph(box, *, guardian_ward=None, authz_powers=("read", "message"),
               "authorization": {"n": instrument.said, "s": agency_schema, "o": "I2I"}},
         rules=RULES["d"])
     ward_core_registry = await sue.create_registry()
-    ward_attrs = _attributes(wyn.aid, "", ues, (12, CLAIMS))
+    ward_attrs = _attributes(wyn.aid, "", ues, (12, CORE_CLAIMS), primary=False)
     ward_core = await ward_core_registry.issue(
         schema=ward_core_schema, attributes=ward_attrs, issuee=wyn.aid,
         edge={"utahAgent": {"n": agent.said, "s": agency_schema, "o": "I2I"},
-              "guardian": {"n": guardian.said, "s": guardian_schema, "o": "NI2I"}},
+              **_guardians(guardian.said, guardian_schema)},
         rules=RULES)
     alternate = None
     if authz_guardian == "alternate":
@@ -250,7 +258,7 @@ async def test_gal_presents_ward_authz_to_a_separate_verifier(
         await verifier_box.learn_witness(oobi=pool.oobi(pool.aids[0]))
         verifier = await verifier_box.mint(**NONE)
         graph = await _graph(issuer_box, witness=witness)
-        for raw in (AGENCY_RAW, CORE_RAW, GUARDIAN_RAW, WARD_CORE_RAW, WARD_AUTHZ_RAW):
+        for raw in (AGENCY_RAW, CORE_RAW, GUARDIAN_RAW, WARD_AUTHZ_RAW):
             verifier_box.learn_schema(raw=raw)
         for party in (graph.utah, graph.sue, graph.gal, graph.court):
             await verifier_box.add_other(oobi=_witness_oobi(pool, party.aid, witness))
@@ -336,8 +344,13 @@ async def test_withheld_authority_edge_remains_undecidable(box, raises_code):
 
 
 async def test_withheld_ward_core_guardian_edge_remains_undecidable(box, raises_code):
+    """Sam's Core offers no compact arm for the guardians group alone, so the ward withholds its
+    guardianship by compacting the whole edge section; the authorization still cannot verify."""
     graph = await _graph(box)
-    hidden = _hide_edge(graph.ward_core.acdc, "guardian")
+    full = verifying._acdc(graph.ward_core.acdc)
+    compacted = serdering.SerderACDC(sad={**full.sad, "e": full.sad["e"]["d"]}, makify=True)
+    assert compacted.said == full.said
+    hidden = compacted.raw
     far = ((hidden, graph.ward_core.chain), *graph.far[1:])
     with raises_code(errors.EDGE_UNDECIDABLE):
         await box.verify_acdc(acdc=graph.authz.acdc, tel=graph.authz.chain,
@@ -377,10 +390,9 @@ async def test_revoked_guardian_invalidates_old_authz_and_ward_core_but_new_core
     new_core = await (await graph.sue.create_registry()).issue(
         schema=graph.ward_core_schema, issuee=graph.wyn.aid,
         attributes=_attributes(graph.wyn.aid, "", [Noncer().qb64 for _ in range(12)],
-                               (1, CLAIMS)),
+                               (1, CORE_CLAIMS), primary=False),
         edge={"utahAgent": {"n": graph.agent.said, "s": graph.agency_schema, "o": "I2I"},
-              "guardian": {"n": new_guardian.said,
-                           "s": graph.guardian_schema, "o": "NI2I"}},
+              **_guardians(new_guardian.said, graph.guardian_schema)},
         rules=RULES)
     verdict = await box.verify_acdc(
         acdc=new_core.acdc, tel=new_core.chain, recency=60,
@@ -400,3 +412,134 @@ async def test_revoked_authz_refuses_action_but_leaves_guardianship_live(box, ra
         acdc=graph.guardian.acdc, tel=graph.guardian.chain, recency=60,
         far=(_pair(graph.gal_core), _pair(graph.instrument), _pair(graph.agent)))
     assert verdict.state == "issued"
+
+
+async def _second_guardianship(graph):
+    return await (await graph.utah.create_registry()).issue(
+        schema=graph.guardian_schema, attributes=_guardian_attrs(graph.wyn.aid),
+        issuee=graph.gal.aid,
+        edge={"citizen": {"n": graph.gal_core.said, "s": graph.core_schema, "o": "E1E"},
+              "authorization": {"n": graph.instrument.said,
+                                "s": graph.agency_schema, "o": "I2I"}},
+        rules=RULES["d"])
+
+
+async def _ward_core(graph, edge):
+    return await (await graph.sue.create_registry()).issue(
+        schema=graph.core_schema, issuee=graph.wyn.aid,
+        attributes=_attributes(graph.wyn.aid, "", [Noncer().qb64 for _ in range(12)],
+                               (1, CORE_CLAIMS), primary=False),
+        edge={"utahAgent": {"n": graph.agent.said, "s": graph.agency_schema, "o": "I2I"},
+              **edge},
+        rules=RULES)
+
+
+async def _authz(graph, authority, core):
+    return await graph.authz_registry.issue(
+        schema=graph.ward_authz_schema, issuee=graph.wyn.aid,
+        attributes={"authz": {"rc": [{"route": "health/records", "caps": ["read"]}]},
+                    "issuedAt": "2026-09-23T12:00:00+00:00"},
+        edge={"authority": {"n": authority.said, "s": graph.guardian_schema, "o": "I2I"},
+              "subject": {"n": core.said, "s": graph.core_schema, "o": "E1E"}},
+        rules=RULES["d"])
+
+
+async def test_an_authorization_may_rest_on_any_guardianship_the_group_names(box):
+    """@4xtrpk5s: Sam's guardians group names up to four guardianships under its operator."""
+    graph = await _graph(box)
+    second = await _second_guardianship(graph)
+    core = await _ward_core(graph, _guardians(graph.guardian.said, graph.guardian_schema,
+                                              second.said, graph.guardian_schema))
+    assert set(verifying._acdc(core.acdc).sad["e"]["guardians"]) >= {"first", "second"}
+    authz = await _authz(graph, second, core)
+    far = (_pair(core), _pair(graph.guardian), _pair(second), _pair(graph.gal_core),
+           _pair(graph.instrument), _pair(graph.agent))
+    verdict = await box.verify_acdc(acdc=authz.acdc, tel=authz.chain, far=far, recency=60)
+    assert verdict.ward_authorization.guardian == second.said
+
+
+async def test_an_authorization_over_a_core_with_no_guardians_refuses(box, raises_code):
+    """Fail closed: a Core without the group names no guardianship to rest an authority on."""
+    graph = await _graph(box)
+    core = await _ward_core(graph, {})
+    authz = await _authz(graph, graph.guardian, core)
+    far = (_pair(core), _pair(graph.guardian), _pair(graph.gal_core),
+           _pair(graph.instrument), _pair(graph.agent))
+    with raises_code(errors.WARD_AUTHORITY_MISMATCH) as caught:
+        await box.verify_acdc(acdc=authz.acdc, tel=authz.chain, far=far, recency=60)
+    assert "no guardianship" in caught.value.detail
+
+
+async def test_a_group_member_reaching_a_lookalike_guardianship_refuses(box, raises_code):
+    """@dfkpoaqi walks into Sam's guardians group: each member pins its far node's schema."""
+    graph = await _graph(box)
+    lookalike = json.loads(GUARDIAN_RAW)
+    lookalike["$id"], lookalike["title"] = "", "Not SEDI Guardian"
+    del lookalike["credentialType"]  # a label would already refuse; this is the quieter lookalike
+    other = box.learn_schema(raw=scheming.Schemer(sed=lookalike).raw)
+    fake = await (await graph.utah.create_registry()).issue(
+        schema=other, attributes=_guardian_attrs(graph.wyn.aid), issuee=graph.gal.aid,
+        edge={"citizen": {"n": graph.gal_core.said, "s": graph.core_schema, "o": "E1E"},
+              "authorization": {"n": graph.instrument.said,
+                                "s": graph.agency_schema, "o": "I2I"}},
+        rules=RULES["d"])
+    core = await _ward_core(graph, _guardians(fake.said, graph.guardian_schema))
+    with raises_code(errors.EDGE_UNSATISFIED) as caught:
+        await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60,
+                              far=(_pair(fake), _pair(graph.gal_core), _pair(graph.instrument),
+                                   _pair(graph.agent)))
+    assert fake.said in caught.value.detail
+
+
+@pytest.mark.parametrize("change,cause", [
+    ({"o": "NOT"}, "operator"),
+    ({"first": {"n": "Eg", "s": "Eresidence", "o": "NI2I"}}, "guardianship schema"),
+    ({"first": {"n": "Eg", "s": verifying._GUARDIAN_SAID, "o": "I2I"}}, "NI2I"),
+    ({"fifth": {"n": "Eg", "s": verifying._GUARDIAN_SAID, "o": "NI2I"}}, "fifth"),
+    ({"first": "Ewithheld"}, "withheld"),
+])
+def test_a_cores_guardians_group_is_held_to_guardianship(raises_code, change, cause):
+    """Codex on schema#16: Sam leaves the group's operator and members' schema and operator open."""
+    group = {"d": "E", "u": "0A", "o": "OR",
+             "first": {"n": "Eg", "s": verifying._GUARDIAN_SAID, "o": "NI2I"}, **change}
+    core = SimpleNamespace(said="Ecore", sad={"s": verifying._SAM_CORE_SAID,
+                                              "e": {"d": "E", "guardians": group}})
+    with raises_code(errors.SEDI_GUARDIANS_UNBOUND) as caught:
+        verifying._demand_sedi_guardians(core)
+    assert cause in caught.value.detail
+
+
+@pytest.mark.parametrize("sad", [
+    {"s": "Eother", "e": {"guardians": "anything"}},
+    {"e": "Ecompact"},
+    {"e": {"d": "E", "utahAgent": {}}},
+    {"e": {"d": "E", "guardians": {"d": "E", "u": "0A", "o": "AND",
+                                   "first": {"n": "E", "o": "NI2I"},
+                                   "second": {"n": "E", "o": "NI2I"}}}},
+])
+def test_other_credentials_and_well_bound_groups_pass(sad):
+    sad = {"s": verifying._SAM_CORE_SAID, **sad}
+    for member in ("first", "second"):
+        group = sad.get("e", {}).get("guardians") if isinstance(sad.get("e"), dict) else None
+        if isinstance(group, dict) and member in group:
+            group[member]["s"] = verifying._GUARDIAN_SAID
+    verifying._demand_sedi_guardians(SimpleNamespace(said="Ecore", sad=sad))
+
+
+async def test_a_group_member_may_not_arrive_with_its_own_said(box):
+    """heti derives every member's SAID, as it does every edge's (@4xtrpk5s)."""
+    graph = await _graph(box)
+    with pytest.raises(TypeError, match="guardians.'first'"):
+        await _ward_core(graph, {"guardians": {"o": "OR", "first": {
+            "d": "Eclaimed", "n": graph.guardian.said, "s": graph.guardian_schema,
+            "o": "NI2I"}}})
+
+
+async def test_a_groups_inline_schema_pin_is_kept_as_given(box):
+    """Codex on #30: a group's `s` is a reserved label, never a member to be nonced."""
+    from heti.anchored.produce.registries import _edge_block
+    pin = {"$id": "Epin", "type": "object"}
+    block = _edge_block("guardians", {"o": "OR", "s": pin, "first": {"n": "Eg", "o": "NI2I"}},
+                        None, {})
+    assert block["s"] == pin
+    assert set(block["first"]) == {"d", "u", "n", "o"}
