@@ -5,6 +5,7 @@ and no path that accepts someone else's verdict (``this.i`` @lg5q7y).
 """
 
 from .resolve import resolve_key_state, verify, verify_request
+from .saids import saidify
 from .session import Verifier
 from .watching import DEFAULT_TIMEOUT, Watcher, gather
 from .witnesses import WitnessWatcher
@@ -23,6 +24,7 @@ __all__ = [
     "WitnessWatcher",
     "gather",
     "resolve_key_state",
+    "saidify",
     "verify",
     "verify_request",
 ]

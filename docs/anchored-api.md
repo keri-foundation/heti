@@ -534,7 +534,12 @@ class AdmitResult:
 ```
 
 `grant_said`, `recipient` and `message` are read from the exn whose signature admit checked, so a
-verifier binding a presentation to its own challenge needs no second parser (`@ofn7heuc`).
+verifier binding a presentation to its own challenge needs no second parser (`@2lkvruwz`).
+
+`heti.anchored.consume.saidify(sad, label="d")` returns a copy of a plain JSON mapping with `label`
+set to the SAID keripy's `Saider` computes over compact JSON in the mapping's own key order. A
+caller that signs something that is not an ACDC, such as a presentation request, names it this
+way and signs the SAID; a receiver verifies by recomputing (`@5gp47zn5`).
 
 `verify_signed_acdc` accepts one ACDC with attached CESR transferable indexed signatures in
 JSON, CBOR or MGPK form. It fits the learned schema and checks the issuer's signature threshold

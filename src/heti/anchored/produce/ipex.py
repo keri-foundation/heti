@@ -134,11 +134,11 @@ class AdmitResult:
     """The verified far nodes and registry evidence, ready for a holder to regrant."""
 
     grant_said: str = ""
-    """The admitted grant's own SAID, read from the exn whose signature was checked (@ofn7heuc)."""
+    """The admitted grant's own SAID, read from the exn whose signature was checked (@2lkvruwz)."""
 
     recipient: str = ""
     """The AID the grant is addressed to (its ``ri``). admit does not refuse a grant addressed to
-    another AID, so a caller binding a presentation to itself compares this (@ofn7heuc)."""
+    another AID, so a caller binding a presentation to itself compares this (@2lkvruwz)."""
 
     message: str | None = None
     """The grant's ``a.m`` exactly as signed, for a caller that binds it to a challenge, or
@@ -311,7 +311,7 @@ async def admit(*, facet, grant, recency, timeout, message,
 
 
 def _signed_message(attributes) -> str | None:
-    """A grant's signed ``a.m`` if it is text, else ``None`` (@ofn7heuc; Codex on #27)."""
+    """A grant's signed ``a.m`` if it is text, else ``None`` (@2lkvruwz; Codex on #27)."""
     message = attributes.get("m")
     return message if isinstance(message, str) else None
 

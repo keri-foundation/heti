@@ -1078,7 +1078,7 @@ async def test_the_verbs_demand_an_open_lockbox(home, passcode, raises_code):
 
 async def test_admit_names_the_grant_it_admitted_from_the_verified_exn(
         box, issuer, holder, verifier, issuance):
-    """@ofn7heuc. The grant's SAID, receiver and message come from the serder admit verified,
+    """@2lkvruwz. The grant's SAID, receiver and message come from the serder admit verified,
     so a verifier binding a presentation to its own challenge reads them without re-parsing."""
     wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=verifier.aid,
                         message='{"request":"Ereq","nonce":"0Anonce"}')
@@ -1093,7 +1093,7 @@ async def test_admit_names_the_grant_it_admitted_from_the_verified_exn(
 
 async def test_a_grant_addressed_to_someone_else_is_not_admitted(
         box, issuer, holder, verifier, issuance):
-    """@ofn7heuc measured it: a relayed grant gets no receipt. ~656a — the refusal is keripy's
+    """@2lkvruwz measured it: a relayed grant gets no receipt. ~656a — the refusal is keripy's
     bare ValueError after verification, not an early named refusal."""
     wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=issuer.aid)
 
