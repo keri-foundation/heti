@@ -143,8 +143,8 @@ class AdmitResult:
     """The admitted grant's own SAID, read from the exn whose signature was checked (@2lkvruwz)."""
 
     recipient: str = ""
-    """The AID the grant is addressed to (its ``ri``). admit does not refuse a grant addressed to
-    another AID, so a caller binding a presentation to itself compares this (@2lkvruwz)."""
+    """The AID the grant is addressed to (its ``ri``). It is always the admitting facet, since a
+    grant addressed to any other AID is refused by name before anything is gathered (@2lkvruwz)."""
 
     message: str | None = None
     """The grant's ``a.m`` exactly as signed, for a caller that binds it to a challenge, or
