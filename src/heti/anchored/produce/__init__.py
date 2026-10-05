@@ -19,7 +19,7 @@ from .declaring import TESTNET, Inherited
 from .disclosing import disclose
 from .facets import Facet, OtherFacet, OwnFacet
 from .grouping import (GroupFacet, GroupGrant, GroupMember, GroupProposal,
-                       GroupRotation, JointGrant)
+                       GroupRotation, JointGrant, Membership)
 from .ipex import AdmitResult, HeldGrant
 from .lockbox import Lockbox
 from .pending import Pending
@@ -31,6 +31,6 @@ __all__ = ["AcdcVerdict", "AdmitResult", "Algorithm", "Backup", "CONTACT", "CRED
            "CredentialEntry", "DELEGATE", "Delivery", "DirectIssuance", "Facet", "disclose",
            "GroupFacet", "GroupGrant", "GroupMember", "GroupProposal", "GroupRotation",
            "HELD", "HeldGrant", "ISSUED", "Inherited", "JointGrant",
-           "Issuance", "Lockbox", "MULTISIG", "Observation", "OtherFacet", "OwnFacet", "Pending",
+           "Issuance", "Lockbox", "MULTISIG", "Membership", "Observation", "OtherFacet", "OwnFacet", "Pending",
            "Registry", "Reresolution", "Restoration", "Revocation", "SchemaEntry", "SchemaField",
            "TESTNET", "WITNESS", "SignedAcdcVerdict", "WardAuthorizationEvidence"]
