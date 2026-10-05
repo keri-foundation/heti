@@ -119,6 +119,7 @@ pytest_add_cli_args = [
     "-n0",
     "--no-cov",
     "--ignore=tests/test_mutation_tools.py",
+    "--ignore=tests/test_mutation_pilot_review.py",
     "--deselect=tests/produce/test_boundaries.py::test_every_public_method_on_the_produce_surface_is_keyword_only",
     "--deselect=tests/produce/test_boundaries.py::test_no_keripy_or_hio_object_is_ever_actually_handed_back",
     "--deselect=tests/produce/test_boundaries.py::test_no_public_call_enumerates_a_partys_facets",
