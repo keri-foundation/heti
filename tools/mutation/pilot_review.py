@@ -90,8 +90,8 @@ def night(gh: str, repo: str, run: dict, scratch: Path) -> tuple[list[str] | Non
         return None, f"{label}: the run itself failed: {data['failure'].splitlines()[0]}"
     classes = data.get("classes")
     if classes is None:
-        found = [classify(s["mutation"]["removed"], s["mutation"]["added"])
-                 for s in data["survivors"]]
+        found = [classify(s["mutation"]["removed"], s["mutation"]["added"],
+                          s.get("message_sink")) for s in data["survivors"]]
         classes = {kind: found.count(kind) for kind in (BEHAVIOURAL, STRING_ONLY)}
     minutes = int((stamp(run["updatedAt"]) - stamp(started)).total_seconds() // 60)
     counts = data["counts"]

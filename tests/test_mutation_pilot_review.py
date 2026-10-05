@@ -67,7 +67,8 @@ REPORTS = {
     "21": {key: value for key, value in report(
         modules=[], counts={"killed": 3, "survived": 2},
         survivors=[
-            {"mutation": {"removed": ['x = "a"'], "added": ['x = "A"']}},
+            {"mutation": {"removed": ['print("a")'], "added": ['print("A")']},
+             "message_sink": "print"},
             {"mutation": {"removed": ["x = 1"], "added": ["x = 2"]}},
         ]).items() if key != "classes"},
 }
