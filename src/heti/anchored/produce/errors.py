@@ -830,7 +830,7 @@ SEDI_AGE_UNBOUND = ErrorCode(
     detail="Age credential {said} does not bind its holder to a SEDI Core: {cause}.",
     args=("said", "cause"),
     hint="Present an acg Age whose expanded coreIdentity edge names Sam Smith's Core schema "
-         "with E1E among its operators (@qemq7k3l).",
+         "with E1E among its operators (@3njsju7c).",
 )
 
 SEDI_GUARDIANS_UNBOUND = ErrorCode(

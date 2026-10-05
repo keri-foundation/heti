@@ -471,7 +471,7 @@ async def test_an_authorization_over_a_core_with_no_guardians_refuses(box, raise
 
 
 async def test_a_group_member_reaching_a_lookalike_guardianship_refuses(box, raises_code):
-    """@dfkpoaqi walks into Sam's guardians group: each member pins its far node's schema."""
+    """@2zf2zue9 walks into Sam's guardians group: each member pins its far node's schema."""
     graph = await _graph(box)
     lookalike = json.loads(GUARDIAN_RAW)
     lookalike["$id"], lookalike["title"] = "", "Not SEDI Guardian"

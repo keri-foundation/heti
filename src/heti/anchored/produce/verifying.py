@@ -259,7 +259,7 @@ label naming an edge group (Core's guardians) holds each of its member edges to 
 
 
 def _demand_sedi_age_binding(serder) -> None:
-    """Refuse a Sam Smith Age that leaves its Core binding open (@qemq7k3l).
+    """Refuse a Sam Smith Age that leaves its Core binding open (@3njsju7c).
 
     His schema types coreIdentity's far schema and operators as any string and list, and makes
     the message type optional, so the bindings Bakobo's own sedi-age pinned are checked here.
@@ -293,7 +293,7 @@ def _far_schemas_named(serder, reached, table) -> None:
 
     The fork treats an edge's ``s`` as a constraint and never compares the far node's own ``s``,
     so a lookalike credential whose shape satisfies the pin would pass. Where Bakobo's reviewed
-    profiles mean identity, the far node must be issued under the pinned schema (@dfkpoaqi).
+    profiles mean identity, the far node must be issued under the pinned schema (@2zf2zue9).
     """
     for node in (serder, *(table[said] for said in reached)):
         labels = _SAME_SCHEMA_EDGES.get(node.sad.get("s"), ())
@@ -719,7 +719,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
         raise errors.EDGE_MALFORMED(said=serder.said, cause=str(failure)) from failure
     _judged(serder, verdict)
     # After the fork's judgment, so a pin naming a schema heti does not hold keeps its own
-    # refusal; before acceptance, so a lookalike far node never passes (@dfkpoaqi).
+    # refusal; before acceptance, so a lookalike far node never passes (@2zf2zue9).
     _far_schemas_named(serder, reached, table)
 
     unneeded = [said for said in nodes if said not in reached]
@@ -838,7 +838,7 @@ def _presentation_claims(lockbox, serder, table) -> None:
         block = source.sad["a"]["county"]
         counterpart = block.get("value") if isinstance(block, Mapping) else None
     else:
-        # Sam Smith's Age (keripy 9a8b7aa7 and 80f77b73, @yhabpcdt) names its block over21; the
+        # Sam Smith's Age (keripy 9a8b7aa7 and 80f77b73, @9jr6c2s9) names its block over21; the
         # presentation's own summary keeps the name ageOver21.
         counterparts = [block["over21"] for block in source.sad["A"]
                         if isinstance(block, Mapping) and "over21" in block]
@@ -1025,7 +1025,7 @@ exploitable in exactly one direction: a ``u`` heti skips is a ``u`` keripy reads
 _SURFACED_OP = "E1E"
 _SURFACED_PAIRS = (["E1E", "NI2I"], ["NI2I", "E1E"])
 """Sam Smith's Age operator pair, surfaced as E1E is: its one delegative operator, NI2I, asserts
-no authority, so there is no latest-wins resolution to reimplement (@lnslpjnt)."""
+no authority, so there is no latest-wins resolution to reimplement (@7us89sk5)."""
 """The one edge operator heti will accept without walking the chain (@7glgxqpp).
 
 keripy declares ``UnaryOps = ('I2I', 'NI2I', 'DI2I', 'E1E', 'NOT')`` and a ``DelegativeOps``
@@ -1056,7 +1056,7 @@ def _unwalked(serder) -> str | None:
     checked: a section compacted to its SAID, an edge withheld as its SAID inside an expanded
     section, an edge declaring no operator, and a list-valued ``o``, which keripy resolves
     latest-wins among the delegative ops and heti would have to reimplement that rule to answer. The one list surfaced is
-    Sam Smith's E1E-with-NI2I pair, whose only delegative op asserts nothing (@lnslpjnt).
+    Sam Smith's E1E-with-NI2I pair, whose only delegative op asserts nothing (@7us89sk5).
     """
     section = serder.sad.get("e")
     if not section:
