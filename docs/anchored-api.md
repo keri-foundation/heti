@@ -624,7 +624,7 @@ Six things worth reading twice, each of which cost a design argument:
   asks the fork's edge verifier to judge the operators and schema pins. The same pairs can ride
   in a grant's signed `a.far` manifest. A grant still has one top-level origin in `a.o`; the
   source credentials are evidence for its edges. A caller who omits `far=` gets the older,
-  explicitly `unwalked_edges` verdict only for readable `E1E` edges, or Sam Smith's `["E1E", "NI2I"]` pair (`@lnslpjnt`).
+  explicitly `unwalked_edges` verdict only for readable `E1E` edges, or Sam Smith's `["E1E", "NI2I"]` pair (`@7us89sk5`).
 - **Holder-issued county and age-portrait presentations bind their registry**
   (`@4t2zqly8`). The presentation's top-level `rd` must equal the Core far node's `a.rd`,
   and a county presentation must also match Residence's `a.rd`. Missing, withheld, or different
@@ -750,7 +750,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.state.missing.conceal.f` | `conceal` named a path this credential carries nothing at — a malformed path, an absent sub-block, or a credential whose `a` heti never saidified. |
 | `e.proof.binding.f` | A binding equality failed (`td != acdc.d`, `rd != rip.d`) — the substitution refusal (`@89kk7cft`). |
 | `e.proof.binding.presentation-registry.f` | A holder-issued presentation's `rd` differs from an identity source's `a.rd`, or that source withheld or omitted `a.rd`. |
-| `e.proof.binding.sedi-age-identity.f` | A credential naming Sam Smith's Age schema is not an `acg`, withholds its edge section, or has no `coreIdentity` edge naming Sam's Core with `E1E` (`@qemq7k3l`). |
+| `e.proof.binding.sedi-age-identity.f` | A credential naming Sam Smith's Age schema is not an `acg`, withholds its edge section, or has no `coreIdentity` edge naming Sam's Core with `E1E` (`@3njsju7c`). |
 | `e.proof.binding.sedi-guardians.f` | A Core's `guardians` group has an operator other than `AND` or `OR`, or a member other than `first` to `fourth`, withheld, not naming the guardianship schema, or not `NI2I` (`@4xtrpk5s`). |
 | `e.proof.binding.ward-issuee.f` | A guardianship a Core's `guardians` group reaches has a missing, withheld, or different `a.ward.i` than the Core's issuee. |
 | `e.proof.binding.ward-authority.f` | Ward AuthZ rests on a guardianship its ward's Core does not name in its `guardians` group, or the Core has no group (`@4xtrpk5s`). |

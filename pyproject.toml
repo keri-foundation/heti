@@ -19,7 +19,7 @@ dependencies = [
     # pin restored (PyPI's hio 0.7.20 lacks the temp-root cleanup). Merged rather than
     # cherry-picked: the fixture churn @39j9vrt2 feared did not materialise. The branch must not
     # be rewritten or deleted until this commit is reachable from the fork's main.
-    # sedi-substrate-v2 (@yhabpcdt) is that branch merged with upstream main at 9a8b7aa7, Sam
+    # sedi-substrate-v2 (@9jr6c2s9) is that branch merged with upstream main at 9a8b7aa7, Sam
     # Smith's SEDI work through 2026-09-30 (#1693-#1700); the same rule holds for it.
     # sedi-substrate-v3 (@4xtrpk5s, pinned below) is v2 merged with upstream main at 80f77b73
     # (#1705, Sam's Core guardians group), the pin the Summit freezes at on 2026-10-16; v2 is kept

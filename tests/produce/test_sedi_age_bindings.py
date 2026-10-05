@@ -1,4 +1,4 @@
-"""Sam Smith's Age leaves its identity binding open; heti's verifier closes it (@qemq7k3l)."""
+"""Sam Smith's Age leaves its identity binding open; heti's verifier closes it (@3njsju7c)."""
 
 import json
 from types import SimpleNamespace
@@ -97,7 +97,7 @@ async def test_a_far_core_issued_under_another_schema_cannot_satisfy_coreidentit
             aggregate=({"over21": True},),
             edge={"coreIdentity": {"n": fake.said, "s": SAM_CORE, "o": ["E1E", "NI2I"]}},
             rules=RULES["d"])
-        with raises_code(errors.EDGE_UNSATISFIED) as caught:  # @dfkpoaqi, for every edge
+        with raises_code(errors.EDGE_UNSATISFIED) as caught:  # @2zf2zue9, for every edge
             await box.verify_acdc(acdc=age.acdc, tel=age.chain, recency=60,
                                   far=((fake.acdc, fake.chain),
                                        (graph.agent.acdc, graph.agent.chain)))
@@ -105,8 +105,8 @@ async def test_a_far_core_issued_under_another_schema_cannot_satisfy_coreidentit
 
 
 async def test_a_lookalike_age_cannot_back_an_age_portrait_claim(home, passcode, raises_code):
-    """Codex on heti#28 (@dfkpoaqi): the presentation's age edge names Sam's Age, the far node is
-    issued under a lookalike schema, so @qemq7k3l's checks would never run on it."""
+    """Codex on heti#28 (@2zf2zue9): the presentation's age edge names Sam's Age, the far node is
+    issued under a lookalike schema, so @3njsju7c's checks would never run on it."""
     from .test_county_presentation import AGE_PORTRAIT_RAW
 
     with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
