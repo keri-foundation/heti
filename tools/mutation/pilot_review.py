@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
 """Evaluate the two-week mutation pilot once, as an email, and then never again.
 
-Scheduled one-shot by cron/mutation-pilot-review.cron for 2026-10-19; cron mails whatever this
-prints. Once it has run it writes ~/.local/state/mutation-pilot-review.done, and with that file
-present it exits silently, so a schedule left behind cannot nag twice.
+Scheduled by cron/mutation-pilot-review.cron daily from 2026-10-19 to 2026-10-25; cron mails
+whatever this prints. Once a review is complete it writes
+~/.local/state/mutation-pilot-review.done, and with that file present it exits silently, so it
+mails one complete review and no more. A
+review is incomplete when a repo's runs cannot be listed or a successful run's artifact cannot
+be downloaded, which may be GitHub having a bad day: that review still goes out, says so, and
+leaves the marker unwritten so the next day tries again. On the last scheduled day it is final
+whatever it found. A run that failed or was cancelled, and so uploaded nothing, and an artifact
+holding a missing or malformed report, are noted for that night and do not hold the review
+open, since waiting a day changes neither.
 
 What it does: downloads every mutation-report artifact from bakobo/heti's and bakobo/utina's
 mutation.yml runs since 2026-10-06, and prints one row per repo per night (modules mutated,
@@ -35,6 +42,10 @@ SINCE = "2026-10-06"
 WORKFLOW = "mutation.yml"
 ARTIFACT = "mutation-report"
 TAG = "mutation-survivor"
+LAST_DAY = "2026-10-25"
+RETRY = "This review is incomplete, so it will run again tomorrow at the same time."
+GIVING_UP = ("Some results could not be fetched, but this was the last scheduled day, so this "
+             "review is final.")
 COLUMNS = ("repo", "night", "event", "modules", "mutants", "killed", "behavioural",
            "string-only", "minutes", "budget-out")
 PROMPT = (
@@ -74,8 +85,13 @@ def stamp(value: str) -> datetime.datetime:
     return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def night(gh: str, repo: str, run: dict, scratch: Path) -> tuple[list[str] | None, str | None]:
-    """(table row, None) for a run with a report; (None, note) for one without."""
+def night(gh: str, repo: str, run: dict,
+          scratch: Path) -> tuple[list[str] | None, str | None, bool]:
+    """(row, None, False) for a usable report; (None, note, retry) for a run without one.
+
+    ``retry`` is true only when trying again tomorrow could help: a successful run whose
+    artifact would not download.
+    """
     started = run["startedAt"] or run["updatedAt"]
     date = started[:10]
     label = f"{repo} {date} run {run['databaseId']} ({run['conclusion']})"
@@ -84,10 +100,30 @@ def night(gh: str, repo: str, run: dict, scratch: Path) -> tuple[list[str] | Non
         sh([gh, "run", "download", str(run["databaseId"]), "--repo", f"{ORG}/{repo}", "--name",
             ARTIFACT, "--dir", str(into)])
     except subprocess.CalledProcessError as error:
-        return None, f"{label}: no report: {why(error)}"
-    data = json.loads((into / "mutation-report.json").read_text("utf-8"))
+        return None, f"{label}: no report: {why(error)}", run["conclusion"] == "success"
+    path = into / "mutation-report.json"
+    if not path.is_file():
+        return None, f"{label}: the artifact holds no mutation-report.json", False
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except ValueError:
+        return None, f"{label}: the report is not JSON", False
+    try:
+        return row(repo, date, run, started, data), None, False
+    except _Failed as failure:
+        return None, f"{label}: the run itself failed: {failure}", False
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        kind = type(error).__name__
+        return None, f"{label}: the report is malformed ({kind}: {error})", False
+
+
+class _Failed(Exception):
+    """The report says its own run failed."""
+
+
+def row(repo: str, date: str, run: dict, started: str, data: dict) -> list[str]:
     if data.get("failure"):
-        return None, f"{label}: the run itself failed: {data['failure'].splitlines()[0]}"
+        raise _Failed(data["failure"].splitlines()[0])
     classes = data.get("classes")
     if classes is None:
         found = [classify(s["mutation"]["removed"], s["mutation"]["added"],
@@ -97,7 +133,7 @@ def night(gh: str, repo: str, run: dict, scratch: Path) -> tuple[list[str] | Non
     counts = data["counts"]
     return [repo, date, run["event"], str(len(data["modules"])), str(sum(counts.values())),
             str(counts.get("killed", 0)), str(classes[BEHAVIOURAL]), str(classes[STRING_ONLY]),
-            str(minutes), "no" if data["complete"] else "yes"], None
+            str(minutes), "no" if data["complete"] else "yes"]
 
 
 def ledger(tick: str, root: Path, repo: str) -> str:
@@ -110,9 +146,11 @@ def ledger(tick: str, root: Path, repo: str) -> str:
     return f"{repo}: {len(lines) - closed} open, {closed} closed"
 
 
-def table(gh: str, tick: str, root: Path) -> str:
+def table(gh: str, tick: str, root: Path) -> tuple[str, bool]:
+    """The stats as text, and whether anything that might be fetched tomorrow was missing."""
     rows: list[list[str]] = []
     notes: list[str] = []
+    retry = False
     with tempfile.TemporaryDirectory() as scratch:
         for repo in REPOS:
             try:
@@ -122,13 +160,15 @@ def table(gh: str, tick: str, root: Path) -> str:
                     "databaseId,event,conclusion,startedAt,updatedAt"]))
             except subprocess.CalledProcessError as error:
                 notes.append(f"{repo}: could not list runs: {why(error)}")
+                retry = True
                 continue
             if not runs:
                 notes.append(f"{repo}: no mutation runs since {SINCE}")
             for run in sorted(runs, key=lambda r: r["startedAt"] or r["updatedAt"]):
-                row, note = night(gh, repo, run, Path(scratch))
-                if row:
-                    rows.append(row)
+                found, note, again = night(gh, repo, run, Path(scratch))
+                retry = retry or again
+                if found:
+                    rows.append(found)
                 else:
                     notes.append(note)
     widths = [max([len(c), *(len(r[i]) for r in rows)]) for i, c in enumerate(COLUMNS)]
@@ -141,7 +181,7 @@ def table(gh: str, tick: str, root: Path) -> str:
     if notes:
         out += ["", "Without a usable report:", *(f"  {n}" for n in notes)]
     out += ["", "mutation-survivor ticks:", *(f"  {ledger(tick, root, r)}" for r in REPOS)]
-    return "\n".join(out) + "\n"
+    return "\n".join(out) + "\n", retry
 
 
 def evaluate(claude: str, text: str) -> str:
@@ -161,6 +201,8 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--gh", default=None)
     parser.add_argument("--tick", default=None)
     parser.add_argument("--claude", default=None)
+    parser.add_argument("--today", default=datetime.date.today().isoformat(),
+                        help="the date to judge the schedule by, YYYY-MM-DD")
     return parser.parse_args(argv)
 
 
@@ -168,11 +210,18 @@ def main(argv: list[str] | None = None) -> int:
     args = parse(argv)
     if args.marker.exists():
         return 0
-    text = table(args.gh or find("gh"), args.tick or find("tick"), args.code_root)
+    text, retry = table(args.gh or find("gh"), args.tick or find("tick"), args.code_root)
     print(text)
     print("Evaluation")
     print("")
     print(evaluate(args.claude or find("claude"), text))
+    if retry and args.today < LAST_DAY:
+        print("")
+        print(RETRY)
+        return 0
+    if retry:
+        print("")
+        print(GIVING_UP)
     args.marker.parent.mkdir(parents=True, exist_ok=True)
     args.marker.touch()
     return 0

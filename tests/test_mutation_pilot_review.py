@@ -104,7 +104,10 @@ class Fake:
                 raise subprocess.CalledProcessError(1, argv, stderr="no artifact")
             into = Path(argv[argv.index("--dir") + 1])
             into.mkdir(parents=True, exist_ok=True)
-            (into / "mutation-report.json").write_text(json.dumps(self.reports[run_id]))
+            content = self.reports[run_id]
+            if content is not None:  # None: an artifact that holds no report at all
+                text = content if isinstance(content, str) else json.dumps(content)
+                (into / "mutation-report.json").write_text(text)
             return ""
         if tool == "tick":
             name = Path(cwd).name
@@ -114,11 +117,12 @@ class Fake:
         return self.answer
 
 
-def main(tmp_path, monkeypatch, fake, *extra):
+def main(tmp_path, monkeypatch, fake, *extra, today="2026-10-19"):
     monkeypatch.setattr(review, "sh", fake)
     marker = tmp_path / "state" / "done"
     code = review.main(["--marker", str(marker), "--code-root", str(tmp_path / "code"),
-                        "--gh", "gh", "--tick", "tick", "--claude", "claude", *extra])
+                        "--gh", "gh", "--tick", "tick", "--claude", "claude",
+                        "--today", today, *extra])
     return code, marker
 
 
@@ -185,9 +189,9 @@ def test_a_missing_claude_still_prints_the_table(tmp_path, monkeypatch, capsys):
 
 def test_unreachable_runs_and_ledgers_are_reported_not_fatal(tmp_path, monkeypatch, capsys):
     fake = Fake(runs={"bakobo/heti": []}, ticks={})
-    code, _ = main(tmp_path, monkeypatch, fake)
+    code, marker = main(tmp_path, monkeypatch, fake)
     out = capsys.readouterr().out
-    assert code == 0
+    assert code == 0 and not marker.exists()
     assert "heti: no mutation runs since 2026-10-06" in out
     assert "utina: could not list runs: HTTP 404" in out
     assert "heti: ledger unreadable (not initialized)" in out
@@ -260,5 +264,75 @@ def test_the_cron_fragment_schedules_it_once():
                          "# cron-boxes: [host]",
                          "# cron-mailto: maintainers@example.org"]
     jobs = [line for line in lines if line and not line.startswith("#")]
-    assert jobs == ["0 15 19 10 * ../heti/tools/mutation/pilot-review"]
+    assert jobs == [
+        "0 15 19-25 10 * ../heti/tools/mutation/pilot-review"]
     assert "mutation-pilot-review.done" in fragment and "Delete this fragment" in fragment
+
+
+# --- an incomplete review is retried, not marked done (heti#33 hostile 3) --------------------
+
+
+def test_a_repo_whose_runs_cannot_be_listed_leaves_the_review_to_retry(
+        tmp_path, monkeypatch, capsys):
+    fake = Fake(runs={"bakobo/heti": RUNS["bakobo/heti"][:1]})
+    code, marker = main(tmp_path, monkeypatch, fake)
+    out = capsys.readouterr().out
+    assert code == 0 and not marker.exists()
+    assert "utina: could not list runs: HTTP 404" in out
+    assert out.rstrip().endswith(review.RETRY)
+    # claude still evaluates what there is.
+    assert any(c[0][0] == "claude" for c in fake.calls)
+
+
+def test_a_successful_run_whose_artifact_will_not_download_leaves_it_to_retry(
+        tmp_path, monkeypatch, capsys):
+    runs = {"bakobo/heti": [{**RUNS["bakobo/heti"][0], "databaseId": 99}],
+            "bakobo/utina": RUNS["bakobo/utina"]}
+    code, marker = main(tmp_path, monkeypatch, Fake(runs=runs))
+    out = capsys.readouterr().out
+    assert not marker.exists()
+    assert "heti 2026-10-07 run 99 (success): no report: no artifact" in out
+    assert review.RETRY in out
+
+
+def test_a_failed_run_without_an_artifact_is_final(tmp_path, monkeypatch, capsys):
+    # Run 14 was cancelled and uploaded nothing; that will not change by tomorrow.
+    code, marker = main(tmp_path, monkeypatch, Fake())
+    assert marker.exists() and review.RETRY not in capsys.readouterr().out
+
+
+def test_the_last_scheduled_day_marks_it_done_regardless(tmp_path, monkeypatch, capsys):
+    fake = Fake(runs={"bakobo/heti": RUNS["bakobo/heti"][:1]})
+    code, marker = main(tmp_path, monkeypatch, fake, today=review.LAST_DAY)
+    out = capsys.readouterr().out
+    assert marker.exists() and review.RETRY not in out
+    assert review.GIVING_UP in out
+
+
+def test_today_defaults_to_the_date(monkeypatch):
+    assert review.parse([]).today == review.datetime.date.today().isoformat()
+
+
+# --- a missing or malformed artifact is a note for that night (heti#33 hostile 5) -------------
+
+
+@pytest.mark.parametrize("content, why", [
+    (None, "the artifact holds no mutation-report.json"),
+    ("{not json", "the report is not JSON"),
+    ({"modules": [], "counts": "lots", "complete": True, "survivors": []},
+     "the report is malformed"),
+    ({"modules": [], "counts": {"killed": "3"}, "complete": True, "survivors": []},
+     "the report is malformed"),
+    (["a", "list"], "the report is malformed"),
+    ({"modules": [], "counts": {}, "complete": True, "survivors": [{"mutation": None}]},
+     "the report is malformed"),
+])
+def test_a_bad_artifact_is_noted_and_the_review_goes_on(tmp_path, monkeypatch, capsys,
+                                                        content, why):
+    reports = {**REPORTS, "21": content}
+    code, marker = main(tmp_path, monkeypatch, Fake(reports=reports))
+    out = capsys.readouterr().out
+    assert code == 0 and marker.exists()
+    assert f"utina 2026-10-07 run 21 (success): {why}" in out
+    assert ["heti", "2026-10-07", "schedule", "2", "36", "30", "2", "3", "150", "no"] in [
+        line.split() for line in out.splitlines()]
