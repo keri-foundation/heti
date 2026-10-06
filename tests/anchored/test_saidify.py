@@ -107,3 +107,37 @@ def test_two_keys_that_normalize_to_one_are_refused():
 
     with pytest.raises(ValueError, match="twice"):
         saidify({"d": "", "role": "user", Twin("role"): "admin"})
+
+
+def test_a_mapping_that_is_not_a_dict_is_digested_like_the_dict_it_holds():
+    """The signature takes any Mapping, at the top and nested, not only a dict."""
+    from types import MappingProxyType
+
+    plain = {"d": "", "verifier": "EAbc", "inner": {"k": "v"}}
+    framed = MappingProxyType({"d": "", "verifier": "EAbc", "inner": MappingProxyType({"k": "v"})})
+    assert saidify(framed) == saidify(plain) == _keri(plain)
+
+
+class Widget:
+    pass
+
+
+@pytest.mark.parametrize(("bad", "label", "named"), [
+    (["x"], "d", "list"),
+    ({"d": ""}, "said", "'said'"),
+    ({"d": "", 7: "seven"}, "d", "int"),
+    ({"d": "", "x": Widget()}, "d", "Widget"),
+    ({"d": "", "x": float("nan")}, "d", None),
+])
+def test_a_refusal_says_in_words_what_it_refused(bad, label, named):
+    """Each refusal carries an explanation, and names the type or field it turned away.
+
+    Asserts what the message identifies, never how it is worded (error-handling standard #6: as
+    precise as the code's knowledge).
+    """
+    with pytest.raises((TypeError, ValueError)) as caught:
+        saidify(bad, label=label)
+    message = caught.value.args[0] if caught.value.args else None
+    assert isinstance(message, str) and message.strip()
+    if named is not None:
+        assert named in message
