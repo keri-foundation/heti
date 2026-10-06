@@ -48,6 +48,14 @@ async def test_a_former_members_screens_say_it_took_part_and_cannot_act(
     await ours.assemble(proposal=proposal, signatures=signatures)
     await hers.assemble(proposal=proposal, signatures=[proposal, signatures[0]])
 
+    # The ordinary case, for contrast: alice's lockbox holds one current member, so `use` on
+    # the multisig acts through it without asking which.
+    ours.group.rename(alias="the-board")
+    theirs_live = Session(console=console_factory())
+    theirs_live.lockbox = first
+    assert run_line("use the-board", theirs_live) == 0
+    assert theirs_live.active.member.aid == alice.aid
+
     live = Session(console=console_factory())
     live.lockbox = third
     assert run_line("whois the-board", live) == 0
