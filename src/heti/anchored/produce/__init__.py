@@ -11,6 +11,7 @@ The consume half must never import this package. That is the keystore-free postu
 preserves, and it is enforced structurally rather than by review.
 """
 
+from . import keripatch  # noqa: F401  replaces one keripy method until the pin moves (tick 6ftf)
 from .algorithms import Algorithm
 from .archive import CONTACT, WITNESS, Backup, Reresolution, Restoration
 from .courier import CREDENTIAL, DELEGATE, MULTISIG, Courier, Delivery
