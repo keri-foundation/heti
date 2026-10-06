@@ -819,13 +819,6 @@ class OwnFacet(Facet):
         # membership of it (@6z382ntl). A TEL act or a grant yields its own artifact unchanged.
         if isinstance(result, grouping.GroupFacet):
             return grouping.Membership(member=self, group=result)
-        # A registry handle yielded for a group remembers who assembled it, so a proposal made
-        # through it contributes as this member (hostile pass on bakobo/heti#34).
-        from .registries import Registry
-
-        if isinstance(result, Registry) and grouping._is_group(self._lockbox, result._aid):
-            return Registry(lockbox=self._lockbox, aid=result._aid, regid=result.regid,
-                            member=self)
         return result
 
     def memberships(self) -> tuple:

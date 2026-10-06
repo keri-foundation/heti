@@ -721,18 +721,27 @@ class Membership:
         return self._actor(needs="signing").sign(data=data)
 
     def review(self, *, proposal: bytes):
-        """Describe what joining ``proposal`` would commit this member to."""
-        return self.member.review_group(proposal=proposal)
+        """Describe what joining ``proposal`` would commit this member to. Refuses an artifact
+        about any other group: a membership speaks for one group only."""
+        described = self.member.review_group(proposal=proposal)
+        self._demand_ours(described)
+        return described
 
     def join(self, *, proposal: bytes) -> bytes:
-        """Contribute this member's signature to ``proposal``."""
+        """Contribute this member's signature to ``proposal``, which must be this group's."""
+        self.review(proposal=proposal)
         return self.member.join_group(proposal=proposal)
 
     async def assemble(self, *, proposal: bytes, signatures, alias: str | None = None,
                        timeout: float | None = None):
         """Fold the members' contributions into ``proposal``, as this member."""
+        self.review(proposal=proposal)
         return await self.member.assemble_group(proposal=proposal, signatures=signatures,
                                                 alias=alias, timeout=timeout)
+
+    def _demand_ours(self, described) -> None:
+        if described.gid != self.group.aid:
+            raise errors.WRONG_GROUP(gid=self.group.aid, named=described.gid)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1220,7 +1229,10 @@ def review(*, facet, proposal):
     which only in order to name the fields.
     """
     facet._lockbox._open_or_raise()
-    return _described(facet, proposal)[0]
+    described = _described(facet, proposal)[0]
+    with _as_member(facet, described.gid) as swapped:
+        # Read again as this member, so `is_me` marks it rather than keripy's cached member.
+        return _described(facet, proposal)[0] if swapped else described
 
 
 def _described(facet, proposal):
@@ -1731,7 +1743,17 @@ async def assemble(*, facet, proposal, signatures, alias=None, timeout=None):
         if swapped:
             described, body, rite = _described(facet, proposal)
         rite.demanded(facet, described, body)
-        return await rite.assembled(rite, facet, described, body, signatures, alias, timeout)
+        result = await rite.assembled(rite, facet, described, body, signatures, alias, timeout)
+    # A group registry handle remembers the member that assembled it, so a proposal through it
+    # contributes as that member (the hostile pass and Copilot on bakobo/heti#34).
+    from .registries import Registry
+
+    acting = getattr(facet, "_member", None) or facet
+    if (isinstance(result, Registry) and result._member is None and acting.aid != result._aid
+            and _is_group(facet._lockbox, result._aid)):
+        return Registry(lockbox=facet._lockbox, aid=result._aid, regid=result.regid,
+                        member=acting)
+    return result
 
 
 async def _assembled_event(rite, facet, described, body, signatures, alias, timeout) -> GroupFacet:
@@ -2514,8 +2536,12 @@ def propose_revocation(*, registry, said, stamp) -> bytes:
 def _registry_member(registry):
     """Act as the member a group registry handle carries, refusing a former member by name."""
     member = getattr(registry, "_member", None)
-    if member is None or not _is_group(registry._lockbox, registry._aid):
-        yield  # a single signer's registry, refused by name inside; or a handle with no member
+    group = _is_group(registry._lockbox, registry._aid)
+    if group and member is None:
+        raise TypeError("a group's registry contributes through a member: take the handle from "
+                        "a Membership's registries(), or from assembling the registry")
+    if not group:
+        yield  # a single signer's registry, refused by name inside
     else:
         actor = Membership(member=member,
                            group=GroupFacet(lockbox=registry._lockbox, aid=registry._aid)

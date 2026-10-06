@@ -1266,3 +1266,20 @@ def test_delegation_on_a_multisig_refuses_by_name_rather_than_crashing(board, se
     status, _, err = _run(line.format(path=path), live)
     assert status == 2
     assert "e.feature.unsupported.multisig.sign.f" in err
+
+
+def test_acting_for_one_multisig_will_not_sign_another_groups_artifact(board, box, parties,
+                                                                      session, tmp_path):
+    """Copilot on #34: acting for the board, a join of some other group's proposal is refused,
+    so the screen never says one group while the signature goes on another."""
+    marta, _, _, outsider = parties
+    path = tmp_path / "other.cesr"
+    proposal = marta.propose_group(members=[marta.aid, outsider.aid], isith=2, witnesses=(),
+                                   toad=0)
+    path.write_bytes(proposal)
+    live = session()
+    assert run_line("use 9-marta-as-founder", live) == 0
+    assert run_line("use 9-the-board", live) == 0
+    status, _, err = _run(f"multisig join {path} {tmp_path / 'out.cesr'}", live)
+    assert status == 2
+    assert "e.state.conflict.gid.f" in err

@@ -262,3 +262,49 @@ def test_a_zero_weight_inside_a_nested_threshold_counts_for_nothing():
     assert [grouping._counts(flat, index) for index in range(2)] == [True, False]
     clauses = SimpleNamespace(ked={"kt": [["1"], ["0", "1"]]})
     assert [grouping._counts(clauses, index) for index in range(3)] == [True, False, True]
+
+
+# --- Copilot on #34 ---
+
+
+async def test_a_membership_reviews_as_its_own_member(first):
+    """Two of this lockbox's identifiers are members; reviewing through the second must mark
+    the second as me, not whichever member keripy's cached hab carries."""
+    alice, bob, membership = await _pair(first)
+    (bobs,) = bob.memberships()
+    await alice.rotate()
+    await bob.rotate()
+    rotation = membership.propose_rotation(nsith=2)
+    marked = {member.aid for member in bobs.review(proposal=rotation).members if member.is_me}
+    assert marked == {bob.aid}
+
+
+async def test_a_membership_refuses_another_groups_artifact(first, raises_code):
+    alice, bob, membership = await _pair(first)
+    carol = await first.mint(witnesses=(), toad=0, alias="carol")
+    other = alice.propose_group(members=[alice.aid, carol.aid], isith=2, witnesses=(), toad=0)
+    elsewhere = await alice.assemble_group(proposal=other,
+                                           signatures=[carol.join_group(proposal=other)])
+    foreign = elsewhere.propose_registry()
+    for verb in ("review", "join"):
+        with raises_code(errors.WRONG_GROUP):
+            getattr(membership, verb)(proposal=foreign)
+    with raises_code(errors.WRONG_GROUP):
+        await membership.assemble(proposal=foreign, signatures=[])
+
+
+async def test_a_group_registry_handle_without_a_member_refuses_to_propose(first):
+    """A group's registry contributes through a member; a handle built without one would sign
+    as whichever member keripy cached, so it is refused rather than guessed."""
+    from heti.anchored.produce import grouping
+
+    from .test_registries import ATTRS, SCHEMA_RAW
+
+    alice, _, membership = await _pair(first)
+    schema = first.learn_schema(raw=SCHEMA_RAW)
+    proposal = membership.propose_registry()
+    registry = await grouping.assemble(facet=alice, proposal=proposal, signatures=[proposal])
+    assert registry._member is not None and registry._member.aid == alice.aid
+    bare = produce.Registry(lockbox=first, aid=membership.group.aid, regid=registry.regid)
+    with pytest.raises(TypeError, match="Membership"):
+        bare.propose_issuance(schema=schema, attributes=ATTRS)

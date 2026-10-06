@@ -1393,9 +1393,40 @@ def revoke_command(arguments: list[str], session: Session) -> int:
 
 def _contributor(session: Session):
     """The identifier of mine doing the act: the acting one, or, when acting for a multisig,
-    the member contributing to it (@6z382ntl)."""
+    the member contributing to it (@6z382ntl). Only for proposing a NEW group, which is an act
+    of the member alone; an act on an existing group goes through `_ceremony`."""
     active = session.active
     return active.member if isinstance(active, produce.Membership) else active
+
+
+class _Ceremony:
+    """review / join / assemble through whichever capacity is acting. Acting for a multisig, the
+    membership refuses an artifact about any other group, so the screen's `Acting as` and the
+    group the signature goes on can never differ (Copilot on bakobo/heti#34)."""
+
+    def __init__(self, active):
+        self.active = active
+
+    def review_group(self, *, proposal):
+        if isinstance(self.active, produce.Membership):
+            return self.active.review(proposal=proposal)
+        return self.active.review_group(proposal=proposal)
+
+    def join_group(self, *, proposal):
+        if isinstance(self.active, produce.Membership):
+            return self.active.join(proposal=proposal)
+        return self.active.join_group(proposal=proposal)
+
+    async def assemble_group(self, *, proposal, signatures, alias=None):
+        if isinstance(self.active, produce.Membership):
+            return await self.active.assemble(proposal=proposal, signatures=signatures,
+                                              alias=alias)
+        return await self.active.assemble_group(proposal=proposal, signatures=signatures,
+                                                alias=alias)
+
+
+def _ceremony(session: Session) -> _Ceremony:
+    return _Ceremony(session.active)
 
 
 def _granting_facet(session: Session, *, verb: str):
@@ -2273,7 +2304,7 @@ def _multisig_review(arguments: list[str], session: Session) -> int:
     path = words[0]
     box = _open_lockbox(session)
     acting = session.acting()
-    described = _contributor(session).review_group(proposal=_read_bytes(path))
+    described = _ceremony(session).review_group(proposal=_read_bytes(path))
     console = session.console
     console.out.write(_SCREENS[type(described)](box, described, acting, console.style))
     console.out.write(_next_step(described, acting, path))
@@ -2309,9 +2340,9 @@ def _multisig_join(arguments: list[str], session: Session) -> int:
     # The same order propose keeps, and for the same reason: joining derives and signs, which
     # the store keeps, so a path already taken must not cost a signature nobody can retract.
     _free(target, force=flags["force"])
-    signature = _contributor(session).join_group(proposal=proposal)
+    signature = _ceremony(session).join_group(proposal=proposal)
     written = _write_bytes(target, signature, force=flags["force"])
-    described = _contributor(session).review_group(proposal=proposal)
+    described = _ceremony(session).review_group(proposal=proposal)
 
     console = session.console
     label, sentence, tail = _SIGNED[type(described)]
@@ -2347,9 +2378,9 @@ def _multisig_assemble(arguments: list[str], session: Session) -> int:
     acting = session.acting()
     proposal = _read_bytes(source)
     signatures = [_read_bytes(each) for each in rest]
-    described = _contributor(session).review_group(proposal=proposal)
+    described = _ceremony(session).review_group(proposal=proposal)
     _demand_destination(described, flags.get("out"))
-    outcome = _finish(_contributor(session).assemble_group(
+    outcome = _finish(_ceremony(session).assemble_group(
         proposal=proposal, signatures=signatures, alias=alias,
     ))
     if isinstance(outcome, produce.Membership):  # a key event's ceremony: report the group
@@ -2417,7 +2448,7 @@ def _tally(session, described, signatures, opening: str) -> None:
     roster = [member.aid for member in described.members]
     signed = ({described.proposer}
               | {member.aid for member in described.members if member.is_me}
-              | {_contributor(session).review_group(proposal=each).proposer for each in signatures})
+              | {_ceremony(session).review_group(proposal=each).proposer for each in signatures})
     signed &= set(roster)
     console.out.write(
         f"{opening} {_threshold_words(described.threshold, len(roster))}, and "
@@ -2494,7 +2525,7 @@ def _multisig_rotate(arguments: list[str], session: Session) -> int:
         adds=[_designated(box, given) for given in flags["add"]] or None,
         toad=stated,
     )
-    described = facet.member.review_group(proposal=proposal)
+    described = facet.review(proposal=proposal)
     written = _write_bytes(path, proposal, force=flags["force"])
 
     console = session.console
@@ -2541,7 +2572,7 @@ def _multisig_registry_create(arguments: list[str], session: Session) -> int:
                            alone="registry create")
     _free(path, force=flags["force"])
     proposal = facet.propose_registry(alias=flags.get("alias"))
-    described = facet.member.review_group(proposal=proposal)
+    described = facet.review(proposal=proposal)
     written = _write_bytes(path, proposal, force=flags["force"])
 
     console = session.console
@@ -2588,7 +2619,7 @@ def _multisig_issue(arguments: list[str], session: Session) -> int:
     _free(path, force=flags["force"])
     proposal = registry.propose_issuance(schema=entry.said, attributes=attributes,
                                          issuee=issuee)
-    described = facet.member.review_group(proposal=proposal)
+    described = facet.review(proposal=proposal)
     written = _write_bytes(path, proposal, force=flags["force"])
 
     console = session.console
@@ -2615,7 +2646,7 @@ def _multisig_revoke(arguments: list[str], session: Session) -> int:
     registry = _issuing_registry(facet, acting, flags.get("registry"))
     _free(path, force=flags["force"])
     proposal = registry.propose_revocation(said=query)
-    described = facet.member.review_group(proposal=proposal)
+    described = facet.review(proposal=proposal)
     written = _write_bytes(path, proposal, force=flags["force"])
 
     console = session.console
@@ -2652,7 +2683,7 @@ def _multisig_grant(arguments: list[str], session: Session) -> int:
     recipient = _locate(box, flags["to"])
     _free(path, force=flags["force"])
     proposal = facet.propose_grant(recipient=recipient.aid, said=query)
-    described = facet.member.review_group(proposal=proposal)
+    described = facet.review(proposal=proposal)
     written = _write_bytes(path, proposal, force=flags["force"])
 
     console = session.console
@@ -3986,16 +4017,20 @@ def _mark(facet) -> str:
 
 
 def _taking_part(group) -> str:
-    """Whether one of this lockbox's identifiers takes part in ``group``, took part, or neither.
+    """Whether one of this lockbox's identifiers takes part in ``group`` or took part. A group
+    facet exists only where some member's hab does, so "neither" never arises here.
 
     Read off the memberships, never off holding the group's hab: a member that has been removed
     still holds it (tick 6sad)."""
     box = group._lockbox
     mine = [membership for facet in box.facets() if isinstance(facet, produce.OwnFacet)
             for membership in facet.memberships() if membership.group.aid == group.aid]
-    if any(membership.current for membership in mine) or (mine and not group.complete):
+    if any(membership.current for membership in mine) or not group.complete:
         return "you take part"
-    return "you took part" if mine else "you are not a member"
+    # Never "you are not a member": a lockbox that never took part cannot tell a multisig from
+    # any other identifier with several keys, since the key history does not say (Copilot on
+    # bakobo/heti#34), so it lists such an identifier as an ordinary contact instead.
+    return "you took part"
 
 
 def _listing(console, rows) -> None:

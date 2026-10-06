@@ -957,7 +957,8 @@ async def test_issuing_from_a_registry_this_group_never_incepted_is_refused(
 
     ga, gb, _ = await grouped(pool, first, second)
     schema = first.learn_schema(raw=SCHEMA_RAW)
-    stranger_registry = Registry(lockbox=first, aid=ga.group.aid, regid=A_DIGEST)
+    stranger_registry = Registry(lockbox=first, aid=ga.group.aid, regid=A_DIGEST,
+                                 member=ga.member)
 
     with raises_code(errors.WRONG_REGISTRY):
         stranger_registry.propose_issuance(schema=schema, attributes=ATTRS)
