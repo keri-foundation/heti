@@ -301,21 +301,22 @@ def test_propose_echoes_the_capacity_names_the_identifier_and_says_what_to_send(
     assert live.lockbox.facet(alias="9-the-board").aid, "the identifier answers to that name"
 
 
-def test_a_proposed_identifier_joins_your_own_and_is_marked_multisig(parties,
-                                                                           session,
-                                                                           tmp_path):
-    """`@7eqlgph8`: it appears among my own identifiers, marked — one of mine that I happen
-    to share, rather than a separate thing I participate in."""
+def test_a_proposed_identifier_is_a_contact_marked_multisig(parties, session, tmp_path):
+    """`@6z382ntl`, refining `@7eqlgph8`: the group appears among my contacts, marked as a
+    multisig I take part in — and what appears among my own identifiers is the member I take
+    part with, never the group itself."""
     marta, _, _ = parties
     _propose(session(marta), tmp_path, parties)
 
-    status, out, err = _run("identifiers", session(marta))
+    status, out, err = _run("contacts", session(marta))
+    _, own, _ = _run("identifiers", session(marta))
 
     assert (status, err) == (0, "")
     board = [line for line in out.splitlines() if line.startswith("9-the-board")]
     assert len(board) == 1
-    assert board[0].endswith("multisig with 1 other")
-    assert [line for line in out.splitlines()
+    assert board[0].endswith("multisig of 2 members, you take part")
+    assert not [line for line in own.splitlines() if line.startswith("9-the-board")]
+    assert [line for line in own.splitlines()
             if line.startswith("9-marta-as-founder")][0].endswith("yours alone")
 
 
@@ -328,7 +329,7 @@ def test_whois_and_status_say_a_multisig_identifier_is_one(parties, session,
     status, status_out, err = _run("status 9-the-board", session(marta))
 
     assert whois_out.startswith(
-        "9-the-board — your own identifier, multisig with 1 other.\n"
+        "9-the-board — a multisig of 2 members, and you take part.\n"
     )
     assert status == 2, "a multisig identifier short of its signatures has no key state"
     assert "e.state.pending.signatures.r" in err
@@ -718,10 +719,10 @@ def test_a_multisig_of_three_says_how_many_others_hold_it(box, session, tmp_path
         f"--member 9-tomas-as-cfo --member 9-outsider --threshold 2", session(marta),
     ) == 0
 
-    _, out, _ = _run("identifiers", session(marta))
+    _, out, _ = _run("contacts", session(marta))
 
     assert [line for line in out.splitlines() if line.startswith("9-board")][0].endswith(
-        "multisig with 2 others"
+        "multisig of 3 members, you take part"
     )
 
 

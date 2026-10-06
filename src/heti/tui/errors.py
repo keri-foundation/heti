@@ -170,7 +170,8 @@ SEVERAL_MEMBERS_HERE = ErrorCode(
     "acting.",
     detail="{count} of your identifiers are current members of {alias}.",
     args=("alias", "count"),
-    hint="Act through the library for now, where the member is named explicitly (tick 6vtg).",
+    hint="`use` the identifier of yours that should act, then name the multisig again: the one "
+         "you are acting as is the one that takes part.",
 )
 
 FACET_NOT_THEIRS = ErrorCode(

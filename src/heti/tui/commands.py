@@ -312,7 +312,7 @@ def use_command(arguments: list[str], session: Session) -> int:
         raise produce_errors.AMBIGUOUS_ALIAS(count=len(matches), alias=query)
     facet = matches[0]
     if isinstance(facet, produce.GroupFacet):
-        facet = _contributing(box, facet, query)
+        facet = _contributing(box, facet, query, acting=session.active)
     elif not isinstance(facet, produce.OwnFacet):
         raise errors.FACET_NOT_MINE(alias=query)
     session.active = facet
@@ -320,7 +320,7 @@ def use_command(arguments: list[str], session: Session) -> int:
     return 0
 
 
-def _contributing(box, group, name: str):
+def _contributing(box, group, name: str, *, acting=None):
     """The membership through which this lockbox acts for ``group``: the one current one.
 
     Acting for a multisig is the group's act made of members' contributions, and the
@@ -329,9 +329,20 @@ def _contributing(box, group, name: str):
     knows the group, or took part once and no longer does; more than one means two of my own
     identifiers are members, and heti will not guess which of them is acting (tick 6vtg).
     """
+    # A group still collecting its inception signatures has no key history to read a span
+    # from, so a member named in its roster counts: what it can do is refused by the library
+    # with the coded wait, which is the honest answer, rather than called "not a member" here.
     current = [membership for facet in box.facets() if isinstance(facet, produce.OwnFacet)
                for membership in facet.memberships()
-               if membership.group.aid == group.aid and membership.current]
+               if membership.group.aid == group.aid
+               and (membership.current or not group.complete)]
+    # The identifier a person is already acting as decides, when it is one of the members:
+    # `use marta` then `multisig rotate the-board` contributes as marta, which is what was said.
+    chosen = acting.member if isinstance(acting, produce.Membership) else acting
+    preferred = [membership for membership in current
+                 if chosen is not None and membership.member.aid == chosen.aid]
+    if preferred:
+        return preferred[0]
     if len(current) == 1:
         return current[0]
     if not current:
@@ -1822,7 +1833,7 @@ def publish_command(arguments: list[str], session: Session) -> int:
     """
     query = _query(arguments, "publish <alias>")
     box = _open_lockbox(session)
-    facet = _mine(box, query)
+    facet = _mine(box, query, acting=session.active)
     wanted = facet.key_state.witness_threshold
     reached = _finish(facet.publish())
     lines = [f"{_name(facet)}'s latest key event needs {wanted} witness receipts."]
@@ -1854,7 +1865,7 @@ def rotate_command(arguments: list[str], session: Session) -> int:
     query = _query(words, "rotate <alias>")
     stated = None if flags.get("toad") is None else _whole(flags["toad"])
     box = _open_lockbox(session)
-    facet = _mine(box, query)
+    facet = _mine(box, query, acting=session.active)
     _alone(facet, _name(facet), verb="rotating its keys",
            ceremony=f"multisig rotate {_name(facet)} <file>")
     state = _finish(facet.rotate(
@@ -1894,7 +1905,7 @@ def abandon_command(arguments: list[str], session: Session) -> int:
     """
     query = _query(arguments, "abandon <alias>")
     box = _open_lockbox(session)
-    facet = _mine(box, query)
+    facet = _mine(box, query, acting=session.active)
     if isinstance(facet, produce.Membership):
         # Not a NEEDS_THE_CEREMONY: there is no ceremony to name. Abandoning a multisig would be
         # a rotation to no next keys at all, and `multisig rotate` refuses that by name because
@@ -1970,7 +1981,7 @@ def _delegation_request(arguments: list[str], session: Session) -> int:
         )
     query, path = words
     box = _open_lockbox(session)
-    facet = _mine(box, query)
+    facet = _mine(box, query, acting=session.active)
     written = _write_bytes(path, facet.approval_request(), force=flags["force"])
     session.console.out.write(
         f"Wrote {written} bytes to {path}.\n"
@@ -2020,7 +2031,7 @@ def _delegation_accept(arguments: list[str], session: Session) -> int:
         )
     query, path = arguments
     box = _open_lockbox(session)
-    facet = _mine(box, query)
+    facet = _mine(box, query, acting=session.active)
     _finish(facet.accept(approval=_read_bytes(path)))
     session.console.out.write(
         f"{_name(facet)} took up the approval: its delegator has sealed its latest key "
@@ -2335,6 +2346,8 @@ def _multisig_assemble(arguments: list[str], session: Session) -> int:
     outcome = _finish(_contributor(session).assemble_group(
         proposal=proposal, signatures=signatures, alias=alias,
     ))
+    if isinstance(outcome, produce.Membership):  # a key event's ceremony: report the group
+        outcome = outcome.group
     console = session.console
     console.out.write(f"Acting as {acting}.\n")
     if flags.get("out") is not None:
@@ -2460,7 +2473,8 @@ def _multisig_rotate(arguments: list[str], session: Session) -> int:
         )
     stated = None if flags.get("toad") is None else _whole(flags["toad"])
     box = _open_lockbox(session)
-    facet = _multisig_only(_mine(box, query), _name(_mine(box, query)),
+    held = _mine(box, query, acting=session.active)
+    facet = _multisig_only(held, _name(held),
                            verb="changing its keys", alone="rotate")
     name = _name(facet)
     # Before anything is derived, for `multisig propose`'s reason: deriving signs, the store
@@ -3284,9 +3298,13 @@ def _schema_words(box, said: str) -> str:
 
 def _registry_words(box, described, style: Style) -> str:
     """A registry by the name its owner gave it here, or by its identifier in full."""
-    held = next((registry for facet in box.facets() if isinstance(facet, produce.OwnFacet)
-                 and facet.aid == described.gid
-                 for registry in facet.registries()
+    # A multisig's registries are reached through a membership of it, since the group itself
+    # is a contact rather than one of mine (@6z382ntl).
+    owners = [facet for facet in box.facets()
+              if isinstance(facet, produce.OwnFacet) and facet.aid == described.gid]
+    owners += [membership for facet in box.facets() if isinstance(facet, produce.OwnFacet)
+               for membership in facet.memberships() if membership.group.aid == described.gid]
+    held = next((registry for owner in owners for registry in owner.registries()
                  if registry.regid == described.regid), None)
     if held is None:
         return f"{safe(described.regid)}"
@@ -3969,7 +3987,7 @@ def _taking_part(group) -> str:
     box = group._lockbox
     mine = [membership for facet in box.facets() if isinstance(facet, produce.OwnFacet)
             for membership in facet.memberships() if membership.group.aid == group.aid]
-    if any(membership.current for membership in mine):
+    if any(membership.current for membership in mine) or (mine and not group.complete):
         return "you take part"
     return "you took part" if mine else "you are not a member"
 
@@ -4077,16 +4095,20 @@ def _established(facet):
     members' signatures says exactly that — and answering "fetch more evidence" over the
     top of it would send the person somewhere they can do nothing.
     """
-    if isinstance(facet, produce.OtherFacet) and not facet.events():
+    # A multisig is a contact now (@6z382ntl), but one short of its members' signatures has the
+    # library's better reason, so it is not "somebody else's entry" in this sense.
+    if (isinstance(facet, produce.OtherFacet) and not isinstance(facet, produce.GroupFacet)
+            and not facet.events()):
         raise produce_errors.MISSING_KEL(aid=facet.aid)
     return facet.key_state
 
 
-def _mine(box, query: str):
-    """One of this lockbox's own identifiers, which is what an act can be performed as."""
+def _mine(box, query: str, *, acting=None):
+    """One of this lockbox's own identifiers, which is what an act can be performed as — or,
+    for a multisig, the membership through which one of them acts for it."""
     facet = _locate(box, query)
     if isinstance(facet, produce.GroupFacet):
-        return _contributing(box, facet, query)
+        return _contributing(box, facet, query, acting=acting)
     if not isinstance(facet, produce.OwnFacet):
         raise errors.FACET_NOT_MINE(alias=query)
     return facet

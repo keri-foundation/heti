@@ -130,7 +130,8 @@ def session(box, console_factory):
 
 @pytest.fixture
 def board(box, parties, session, tmp_path):
-    """A COMPLETE three-member multisig, and every member's own identifier ready to rotate it.
+    """A COMPLETE three-member multisig, as marta's membership in it, and every member's own
+    identifier ready to rotate it.
 
     `--threshold 1` is what makes this offline: the proposer's signature already meets it, so the
     inception is promoted rather than escrowed, and the group has key state to act from. The
@@ -148,7 +149,9 @@ def board(box, parties, session, tmp_path):
     group = box.facet(alias="9-the-board")
     assert group.complete, "the fixture's whole premise: a live group, offline"
     asyncio.run(marta.rotate())
-    return group
+    # Acting for the group is acting through a member's membership (@7z63w6ld): marta proposed,
+    # so marta's is the one every row below acts through. The group itself is `.group`.
+    return next(m for m in marta.memberships() if m.group.aid == group.aid)
 
 
 @pytest.fixture
@@ -179,9 +182,10 @@ def registry(board, parties, session, tmp_path):
     # tick 4wur it also cost a second anchor over the same seal, and with a threshold of one that
     # junk event LANDED: `_anchored` built its prospective event against the head its own first
     # anchor had already become. Pinned here so the fixture cannot quietly come to rely on it.
-    anchored = board.key_state.sn
+    anchored = board.group.key_state.sn
     assert run_line(f"multisig assemble 9-membership {path}", session(board)) == 0
-    assert board.key_state.sn == anchored, "assembling a landed registry wrote a second anchor"
+    assert board.group.key_state.sn == anchored, \
+        "assembling a landed registry wrote a second anchor"
     assert board.registries(), "the registry is open, which is what the issuance rows need"
     return path
 
@@ -391,7 +395,7 @@ def test_rotate_will_not_write_over_a_file_and_derives_nothing_when_it_will_not(
 ):
     target = tmp_path / "taken.cesr"
     target.write_bytes(b"somebody's ceremony")
-    before = board.key_state.sn
+    before = board.group.key_state.sn
 
     status, _, err = _run(
         f"multisig rotate 9-the-board {target}", session(parties[0]),
@@ -400,7 +404,7 @@ def test_rotate_will_not_write_over_a_file_and_derives_nothing_when_it_will_not(
     assert status == 2
     assert "e.state.conflict.file.f" in err
     assert target.read_bytes() == b"somebody's ceremony"
-    assert board.key_state.sn == before, "nothing was derived"
+    assert board.group.key_state.sn == before, "nothing was derived"
 
 
 def test_rotate_writes_over_when_told_to(board, parties, session, tmp_path):
@@ -444,7 +448,7 @@ def test_review_of_a_departure_renders_the_whole_roster_change(box, board, parti
     weights = {marta.aid: "1/2", tomas.aid: "1/2", carol.aid: "0"}
     change = {marta.aid: "stays", tomas.aid: "stays", carol.aid: "leaving"}
     ordered = sorted(names)
-    prior = board.key_state.said
+    prior = board.group.key_state.said
 
     def render(color):
         live = session(board, color=color)
@@ -471,7 +475,7 @@ def test_review_of_a_departure_renders_the_whole_roster_change(box, board, parti
         "commits you to nothing; joining is what signs.\n"
         "\n"
         "The identifier this rotation changes:\n"
-        f"{_whois(board.aid)}\n"
+        f"{_whois(board.group.aid)}\n"
         "\n"
         f"It is key event 1 in that identifier's key history, and it follows the event "
         f"{prior}.\n"
@@ -663,7 +667,8 @@ def test_a_registry_cannot_be_proposed_before_the_group_can_act(box, parties, se
         f"multisig propose 9-the-pending {proposal} --member 9-marta-as-founder "
         f"--member 9-tomas-as-cfo --threshold 2", session(marta),
     ) == 0
-    pending = box.facet(alias="9-the-pending")
+    group = box.facet(alias="9-the-pending")
+    pending = next(m for m in marta.memberships() if m.group.aid == group.aid)
 
     status, _, err = _run(f"multisig registry create {tmp_path / 'r'}", session(pending))
 
@@ -727,7 +732,7 @@ def test_review_of_an_issuance_shows_what_is_attested_and_under_which_schema(
         "The credential this would issue:\n"
     )
     assert "Under Membership — the schema this lockbox holds" in plain
-    assert f"Issued by 9-the-board  {_pill(board.aid)}, in its registry 9-membership" in plain
+    assert f"Issued by 9-the-board  {_pill(board.group.aid)}, in its registry 9-membership" in plain
     assert f"Issued to 9-carol-as-clerk  {_pill(carol.aid)}." in plain
     assert "What it says:\n  grade: gold\n  note: steady\n" in plain
     assert ("What you would actually sign is key event 2 in 9-the-board's key history: an "
@@ -785,7 +790,7 @@ def test_review_of_a_revocation_names_the_credential_and_claims_nothing_about_it
     box, board, registry, grade, issuance, session, tmp_path,
 ):
     assert run_line(f"multisig assemble 9-membership {issuance}", session(board)) == 0
-    said = board.review_group(proposal=issuance.read_bytes()).said_acdc
+    said = board.review(proposal=issuance.read_bytes()).said_acdc
     target = tmp_path / "revocation.cesr"
     assert run_line(f"multisig revoke {said} {target}", session(board)) == 0
 
@@ -918,7 +923,7 @@ def test_assemble_of_an_issuance_shows_the_credential_and_says_where_it_is_kept(
     assert "It is kept under 9-the-board" in out
     assert "`multisig grant`" in out, "and how it reaches the party it is about"
     (kept,) = board.credentials(role=produce.ISSUED)
-    assert kept.said == board.review_group(proposal=issuance.read_bytes()).said_acdc
+    assert kept.said == board.review(proposal=issuance.read_bytes()).said_acdc
 
 
 def test_assemble_says_plainly_when_the_name_it_was_given_had_nothing_to_name(board, registry,

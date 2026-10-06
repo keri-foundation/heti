@@ -210,7 +210,8 @@ def test_spurn_refuses_a_multisig_because_signing_as_one_is_unbuilt(
         f"--member 9-tomas-as-cfo --threshold 2", session
     ) == 0
     assert run_line(f"multisig assemble 9-the-board {source}", session) == 0
-    session.active = box.facet(alias="9-the-board")
+    group = box.facet(alias="9-the-board")
+    session.active = next(m for m in session.active.memberships() if m.group.aid == group.aid)
 
     status, _, err = _run(f"spurn {granted}", session)
 
