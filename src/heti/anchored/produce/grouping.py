@@ -752,9 +752,15 @@ class Membership:
 
 
 def _frozen(proposal):
-    """One immutable copy of a proposal's bytes; anything else passes through to be refused
-    by the parser in its own words."""
-    return bytes(proposal) if isinstance(proposal, (bytes, bytearray, memoryview)) else proposal
+    """One immutable copy of a proposal's bytes, as a plain ``bytes``; anything else passes
+    through to be refused by the parser in its own words.
+
+    Taken through the buffer rather than ``bytes()``: a ``bytes`` subclass can answer
+    ``__bytes__`` with itself and slice differently on every read, and the buffer is the one
+    thing it cannot lie about (hostile pass on bakobo/heti#34)."""
+    if isinstance(proposal, (bytes, bytearray, memoryview)):
+        return memoryview(proposal).tobytes()
+    return proposal
 
 
 @dataclasses.dataclass(frozen=True)

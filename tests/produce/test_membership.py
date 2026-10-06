@@ -330,3 +330,39 @@ async def test_a_proposal_that_changes_between_reads_cannot_cross_groups(first, 
 
     signed = membership.join(proposal=Shifting(ours))
     assert membership.review(proposal=signed).gid == membership.group.aid
+
+
+async def test_a_bytes_subclass_cannot_change_groups_between_reads(first, raises_code):
+    """Hostile pass on caa6012: a `bytes` subclass can answer `bytes()` with itself and slice
+    differently on each read, so the copy is taken through the buffer, which it cannot lie
+    about."""
+    alice, bob, membership = await _pair(first)
+    carol = await first.mint(witnesses=(), toad=0, alias="carol")
+    other = alice.propose_group(members=[alice.aid, carol.aid], isith=2, witnesses=(), toad=0)
+    elsewhere = await alice.assemble_group(proposal=other,
+                                           signatures=[carol.join_group(proposal=other)])
+    ours, foreign = membership.propose_registry(), elsewhere.propose_registry()
+
+    class Lying(bytes):
+        reads = 0
+
+        def __bytes__(self):
+            return self
+
+        def __getitem__(self, key):
+            Lying.reads += 1
+            return (ours if Lying.reads == 1 else foreign)[key]
+
+    signed = membership.join(proposal=Lying(ours))
+    assert membership.review(proposal=signed).gid == membership.group.aid
+    from heti.anchored.produce import grouping
+
+    assert type(grouping._frozen(Lying(ours))) is bytes
+
+
+async def test_a_proposal_that_is_not_bytes_is_refused_in_the_parsers_words(first):
+    """Only a bytes-like proposal is copied; anything else reaches the parser unchanged and is
+    refused there, rather than being coerced into bytes it never was."""
+    _, _, membership = await _pair(first)
+    with pytest.raises(TypeError, match="must be bytes"):
+        membership.review(proposal="not an artifact")
