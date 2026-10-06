@@ -152,6 +152,23 @@ def ledger(tick: str, root: Path, repo: str) -> str:
     return f"{repo}: {len(lines) - closed} open, {closed} closed"
 
 
+RUN_FIELDS = (("databaseId", int), ("event", str), ("conclusion", (str, type(None))),
+              ("startedAt", (str, type(None))), ("updatedAt", str))
+
+
+def run_list(text: str) -> list[dict]:
+    """gh's run list, or ValueError if it is not a list of runs with the fields asked for."""
+    runs = json.loads(text)
+    if not isinstance(runs, list):
+        raise ValueError(f"the run list is a {type(runs).__name__}, not a list")
+    for run in runs:
+        if not isinstance(run, dict) or not all(
+                isinstance(run.get(key), kinds) and not isinstance(run.get(key), bool)
+                for key, kinds in RUN_FIELDS):
+            raise ValueError(f"a run in the list lacks the fields asked for: {run!r:.200}")
+    return runs
+
+
 def table(gh: str, tick: str, root: Path) -> tuple[str, bool]:
     """The stats as text, and whether anything that might be fetched tomorrow was missing."""
     rows: list[list[str]] = []
@@ -160,12 +177,13 @@ def table(gh: str, tick: str, root: Path) -> tuple[str, bool]:
     with tempfile.TemporaryDirectory() as scratch:
         for repo in REPOS:
             try:
-                runs = json.loads(sh([
+                runs = run_list(sh([
                     gh, "run", "list", "--repo", f"{ORG}/{repo}", "--workflow", WORKFLOW,
                     "--created", f">={SINCE}", "--limit", "200", "--json",
                     "databaseId,event,conclusion,startedAt,updatedAt"]))
             except (subprocess.CalledProcessError, OSError, ValueError) as error:
-                # A failed gh, a missing gh, or an answer that is not JSON: all may pass.
+                # A failed gh, a missing gh, or an answer of any other shape: all may pass, and
+                # none of them is evidence that there were no runs.
                 notes.append(f"{repo}: could not list runs: {why(error)}")
                 retry = True
                 continue

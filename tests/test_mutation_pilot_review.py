@@ -386,3 +386,28 @@ def test_an_oversized_artifact_is_noted_unread(tmp_path, monkeypatch, capsys):
     code, marker = main(tmp_path, monkeypatch, Fake())
     out = capsys.readouterr().out
     assert "heti 2026-10-07 run 11 (success): the report is larger than 64 bytes" in out
+
+
+# --- a run list of the wrong shape is retried, never final (heti#33 fix-pass 1) --------------
+
+
+@pytest.mark.parametrize("answer", [
+    "{}",
+    '"runs"',
+    "[1]",
+    '[{"databaseId": "11", "event": "schedule", "conclusion": "success",'
+    ' "startedAt": null, "updatedAt": "2026-10-07T07:17:00Z"}]',
+    '[{"databaseId": 11, "event": "schedule", "conclusion": "success", "startedAt": null}]',
+])
+def test_a_misshapen_run_list_is_retried(tmp_path, monkeypatch, capsys, answer):
+    fake = Fake()
+
+    def odd(argv, stdin=None, cwd=None):
+        if argv[:3] == ["gh", "run", "list"] and "bakobo/utina" in argv:
+            return answer
+        return fake(argv, stdin, cwd)
+
+    code, marker = main(tmp_path, monkeypatch, odd)
+    out = capsys.readouterr().out
+    assert code == 0 and not marker.exists()
+    assert "utina: could not list runs: " in out and review.RETRY in out
