@@ -1241,3 +1241,28 @@ def test_backup_keeps_acting_for_the_multisig_through_the_same_member(
     assert live.active.member.aid == parties[1].aid
     assert live.acting() == "9-the-board"
     live.lockbox.close()
+
+
+def test_publish_on_a_multisig_republishes_it_rather_than_crashing(board, session):
+    """Hostile pass on #34, finding 3: `publish` names an identifier and a multisig resolves to
+    a membership, which publishes the group's latest event like any other."""
+    live = session()
+    assert run_line("use 9-tomas-as-cfo", live) == 0
+    status, out, err = _run("publish 9-the-board", live)
+    assert status == 0, err
+    assert "9-the-board's latest key event needs 0 witness receipts.\n" in out
+
+
+@pytest.mark.parametrize("line", ["delegation request 9-the-board {path}",
+                                  "delegation accept 9-the-board {path}"])
+def test_delegation_on_a_multisig_refuses_by_name_rather_than_crashing(board, session, tmp_path,
+                                                                     line):
+    """The delegator half of a group's delegation is unbuilt (tick 3z26), so naming a multisig
+    here is refused in words, not with an AttributeError."""
+    path = tmp_path / "approval.cesr"
+    path.write_bytes(b"x")
+    live = session()
+    assert run_line("use 9-tomas-as-cfo", live) == 0
+    status, _, err = _run(line.format(path=path), live)
+    assert status == 2
+    assert "e.feature.unsupported.multisig.sign.f" in err

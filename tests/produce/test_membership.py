@@ -227,3 +227,38 @@ async def test_a_next_key_listed_at_weight_zero_carries_no_rotation_authority(fi
     assert spans[weighted.aid] == (True, True)
     assert spans[unweighted.aid] == (True, False), "listed at weight 0, so no rotation authority"
     assert joined.group.complete
+
+
+# --- the hostile pass on #34 ---
+
+
+async def test_a_registry_assembled_by_the_second_member_proposes_as_that_member(first):
+    """Finding 1: the handle assembling yields must remember who assembled it, or a proposal
+    through it contributes as whichever member keripy's cached hab carries."""
+    from .test_registries import ATTRS, SCHEMA_RAW
+
+    alice, bob, membership = await _pair(first)
+    (bobs,) = bob.memberships()
+    schema = first.learn_schema(raw=SCHEMA_RAW)
+    proposal = membership.propose_registry()
+    registry = await bobs.assemble(proposal=proposal,
+                                   signatures=[proposal, bobs.join(proposal=proposal)])
+    issuance = registry.propose_issuance(schema=schema, attributes=ATTRS)
+    assert bobs.review(proposal=issuance).proposer == bob.aid
+
+
+def test_a_zero_weight_inside_a_nested_threshold_counts_for_nothing():
+    """Finding 2: a nested weighted threshold gives each key its own weight times its group's,
+    so a key under a zero, at either level, carries no authority."""
+    from types import SimpleNamespace
+
+    from heti.anchored.produce import grouping
+
+    inner = SimpleNamespace(ked={"kt": [[{"1/2": ["1", "0"]}, "1/2"]]})
+    assert [grouping._counts(inner, index) for index in range(3)] == [True, False, True]
+    outer = SimpleNamespace(ked={"kt": [[{"0": ["1", "1"]}, "1"]]})
+    assert [grouping._counts(outer, index) for index in range(3)] == [False, False, True]
+    flat = SimpleNamespace(ked={"kt": ["1/2", "0"]})
+    assert [grouping._counts(flat, index) for index in range(2)] == [True, False]
+    clauses = SimpleNamespace(ked={"kt": [["1"], ["0", "1"]]})
+    assert [grouping._counts(clauses, index) for index in range(3)] == [True, False, True]

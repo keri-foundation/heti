@@ -699,6 +699,12 @@ class Membership:
         """What the group issued and holds, as far as this lockbox keeps it."""
         return self.group.credentials(role=role)
 
+    async def publish(self, *, timeout: float | None = None) -> int:
+        """Send the group's latest key event to its witnesses again, and report how many have
+        receipted it. Re-sending what is already signed needs no authority."""
+        actor = _GroupActor(lockbox=self.member._lockbox, aid=self.group.aid, member=self.member)
+        return await actor.publish(timeout=timeout)
+
     def forget(self, *, said: str) -> None:
         """Stop keeping this lockbox's copy of a credential the group holds. Local, and revokes
         nothing, so it needs no authority (@368skmjs)."""
@@ -751,9 +757,32 @@ def _counts(serder, index: int, *, threshold: str = "kt") -> bool:
     the list and counts for nothing, which is how a departing member's exposed key sits in a
     rotation (spec-body.md §Custodial Rotation)."""
     stated = serder.ked.get(threshold)
-    if isinstance(stated, list) and stated and not isinstance(stated[0], list):
-        return stated[index] not in ("0", "0/1")
-    return True
+    if not isinstance(stated, list):
+        return True  # an m-of-n count weighs every key alike
+    weights = _leaf_weights(stated)
+    return index < len(weights) and weights[index] > 0
+
+
+def _leaf_weights(stated) -> list:
+    """Each key's effective weight in a weighted threshold, in key-list order: its own weight
+    times the weight of every nested group it sits in (spec-body.md §Fractionally weighted
+    threshold). A flat list is one clause; a list of lists is several clauses, concatenated."""
+    from fractions import Fraction
+
+    clauses = stated if stated and isinstance(stated[0], list) else [stated]
+    leaves = []
+
+    def walk(entries, scale):
+        for entry in entries:
+            if isinstance(entry, dict):
+                (outer, inner), = entry.items()
+                walk(inner, scale * Fraction(outer))
+            else:
+                leaves.append(scale * Fraction(entry))
+
+    for clause in clauses:
+        walk(clause, Fraction(1))
+    return leaves
 
 
 def _spans(member, group) -> _Spans:
@@ -2486,13 +2515,13 @@ def _registry_member(registry):
     """Act as the member a group registry handle carries, refusing a former member by name."""
     member = getattr(registry, "_member", None)
     if member is None or not _is_group(registry._lockbox, registry._aid):
-        yield
-        return
-    actor = Membership(member=member,
-                       group=GroupFacet(lockbox=registry._lockbox, aid=registry._aid)
-                       )._actor(needs="signing")
-    with _as_member(actor, actor.aid):
-        yield
+        yield  # a single signer's registry, refused by name inside; or a handle with no member
+    else:
+        actor = Membership(member=member,
+                           group=GroupFacet(lockbox=registry._lockbox, aid=registry._aid)
+                           )._actor(needs="signing")
+        with _as_member(actor, actor.aid):
+            yield
 
 
 def _propose_issuance(*, registry, schema, attributes, issuee, rules, compact_rules,

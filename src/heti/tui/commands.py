@@ -1834,7 +1834,7 @@ def publish_command(arguments: list[str], session: Session) -> int:
     query = _query(arguments, "publish <alias>")
     box = _open_lockbox(session)
     facet = _mine(box, query, acting=session.active)
-    wanted = facet.key_state.witness_threshold
+    wanted = getattr(facet, "group", facet).key_state.witness_threshold
     reached = _finish(facet.publish())
     lines = [f"{_name(facet)}'s latest key event needs {wanted} witness receipts."]
     if reached >= wanted:
@@ -1982,6 +1982,9 @@ def _delegation_request(arguments: list[str], session: Session) -> int:
     query, path = words
     box = _open_lockbox(session)
     facet = _mine(box, query, acting=session.active)
+    if isinstance(facet, produce.Membership):
+        # The delegator half of a group's delegation is unbuilt (tick 3z26).
+        raise errors.GROUP_SIGNING_UNBUILT(alias=_name(facet), verb="requesting a delegation")
     written = _write_bytes(path, facet.approval_request(), force=flags["force"])
     session.console.out.write(
         f"Wrote {written} bytes to {path}.\n"
@@ -2032,6 +2035,9 @@ def _delegation_accept(arguments: list[str], session: Session) -> int:
     query, path = arguments
     box = _open_lockbox(session)
     facet = _mine(box, query, acting=session.active)
+    if isinstance(facet, produce.Membership):
+        # The delegator half of a group's delegation is unbuilt (tick 3z26).
+        raise errors.GROUP_SIGNING_UNBUILT(alias=_name(facet), verb="accepting a delegation")
     _finish(facet.accept(approval=_read_bytes(path)))
     session.console.out.write(
         f"{_name(facet)} took up the approval: its delegator has sealed its latest key "
