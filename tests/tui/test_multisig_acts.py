@@ -1204,3 +1204,40 @@ def test_grant_is_refused_for_an_identifier_this_party_holds_alone(box, parties,
 
     assert status == 2
     assert "grant" in err
+
+
+# --- acting for a multisig through a membership (@6z382ntl) ---
+
+
+def test_use_on_a_multisig_with_several_members_here_will_not_guess(board, box, session):
+    """Three of this lockbox's identifiers are members, and none is being acted as, so heti
+    refuses to pick which contributes rather than picking whichever keripy cached (tick 6vtg)."""
+    live = session()
+    status, _, err = _run("use 9-the-board", live)
+    assert status == 2
+    assert "e.state.conflict.facet.members.f" in err
+    assert live.active is None
+
+
+def test_use_on_a_multisig_acts_as_the_member_already_chosen(board, parties, session):
+    live = session()
+    assert run_line("use 9-tomas-as-cfo", live) == 0
+    status, out, _ = _run("use 9-the-board", live)
+    assert status == 0
+    assert out.endswith("Acting as 9-the-board.\n")
+    assert isinstance(live.active, produce.Membership)
+    assert live.active.member.aid == parties[1].aid, "tomas, the one already being acted as"
+
+
+def test_backup_keeps_acting_for_the_multisig_through_the_same_member(
+        board, box, parties, passcode, console_factory, tmp_path):
+    """The capacity survives the close and reopen a backup needs, as the same membership."""
+    live = Session(console=console_factory(secrets=[passcode]))
+    live.lockbox = box
+    assert run_line("use 9-tomas-as-cfo", live) == 0
+    assert run_line("use 9-the-board", live) == 0
+    assert run_line(f"backup {tmp_path / 'board.zip'}", live) == 0
+    assert isinstance(live.active, produce.Membership)
+    assert live.active.member.aid == parties[1].aid
+    assert live.acting() == "9-the-board"
+    live.lockbox.close()

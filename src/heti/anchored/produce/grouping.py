@@ -428,17 +428,6 @@ class _GroupActor(OwnFacet):
         self._lockbox._open_or_raise()
         return tuple(self._lockbox._hab(self._aid).rmids)
 
-    @property
-    def complete(self) -> bool:
-        """Whether the members' signatures have met the threshold, so the group has key state.
-
-        Read against the store rather than against heti's own arithmetic: the question is whether
-        keripy *accepted* the inception, never whether heti folded enough artifacts to think it
-        should have.
-        """
-        self._lockbox._open_or_raise()
-        return self._aid in self._lockbox._hby.kevers
-
     def _kever(self):
         """Key state, or a coded refusal — never the ``KeyError`` the base class would raise.
 
@@ -452,73 +441,6 @@ class _GroupActor(OwnFacet):
             raise errors.PENDING_SIGNATURES(aid=self._aid)
         return self._lockbox._hby.kevers[self._aid]
 
-    def propose_rotation(self, *, members=None, isith=None, nsith=None, departing=None,
-                         cuts=None, adds=None, toad: int | None = None) -> bytes:
-        """Propose a rotation of this group, and return it as the bytes a courier would carry.
-
-        The one verb of the ceremony that differs per event kind, because it is the one that names
-        a configuration rather than reading one. It lives here rather than on ``OwnFacet`` for the
-        plainest of reasons: a rotation's configuration is *about* a group that already exists, and
-        an inception's cannot be, because nothing exists yet to name.
-
-        **Silence means "as before".** Every argument omitted carries the roster, both thresholds
-        and the whole witness designation forward untouched — never "as heti would have chosen",
-        because heti has no posture of its own to fall back on (@0wrjurj0). ``members`` is the
-        roster the rotation *sets*, sorted on the way out so that two members proposing the same
-        rotation converge instead of forking, with weights reordered as pairs (@0zv3wt9w).
-        ``isith`` and ``nsith`` say what they mean by their type, as on ``propose_group``: an int
-        is a count, a str is KERI's hexadecimal ``kt`` form, a list is weights (@5r0q6m9l).
-
-        **Every member must have rotated its own AID first.** A group's new keys are its members'
-        current keys and its prior next commitment is over their next keys, so until a member
-        rotates, it offers a key the group never committed to. Refused by name and retryably —
-        see :func:`_demand_prior_next`, and note that keripy will not refuse it at all.
-
-        ``departing`` names members **leaving cooperatively**, and they do not belong in
-        ``members``, which is who remains. Their keys are added to the signing list here, at
-        weight 0, so that their own prior-next commitment counts toward the rotation while they
-        carry no signing authority, and they are left out of the rotation list so they hold
-        nothing onward (spec-body.md:1542). That is what lets a group shed a member its rotation
-        threshold could not otherwise spare — but it takes the leaver's signature, so a departure
-        is a ceremony they join like any other member rather than something done to them.
-
-        A departure needs **weighted** thresholds, because "two of these three, and that one
-        counts for nothing" has no m-of-n form. heti splices the zeros and will not invent the
-        survivors' weights, which are a security decision it has no posture on (@0wrjurj0).
-        """
-        return propose_rotation(facet=self, members=members, isith=isith, nsith=nsith,
-                                departing=departing, cuts=cuts, adds=adds, toad=toad)
-
-    def propose_registry(self, *, nonce: str | None = None, stamp: str | None = None,
-                         alias: str | None = None) -> bytes:
-        """Propose opening a registry under this group, as the bytes a courier would carry.
-
-        Lives here rather than on ``OwnFacet`` for :meth:`propose_rotation`'s reason: the
-        configuration is *about* a group that already exists, and a group still collecting its
-        inception signatures has no key history to anchor a registry into — which is why this
-        refuses with ``e.state.pending.signatures.r`` rather than deriving something unusable.
-
-        **``nonce`` and ``stamp`` are both the pin, and heti mints both when they are omitted.**
-        A registry identifier is the SAID of its ``rip``, and the spec's field order puts ``dt``
-        inside it alongside ``u`` (`kswg-acdc-specification` spec/spec-body.md:1985) — so agreement
-        between members comes from this proposal carrying the event, never from two callers
-        choosing the same nonce. ``stamp`` exists so a caller can reproduce a derivation
-        deliberately; it is not something a ceremony needs.
-        """
-        return propose_registry(facet=self, nonce=nonce, stamp=stamp, alias=alias)
-
-    def propose_grant(self, *, recipient: str, said: str, message: str = "") -> bytes:
-        """Propose handing a credential this group issued to somebody outside it.
-
-        :meth:`OwnFacet.grant`'s ceremony form. The pair exist because the credential does not
-        change when its issuer is a group — only the act of conveying it does, since a grant is an
-        ``exn`` nothing anchors and the group's endorsement therefore has to travel on the message
-        itself (@7hdrt8ng).
-
-        Synchronous, because proposing is building and endorsing: heti carries no transport, so
-        conveying the bytes is the caller's (@8vhr5458).
-        """
-        return propose_grant(facet=self, recipient=recipient, said=said, message=message)
 
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None, message: str = "") -> bytes:
         """Refused, and relocated to the ceremony that performs it.
@@ -693,11 +615,37 @@ class Membership:
 
     def propose_rotation(self, *, members=None, isith=None, nsith=None, departing=None,
                          cuts=None, adds=None, toad: int | None = None) -> bytes:
-        """Propose a rotation of the group, contributing this member's endorsement.
+        """Propose a rotation of this group, and return it as the bytes a courier would carry.
 
-        Needs rotation authority. See :func:`propose_rotation` for what each argument carries
-        forward; silence means "as before" (@0wrjurj0), and every member must have rotated its
-        own AID first.
+        The one verb of the ceremony that differs per event kind, because it is the one that names
+        a configuration rather than reading one. It lives here rather than on ``OwnFacet`` for the
+        plainest of reasons: a rotation's configuration is *about* a group that already exists, and
+        an inception's cannot be, because nothing exists yet to name.
+
+        **Silence means "as before".** Every argument omitted carries the roster, both thresholds
+        and the whole witness designation forward untouched — never "as heti would have chosen",
+        because heti has no posture of its own to fall back on (@0wrjurj0). ``members`` is the
+        roster the rotation *sets*, sorted on the way out so that two members proposing the same
+        rotation converge instead of forking, with weights reordered as pairs (@0zv3wt9w).
+        ``isith`` and ``nsith`` say what they mean by their type, as on ``propose_group``: an int
+        is a count, a str is KERI's hexadecimal ``kt`` form, a list is weights (@5r0q6m9l).
+
+        **Every member must have rotated its own AID first.** A group's new keys are its members'
+        current keys and its prior next commitment is over their next keys, so until a member
+        rotates, it offers a key the group never committed to. Refused by name and retryably —
+        see :func:`_demand_prior_next`, and note that keripy will not refuse it at all.
+
+        ``departing`` names members **leaving cooperatively**, and they do not belong in
+        ``members``, which is who remains. Their keys are added to the signing list here, at
+        weight 0, so that their own prior-next commitment counts toward the rotation while they
+        carry no signing authority, and they are left out of the rotation list so they hold
+        nothing onward (spec-body.md:1542). That is what lets a group shed a member its rotation
+        threshold could not otherwise spare — but it takes the leaver's signature, so a departure
+        is a ceremony they join like any other member rather than something done to them.
+
+        A departure needs **weighted** thresholds, because "two of these three, and that one
+        counts for nothing" has no m-of-n form. heti splices the zeros and will not invent the
+        survivors' weights, which are a security decision it has no posture on (@0wrjurj0).
         """
         actor = self._actor(needs="rotating")
         with _as_member(actor, actor.aid):
@@ -706,13 +654,35 @@ class Membership:
 
     def propose_registry(self, *, nonce: str | None = None, stamp: str | None = None,
                          alias: str | None = None) -> bytes:
-        """Propose opening a registry under the group. Needs signing authority."""
+        """Propose opening a registry under this group, as the bytes a courier would carry.
+
+        Lives here rather than on ``OwnFacet`` for :meth:`propose_rotation`'s reason: the
+        configuration is *about* a group that already exists, and a group still collecting its
+        inception signatures has no key history to anchor a registry into — which is why this
+        refuses with ``e.state.pending.signatures.r`` rather than deriving something unusable.
+
+        **``nonce`` and ``stamp`` are both the pin, and heti mints both when they are omitted.**
+        A registry identifier is the SAID of its ``rip``, and the spec's field order puts ``dt``
+        inside it alongside ``u`` (`kswg-acdc-specification` spec/spec-body.md:1985) — so agreement
+        between members comes from this proposal carrying the event, never from two callers
+        choosing the same nonce. ``stamp`` exists so a caller can reproduce a derivation
+        deliberately; it is not something a ceremony needs.
+        """
         actor = self._actor(needs="signing")
         with _as_member(actor, actor.aid):
             return propose_registry(facet=actor, nonce=nonce, stamp=stamp, alias=alias)
 
     def propose_grant(self, *, recipient: str, said: str, message: str = "") -> bytes:
-        """Propose handing a credential the group issued to somebody outside it (@7hdrt8ng)."""
+        """Propose handing a credential this group issued to somebody outside it.
+
+        :meth:`OwnFacet.grant`'s ceremony form. The pair exist because the credential does not
+        change when its issuer is a group — only the act of conveying it does, since a grant is an
+        ``exn`` nothing anchors and the group's endorsement therefore has to travel on the message
+        itself (@7hdrt8ng).
+
+        Synchronous, because proposing is building and endorsing: heti carries no transport, so
+        conveying the bytes is the caller's (@8vhr5458).
+        """
         actor = self._actor(needs="signing")
         with _as_member(actor, actor.aid):
             return propose_grant(facet=actor, recipient=recipient, said=said, message=message)

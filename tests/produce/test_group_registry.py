@@ -741,6 +741,12 @@ async def test_a_jointly_issued_credential_is_retained_under_the_group(first, se
     verdict = await ga.recheck(said=said, recency=60)
     assert verdict.state == "issued" and verdict.registry == registry.regid
 
+    # Forgetting is local and needs no authority: one member's lockbox drops its copy, and the
+    # other member's copy is untouched, since each keeps its own (@368skmjs).
+    ga.forget(said=said)
+    assert ga.credentials(role=produce.ISSUED) == ()
+    assert [kept.said for kept in gb.credentials(role=produce.ISSUED)] == [said]
+
 
 async def test_an_issuance_short_of_signatures_is_retained_nowhere(first, second, pool):
     """I7. Retention waits for the act to land, so no listing shows an uncommitted credential.

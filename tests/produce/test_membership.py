@@ -12,7 +12,8 @@ import pytest
 from heti.anchored import produce
 from heti.anchored.produce import errors
 
-from .test_grouping import first, members, pool, rekey, second, third  # noqa: F401
+from .test_grouping import (assembled_trio, first, introduced, members, pool,  # noqa: F401
+                            rekey, second, third)
 
 
 async def _pair(lockbox):
@@ -159,3 +160,51 @@ async def test_a_removed_member_cannot_join_the_groups_next_act(
     proposal = ma.propose_registry()
     with raises_code(errors.NOT_A_CURRENT_MEMBER):
         carol.join_group(proposal=proposal)
+
+
+async def test_the_same_membership_compares_equal_however_it_was_reached(first):
+    alice, _, membership = await _pair(first)
+    (listed,) = alice.memberships()
+    assert listed == membership and hash(listed) == hash(membership)
+    assert listed != membership.group, "a membership is not the group it is of"
+    assert repr(listed).startswith("Membership(")
+
+
+# --- a cooperative departure: the leaver assembles its own removal, so no keripy refresh is
+# needed to see it (the removal-by-others rows above wait on tick 6ftf) ---
+
+
+async def _departed(first, second, third, pool):
+    alice, bob, carol, witnesses = await introduced(pool, first, second, third)
+    ours, theirs, hers = await assembled_trio(alice, bob, carol, witnesses)
+    await rekey((first, alice), (second, bob), (third, carol))
+    proposal = ours.propose_rotation(members=[alice.aid, bob.aid], isith=["1/2", "1/2"],
+                                     departing=[carol.aid], nsith="2")
+    signatures = [theirs.join(proposal=proposal), hers.join(proposal=proposal)]
+    await ours.assemble(proposal=proposal, signatures=signatures)
+    await hers.assemble(proposal=proposal, signatures=[proposal, signatures[0]])
+    return (alice, bob, carol), (ours, theirs, hers)
+
+
+async def test_a_departed_members_spans_close_at_the_rotation_it_signed(
+        first, second, third, pool, raises_code):
+    """At weight 0 in the current list and absent from the next one, the leaver holds neither
+    authority from the departure on, and its membership is history from that event."""
+    (_, _, carol), (ours, _, hers) = await _departed(first, second, third, pool)
+    (history,) = carol.memberships()
+    assert (history.signing, history.rotating, history.current) == (False, False, False)
+    assert (history.since, history.until) == (0, 1)
+    with raises_code(errors.NOT_A_CURRENT_MEMBER):
+        history.propose_registry()
+    with raises_code(errors.NOT_A_CURRENT_MEMBER):
+        carol.join_group(proposal=ours.propose_registry())
+
+
+async def test_a_member_resolves_its_groups_oobi_and_gets_the_group_facet(
+        first, second, third, pool):
+    """A group is a contact, so resolving its OOBI is allowed even in a lockbox that holds its
+    hab, and answers with the group facet rather than refusing it as already mine."""
+    (_, _, carol), (ours, _, hers) = await _departed(first, second, third, pool)
+    resolved = await third.add_other(oobi=ours.group.oobis[0])
+    assert isinstance(resolved, produce.GroupFacet)
+    assert resolved.aid == hers.group.aid
