@@ -208,3 +208,22 @@ async def test_a_member_resolves_its_groups_oobi_and_gets_the_group_facet(
     resolved = await third.add_other(oobi=ours.group.oobis[0])
     assert isinstance(resolved, produce.GroupFacet)
     assert resolved.aid == hers.group.aid
+
+
+async def test_a_next_key_listed_at_weight_zero_carries_no_rotation_authority(first):
+    """The rotation span reads the next threshold the way the signing span reads the current
+    one: a digest present at weight 0 is committed to and counts for nothing, the custodial
+    shape (spec-body.md §Custodial Rotation). Found by a cross-model review of the remodel."""
+    alice = await first.mint(witnesses=(), toad=0, alias="alice")
+    bob = await first.mint(witnesses=(), toad=0, alias="bob")
+    ordered = sorted([alice, bob], key=lambda facet: facet.aid)
+    proposal = alice.propose_group(members=[facet.aid for facet in ordered], isith=2,
+                                   nsith=["1", "0"], witnesses=(), toad=0)
+    joined = await alice.assemble_group(proposal=proposal,
+                                        signatures=[bob.join_group(proposal=proposal)])
+    weighted, unweighted = ordered
+    spans = {membership.member.aid: (membership.signing, membership.rotating)
+             for facet in (alice, bob) for membership in facet.memberships()}
+    assert spans[weighted.aid] == (True, True)
+    assert spans[unweighted.aid] == (True, False), "listed at weight 0, so no rotation authority"
+    assert joined.group.complete

@@ -745,11 +745,12 @@ def _establishments(lockbox, aid: str):
             yield serder
 
 
-def _counts(serder, index: int) -> bool:
-    """Whether the key at ``index`` carries signing weight: a weight of 0 in a weighted threshold
-    is present in the list and counts for nothing, which is how a departing member's exposed key
-    sits in a rotation (spec-body.md §Custodial Rotation)."""
-    stated = serder.ked.get("kt")
+def _counts(serder, index: int, *, threshold: str = "kt") -> bool:
+    """Whether the entry at ``index`` carries weight under ``threshold`` (``kt`` for the current
+    keys, ``nt`` for the next-key digests): a weight of 0 in a weighted threshold is present in
+    the list and counts for nothing, which is how a departing member's exposed key sits in a
+    rotation (spec-body.md §Custodial Rotation)."""
+    stated = serder.ked.get(threshold)
     if isinstance(stated, list) and stated and not isinstance(stated[0], list):
         return stated[index] not in ("0", "0/1")
     return True
@@ -773,7 +774,9 @@ def _spans(member, group) -> _Spans:
     for serder in _establishments(lockbox, group.aid):
         listed = serder.ked.get("k") or ()
         signing = any(key in keys and _counts(serder, index) for index, key in enumerate(listed))
-        rotating = bool(digests & set(serder.ked.get("n") or ()))
+        committed = serder.ked.get("n") or ()
+        rotating = any(digest in digests and _counts(serder, index, threshold="nt")
+                       for index, digest in enumerate(committed))
         if signing or rotating:
             since = serder.sn if since is None else since
             until = None
