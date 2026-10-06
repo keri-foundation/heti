@@ -723,18 +723,25 @@ class Membership:
     def review(self, *, proposal: bytes):
         """Describe what joining ``proposal`` would commit this member to. Refuses an artifact
         about any other group: a membership speaks for one group only."""
-        described = self.member.review_group(proposal=proposal)
+        described = self.member.review_group(proposal=_frozen(proposal))
         self._demand_ours(described)
         return described
 
     def join(self, *, proposal: bytes) -> bytes:
-        """Contribute this member's signature to ``proposal``, which must be this group's."""
+        """Contribute this member's signature to ``proposal``, which must be this group's.
+
+        The proposal is copied once, and the check and the signature both read that copy: a
+        mutable buffer could otherwise show this group to the check and another to the signing
+        (hostile pass on bakobo/heti#34)."""
+        proposal = _frozen(proposal)
         self.review(proposal=proposal)
         return self.member.join_group(proposal=proposal)
 
     async def assemble(self, *, proposal: bytes, signatures, alias: str | None = None,
                        timeout: float | None = None):
-        """Fold the members' contributions into ``proposal``, as this member."""
+        """Fold the members' contributions into ``proposal``, as this member, checking and
+        folding one immutable copy of it."""
+        proposal = _frozen(proposal)
         self.review(proposal=proposal)
         return await self.member.assemble_group(proposal=proposal, signatures=signatures,
                                                 alias=alias, timeout=timeout)
@@ -742,6 +749,12 @@ class Membership:
     def _demand_ours(self, described) -> None:
         if described.gid != self.group.aid:
             raise errors.WRONG_GROUP(gid=self.group.aid, named=described.gid)
+
+
+def _frozen(proposal):
+    """One immutable copy of a proposal's bytes; anything else passes through to be refused
+    by the parser in its own words."""
+    return bytes(proposal) if isinstance(proposal, (bytes, bytearray, memoryview)) else proposal
 
 
 @dataclasses.dataclass(frozen=True)

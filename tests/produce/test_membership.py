@@ -308,3 +308,25 @@ async def test_a_group_registry_handle_without_a_member_refuses_to_propose(first
     bare = produce.Registry(lockbox=first, aid=membership.group.aid, regid=registry.regid)
     with pytest.raises(TypeError, match="Membership"):
         bare.propose_issuance(schema=schema, attributes=ATTRS)
+
+
+async def test_a_proposal_that_changes_between_reads_cannot_cross_groups(first, raises_code):
+    """Hostile pass on #34's fix: the group check and the signing must read the SAME bytes.
+    A buffer that shows this group's proposal to the check and another group's to the
+    signature is held to what it showed first."""
+    alice, bob, membership = await _pair(first)
+    carol = await first.mint(witnesses=(), toad=0, alias="carol")
+    other = alice.propose_group(members=[alice.aid, carol.aid], isith=2, witnesses=(), toad=0)
+    elsewhere = await alice.assemble_group(proposal=other,
+                                           signatures=[carol.join_group(proposal=other)])
+    ours, foreign = membership.propose_registry(), elsewhere.propose_registry()
+
+    class Shifting(bytearray):
+        reads = 0
+
+        def __bytes__(self):
+            Shifting.reads += 1
+            return ours if Shifting.reads == 1 else foreign
+
+    signed = membership.join(proposal=Shifting(ours))
+    assert membership.review(proposal=signed).gid == membership.group.aid
