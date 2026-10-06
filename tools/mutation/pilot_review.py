@@ -15,7 +15,8 @@ open, since waiting a day changes neither.
 What it does: downloads every mutation-report artifact from bakobo/heti's and bakobo/utina's
 mutation.yml runs since 2026-10-06, and prints one row per repo per night (modules mutated,
 mutants, killed, behavioural and string-only survivors, runtime, whether the 300-minute budget
-ran out), then the open and closed mutation-survivor ticks in each repo's ledger. It hands that
+ran out), reading each report at most shared.MAX_REPORT_BYTES, then the open and closed
+mutation-survivor ticks in each repo's ledger. It hands that
 table to ``claude -p`` on stdin with every tool and MCP server turned off, so the model sees the
 numbers and nothing else, and prints its evaluation after the table. If claude fails, the table
 still goes out with a line saying so.
@@ -34,7 +35,8 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mutate import BEHAVIOURAL, STRING_ONLY, classify  # a sibling script, not a package
+import shared  # a sibling script, not a package: stdlib only, since cron runs the system Python
+from shared import BEHAVIOURAL, STRING_ONLY, UnreadableReportError, classify
 
 ORG = "bakobo"
 REPOS = ("heti", "utina")
@@ -74,11 +76,13 @@ def find(name: str) -> str:
     return shutil.which(name, path=path) or name
 
 
-def why(error: subprocess.CalledProcessError | OSError) -> str:
+def why(error: Exception) -> str:
     if isinstance(error, subprocess.CalledProcessError):
         text = (error.stderr or "").strip() or f"exit {error.returncode}"
         return text.splitlines()[0]
-    return f"{error.strerror}: {error.filename}"
+    if isinstance(error, OSError):
+        return f"{error.strerror}: {error.filename}"
+    return f"{type(error).__name__}: {error}"
 
 
 def stamp(value: str) -> datetime.datetime:
@@ -99,15 +103,17 @@ def night(gh: str, repo: str, run: dict,
     try:
         sh([gh, "run", "download", str(run["databaseId"]), "--repo", f"{ORG}/{repo}", "--name",
             ARTIFACT, "--dir", str(into)])
+    except OSError as error:  # gh itself could not be run: tomorrow it may be
+        return None, f"{label}: no report: {why(error)}", True
     except subprocess.CalledProcessError as error:
         return None, f"{label}: no report: {why(error)}", run["conclusion"] == "success"
     path = into / "mutation-report.json"
     if not path.is_file():
         return None, f"{label}: the artifact holds no mutation-report.json", False
     try:
-        data = json.loads(path.read_text("utf-8"))
-    except ValueError:
-        return None, f"{label}: the report is not JSON", False
+        data = shared.read_report(path)
+    except UnreadableReportError as error:
+        return None, f"{label}: {error}", False
     try:
         return row(repo, date, run, started, data), None, False
     except _Failed as failure:
@@ -158,7 +164,8 @@ def table(gh: str, tick: str, root: Path) -> tuple[str, bool]:
                     gh, "run", "list", "--repo", f"{ORG}/{repo}", "--workflow", WORKFLOW,
                     "--created", f">={SINCE}", "--limit", "200", "--json",
                     "databaseId,event,conclusion,startedAt,updatedAt"]))
-            except subprocess.CalledProcessError as error:
+            except (subprocess.CalledProcessError, OSError, ValueError) as error:
+                # A failed gh, a missing gh, or an answer that is not JSON: all may pass.
                 notes.append(f"{repo}: could not list runs: {why(error)}")
                 retry = True
                 continue

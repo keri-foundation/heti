@@ -336,3 +336,53 @@ def test_a_bad_artifact_is_noted_and_the_review_goes_on(tmp_path, monkeypatch, c
     assert f"utina 2026-10-07 run 21 (success): {why}" in out
     assert ["heti", "2026-10-07", "schedule", "2", "36", "30", "2", "3", "150", "no"] in [
         line.split() for line in out.splitlines()]
+
+
+# --- gh that cannot be run, or answers nonsense (heti 4190318685) -----------------------------
+
+
+@pytest.mark.parametrize("failure, why", [
+    (FileNotFoundError(2, "No such file or directory", "gh"), "No such file or directory: gh"),
+    ("not json", "JSONDecodeError"),
+])
+def test_an_unreadable_run_list_is_noted_and_retried(tmp_path, monkeypatch, capsys,
+                                                    failure, why):
+    fake = Fake()
+
+    def flaky(argv, stdin=None, cwd=None):
+        if argv[:3] == ["gh", "run", "list"] and "bakobo/utina" in argv:
+            if isinstance(failure, Exception):
+                raise failure
+            return failure
+        return fake(argv, stdin, cwd)
+
+    code, marker = main(tmp_path, monkeypatch, flaky)
+    out = capsys.readouterr().out
+    assert code == 0 and not marker.exists()
+    assert "utina: could not list runs: " in out and why in out
+    assert review.RETRY in out
+    assert ["heti", "2026-10-07", "schedule", "2", "36", "30", "2", "3", "150", "no"] in [
+        line.split() for line in out.splitlines()]
+
+
+def test_gh_missing_for_a_download_is_retried(tmp_path, monkeypatch, capsys):
+    fake = Fake()
+
+    def flaky(argv, stdin=None, cwd=None):
+        if argv[:3] == ["gh", "run", "download"]:
+            raise FileNotFoundError(2, "No such file or directory", "gh")
+        return fake(argv, stdin, cwd)
+
+    code, marker = main(tmp_path, monkeypatch, flaky)
+    out = capsys.readouterr().out
+    assert not marker.exists() and "no report: No such file or directory: gh" in out
+
+
+# --- artifacts are bounded before they are read (heti 4190318524) -----------------------------
+
+
+def test_an_oversized_artifact_is_noted_unread(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(review.shared, "MAX_REPORT_BYTES", 64)
+    code, marker = main(tmp_path, monkeypatch, Fake())
+    out = capsys.readouterr().out
+    assert "heti 2026-10-07 run 11 (success): the report is larger than 64 bytes" in out
