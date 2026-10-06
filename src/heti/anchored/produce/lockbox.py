@@ -481,7 +481,7 @@ class Lockbox:
         if alias is not None and not isinstance(alias, str):
             raise TypeError(f"alias must be a str, not {type(alias).__name__}")
         named = _aid_in(oobi) if isinstance(oobi, str) else _demand_url(oobi)
-        group = grouping.is_group(self, named)
+        group = grouping._is_group(self, named)
         if named in self._hby.habs and not group:
             raise errors.ALREADY_MINE(aid=named)
 
@@ -546,7 +546,7 @@ class Lockbox:
         where = oobi if oobi is not None else self._contacts.get(aid, OOBI_FIELD)
         # A group this lockbox took part in has key state and designated witnesses without ever
         # having been resolved from an OOBI, so its own witnesses are where to ask (tick 6sad).
-        witnessed_group = grouping.is_group(self, aid) and aid in self._hby.kevers
+        witnessed_group = grouping._is_group(self, aid) and aid in self._hby.kevers
         if witnessed_group:
             # keripy counts a group as LOCALLY OWNED until `db.groups` lists it, and files a
             # remote event about a locally owned prefix in its misfit escrow, so a rotation the

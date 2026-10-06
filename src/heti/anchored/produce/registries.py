@@ -567,9 +567,9 @@ class Registry:
         satisfy, so the caller would get a registry that looks issued and is not.
         """
         from . import errors as codes
-        from .grouping import is_group
+        from .grouping import _is_group
 
-        if is_group(self._lockbox, self._aid):
+        if _is_group(self._lockbox, self._aid):
             raise codes.JOINTLY_CONTROLLED(regid=self._regid, gid=self._aid, verb=verb)
 
     def _head(self) -> object:

@@ -74,12 +74,12 @@ def _nested(acdc: bytes) -> bytes:
 
 def _acting(box, group) -> str:
     """The member this lockbox signs as, which is who its endorsement is indexed against."""
-    return box._hab(group.aid).mhab.pre
+    return box._hab(group.group.aid).mhab.pre
 
 
 def _members(box, group) -> tuple[str, ...]:
     """The group's roster, in the order signature indices are counted against."""
-    return tuple(box._hby.habs[group.aid].smids)
+    return tuple(box._hby.habs[group.group.aid].smids)
 
 
 def _said(issuance) -> str:
@@ -139,16 +139,16 @@ async def test_an_outsider_admits_a_credential_the_group_granted(first, second, 
     box, carol = outsider
     ga, gb, witnesses = await grouped(pool, first, second)
     issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
-    await _reachable(box, pool, ga.aid, witnesses)
+    await _reachable(box, pool, ga.group.aid, witnesses)
 
     proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
-    signature = gb.join_group(proposal=proposal)
-    conveyed = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
+    signature = gb.join(proposal=proposal)
+    conveyed = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
 
     assert conveyed.complete, "two of two signed it, so it is a grant somebody can act on"
     result = await carol.admit(grant=conveyed.grant, recency=60)
 
-    assert result.presenter == ga.aid, "the GROUP conveyed it, not either member"
+    assert result.presenter == ga.group.aid, "the GROUP conveyed it, not either member"
     assert result.verdict.said == _said(issuance)
     assert result.verdict.state == "issued"
     (kept,) = carol.credentials(role=produce.HELD)
@@ -169,23 +169,24 @@ async def test_a_grant_one_member_signed_alone_is_held_and_completed_by_the_next
     box, carol = outsider
     ga, gb, witnesses = await grouped(pool, first, second)
     issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
-    await _reachable(box, pool, ga.aid, witnesses)
+    await _reachable(box, pool, ga.group.aid, witnesses)
 
     alone = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
-    assert len(_sigers(alone, ga.aid)) == 1, "one member's endorsement, and the group takes two"
+    assert len(_sigers(alone, ga.group.aid)) == 1, (
+        "one member's endorsement, and the group takes two")
 
     held = await carol.admit(grant=alone, recency=60)
 
     assert isinstance(held, produce.HeldGrant)
     assert held.said == _parsed(alone).serder.said
-    assert held.signed == (ga.aid,), "whose endorsement is on it so far"
+    assert held.signed == (ga.group.aid,), "whose endorsement is on it so far"
     assert carol.credentials() == (), "nothing is kept until the threshold is met"
 
-    seconded = gb.join_group(proposal=alone)
+    seconded = gb.join(proposal=alone)
     result = await carol.admit(grant=seconded, recency=60)
 
     assert isinstance(result, produce.AdmitResult)
-    assert result.presenter == ga.aid, "the group conveyed it, and now it can be proven"
+    assert result.presenter == ga.group.aid, "the group conveyed it, and now it can be proven"
     assert result.verdict.said == _said(issuance)
     (kept,) = carol.credentials(role=produce.HELD)
     assert kept.said == _said(issuance)
@@ -207,11 +208,11 @@ async def test_every_member_signs_the_identical_message(first, second, pool, out
     del box
 
     proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
-    signature = gb.join_group(proposal=proposal)
+    signature = gb.join(proposal=proposal)
 
     assert bytes(_parsed(proposal).serder.raw) == bytes(_parsed(signature).serder.raw)
-    assert [siger.index for siger in _sigers(proposal, ga.aid)] != \
-           [siger.index for siger in _sigers(signature, ga.aid)], "at different indices"
+    assert [siger.index for siger in _sigers(proposal, ga.group.aid)] != \
+           [siger.index for siger in _sigers(signature, ga.group.aid)], "at different indices"
 
 
 async def test_assembling_merges_the_attachments_and_keeps_what_the_grant_carries(
@@ -229,10 +230,10 @@ async def test_assembling_merges_the_attachments_and_keeps_what_the_grant_carrie
     del box
 
     proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
-    signature = gb.join_group(proposal=proposal)
-    conveyed = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
+    signature = gb.join(proposal=proposal)
+    conveyed = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
 
-    assert sorted(siger.index for siger in _sigers(conveyed.grant, ga.aid)) == [0, 1]
+    assert sorted(siger.index for siger in _sigers(conveyed.grant, ga.group.aid)) == [0, 1]
     assert set(conveyed.signed) == set(_members(first, ga)), "and which members signed it"
     assert bytes(_parsed(conveyed.grant).serder.raw) == bytes(_parsed(proposal).serder.raw)
     assert len(_parsed(conveyed.grant).nests) == len(_parsed(proposal).nests) > 1
@@ -252,10 +253,10 @@ async def test_a_grant_short_of_signatures_is_incomplete_rather_than_refused(
     del box, gb
 
     proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
-    conveyed = await ga.assemble_group(proposal=proposal, signatures=[], timeout=8.0)
+    conveyed = await ga.assemble(proposal=proposal, signatures=[], timeout=8.0)
 
     assert not conveyed.complete
-    assert len(_sigers(conveyed.grant, ga.aid)) == 1
+    assert len(_sigers(conveyed.grant, ga.group.aid)) == 1
     assert conveyed.signed == (_acting(first, ga),), "the one endorsement in hand"
 
 
@@ -307,7 +308,7 @@ async def test_a_member_refuses_a_grant_carrying_a_credential_it_does_not_name(
     assert swapped != proposal, "the swap happened"
     assert len(swapped) == len(proposal), "and left every count in the stream valid"
     with raises_code(errors.MALFORMED_GRANT):
-        gb.join_group(proposal=swapped)
+        gb.join(proposal=swapped)
 
 
 async def test_a_grant_for_a_credential_the_group_does_not_hold_is_refused(
@@ -319,11 +320,11 @@ async def test_a_grant_for_a_credential_the_group_does_not_hold_is_refused(
     lockbox's own memory rather than about the registry, and says so.
     """
     ga, gb, _ = await grouped(pool, first, second)
-    await _conveyable(ga, gb, first, second, ga.aid)
+    await _conveyable(ga, gb, first, second, ga.group.aid)
     del gb
 
     with raises_code(errors.NOT_RETAINED):
-        ga.propose_grant(recipient=ga.aid, said=A_DIGEST)
+        ga.propose_grant(recipient=ga.group.aid, said=A_DIGEST)
 
 
 async def test_a_member_will_not_finish_granting_what_the_group_has_since_revoked(
@@ -344,7 +345,7 @@ async def test_a_member_will_not_finish_granting_what_the_group_has_since_revoke
     await jointly(ga, gb, registry.propose_revocation(said=_said(issuance)))
 
     with raises_code(errors.NOT_ISSUED):
-        gb.join_group(proposal=proposal)
+        gb.join(proposal=proposal)
 
 
 async def test_a_credential_is_grantable_after_another_is_issued_beside_it(
@@ -360,11 +361,11 @@ async def test_a_credential_is_grantable_after_another_is_issued_beside_it(
     ga, gb, witnesses = await grouped(pool, first, second)
     issuance, registry = await _conveyable(ga, gb, first, second, carol.aid)
     await _conveyable(ga, gb, first, second, carol.aid, registry=registry, name="Grue")
-    await _reachable(box, pool, ga.aid, witnesses)
+    await _reachable(box, pool, ga.group.aid, witnesses)
 
     proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
-    signature = gb.join_group(proposal=proposal)
-    conveyed = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
+    signature = gb.join(proposal=proposal)
+    conveyed = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
 
     assert conveyed.complete
     assert (await carol.admit(grant=conveyed.grant, recency=60)).verdict.said == _said(issuance)
@@ -382,9 +383,9 @@ async def test_assembling_the_same_grant_twice_conveys_one(first, second, pool, 
     del box
 
     proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
-    signature = gb.join_group(proposal=proposal)
-    once = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
-    twice = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
+    signature = gb.join(proposal=proposal)
+    once = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
+    twice = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
 
     assert once.grant == twice.grant
 
@@ -409,8 +410,14 @@ async def test_the_seam_relocates_what_it_can_and_refuses_what_it_cannot(first, 
     """
     ga, gb, _ = await grouped(pool, first, second)
 
+    # Neither published door offers a lone grant any longer (the node beneath @6z382ntl): a
+    # membership proposes one and the group's facet is a contact. The internal actor the ceremony
+    # code drives still inherits OwnFacet, so the relocation is asserted there.
+    assert not hasattr(ga, "grant") and not hasattr(ga.group, "grant")
+    from heti.anchored.produce import grouping
+    actor = grouping._GroupActor(lockbox=first, aid=ga.group.aid, member=ga.member)
     with raises_code(errors.MUST_BE_PROPOSED):
-        ga.grant(recipient=ga.aid, acdc=b"", tel=b"")
+        actor.grant(recipient=ga.group.aid, acdc=b"", tel=b"")
 
     # And `sign` is deliberately NOT refused beside it. A refusal was written for both and `G17`
     # refuted it: two members signing one payload produce a pair a keystore-free consumer accepts
@@ -441,7 +448,7 @@ async def test_a_signature_file_from_another_group_is_refused(first, second, poo
     )
 
     with raises_code(errors.WRONG_GROUP):
-        await ga.assemble_group(proposal=proposal, signatures=[elsewhere], timeout=8.0)
+        await ga.assemble(proposal=proposal, signatures=[elsewhere], timeout=8.0)
 
 
 async def test_the_grant_verbs_refuse_arguments_of_the_wrong_shape(first, second, pool):
@@ -468,7 +475,7 @@ async def test_a_grant_older_than_the_window_is_not_held(first, second, pool, ou
     box, carol = outsider
     ga, gb, witnesses = await grouped(pool, first, second)
     issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
-    await _reachable(box, pool, ga.aid, witnesses)
+    await _reachable(box, pool, ga.group.aid, witnesses)
     del gb
 
     alone = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
@@ -491,7 +498,7 @@ async def test_each_held_grant_keeps_the_window_it_was_taken_in_under(first, sec
     box, carol = outsider
     ga, gb, witnesses = await grouped(pool, first, second)
     issuance, registry = await _conveyable(ga, gb, first, second, carol.aid)
-    await _reachable(box, pool, ga.aid, witnesses)
+    await _reachable(box, pool, ga.group.aid, witnesses)
     del gb
 
     patient = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
@@ -520,12 +527,12 @@ async def test_a_caller_drives_pruning_on_whatever_schedule_it_owns(first, secon
     box, carol = outsider
     ga, gb, witnesses = await grouped(pool, first, second)
     issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
-    await _reachable(box, pool, ga.aid, witnesses)
+    await _reachable(box, pool, ga.group.aid, witnesses)
     del gb
 
     alone = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
     held = await carol.admit(grant=alone, recency=60, retention=0.1)
-    key = (ga.aid, held.said)
+    key = (ga.group.aid, held.said)
     assert box._hby.db.kramPMKS.get(key), "one endorsement is on file"
 
     await asyncio.sleep(3.0)

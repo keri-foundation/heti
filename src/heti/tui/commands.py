@@ -311,11 +311,32 @@ def use_command(arguments: list[str], session: Session) -> int:
     if len(matches) > 1:
         raise produce_errors.AMBIGUOUS_ALIAS(count=len(matches), alias=query)
     facet = matches[0]
-    if not isinstance(facet, produce.OwnFacet):
+    if isinstance(facet, produce.GroupFacet):
+        facet = _contributing(box, facet, query)
+    elif not isinstance(facet, produce.OwnFacet):
         raise errors.FACET_NOT_MINE(alias=query)
     session.active = facet
     session.console.out.write(f"Acting as {session.acting()}.\n")
     return 0
+
+
+def _contributing(box, group, name: str):
+    """The membership through which this lockbox acts for ``group``: the one current one.
+
+    Acting for a multisig is the group's act made of members' contributions, and the
+    contribution comes from one of my own identifiers (@6z382ntl). Exactly one current
+    membership is the ordinary case and is chosen without asking. None means this lockbox only
+    knows the group, or took part once and no longer does; more than one means two of my own
+    identifiers are members, and heti will not guess which of them is acting (tick 6vtg).
+    """
+    current = [membership for facet in box.facets() if isinstance(facet, produce.OwnFacet)
+               for membership in facet.memberships()
+               if membership.group.aid == group.aid and membership.current]
+    if len(current) == 1:
+        return current[0]
+    if not current:
+        raise errors.NOT_A_MEMBER_HERE(alias=name)
+    raise errors.SEVERAL_MEMBERS_HERE(alias=name, count=len(current))
 
 
 def identifiers_command(arguments: list[str], session: Session) -> int:
@@ -327,11 +348,9 @@ def identifiers_command(arguments: list[str], session: Session) -> int:
     the full identifier when there is no alias, pill second; the name column is padded
     before anything is painted, and an identifier is only ever shown whole.
 
-    The kind column is @7eqlgph8's own requirement rather than decoration: a multisig
-    identifier *appears among my own identifiers, marked*, because it is one of mine that I
-    happen to share rather than a separate thing I participate in. It says how many others
-    hold it, so "multisig" is never left to be interpreted as shared key material — each
-    member signs with keys of their own, and the threshold is what decides.
+    A multisig is not listed here: it is a contact, before, during and after any membership,
+    and what is one's own is the identifier taking part in it (@6z382ntl). `contacts` lists
+    it, saying whether one of these identifiers takes part.
     """
     _no_arguments(arguments, "identifiers")
     box = _open_lockbox(session)
@@ -346,11 +365,16 @@ def identifiers_command(arguments: list[str], session: Session) -> int:
 
 
 def _held(facet) -> str:
-    """Who holds an identifier of one's own: this party alone, or several members."""
-    if not isinstance(facet, produce.GroupFacet):
-        return "yours alone"
-    others = len(facet.members) - 1
-    return f"multisig with {others} other" + ("" if others == 1 else "s")
+    """Who holds an identifier of one's own: this party, always — a multisig is a contact,
+    listed under `contacts`, and what is one's own is the identifier taking part in it
+    (@6z382ntl). Kept as a column so the listing reads the same as before."""
+    return "yours alone"
+
+
+def _multisig(facet) -> str:
+    """A multisig as words: how many members it has, and whether one of mine is among them."""
+    count = len(facet.members)
+    return f"multisig of {count} member" + ("" if count == 1 else "s")
 
 
 def contacts_command(arguments: list[str], session: Session) -> int:
@@ -1356,10 +1380,17 @@ def revoke_command(arguments: list[str], session: Session) -> int:
     return 0
 
 
+def _contributor(session: Session):
+    """The identifier of mine doing the act: the acting one, or, when acting for a multisig,
+    the member contributing to it (@6z382ntl)."""
+    active = session.active
+    return active.member if isinstance(active, produce.Membership) else active
+
+
 def _granting_facet(session: Session, *, verb: str):
     """The acting identifier, refused when signing as it is not something heti can do."""
     facet = session.active
-    if isinstance(facet, produce.GroupFacet):
+    if isinstance(facet, produce.Membership):
         raise errors.GROUP_SIGNING_UNBUILT(alias=session.acting(), verb=verb)
     return facet
 
@@ -1447,8 +1478,9 @@ def _alone(facet, name: str, *, verb: str, ceremony: str):
     2026-08-18, `rotate` on a multisig raised ``AttributeError`` out of ``_demand_committed``
     and `abandon` raised ``TypeError`` out of ``BaseHab.rotate``. A traceback is not a refusal.
     """
-    if isinstance(facet, produce.GroupFacet):
-        others = len(facet.members) - 1
+    group = facet.group if isinstance(facet, produce.Membership) else facet
+    if isinstance(group, produce.GroupFacet):
+        others = len(group.members) - 1
         raise errors.NEEDS_THE_CEREMONY(
             alias=name,
             others=f"{others} other " + ("person" if others == 1 else "people"),
@@ -1464,7 +1496,7 @@ def _multisig_only(facet, name: str, *, verb: str, alone: str):
     the act is relocated back to the verb that performs it outright — the same courtesy
     `_alone` extends in the other direction.
     """
-    if not isinstance(facet, produce.GroupFacet):
+    if not isinstance(facet, produce.Membership):
         raise errors.NOT_A_MULTISIG(alias=name, verb=verb, alone=alone)
     return facet
 
@@ -1863,7 +1895,7 @@ def abandon_command(arguments: list[str], session: Session) -> int:
     query = _query(arguments, "abandon <alias>")
     box = _open_lockbox(session)
     facet = _mine(box, query)
-    if isinstance(facet, produce.GroupFacet):
+    if isinstance(facet, produce.Membership):
         # Not a NEEDS_THE_CEREMONY: there is no ceremony to name. Abandoning a multisig would be
         # a rotation to no next keys at all, and `multisig rotate` refuses that by name because
         # abandonment is a one-way door that gets its own verb — which for a multisig is
@@ -1963,7 +1995,8 @@ def _delegation_approve(arguments: list[str], session: Session) -> int:
         )
     source, target = words
     acting = session.acting()
-    approval = _finish(session.active.approve(request=_read_bytes(source)))
+    approval = _finish(_granting_facet(session, verb="approving a delegation").approve(
+        request=_read_bytes(source)))
     written = _write_bytes(target, approval, force=flags["force"])
     session.console.out.write(
         f"Acting as {acting}.\n"
@@ -2182,12 +2215,12 @@ def _multisig_propose(arguments: list[str], session: Session) -> int:
     designated = tuple(_designated(box, given) for given in flags["witness"])
     delegator = (None if flags.get("delegator") is None
                  else _locate(box, flags["delegator"]).aid)
-    proposal = session.active.propose_group(
+    proposal = _contributor(session).propose_group(
         members=[_member(box, given) for given in flags["member"]],
         isith=signing, nsith=rotating, witnesses=designated, toad=stated,
         delegator=delegator,
     )
-    described = session.active.review_group(proposal=proposal)
+    described = _contributor(session).review_group(proposal=proposal)
     written = _write_bytes(path, proposal, force=flags["force"])
     box.facet(aid=described.gid).rename(alias=alias)
 
@@ -2196,7 +2229,7 @@ def _multisig_propose(arguments: list[str], session: Session) -> int:
         f"Acting as {acting}.\n"
         + _proposal_screen(box, described, acting, console.style)
         + f"Wrote {written} bytes to {path}.\n"
-        + f"It is called {safe(alias)} here from now on, and `identifiers` lists it while "
+        + f"It is called {safe(alias)} here from now on, and `contacts` lists it while "
           "its members sign.\n"
         + "Send that file to every other member. Each of them answers with `multisig join`, "
           "and any member folds the answers in with `multisig assemble <alias> "
@@ -2223,7 +2256,7 @@ def _multisig_review(arguments: list[str], session: Session) -> int:
     path = words[0]
     box = _open_lockbox(session)
     acting = session.acting()
-    described = session.active.review_group(proposal=_read_bytes(path))
+    described = _contributor(session).review_group(proposal=_read_bytes(path))
     console = session.console
     console.out.write(_SCREENS[type(described)](box, described, acting, console.style))
     console.out.write(_next_step(described, acting, path))
@@ -2259,9 +2292,9 @@ def _multisig_join(arguments: list[str], session: Session) -> int:
     # The same order propose keeps, and for the same reason: joining derives and signs, which
     # the store keeps, so a path already taken must not cost a signature nobody can retract.
     _free(target, force=flags["force"])
-    signature = session.active.join_group(proposal=proposal)
+    signature = _contributor(session).join_group(proposal=proposal)
     written = _write_bytes(target, signature, force=flags["force"])
-    described = session.active.review_group(proposal=proposal)
+    described = _contributor(session).review_group(proposal=proposal)
 
     console = session.console
     label, sentence, tail = _SIGNED[type(described)]
@@ -2297,9 +2330,9 @@ def _multisig_assemble(arguments: list[str], session: Session) -> int:
     acting = session.acting()
     proposal = _read_bytes(source)
     signatures = [_read_bytes(each) for each in rest]
-    described = session.active.review_group(proposal=proposal)
+    described = _contributor(session).review_group(proposal=proposal)
     _demand_destination(described, flags.get("out"))
-    outcome = _finish(session.active.assemble_group(
+    outcome = _finish(_contributor(session).assemble_group(
         proposal=proposal, signatures=signatures, alias=alias,
     ))
     console = session.console
@@ -2365,7 +2398,7 @@ def _tally(session, described, signatures, opening: str) -> None:
     roster = [member.aid for member in described.members]
     signed = ({described.proposer}
               | {member.aid for member in described.members if member.is_me}
-              | {session.active.review_group(proposal=each).proposer for each in signatures})
+              | {_contributor(session).review_group(proposal=each).proposer for each in signatures})
     signed &= set(roster)
     console.out.write(
         f"{opening} {_threshold_words(described.threshold, len(roster))}, and "
@@ -2441,7 +2474,7 @@ def _multisig_rotate(arguments: list[str], session: Session) -> int:
         adds=[_designated(box, given) for given in flags["add"]] or None,
         toad=stated,
     )
-    described = facet.review_group(proposal=proposal)
+    described = facet.member.review_group(proposal=proposal)
     written = _write_bytes(path, proposal, force=flags["force"])
 
     console = session.console
@@ -2488,7 +2521,7 @@ def _multisig_registry_create(arguments: list[str], session: Session) -> int:
                            alone="registry create")
     _free(path, force=flags["force"])
     proposal = facet.propose_registry(alias=flags.get("alias"))
-    described = facet.review_group(proposal=proposal)
+    described = facet.member.review_group(proposal=proposal)
     written = _write_bytes(path, proposal, force=flags["force"])
 
     console = session.console
@@ -2526,7 +2559,7 @@ def _multisig_issue(arguments: list[str], session: Session) -> int:
     issuee = None if flags.get("to") is None else _locate(box, flags["to"]).aid
     session.console.out.write(f"Acting as {acting}.\n")
     attributes = wizard.asked(
-        wizard.Ask(console=session.console, acting=facet.aid, contacts=_by_alias(box)),
+        wizard.Ask(console=session.console, acting=facet.group.aid, contacts=_by_alias(box)),
         entry.shape,
     )
     if not _reviewed(session.console, acting, entry, attributes, proposing=True):
@@ -2535,7 +2568,7 @@ def _multisig_issue(arguments: list[str], session: Session) -> int:
     _free(path, force=flags["force"])
     proposal = registry.propose_issuance(schema=entry.said, attributes=attributes,
                                          issuee=issuee)
-    described = facet.review_group(proposal=proposal)
+    described = facet.member.review_group(proposal=proposal)
     written = _write_bytes(path, proposal, force=flags["force"])
 
     console = session.console
@@ -2562,7 +2595,7 @@ def _multisig_revoke(arguments: list[str], session: Session) -> int:
     registry = _issuing_registry(facet, acting, flags.get("registry"))
     _free(path, force=flags["force"])
     proposal = registry.propose_revocation(said=query)
-    described = facet.review_group(proposal=proposal)
+    described = facet.member.review_group(proposal=proposal)
     written = _write_bytes(path, proposal, force=flags["force"])
 
     console = session.console
@@ -2599,7 +2632,7 @@ def _multisig_grant(arguments: list[str], session: Session) -> int:
     recipient = _locate(box, flags["to"])
     _free(path, force=flags["force"])
     proposal = facet.propose_grant(recipient=recipient.aid, said=query)
-    described = facet.review_group(proposal=proposal)
+    described = facet.member.review_group(proposal=proposal)
     written = _write_bytes(path, proposal, force=flags["force"])
 
     console = session.console
@@ -3431,7 +3464,7 @@ def backup_command(arguments: list[str], session: Session) -> int:
     passcode = console.ask_secret("Passcode: ")
     chosen = console.ask_secret("A secret for the backup: ") if flags["secret"] else None
 
-    acting = None if session.active is None else session.active.aid
+    acting = None if session.active is None else _capacity(session.active)
     session.lockbox, session.active = None, None
     box.close()
     try:
@@ -3452,7 +3485,8 @@ def backup_command(arguments: list[str], session: Session) -> int:
     return 0
 
 
-def _reopen(session: Session, home: str, passcode: str, acting: str | None) -> None:
+def _reopen(session: Session, home: str, passcode: str,
+            acting: tuple[str, str | None] | None) -> None:
     """Put the lockbox back, and the capacity with it, if that passcode still opens it.
 
     The one way this fails is a passcode that does not open the lockbox, which is also why the
@@ -3463,7 +3497,20 @@ def _reopen(session: Session, home: str, passcode: str, acting: str | None) -> N
         session.lockbox = produce.Lockbox.open(path=home, passcode=passcode)
     except BakoboError:
         return
-    session.active = None if acting is None else session.lockbox.facet(aid=acting)
+    if acting is None:
+        session.active = None
+        return
+    member, gid = acting
+    facet = session.lockbox.facet(aid=member)
+    session.active = facet if gid is None else next(
+        membership for membership in facet.memberships() if membership.group.aid == gid)
+
+
+def _capacity(active) -> tuple[str, str | None]:
+    """The acting capacity as plain identifiers, so it survives a close and reopen."""
+    if isinstance(active, produce.Membership):
+        return active.member.aid, active.group.aid
+    return active.aid, None
 
 
 def restore_command(arguments: list[str], session: Session) -> int:
@@ -3645,8 +3692,8 @@ _SIGNED: dict[type, tuple[str, str, str]] = {
         "The identifier you signed for:",
         "You signed this configuration as {acting}, which commits you to the identifier it "
         "derives.",
-        "It appears among your own identifiers from now on; `rename` gives it a name of your "
-        "own here.\n",
+        "It appears among your contacts from now on, as a multisig you take part in; `rename` "
+        "gives it a name of your own here.\n",
     ),
     produce.GroupRotation: (
         "The identifier whose keys you signed for:",
@@ -3680,7 +3727,7 @@ _SIGNED: dict[type, tuple[str, str, str]] = {
     ),
 }
 """What a signature went on, per kind: the label over the identifier, the sentence, and the one
-line that only an inception has — a group that did not exist before now appears among your own.
+line that only an inception has — a group that did not exist before now appears among contacts.
 """
 
 _SUBJECTS: dict[type, str] = {
@@ -3909,7 +3956,22 @@ def _mark(facet) -> str:
     entry carries its confirmed state — the doubt COIA's `0-` flag records, as a word."""
     if isinstance(facet, produce.OwnFacet):
         return "own"
+    if isinstance(facet, produce.GroupFacet):
+        return f"{_multisig(facet)}, {_taking_part(facet)}"
     return "other, confirmed" if facet.confirmed else "other, unconfirmed"
+
+
+def _taking_part(group) -> str:
+    """Whether one of this lockbox's identifiers takes part in ``group``, took part, or neither.
+
+    Read off the memberships, never off holding the group's hab: a member that has been removed
+    still holds it (tick 6sad)."""
+    box = group._lockbox
+    mine = [membership for facet in box.facets() if isinstance(facet, produce.OwnFacet)
+            for membership in facet.memberships() if membership.group.aid == group.aid]
+    if any(membership.current for membership in mine):
+        return "you take part"
+    return "you took part" if mine else "you are not a member"
 
 
 def _listing(console, rows) -> None:
@@ -4023,6 +4085,8 @@ def _established(facet):
 def _mine(box, query: str):
     """One of this lockbox's own identifiers, which is what an act can be performed as."""
     facet = _locate(box, query)
+    if isinstance(facet, produce.GroupFacet):
+        return _contributing(box, facet, query)
     if not isinstance(facet, produce.OwnFacet):
         raise errors.FACET_NOT_MINE(alias=query)
     return facet
@@ -4417,7 +4481,10 @@ def _language_of(session: Session) -> str:
 
 def _name(facet) -> str:
     """Alias first; an un-aliased facet is named by its identifier in full, because
-    inventing a name would be a worse lie than showing the bytes (docs/tui-design.md §4)."""
+    inventing a name would be a worse lie than showing the bytes (docs/tui-design.md §4).
+    Acting for a multisig is named by the multisig, whose act it is."""
+    if isinstance(facet, produce.Membership):
+        facet = facet.group
     return safe(facet.alias or facet.aid)
 
 
@@ -4517,7 +4584,7 @@ def _credential_answering(facet, query: str):
     """
     matches = [entry for entry in facet.credentials() if entry.said.startswith(query)]
     if not matches:
-        raise produce_errors.NOT_RETAINED(aid=facet.aid, said=query)
+        raise produce_errors.NOT_RETAINED(aid=getattr(facet, "group", facet).aid, said=query)
     if len(matches) > 1:
         raise errors.AMBIGUOUS_CREDENTIAL(count=len(matches), given=query)
     return matches[0]
@@ -4608,7 +4675,7 @@ def _kind(facet) -> str:
     shared key material — each member signs with keys of their own.
     """
     if isinstance(facet, produce.GroupFacet):
-        return f"your own identifier, {_held(facet)}"
+        return f"a {_multisig(facet)}, and {_taking_part(facet)}"
     if isinstance(facet, produce.OwnFacet):
         return "your own identifier"
     if facet.confirmed:

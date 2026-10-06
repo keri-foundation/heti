@@ -97,4 +97,7 @@ class Session:
         """
         if self.active is None:
             raise errors.NO_ACTIVE_FACET()
-        return safe(self.active.alias or self.active.aid)
+        # Acting for a multisig is named by the multisig: the act is the group's, made of this
+        # member's contribution (@6z382ntl).
+        named = getattr(self.active, "group", self.active)
+        return safe(named.alias or named.aid)

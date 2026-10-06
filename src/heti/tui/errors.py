@@ -151,6 +151,28 @@ FACET_NOT_MINE = ErrorCode(
     hint="`identifiers` lists the ones you can act as.",
 )
 
+NOT_A_MEMBER_HERE = ErrorCode(
+    # Acting for a multisig needs one of this lockbox's own identifiers to be a current member:
+    # knowing the multisig as a contact is not taking part in it, and neither is having taken
+    # part once (@6z382ntl, tick 6sad).
+    "e.state.conflict.facet.notmember.f",
+    "None of your identifiers takes part in that multisig now, so you cannot act for it.",
+    detail="{alias} is a multisig this lockbox knows, but no identifier of yours is among the "
+           "members its latest key event names.",
+    args=("alias",),
+    hint="`whois` on it says whether you took part earlier. A removed member keeps the record "
+         "and loses the right to act.",
+)
+
+SEVERAL_MEMBERS_HERE = ErrorCode(
+    "e.state.conflict.facet.members.f",
+    "More than one of your identifiers takes part in that multisig, so I won't guess which is "
+    "acting.",
+    detail="{count} of your identifiers are current members of {alias}.",
+    args=("alias", "count"),
+    hint="Act through the library for now, where the member is named explicitly (tick 6vtg).",
+)
+
 FACET_NOT_THEIRS = ErrorCode(
     # The mirror of FACET_NOT_MINE, for the acts that only apply to somebody else's
     # facet: confirming who is behind it, and fetching its history again. Distinct from

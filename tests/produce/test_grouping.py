@@ -321,14 +321,15 @@ async def test_the_ceremony_completes_and_the_group_is_witnessed(first, second, 
 
     group = await alice.assemble_group(proposal=proposal, signatures=[signature], alias="ours")
 
-    assert isinstance(group, produce.GroupFacet)
-    assert group.complete is True
-    assert group.alias == "ours"
-    assert group.members == tuple(sorted([alice.aid, bob.aid]))
-    assert group.key_state.sn == 0
-    assert group.key_state.threshold == "2"
-    assert len(group.key_state.keys) == 2
-    assert group.key_state.witnesses == witnesses
+    assert isinstance(group, produce.Membership)
+    assert isinstance(group.group, produce.GroupFacet)
+    assert group.group.complete is True
+    assert group.group.alias == "ours"
+    assert group.group.members == tuple(sorted([alice.aid, bob.aid]))
+    assert group.group.key_state.sn == 0
+    assert group.group.key_state.threshold == "2"
+    assert len(group.group.key_state.keys) == 2
+    assert group.group.key_state.witnesses == witnesses
 
 
 async def test_either_member_can_assemble_and_neither_is_the_lead(first, second, pool):
@@ -344,10 +345,10 @@ async def test_either_member_can_assemble_and_neither_is_the_lead(first, second,
     theirs = await bob.assemble_group(proposal=proposal, signatures=[proposal])
     mine = await alice.assemble_group(proposal=proposal, signatures=[signature])
 
-    assert theirs.aid == mine.aid
-    assert theirs.complete is True
-    assert theirs.key_state.keys == mine.key_state.keys
-    assert theirs.key_state.said == mine.key_state.said
+    assert theirs.group.aid == mine.group.aid
+    assert theirs.group.complete is True
+    assert theirs.group.key_state.keys == mine.group.key_state.keys
+    assert theirs.group.key_state.said == mine.group.key_state.said
 
 
 async def test_assembling_again_is_how_resuming_works(first, second, pool):
@@ -362,10 +363,10 @@ async def test_assembling_again_is_how_resuming_works(first, second, pool):
     once = await alice.assemble_group(proposal=proposal, signatures=[signature])
     again = await alice.assemble_group(proposal=proposal, signatures=[signature, signature])
 
-    assert again.aid == once.aid
-    assert again.complete is True
-    assert again.key_state.said == once.key_state.said
-    assert again.key_state.sn == 0, "assembling again must not write a second event"
+    assert again.group.aid == once.group.aid
+    assert again.group.complete is True
+    assert again.group.key_state.said == once.group.key_state.said
+    assert again.group.key_state.sn == 0, "assembling again must not write a second event"
 
 
 async def test_assembling_short_of_the_threshold_returns_rather_than_raising(first, second, pool):
@@ -381,13 +382,14 @@ async def test_assembling_short_of_the_threshold_returns_rather_than_raising(fir
 
     waiting = await alice.assemble_group(proposal=proposal, signatures=[])
 
-    assert isinstance(waiting, produce.GroupFacet)
-    assert waiting.complete is False
-    assert waiting.members == tuple(sorted([alice.aid, bob.aid]))
+    assert isinstance(waiting, produce.Membership)
+    assert isinstance(waiting.group, produce.GroupFacet)
+    assert waiting.group.complete is False
+    assert waiting.group.members == tuple(sorted([alice.aid, bob.aid]))
 
     finished = await alice.assemble_group(proposal=proposal, signatures=[signature])
-    assert finished.aid == waiting.aid
-    assert finished.complete is True
+    assert finished.group.aid == waiting.group.aid
+    assert finished.group.complete is True
 
 
 async def test_a_signature_for_another_group_is_refused(first, second, pool):
@@ -448,21 +450,22 @@ async def test_the_group_is_a_real_identifier_to_a_third_party(first, second, po
 
     signatures = [mine.sign(data=b"payload"), theirs.sign(data=b"payload")]
     watchers = [WitnessWatcher(aid=aid, url=pool.relays[aid].url) for aid in pool.aids]
-    evidence = await gather(aid=mine.aid, watchers=watchers)
+    evidence = await gather(aid=mine.group.aid, watchers=watchers)
 
-    verdict = verify(aid=mine.aid, data=b"payload", signature=signatures, evidence=evidence)
-    assert verdict.key_state.aid == mine.aid
+    verdict = verify(aid=mine.group.aid, data=b"payload", signature=signatures, evidence=evidence)
+    assert verdict.key_state.aid == mine.group.aid
     assert verdict.key_state.threshold == "2"
 
     with pytest.raises(errors.BakoboError):
-        verify(aid=mine.aid, data=b"payload", signature=signatures[:1], evidence=evidence)
+        verify(aid=mine.group.aid, data=b"payload", signature=signatures[:1], evidence=evidence)
 
 
 # --- G18 to G22: what a group facet is, before and after it has key state ---
 
-async def test_a_proposed_group_is_one_of_my_identifiers_with_no_key_state(first, second, pool):
-    """G18. **[D]** A shared identifier of mine, listed among my own and marked jointly controlled
-    (`@7eqlgph8`) — and, before assembly, with **no key state at all**.
+async def test_a_proposed_group_is_a_contact_with_no_key_state(first, second, pool):
+    """G18. **[D]** A group is a contact, never one of my own identifiers (`@6z382ntl`, refining
+    `@7eqlgph8`): what is mine is the member identifier, which lists the group among its
+    memberships — and, before assembly, the group has **no key state at all**.
 
     `hab.kever` is `None` and `hab.iserder` raises `ConfigurationError`, because the singly-signed
     inception is in escrow rather than in the KEL. "Exists" and "has key state" are different
@@ -476,10 +479,13 @@ async def test_a_proposed_group_is_one_of_my_identifiers_with_no_key_state(first
     group = first.facet(aid=gid)
 
     assert isinstance(group, produce.GroupFacet)
+    assert isinstance(group, produce.OtherFacet), "listed among contacts"
+    assert not isinstance(group, produce.OwnFacet), "never among my own identifiers"
     assert group.aid == gid
     assert group.complete is False
     assert group.members == tuple(sorted([alice.aid, bob.aid]))
     assert gid in {facet.aid for facet in first.facets()}
+    assert [(held.member.aid, held.group.aid) for held in alice.memberships()] == [(alice.aid, gid)]
     assert isinstance(first.facet(aid=alice.aid), produce.OwnFacet)
     assert not isinstance(first.facet(aid=alice.aid), produce.GroupFacet)
 
@@ -495,9 +501,10 @@ async def test_a_proposed_group_refuses_by_name_rather_than_crashing(first, seco
     proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2",
                                    witnesses=witnesses, toad=2)
     group = first.facet(aid=alice.review_group(proposal=proposal).gid)
+    (membership,) = alice.memberships()
 
     for reach in (lambda: group.key_state, lambda: group.approved,
-                  lambda: group.sign(data=b"anything")):
+                  lambda: membership.sign(data=b"anything")):
         with pytest.raises(errors.BakoboError) as raised:
             reach()
         assert raised.value.code == errors.PENDING_SIGNATURES.code
@@ -507,19 +514,19 @@ async def test_a_proposed_group_refuses_by_name_rather_than_crashing(first, seco
 
 
 async def test_an_assembled_group_answers_like_any_other_facet_of_mine(first, second, pool):
-    """G20. Once it has key state it is an ordinary own facet with a roster: it is renamed, listed,
-    replayed and reached at an OOBI exactly as a single-signature one is."""
+    """G20. Once it has key state the group answers like any other facet with a roster: it is
+    renamed, listed, replayed and reached at an OOBI exactly as a single-signature one is."""
     alice, bob, witnesses = await members(pool, first, second)
     proposal, signature = await ceremony(alice, bob, witnesses)
     group = await alice.assemble_group(proposal=proposal, signatures=[signature])
 
-    group.rename(alias="the partnership")
+    group.group.rename(alias="the partnership")
 
-    assert first.facet(alias="the partnership").aid == group.aid
-    assert group.approved is True, "a root group has nothing above it to wait for"
-    assert [(event.sn, event.ilk, event.keys) for event in group.events()] == [(0, "icp", 2)]
-    assert group.kel().startswith(b"-_A")
-    assert group.oobis, "reachable at every witness its own key state designates"
+    assert first.facet(alias="the partnership").aid == group.group.aid
+    assert group.group.approved is True, "a root group has nothing above it to wait for"
+    assert [(event.sn, event.ilk, event.keys) for event in group.group.events()] == [(0, "icp", 2)]
+    assert group.group.kel().startswith(b"-_A")
+    assert group.group.oobis, "reachable at every witness its own key state designates"
 
 
 async def test_the_pending_queue_answers_while_a_group_is_still_proposed(first, second, pool):
@@ -562,9 +569,9 @@ async def test_a_delegated_group_assembles_and_still_owes_its_delegator(first, s
     group = await alice.assemble_group(proposal=proposal, signatures=[signature])
 
     assert described.delegator == boss.aid
-    assert group.complete is True
-    assert group.key_state.delegator == boss.aid
-    assert group.approved is False, "a dip is sealed by its delegator or it is nothing"
+    assert group.group.complete is True
+    assert group.group.key_state.delegator == boss.aid
+    assert group.group.approved is False, "a dip is sealed by its delegator or it is nothing"
 
 
 # --- G23 to G28: the refusals that guard the configuration ---
@@ -603,11 +610,11 @@ async def test_a_member_with_more_than_one_signing_key_is_refused(first, second,
     group = await alice.assemble_group(proposal=proposal, signatures=[signature])
 
     with pytest.raises(errors.BakoboError) as raised:
-        alice.propose_group(members=[alice.aid, group.aid], isith="2",
+        alice.propose_group(members=[alice.aid, group.group.aid], isith="2",
                             witnesses=witnesses, toad=2)
 
     assert raised.value.code == errors.MULTI_KEY_MEMBER.code
-    assert group.aid in raised.value.detail
+    assert group.group.aid in raised.value.detail
 
 
 async def test_a_member_whose_key_history_is_unknown_is_refused(first, second, pool):
@@ -761,29 +768,30 @@ async def test_two_lockboxes_derive_the_same_rotation_and_it_still_verifies(firs
 
     wider = sorted([alice.aid, bob.aid, carol.aid])
     proposal = mine.propose_rotation(members=wider, isith="2", nsith="3")
-    signature = theirs.join_group(proposal=proposal)
+    signature = theirs.join(proposal=proposal)
 
-    assert first.facet(aid=mine.aid).review_group(proposal=proposal).sn == 1
-    rotated = await mine.assemble_group(proposal=proposal, signatures=[signature])
-    yours = await theirs.assemble_group(proposal=proposal, signatures=[proposal])
+    assert mine.review(proposal=proposal).sn == 1
+    rotated = await mine.assemble(proposal=proposal, signatures=[signature])
+    yours = await theirs.assemble(proposal=proposal, signatures=[proposal])
     await settle()
 
-    assert rotated.key_state.said == yours.key_state.said, "no lead, so no divergence"
-    assert rotated.key_state.sn == 1
-    assert len(rotated.key_state.keys) == 3, "carol was added"
-    assert rotated.key_state.threshold == "2"
-    assert rotated.members == tuple(wider)
+    assert rotated.group.key_state.said == yours.group.key_state.said, "no lead, so no divergence"
+    assert rotated.group.key_state.sn == 1
+    assert len(rotated.group.key_state.keys) == 3, "carol was added"
+    assert rotated.group.key_state.threshold == "2"
+    assert rotated.group.members == tuple(wider)
 
     signatures = [rotated.sign(data=b"payload"), yours.sign(data=b"payload")]
     watchers = [WitnessWatcher(aid=aid, url=pool.relays[aid].url) for aid in pool.aids]
-    evidence = await gather(aid=rotated.aid, watchers=watchers)
+    evidence = await gather(aid=rotated.group.aid, watchers=watchers)
 
-    verdict = verify(aid=rotated.aid, data=b"payload", signature=signatures, evidence=evidence)
+    verdict = verify(aid=rotated.group.aid, data=b"payload", signature=signatures,
+                     evidence=evidence)
     assert verdict.key_state.sn == 1, "a keystore-free party sees the rotation, not the inception"
     assert len(verdict.key_state.keys) == 3
 
     with pytest.raises(errors.BakoboError):
-        verify(aid=rotated.aid, data=b"payload", signature=signatures[:1], evidence=evidence)
+        verify(aid=rotated.group.aid, data=b"payload", signature=signatures[:1], evidence=evidence)
 
 
 async def test_either_member_can_assemble_a_rotation_and_neither_is_the_lead(first, second, pool):
@@ -794,13 +802,13 @@ async def test_either_member_can_assemble_a_rotation_and_neither_is_the_lead(fir
     await rekey((first, alice), (second, bob))
 
     proposal = mine.propose_rotation(nsith="1")
-    signature = theirs.join_group(proposal=proposal)
+    signature = theirs.join(proposal=proposal)
 
-    yours = await theirs.assemble_group(proposal=proposal, signatures=[proposal])
-    ours = await mine.assemble_group(proposal=proposal, signatures=[signature])
+    yours = await theirs.assemble(proposal=proposal, signatures=[proposal])
+    ours = await mine.assemble(proposal=proposal, signatures=[signature])
 
-    assert yours.key_state.said == ours.key_state.said
-    assert yours.key_state.sn == 1
+    assert yours.group.key_state.said == ours.group.key_state.said
+    assert yours.group.key_state.sn == 1
 
 
 async def test_two_members_proposing_the_same_rotation_converge(first, second, pool):
@@ -819,10 +827,10 @@ async def test_two_members_proposing_the_same_rotation_converge(first, second, p
     forward = mine.propose_rotation(members=[order[0], order[1]], isith=["1/3", "2/3"])
     backward = theirs.propose_rotation(members=[order[1], order[0]], isith=["2/3", "1/3"])
 
-    described = first.facet(aid=mine.aid).review_group(proposal=forward)
+    described = mine.review(proposal=forward)
     assert described.threshold == ("1/3", "2/3")
     assert [member.aid for member in described.members] == order
-    assert described.prior == second.facet(aid=theirs.aid).review_group(
+    assert described.prior == theirs.review(
         proposal=backward).prior
 
 
@@ -844,11 +852,11 @@ async def test_a_received_rotation_roster_is_honoured_rather_than_re_sorted(firs
     await rekey((first, alice), (second, bob))
 
     unsorted_roster = list(reversed(sorted([alice.aid, bob.aid])))
-    hab = second._hby.habs[theirs.aid]
-    kever = second._hby.kevers[theirs.aid]
+    hab = second._hby.habs[theirs.group.aid]
+    kever = second._hby.kevers[theirs.group.aid]
     merfers, migers = second._hby.extractMerfersMigers(unsorted_roster, unsorted_roster)
     built = eventing.rotate(
-        pre=theirs.aid, keys=[verfer.qb64 for verfer in merfers], dig=kever.serder.said,
+        pre=theirs.group.aid, keys=[verfer.qb64 for verfer in merfers], dig=kever.serder.said,
         sn=kever.sner.num + 1, isith="2", nsith="2",
         ndigs=[diger.qb64 for diger in migers], toad=kever.toader.num, wits=kever.wits,
         cuts=[], adds=[], data=None, kind=Kinds.json, version=Version)
@@ -858,12 +866,12 @@ async def test_a_received_rotation_roster_is_honoured_rather_than_re_sorted(firs
                                          rot=rot)
     proposal = bytes(Counter.makeGVC(version=Version)) + bytes(exn.raw) + bytes(attachments)
 
-    described = first.facet(aid=mine.aid).review_group(proposal=proposal)
-    signature = mine.join_group(proposal=proposal)
+    described = mine.review(proposal=proposal)
+    signature = mine.join(proposal=proposal)
 
     assert [member.aid for member in described.members] == unsorted_roster
     assert described.said == serdering.SerderKERI(raw=rot).said, "the event they built, not mine"
-    assert first.facet(aid=mine.aid).review_group(proposal=signature).said == described.said
+    assert mine.review(proposal=signature).said == described.said
 
 
 async def test_the_rotation_artifact_is_keripys_own_message(first, second, pool):
@@ -881,7 +889,7 @@ async def test_the_rotation_artifact_is_keripys_own_message(first, second, pool)
     await rekey((first, alice), (second, bob))
 
     proposal = mine.propose_rotation()
-    signature = theirs.join_group(proposal=proposal)
+    signature = theirs.join(proposal=proposal)
 
     assert isinstance(proposal, bytes) and isinstance(signature, bytes)
     assert proposal.startswith(b"-_A") and signature.startswith(b"-_A"), "genus-pinned (@4ixjgb)"
@@ -913,11 +921,11 @@ async def test_review_describes_a_rotation_without_writing_anything(first, secon
     before = {facet.aid for facet in third.facets()}
 
     proposal = mine.propose_rotation(isith="2", nsith="1")
-    described = second.facet(aid=theirs.aid).review_group(proposal=proposal)
+    described = theirs.review(proposal=proposal)
 
-    assert described.gid == mine.aid
+    assert described.gid == mine.group.aid
     assert described.sn == 1
-    assert described.prior == mine.key_state.said
+    assert described.prior == mine.group.key_state.said
     assert described.proposer == alice.aid
     assert described.is_mine is True
     assert described.threshold == "2"
@@ -954,14 +962,14 @@ async def test_assembling_a_rotation_again_is_how_resuming_works(first, second, 
     await rekey((first, alice), (second, bob))
 
     proposal = mine.propose_rotation()
-    signature = theirs.join_group(proposal=proposal)
+    signature = theirs.join(proposal=proposal)
 
-    once = await mine.assemble_group(proposal=proposal, signatures=[signature])
-    again = await mine.assemble_group(proposal=proposal, signatures=[signature, signature])
+    once = await mine.assemble(proposal=proposal, signatures=[signature])
+    again = await mine.assemble(proposal=proposal, signatures=[signature, signature])
 
-    assert again.key_state.said == once.key_state.said
-    assert again.key_state.sn == 1, "assembling again must not write a second event"
-    assert theirs.join_group(proposal=proposal), "joining an accepted rotation is a resume too"
+    assert again.group.key_state.said == once.group.key_state.said
+    assert again.group.key_state.sn == 1, "assembling again must not write a second event"
+    assert theirs.join(proposal=proposal), "joining an accepted rotation is a resume too"
 
 
 async def test_a_rotation_short_of_the_threshold_leaves_the_roster_it_has_not_adopted(
@@ -981,20 +989,21 @@ async def test_a_rotation_short_of_the_threshold_leaves_the_roster_it_has_not_ad
     await second.add_other(oobi=carol.oobis[0], alias="carol")
     mine, theirs = await assembled(alice, bob, witnesses)
     await rekey((first, alice), (second, bob))
-    was = mine.members
+    was = mine.group.members
 
     wider = sorted([alice.aid, bob.aid, carol.aid])
     proposal = mine.propose_rotation(members=wider, isith="3", nsith="3")
-    waiting = await mine.assemble_group(proposal=proposal, signatures=[])
+    waiting = await mine.assemble(proposal=proposal, signatures=[])
 
-    assert isinstance(waiting, produce.GroupFacet)
-    assert waiting.key_state.sn == 0, "the rotation has not been accepted"
-    assert waiting.members == was, "the roster in force, never the one being proposed"
+    assert isinstance(waiting, produce.Membership)
+    assert isinstance(waiting.group, produce.GroupFacet)
+    assert waiting.group.key_state.sn == 0, "the rotation has not been accepted"
+    assert waiting.group.members == was, "the roster in force, never the one being proposed"
 
-    signature = theirs.join_group(proposal=proposal)
-    finished = await mine.assemble_group(proposal=proposal, signatures=[signature])
-    assert finished.key_state.sn == 0, "a 3-of-3 is still short with two signatures"
-    assert finished.members == was
+    signature = theirs.join(proposal=proposal)
+    finished = await mine.assemble(proposal=proposal, signatures=[signature])
+    assert finished.group.key_state.sn == 0, "a 3-of-3 is still short with two signatures"
+    assert finished.group.members == was
 
 
 async def test_a_member_is_removed_and_the_threshold_lowered(first, second, pool):
@@ -1027,16 +1036,16 @@ async def test_a_member_is_removed_and_the_threshold_lowered(first, second, pool
     proposal = mine.propose_rotation(members=[alice.aid], isith="1", nsith="1")
 
     with pytest.raises(errors.BakoboError) as raised:
-        theirs.join_group(proposal=proposal)
+        theirs.join(proposal=proposal)
     assert raised.value.code == errors.NOT_IN_ROSTER.code
     assert bob.aid in raised.value.detail
 
-    rotated = await mine.assemble_group(proposal=proposal, signatures=[])
+    rotated = await mine.assemble(proposal=proposal, signatures=[])
 
-    assert rotated.key_state.sn == 1, "one member, one signature, one-of-one"
-    assert rotated.key_state.threshold == "1"
-    assert len(rotated.key_state.keys) == 1
-    assert rotated.members == (alice.aid,)
+    assert rotated.group.key_state.sn == 1, "one member, one signature, one-of-one"
+    assert rotated.group.key_state.threshold == "1"
+    assert len(rotated.group.key_state.keys) == 1
+    assert rotated.group.members == (alice.aid,)
 
 
 async def test_a_witness_is_added_and_the_threshold_raised(first, second, pool):
@@ -1051,15 +1060,15 @@ async def test_a_witness_is_added_and_the_threshold_raised(first, second, pool):
     await rekey((first, alice), (second, bob))
 
     proposal = mine.propose_rotation(adds=[witnesses[1]], toad=2)
-    described = second.facet(aid=theirs.aid).review_group(proposal=proposal)
-    signature = theirs.join_group(proposal=proposal)
-    rotated = await mine.assemble_group(proposal=proposal, signatures=[signature])
+    described = theirs.review(proposal=proposal)
+    signature = theirs.join(proposal=proposal)
+    rotated = await mine.assemble(proposal=proposal, signatures=[signature])
 
     assert described.witness_adds == (witnesses[1],)
     assert described.witness_cuts == ()
     assert described.witness_threshold == 2
-    assert rotated.key_state.witnesses == witnesses
-    assert rotated.key_state.witness_threshold == 2
+    assert rotated.group.key_state.witnesses == witnesses
+    assert rotated.group.key_state.witness_threshold == 2
 
 
 async def test_the_pending_queue_sees_a_rotation_in_flight(first, second, pool):
@@ -1081,7 +1090,7 @@ async def test_the_pending_queue_sees_a_rotation_in_flight(first, second, pool):
 
     mine.propose_rotation()
 
-    waiting = [row for row in first.pending() if row.aid == mine.aid]
+    waiting = [row for row in first.pending() if row.aid == mine.group.aid]
 
     assert [row.act for row in waiting] == ["multisig-rotation"]
     assert waiting[0].sn == 1, "the rotation in flight, not the inception already accepted"
@@ -1102,7 +1111,8 @@ async def test_rotating_a_group_that_cannot_act_yet_is_refused(first, second, po
     alice, bob, witnesses = await members(pool, first, second)
     proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2",
                                    witnesses=witnesses, toad=2)
-    proposed = first.facet(aid=alice.review_group(proposal=proposal).gid)
+    gid = alice.review_group(proposal=proposal).gid
+    (proposed,) = [held for held in alice.memberships() if held.group.aid == gid]
 
     with pytest.raises(errors.BakoboError) as raised:
         proposed.propose_rotation()
@@ -1142,7 +1152,7 @@ async def test_rotating_before_the_members_have_rotated_is_refused(first, second
     # characters and two AIDs do not fit. An AID truncated mid-string is worse than a count.
     assert sorted([alice.aid, bob.aid])[0] in raised.value.detail
     assert "2" in raised.value.detail, "and how many are lagging altogether"
-    assert mine.key_state.sn == 0, "nothing was written on the way to the refusal"
+    assert mine.group.key_state.sn == 0, "nothing was written on the way to the refusal"
 
     await rekey((first, alice), (second, bob))
     assert mine.propose_rotation(), "and the retry is clean once the members have moved"
@@ -1164,7 +1174,7 @@ async def test_joining_a_rotation_after_your_own_key_state_moved_is_refused(firs
     await rekey((first, alice), (second, bob))
 
     with pytest.raises(errors.BakoboError) as raised:
-        theirs.join_group(proposal=proposal)
+        theirs.join(proposal=proposal)
 
     assert raised.value.code == errors.MEMBER_MOVED.code
     assert bob.aid in raised.value.detail
@@ -1203,7 +1213,7 @@ async def test_the_configuration_refusals_guard_a_rotation_too(first, second, th
     assert raised.value.code == errors.MISSING_KEL.code
 
     with pytest.raises(errors.BakoboError) as raised:
-        mine.propose_rotation(members=[alice.aid, bob.aid, mine.aid])
+        mine.propose_rotation(members=[alice.aid, bob.aid, mine.group.aid])
     assert raised.value.code == errors.MULTI_KEY_MEMBER.code
 
 
@@ -1244,12 +1254,12 @@ async def test_a_rotation_built_on_a_different_prior_event_is_refused(first, sec
 
     stale = mine.propose_rotation(nsith="1")
     other = mine.propose_rotation(nsith="2")
-    signature = theirs.join_group(proposal=other)
-    await mine.assemble_group(proposal=other, signatures=[signature])
-    await theirs.assemble_group(proposal=other, signatures=[other])
+    signature = theirs.join(proposal=other)
+    await mine.assemble(proposal=other, signatures=[signature])
+    await theirs.assemble(proposal=other, signatures=[other])
 
     with pytest.raises(errors.BakoboError) as raised:
-        theirs.join_group(proposal=stale)
+        theirs.join(proposal=stale)
 
     assert raised.value.code == errors.WRONG_PRIOR.code
 
@@ -1275,11 +1285,11 @@ async def test_a_rotation_that_derives_differently_is_refused(first, second, poo
     await rekey((first, alice), (second, bob))
 
     roster = sorted([alice.aid, bob.aid])
-    hab = second._hby.habs[theirs.aid]
-    kever = second._hby.kevers[theirs.aid]
+    hab = second._hby.habs[theirs.group.aid]
+    kever = second._hby.kevers[theirs.group.aid]
     merfers, migers = second._hby.extractMerfersMigers(roster, roster)
     tampered = eventing.rotate(
-        pre=theirs.aid, keys=[verfer.qb64 for verfer in merfers], dig=kever.serder.said,
+        pre=theirs.group.aid, keys=[verfer.qb64 for verfer in merfers], dig=kever.serder.said,
         sn=kever.sner.num + 1, isith="2", nsith="2",
         ndigs=[diger.qb64 for diger in reversed(migers)], toad=kever.toader.num,
         wits=kever.wits, cuts=[], adds=[], data=None, kind=Kinds.json, version=Version)
@@ -1289,7 +1299,7 @@ async def test_a_rotation_that_derives_differently_is_refused(first, second, poo
     proposal = bytes(Counter.makeGVC(version=Version)) + bytes(exn.raw) + bytes(attachments)
 
     with pytest.raises(errors.BakoboError) as raised:
-        mine.join_group(proposal=proposal)
+        mine.join(proposal=proposal)
 
     assert raised.value.code == errors.DIVERGED_ROTATION.code
 
@@ -1310,12 +1320,12 @@ async def test_bytes_that_are_not_a_rotation_of_this_group_are_refused(first, se
     assert raised.value.code == errors.NO_SUCH_FACET.code
 
     with pytest.raises(errors.BakoboError) as raised:
-        mine.review_group(proposal=b"-_AAABAAnot a multisig rotation at all")
+        mine.review(proposal=b"-_AAABAAnot a multisig rotation at all")
     assert raised.value.code == errors.MALFORMED_PROPOSAL.code
 
     incepted, _ = await ceremony(alice, bob, witnesses, toad=1)
     with pytest.raises(errors.BakoboError) as raised:
-        await mine.assemble_group(proposal=proposal, signatures=[incepted])
+        await mine.assemble(proposal=proposal, signatures=[incepted])
     assert raised.value.code == errors.WRONG_GROUP.code
 
 
@@ -1395,32 +1405,32 @@ async def test_a_member_departs_by_signing_its_own_way_out(first, second, third,
 
     proposal = ours.propose_rotation(members=[alice.aid, bob.aid], isith=["1/2", "1/2"],
                                      departing=[carol.aid], nsith="2")
-    described = second.facet(aid=theirs.aid).review_group(proposal=proposal)
-    signatures = [theirs.join_group(proposal=proposal), hers.join_group(proposal=proposal)]
-    rotated = await ours.assemble_group(proposal=proposal, signatures=signatures)
+    described = theirs.review(proposal=proposal)
+    signatures = [theirs.join(proposal=proposal), hers.join(proposal=proposal)]
+    rotated = await ours.assemble(proposal=proposal, signatures=signatures)
     # Both survivors assemble, because a member signs from the key state ITS OWN store holds: a
     # party that joined but never folded the ceremony is still at the previous event and would
     # sign under keys the group has rotated away from.
-    yours = await theirs.assemble_group(proposal=proposal, signatures=[proposal, signatures[1]])
+    yours = await theirs.assemble(proposal=proposal, signatures=[proposal, signatures[1]])
     await settle()
 
     assert described.departing == (carol.aid,)
     assert described.threshold[roster.index(carol.aid)] == "0", "no signing authority"
-    assert rotated.key_state.sn == 1
-    assert rotated.members == roster, "the leaver's key is exposed one last time"
-    assert rotated.rotators == tuple(sorted([alice.aid, bob.aid])), "and holds nothing onward"
-    assert len(rotated.key_state.keys) == 3
-    assert len(rotated.key_state.next_keys) == 2, "the leaver commits no next key"
+    assert rotated.group.key_state.sn == 1
+    assert rotated.group.members == roster, "the leaver's key is exposed one last time"
+    assert rotated.group.rotators == tuple(sorted([alice.aid, bob.aid])), "and holds nothing onward"
+    assert len(rotated.group.key_state.keys) == 3
+    assert len(rotated.group.key_state.next_keys) == 2, "the leaver commits no next key"
 
     watchers = [WitnessWatcher(aid=aid, url=pool.relays[aid].url) for aid in pool.aids]
-    evidence = await gather(aid=rotated.aid, watchers=watchers)
+    evidence = await gather(aid=rotated.group.aid, watchers=watchers)
     survivors = [rotated.sign(data=b"payload"), yours.sign(data=b"payload")]
 
-    verdict = verify(aid=rotated.aid, data=b"payload", signature=survivors, evidence=evidence)
+    verdict = verify(aid=rotated.group.aid, data=b"payload", signature=survivors, evidence=evidence)
     assert verdict.key_state.sn == 1
     with pytest.raises(errors.BakoboError):
-        verify(aid=rotated.aid, data=b"payload",
-               signature=[third.facet(aid=hers.aid).sign(data=b"payload")], evidence=evidence)
+        verify(aid=rotated.group.aid, data=b"payload",
+               signature=[hers.sign(data=b"payload")], evidence=evidence)
 
 
 async def test_ejecting_a_member_the_threshold_cannot_spare_is_refused_by_name(first, second,
@@ -1442,7 +1452,7 @@ async def test_ejecting_a_member_the_threshold_cannot_spare_is_refused_by_name(f
 
     assert raised.value.code == errors.CANNOT_EJECT.code
     assert carol.aid in raised.value.detail, "who the threshold cannot spare"
-    assert ours.key_state.sn == 0, "nothing was written on the way to the refusal"
+    assert ours.group.key_state.sn == 0, "nothing was written on the way to the refusal"
 
 
 async def test_a_departure_shape_the_leaver_never_signed_is_an_ejection_and_says_so(first, second,
@@ -1464,14 +1474,15 @@ async def test_a_departure_shape_the_leaver_never_signed_is_an_ejection_and_says
 
     proposal = ours.propose_rotation(members=[alice.aid, bob.aid], isith=["1/2", "1/2"],
                                      departing=[carol.aid], nsith="2")
-    described = second.facet(aid=theirs.aid).review_group(proposal=proposal)
-    signature = theirs.join_group(proposal=proposal)
-    rotated = await ours.assemble_group(proposal=proposal, signatures=[signature])
+    described = theirs.review(proposal=proposal)
+    signature = theirs.join(proposal=proposal)
+    rotated = await ours.assemble(proposal=proposal, signatures=[signature])
 
     assert described.departing == (carol.aid,)
     assert described.consented == (), "nobody has signed their own way out here"
-    assert rotated.key_state.sn == 1, "and it lands anyway, because the survivors can cover it"
-    assert rotated.rotators == tuple(sorted([alice.aid, bob.aid]))
+    assert rotated.group.key_state.sn == 1, (
+        "and it lands anyway, because the survivors can cover it")
+    assert rotated.group.rotators == tuple(sorted([alice.aid, bob.aid]))
 
 
 # --- D4 to D6: what a reviewer is told, and what the leaver keeps ---
@@ -1488,7 +1499,7 @@ async def test_review_distinguishes_a_departure_from_an_ejection(first, second, 
     await rekey((first, alice), (second, bob), (third, carol))
 
     ejection = ours.propose_rotation(members=[alice.aid, bob.aid], isith="2")
-    described = second.facet(aid=theirs.aid).review_group(proposal=ejection)
+    described = theirs.review(proposal=ejection)
 
     assert described.departing == (), "an ejection has nobody leaving; it has somebody removed"
     assert described.consented == ()
@@ -1509,12 +1520,12 @@ async def test_consent_is_a_fact_about_the_copy_in_hand(first, second, third, po
 
     proposal = ours.propose_rotation(members=[alice.aid, bob.aid], isith=["1/2", "1/2"],
                                      departing=[carol.aid], nsith="2")
-    assert ours.review_group(proposal=proposal).consented == (), "the proposer's copy alone"
+    assert ours.review(proposal=proposal).consented == (), "the proposer's copy alone"
 
-    leaving = hers.join_group(proposal=proposal)
+    leaving = hers.join(proposal=proposal)
 
-    assert ours.review_group(proposal=leaving).consented == (carol.aid,)
-    assert ours.review_group(proposal=proposal).consented == (), (
+    assert ours.review(proposal=leaving).consented == (carol.aid,)
+    assert ours.review(proposal=proposal).consented == (), (
         "the copy in hand, not the world — the proposer's own copy has not changed"
     )
 
@@ -1535,24 +1546,35 @@ async def test_the_departed_member_can_still_sign_and_it_satisfies_nothing(first
 
     proposal = ours.propose_rotation(members=[alice.aid, bob.aid], isith=["1/2", "1/2"],
                                      departing=[carol.aid], nsith="2")
-    signatures = [theirs.join_group(proposal=proposal), hers.join_group(proposal=proposal)]
-    rotated = await ours.assemble_group(proposal=proposal, signatures=signatures)
+    signatures = [theirs.join(proposal=proposal), hers.join(proposal=proposal)]
+    rotated = await ours.assemble(proposal=proposal, signatures=signatures)
     # The leaver assembles too, so that its own store carries the rotation it consented to. That
     # matters for what this row claims: signing from a store still at the PREVIOUS event would
     # fail to verify because the keys had moved, which is a different fact and would let this row
     # pass without ever exercising weight 0.
-    await hers.assemble_group(proposal=proposal, signatures=[proposal, signatures[0]])
+    await hers.assemble(proposal=proposal, signatures=[proposal, signatures[0]])
     await settle()
 
-    departed = third.facet(aid=hers.aid)
+    departed = third.facet(aid=hers.group.aid)
     assert departed.key_state.sn == 1, "the leaver holds the rotation it signed"
-    assert departed.sign(data=b"payload"), "the key is still there and still signs"
+    # The published door now refuses a member whose spans have closed (the node beneath
+    # @6z382ntl), so the leaver's membership is history and contributes nothing by name.
+    assert hers.current is False
+    with pytest.raises(errors.BakoboError) as raised:
+        hers.sign(data=b"payload")
+    assert raised.value.code == errors.NOT_A_CURRENT_MEMBER.code
+    # The key itself has not gone away: signed with it directly, below the published door, it
+    # still produces a signature, and that signature satisfies nothing at weight 0.
+    from heti.anchored.produce import grouping
+
+    leftover = grouping._GroupActor(lockbox=third, aid=hers.group.aid,
+                                    member=hers.member).sign(data=b"payload")
+    assert leftover, "the key is still there and still signs"
 
     watchers = [WitnessWatcher(aid=aid, url=pool.relays[aid].url) for aid in pool.aids]
-    evidence = await gather(aid=rotated.aid, watchers=watchers)
+    evidence = await gather(aid=rotated.group.aid, watchers=watchers)
     with pytest.raises(errors.BakoboError):
-        verify(aid=rotated.aid, data=b"payload", signature=[departed.sign(data=b"payload")],
-               evidence=evidence)
+        verify(aid=rotated.group.aid, data=b"payload", signature=[leftover], evidence=evidence)
 
 
 # --- D7, D8: the ceremony is still symmetric ---
@@ -1565,11 +1587,11 @@ async def test_either_survivor_can_assemble_a_departure(first, second, third, po
 
     proposal = ours.propose_rotation(members=[alice.aid, bob.aid], isith=["1/2", "1/2"],
                                      departing=[carol.aid], nsith="2")
-    leaving = hers.join_group(proposal=proposal)
+    leaving = hers.join(proposal=proposal)
 
-    yours = await theirs.assemble_group(proposal=proposal, signatures=[proposal, leaving])
-    assert yours.key_state.sn == 1
-    assert yours.rotators == tuple(sorted([alice.aid, bob.aid]))
+    yours = await theirs.assemble(proposal=proposal, signatures=[proposal, leaving])
+    assert yours.group.key_state.sn == 1
+    assert yours.group.rotators == tuple(sorted([alice.aid, bob.aid]))
 
 
 async def test_two_survivors_derive_the_same_departure(first, second, third, pool):
@@ -1589,7 +1611,7 @@ async def test_two_survivors_derive_the_same_departure(first, second, third, poo
     backward = theirs.propose_rotation(members=[order[1], order[0]], isith=["2/3", "1/3"],
                                        departing=[carol.aid], nsith="2")
 
-    assert ours.review_group(proposal=forward).said == ours.review_group(proposal=backward).said
+    assert ours.review(proposal=forward).said == ours.review(proposal=backward).said
 
 
 # --- D9 to D13: the refusals that guard a departure ---
@@ -1689,7 +1711,7 @@ async def test_two_members_in_one_lockbox_each_sign_with_their_own_key(first):
                                    toad=0)
     signature = bob.join_group(proposal=proposal)
     group = await alice.assemble_group(proposal=proposal, signatures=[signature], alias="pair")
-    assert group.complete, "the second local member's signature never counted"
+    assert group.group.complete, "the second local member's signature never counted"
 
 
 async def test_a_second_local_member_short_of_the_tally_waits_like_any_other(first):
@@ -1701,10 +1723,10 @@ async def test_a_second_local_member_short_of_the_tally_waits_like_any_other(fir
                                    witnesses=(), toad=0)
     second = bob.join_group(proposal=proposal)
     group = await alice.assemble_group(proposal=proposal, signatures=[second])
-    assert not group.complete
+    assert not group.group.complete
     third = carol.join_group(proposal=proposal)
     group = await alice.assemble_group(proposal=proposal, signatures=[second, third])
-    assert group.complete
+    assert group.group.complete
 
 
 async def test_two_local_members_rotate_their_group_each_signing_as_itself(first):
@@ -1723,7 +1745,7 @@ async def test_two_local_members_rotate_their_group_each_signing_as_itself(first
     rotation = group.propose_rotation(nsith="2")
     signature = bob.join_group(proposal=rotation)
     rotated = await alice.assemble_group(proposal=rotation, signatures=[signature])
-    assert rotated.key_state.sn == 1, "the rotation never met its two-of-two"
+    assert rotated.group.key_state.sn == 1, "the rotation never met its two-of-two"
 
 
 # --- tick 6hpq: a threshold's datatype carries its meaning (@5r0q6m9l) ---
@@ -1754,8 +1776,8 @@ async def test_an_int_threshold_derives_the_group_its_count_describes(first):
     proposal = alice.propose_group(members=[alice.aid, bob.aid], isith=2, witnesses=(), toad=0)
     group = await alice.assemble_group(proposal=proposal,
                                        signatures=[bob.join_group(proposal=proposal)])
-    assert group.complete
-    assert group.key_state.threshold == "2"
+    assert group.group.complete
+    assert group.group.key_state.threshold == "2"
 
 
 async def test_the_second_local_member_can_assemble_as_itself(first):
@@ -1766,7 +1788,7 @@ async def test_the_second_local_member_can_assemble_as_itself(first):
                                    toad=0)
     signature = bob.join_group(proposal=proposal)
     group = await bob.assemble_group(proposal=proposal, signatures=[proposal, signature])
-    assert group.complete
+    assert group.group.complete
 
 
 async def test_another_thread_never_sees_the_member_one_verb_acts_as(first, monkeypatch):
@@ -1791,7 +1813,7 @@ async def test_another_thread_never_sees_the_member_one_verb_acts_as(first, monk
         reader.start()
         reader.join()
 
-    monkeypatch.setattr(produce.grouping.GroupFacet, "_demand_witnessed", witnessed)
+    monkeypatch.setattr(produce.grouping._GroupActor, "_demand_witnessed", witnessed)
     await bob.assemble_group(proposal=proposal, signatures=[proposal, signature])
     assert seen == {"this task": bob.aid, "a thread": alice.aid}
     assert first._hby.habs[gid].mhab.pre == alice.aid, "and nothing was left behind"
@@ -1820,7 +1842,7 @@ async def test_a_sibling_task_never_sees_the_member_one_verb_acts_as(first, monk
         suspended.set()
         await read.wait()
 
-    monkeypatch.setattr(produce.grouping.GroupFacet, "_demand_witnessed", witnessed)
+    monkeypatch.setattr(produce.grouping._GroupActor, "_demand_witnessed", witnessed)
     task = asyncio.create_task(sibling())
     await bob.assemble_group(proposal=proposal, signatures=[proposal, signature])
     await task

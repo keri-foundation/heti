@@ -831,7 +831,7 @@ class OwnFacet(Facet):
         """
         from . import grouping
 
-        return grouping.memberships(self)
+        return grouping._memberships(self)
 
     def _demand_approved(self) -> None:
         """Refuse anything that would emit a claim no validator could accept.

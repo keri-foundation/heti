@@ -104,7 +104,7 @@ from .facets import OtherFacet, OwnFacet, _demand_live
 
 __all__ = ["GroupFacet", "GroupGrant", "GroupIssuance", "GroupMember", "GroupProposal",
            "GroupRegistry", "GroupRevocation", "GroupRotation", "JointGrant", "Membership",
-           "assemble", "is_group", "join", "memberships", "own_facet", "propose", "propose_grant",
+           "assemble", "join", "own_facet", "propose", "propose_grant",
            "propose_issuance", "propose_registry", "propose_revocation", "propose_rotation",
            "review"]
 
@@ -555,12 +555,12 @@ def own_facet(*, lockbox, aid: str):
     carries one whether or not the group has been assembled yet. A group's facet is a contact's,
     never one of mine (@6z382ntl), even though its hab lives here.
     """
-    if is_group(lockbox, aid):
+    if _is_group(lockbox, aid):
         return GroupFacet(lockbox=lockbox, aid=aid)
     return OwnFacet(lockbox=lockbox, aid=aid)
 
 
-def is_group(lockbox, aid: str) -> bool:
+def _is_group(lockbox, aid: str) -> bool:
     """Whether ``aid`` is a group this lockbox holds a hab for."""
     hab = lockbox._hby.habs.get(aid)
     return hab is not None and getattr(hab, "mhab", None) is not None
@@ -599,6 +599,12 @@ class GroupFacet(OtherFacet):
         if self._aid not in self._lockbox._hby.kevers:
             raise errors.PENDING_SIGNATURES(aid=self._aid)
         return self._lockbox._hby.kevers[self._aid]
+
+    @property
+    def approved(self) -> bool:
+        """Whether a delegated group's latest establishment event has its delegator's seal
+        behind it. A fact about the group, so it reads the same whoever asks."""
+        return _GroupActor(lockbox=self._lockbox, aid=self._aid).approved
 
     def credentials(self, *, role: str | None = None) -> tuple:
         """What this group issued and holds, as far as this lockbox keeps it: the record, never
@@ -723,6 +729,16 @@ class Membership:
         """What the group issued and holds, as far as this lockbox keeps it."""
         return self.group.credentials(role=role)
 
+    def forget(self, *, said: str) -> None:
+        """Stop keeping this lockbox's copy of a credential the group holds. Local, and revokes
+        nothing, so it needs no authority (@368skmjs)."""
+        _GroupActor(lockbox=self.member._lockbox, aid=self.group.aid).forget(said=said)
+
+    async def recheck(self, *, said: str, recency, timeout: float | None = None):
+        """Re-verify a credential the group holds, against what its registry says now."""
+        actor = _GroupActor(lockbox=self.member._lockbox, aid=self.group.aid)
+        return await actor.recheck(said=said, recency=recency, timeout=timeout)
+
     def sign(self, *, data: bytes) -> bytes:
         """This member's indexed signature over ``data`` for the group: one contribution, which a
         verifier accepts only once enough members' contributions satisfy the threshold."""
@@ -796,7 +812,7 @@ def _spans(member, group) -> _Spans:
     return _Spans(signing=signing, rotating=rotating, since=since, until=until)
 
 
-def memberships(member) -> tuple[Membership, ...]:
+def _memberships(member) -> tuple[Membership, ...]:
     """Every group this member takes part in or took part in, as far as this lockbox knows.
 
     A group counts when its key history names one of the member's keys, or, before its inception
@@ -806,7 +822,7 @@ def memberships(member) -> tuple[Membership, ...]:
     lockbox._open_or_raise()
     found = []
     for gid in sorted(lockbox._hby.habs):
-        if not is_group(lockbox, gid):
+        if not _is_group(lockbox, gid):
             continue
         group = GroupFacet(lockbox=lockbox, aid=gid)
         hab = lockbox._hby.habs[gid]
@@ -2496,7 +2512,7 @@ def propose_revocation(*, registry, said, stamp) -> bytes:
 def _registry_member(registry):
     """Act as the member a group registry handle carries, refusing a former member by name."""
     member = getattr(registry, "_member", None)
-    if member is None or not is_group(registry._lockbox, registry._aid):
+    if member is None or not _is_group(registry._lockbox, registry._aid):
         yield
         return
     actor = Membership(member=member,
@@ -2593,7 +2609,7 @@ def _group_or_raise(lockbox, registry, *, verb: str) -> "_GroupActor":
     same way whoever controls the issuer. What differs is the *act*, so the refusal names the verb
     that does apply rather than only reporting that this one does not.
     """
-    if not is_group(lockbox, registry._aid):
+    if not _is_group(lockbox, registry._aid):
         raise errors.SINGLY_CONTROLLED(
             regid=registry.regid, aid=registry._aid,
             verb="issue" if verb == "propose_issuance" else "revoke",
