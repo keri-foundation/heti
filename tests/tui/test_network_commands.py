@@ -419,7 +419,7 @@ async def test_two_lockboxes_carry_one_multisig_ceremony_through_to_a_complete_i
     assert (status, err) == (0, ""), out
     assert out.startswith("Acting as 9-tomas-as-cfo.\n")
     assert "which commits you to the identifier it derives" in out
-    assert "It appears among your own identifiers from now on" in out
+    assert "It appears among your contacts from now on, as a multisig you take part in" in out
 
     assembling = Session(console=console_factory())
     assembling.lockbox, assembling.active = box, mine
@@ -566,11 +566,13 @@ async def test_a_tel_ceremony_short_of_signatures_says_what_it_is_waiting_for(
                                         (stranger, theirs, signature, proposal)):
         assert (await _typed(f"multisig assemble 9-the-board {first} {second}",
                              sitting(party, facet)))[0] == 0
-    board = box.facet(alias="9-the-board")
-    theirboard = stranger.facet(alias="9-the-board")
+    # Acting for the group is acting through each member's membership in it (@7z63w6ld).
+    gid = box.facet(alias="9-the-board").aid
+    board = next(m for m in mine.memberships() if m.group.aid == gid)
+    theirboard = next(m for m in theirs.memberships() if m.group.aid == gid)
 
     async def as_the_group(name, line, alias):
-        """The same ceremony, acting as the shared identifier rather than as one member."""
+        """The same ceremony, acting for the shared identifier rather than as one member."""
         proposal, signature = str(tmp_path / f"{name}.cesr"), str(tmp_path / f"{name}-in.cesr")
         status, out, err = await _typed(line.format(file=proposal), sitting(box, board))
         assert (status, err) == (0, ""), out
@@ -599,9 +601,9 @@ async def test_a_tel_ceremony_short_of_signatures_says_what_it_is_waiting_for(
     )
     assert "Nothing is issued yet" in waiting
     assert "9-the-board issued a credential jointly" in settled
-    credential = box.facet(alias="9-the-board").registries()[0]
+    credential = board.registries()[0]
 
-    said_acdc = board.review_group(
+    said_acdc = board.review(
         proposal=open(str(tmp_path / "issuance.cesr"), "rb").read(),
     ).said_acdc
     # The fifth act, and the one `as_the_group` cannot carry: a grant's product is the only one

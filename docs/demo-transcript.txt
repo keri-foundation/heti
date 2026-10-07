@@ -569,7 +569,7 @@ Its 2 witnesses, 2 of which must receipt every key event:
   «witness 1»  «pill witness 1»
 It has no delegator, so no identifier above it has to approve what it does.
 Wrote 1504 bytes to «the board's proposal».
-It is called the-board,6 here from now on, and `identifiers` lists it while its members sign.
+It is called the-board,6 here from now on, and `contacts` lists it while its members sign.
 Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble <alias> <proposal-file> <signature-file>...`.
 
 Alice can already see what she is waiting on, and who she is waiting on it for.
@@ -613,7 +613,7 @@ The identifier you signed for:
 «whois the board's identifier»
 Wrote 1504 bytes to «Bob's signature».
 Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
-It appears among your own identifiers from now on; `rename` gives it a name of your own here.
+It appears among your contacts from now on, as a multisig you take part in; `rename` gives it a name of your own here.
 
 Both of them assemble, because both of them need the identifier in their own
 store. Assembling again with whatever signatures are in hand is what resuming

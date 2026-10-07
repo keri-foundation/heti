@@ -147,9 +147,9 @@ async def test_a_whole_ceremony_completes_with_every_byte_carried_by_the_courier
     theirs = await bob.assemble_group(proposal=arrived[0].artifact,
                                       signatures=[arrived[0].artifact])
 
-    assert group.complete is True
-    assert theirs.complete is True
-    assert group.aid == theirs.aid, "one ceremony, and the courier carried all of it"
+    assert group.group.complete is True
+    assert theirs.group.complete is True
+    assert group.group.aid == theirs.group.aid, "one ceremony, and the courier carried all of it"
 
 
 async def test_the_same_ceremony_completes_with_the_courier_never_constructed(
@@ -167,8 +167,8 @@ async def test_the_same_ceremony_completes_with_the_courier_never_constructed(
     signature = bob.join_group(proposal=proposal)
     group = await alice.assemble_group(proposal=proposal, signatures=[signature], alias="ours")
 
-    assert group.complete is True
-    assert group.members == tuple(sorted([alice.aid, bob.aid]))
+    assert group.group.complete is True
+    assert group.group.members == tuple(sorted([alice.aid, bob.aid]))
 
 
 # --- C3, C4: the bytes are the same bytes, over both kinds of artifact ---

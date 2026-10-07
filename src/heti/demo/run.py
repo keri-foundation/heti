@@ -569,7 +569,7 @@ class _Demo:
         await self.typed(
             "alice", f"multisig registry create {registry} --alias the-board,6s-registry",
         )
-        proposed = self.parties["alice"].session.active.review_group(
+        proposed = self.parties["alice"].session.active.member.review_group(
             proposal=registry.read_bytes(),
         )
         self.scrub.name(proposed.regid, "the board's registry", drawn=True)
@@ -601,7 +601,7 @@ class _Demo:
             # nested walk has its own act earlier in the story, so this one stays flat.
             answers=("silver", "<NOW>", "", "", "yes"),
         )
-        attested = self.parties["alice"].session.active.review_group(
+        attested = self.parties["alice"].session.active.member.review_group(
             proposal=issuance.read_bytes(),
         )
         self.scrub.name(attested.said_acdc, "the board's credential", drawn=True)
@@ -625,7 +625,7 @@ class _Demo:
         # being read twice.
         self.findings["jointly_issued"] = (
             attested.said_acdc,
-            self.parties["bob"].session.active.review_group(
+            self.parties["bob"].session.active.member.review_group(
                 proposal=issuance_signed.read_bytes(),
             ).said_acdc,
         )

@@ -472,7 +472,7 @@ async def test_a_multisig_rotation_short_of_its_signatures_is_one_row(boss, staf
     rows = [row for row in boss.pending() if row.act == ROTATION]
 
     assert len(rows) == 1
-    assert rows[0].aid == group.aid
+    assert rows[0].aid == group.group.aid
     assert rows[0].alias == "board"
     assert rows[0].sn == 1, "the rotation in flight, not the inception already accepted"
     assert rows[0].held == 1
@@ -505,7 +505,7 @@ async def test_an_inception_and_a_rotation_are_never_the_same_row(boss, staff, p
     """
     alice, bob, group, _ = await rotating(boss, staff, pool)
 
-    acts = [row.act for row in boss.pending() if row.aid == group.aid]
+    acts = [row.act for row in boss.pending() if row.aid == group.group.aid]
 
     assert acts == [ROTATION]
 
@@ -528,7 +528,7 @@ async def test_a_rotation_names_the_member_still_owed_and_never_the_group_itself
 
     rows = [row for row in boss.pending() if row.act == ROTATION]
 
-    assert group.aid not in rows[0].missing, "a group never owes itself a signature"
+    assert group.group.aid not in rows[0].missing, "a group never owes itself a signature"
     assert set(rows[0].missing) <= {alice.aid, bob.aid}, (
         f"every party named as owing must be a member, got {rows[0].missing}"
     )

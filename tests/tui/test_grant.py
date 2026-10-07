@@ -167,7 +167,7 @@ def test_force_writes_over_a_file_that_is_already_there(issued, tmp_path):
 def test_grant_refuses_a_multisig_because_signing_as_one_is_unbuilt(
     box, console_factory, tmp_path, issued
 ):
-    """Not a ceremony this can name: there is no `multisig grant`, and `GroupFacet.sign`
+    """Not a ceremony this can name: there is no `multisig grant`, and `Membership.sign`
     returns one member's indexed signature — which satisfies no verifier and does not say
     so (tick 2qbd). A refusal is the only honest answer."""
     session = _session(console_factory, box)
@@ -179,7 +179,8 @@ def test_grant_refuses_a_multisig_because_signing_as_one_is_unbuilt(
         f"--member 9-tomas-as-cfo --threshold 2", session
     ) == 0
     assert run_line(f"multisig assemble 9-the-board {source}", session) == 0
-    session.active = box.facet(alias="9-the-board")
+    group = box.facet(alias="9-the-board")
+    session.active = next(m for m in session.active.memberships() if m.group.aid == group.aid)
 
     status, _, err = _run(f"grant EAAA --to bob {tmp_path / 'out'}", session)
 

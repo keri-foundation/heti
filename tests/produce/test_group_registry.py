@@ -101,17 +101,17 @@ async def registry_of(ga, gb, **overrides):
     fixture provoke it would test the fixture.
     """
     proposal = ga.propose_registry(**overrides)
-    signature = gb.join_group(proposal=proposal)
-    registry = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
-    await gb.assemble_group(proposal=signature, signatures=[proposal], timeout=8.0)
+    signature = gb.join(proposal=proposal)
+    registry = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
+    await gb.assemble(proposal=signature, signatures=[proposal], timeout=8.0)
     return registry
 
 
 async def jointly(ga, gb, proposal):
     """One TEL act carried through the ceremony, assembled by both members."""
-    signature = gb.join_group(proposal=proposal)
-    result = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
-    await gb.assemble_group(proposal=signature, signatures=[proposal], timeout=8.0)
+    signature = gb.join(proposal=proposal)
+    result = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
+    await gb.assemble(proposal=signature, signatures=[proposal], timeout=8.0)
     return result
 
 
@@ -129,12 +129,12 @@ async def test_two_lockboxes_derive_the_same_registry_identifier(first, second, 
     ga, gb, _ = await grouped(pool, first, second)
 
     proposal = ga.propose_registry()
-    signature = gb.join_group(proposal=proposal)
+    signature = gb.join(proposal=proposal)
 
-    mine = ga.review_group(proposal=proposal)
-    theirs = gb.review_group(proposal=signature)
+    mine = ga.review(proposal=proposal)
+    theirs = gb.review(proposal=signature)
     assert mine.regid == theirs.regid
-    assert mine.gid == theirs.gid == ga.aid
+    assert mine.gid == theirs.gid == ga.group.aid
 
 
 async def test_the_proposal_pins_the_nonce_and_the_stamp(first, second, pool):
@@ -148,7 +148,7 @@ async def test_the_proposal_pins_the_nonce_and_the_stamp(first, second, pool):
     ga, gb, _ = await grouped(pool, first, second)
 
     proposal = ga.propose_registry()
-    described = gb.review_group(proposal=proposal)
+    described = gb.review(proposal=proposal)
 
     rebuilt = messaging.regcept(israid=described.gid, uuid=described.nonce,
                                 stamp=described.stamp)
@@ -169,10 +169,10 @@ async def test_assembling_from_either_end_yields_the_same_registry(first, second
     ga, gb, _ = await grouped(pool, first, second)
 
     proposal = ga.propose_registry()
-    signature = gb.join_group(proposal=proposal)
+    signature = gb.join(proposal=proposal)
 
-    mine = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
-    theirs = await gb.assemble_group(proposal=signature, signatures=[proposal], timeout=8.0)
+    mine = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
+    theirs = await gb.assemble(proposal=signature, signatures=[proposal], timeout=8.0)
 
     assert mine.regid == theirs.regid
     assert [registry.regid for registry in ga.registries()] == [mine.regid]
@@ -189,12 +189,12 @@ async def test_a_registry_short_of_signatures_is_absent_rather_than_raised(
     the group's key history does not advance.
     """
     ga, _, _ = await grouped(pool, first, second)
-    before = ga.key_state.sn
+    before = ga.group.key_state.sn
 
     proposal = ga.propose_registry()
-    result = await ga.assemble_group(proposal=proposal, signatures=[], timeout=8.0)
+    result = await ga.assemble(proposal=proposal, signatures=[], timeout=8.0)
 
-    assert ga.key_state.sn == before, "the anchoring ixn is escrowed, not in the key history"
+    assert ga.group.key_state.sn == before, "the anchoring ixn is escrowed, not in the key history"
     assert result.chain() == _GENUS, "no TEL event is accepted while the anchor is unaccepted"
 
     # It IS listed, and that is deliberate rather than an oversight. Measured 2026-08-18:
@@ -217,17 +217,17 @@ async def test_assembling_the_same_registry_twice_incepts_one(first, second, poo
     ga, gb, _ = await grouped(pool, first, second)
 
     proposal = ga.propose_registry()
-    signature = gb.join_group(proposal=proposal)
-    once = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
-    settled = ga.key_state.sn
-    twice = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
+    signature = gb.join(proposal=proposal)
+    once = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
+    settled = ga.group.key_state.sn
+    twice = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
 
     assert once.regid == twice.regid
     assert len(ga.registries()) == 1
-    assert ga.key_state.sn == settled, "resuming a settled ceremony writes no second anchor"
+    assert ga.group.key_state.sn == settled, "resuming a settled ceremony writes no second anchor"
     # Tick 4wur: the accepted sn alone cannot see a junk anchor, because a second interaction
     # signed by one member of a two-of-two waits in escrow rather than landing.
-    assert [row for row in first.pending() if row.aid == ga.aid] == [], \
+    assert [row for row in first.pending() if row.aid == ga.group.aid] == [], \
         "resuming signed a second anchoring event over the same seal"
 
 
@@ -253,12 +253,12 @@ async def test_an_anchor_sealing_a_digest_the_artifact_does_not_carry_is_refused
 
     honest = ga.propose_registry()
     other = gb.propose_registry()
-    forged = _with_tel_event_of(first._hab(ga.aid).mhab, honest, other)
+    forged = _with_tel_event_of(first._hab(ga.group.aid).mhab, honest, other)
 
     with raises_code(errors.UNSEALED_PROPOSAL) as caught:
-        gb.join_group(proposal=forged)
+        gb.join(proposal=forged)
 
-    described = gb.review_group(proposal=other)
+    described = gb.review(proposal=other)
     assert described.regid in caught.value.detail, "the refusal names what was carried"
     assert described.regid not in [registry.regid for registry in ga.registries()], (
         "nothing was ingested on the way to the refusal"
@@ -359,7 +359,7 @@ async def test_originating_a_second_registry_with_another_nonce_is_refused(
     ga, gb, _ = await grouped(pool, first, second)
 
     mine = ga.propose_registry()
-    described = ga.review_group(proposal=mine)
+    described = ga.review(proposal=mine)
 
     # The same nonce and stamp re-derive the same registry, so that is a resume and not a
     # collision. A DIFFERENT nonce is a second registry at the same point in the key history.
@@ -446,14 +446,21 @@ async def test_the_registry_verbs_name_the_verb_the_caller_wanted(first, second,
 
 async def test_a_group_cannot_issue_directly_without_a_joint_anchor(first, second, pool,
                                                                      raises_code):
-    """A direct issue through inherited OwnFacet would seal with one member only."""
+    """A direct issue through inherited OwnFacet would seal with one member only.
+
+    Neither published door offers one any longer (the node beneath @6z382ntl): a membership
+    contributes through the ceremony and the group's facet is a contact. The internal actor the
+    ceremony code drives still inherits OwnFacet, so the refusal is asserted there too.
+    """
     ga, _, _ = await grouped(pool, first, second)
     schema = first.learn_schema(raw=SCHEMA_RAW)
-    before = first._hab(ga.aid).kever.sner.num
-    from heti.anchored.produce import facets
+    before = first._hab(ga.group.aid).kever.sner.num
+    assert not hasattr(ga, "issue_direct") and not hasattr(ga.group, "issue_direct")
+    from heti.anchored.produce import facets, grouping
+    actor = grouping._GroupActor(lockbox=first, aid=ga.group.aid, member=ga.member)
     with raises_code(facets.GROUP_DIRECT_ISSUANCE):
-        await ga.issue_direct(schema=schema, attributes=ATTRS)
-    assert first._hab(ga.aid).kever.sner.num == before
+        await actor.issue_direct(schema=schema, attributes=ATTRS)
+    assert first._hab(ga.group.aid).kever.sner.num == before
 
 
 async def test_a_public_own_facet_alias_cannot_issue_directly_for_a_group(
@@ -461,8 +468,8 @@ async def test_a_public_own_facet_alias_cannot_issue_directly_for_a_group(
     """The lockbox/AID owns group authority, not the caller's choice of handle class."""
     ga, _, _ = await grouped(pool, first, second)
     schema = first.learn_schema(raw=SCHEMA_RAW)
-    alias = produce.OwnFacet(lockbox=first, aid=ga.aid)
-    before = first._hab(ga.aid).kever.sner.num
+    alias = produce.OwnFacet(lockbox=first, aid=ga.group.aid)
+    before = first._hab(ga.group.aid).kever.sner.num
 
     async def forbidden(**kwargs):
         raise AssertionError("a one-member direct issue reached the anchoring verb")
@@ -471,14 +478,14 @@ async def test_a_public_own_facet_alias_cannot_issue_directly_for_a_group(
     monkeypatch.setattr(registries, "issue_direct", forbidden)
     with raises_code(facets.GROUP_DIRECT_ISSUANCE):
         await alias.issue_direct(schema=schema, attributes=ATTRS)
-    assert first._hab(ga.aid).kever.sner.num == before
+    assert first._hab(ga.group.aid).kever.sner.num == before
 
 
 async def test_a_public_own_facet_alias_cannot_sign_alone_for_a_group(
         first, second, pool, raises_code):
     """Both new signing verbs resolve the AID's actual joint control first."""
     ga, _, _ = await grouped(pool, first, second)
-    alias = produce.OwnFacet(lockbox=first, aid=ga.aid)
+    alias = produce.OwnFacet(lockbox=first, aid=ga.group.aid)
     from heti.anchored.produce import facets
     with raises_code(facets.GROUP_SINGLE_SIGNATURE):
         alias.sign_request(method="GET", url="/group")
@@ -552,7 +559,7 @@ async def test_the_whole_group_credential_life_over_two_real_lockboxes(
     issuance = await jointly(ga, gb, registry.propose_issuance(schema=schema, attributes=ATTRS))
 
     stranger.learn_schema(raw=SCHEMA_RAW)
-    await stranger.add_other(oobi=witness_oobi(pool, ga.aid, witnesses[0]))
+    await stranger.add_other(oobi=witness_oobi(pool, ga.group.aid, witnesses[0]))
 
     verdict = await stranger.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
     assert dataclasses.is_dataclass(verdict) and verdict.__dataclass_params__.frozen
@@ -581,9 +588,9 @@ async def test_both_members_derive_the_same_credential(first, second, pool):
     registry = await registry_of(ga, gb)
 
     proposal = registry.propose_issuance(schema=schema, attributes=ATTRS)
-    signature = gb.join_group(proposal=proposal)
+    signature = gb.join(proposal=proposal)
 
-    assert ga.review_group(proposal=proposal).said == gb.review_group(proposal=signature).said
+    assert ga.review(proposal=proposal).said == gb.review(proposal=signature).said
 
 
 async def test_the_group_path_opens_the_same_two_rules_doors(first, second, pool):
@@ -644,7 +651,7 @@ async def test_issuance_against_a_schema_this_member_does_not_know_is_refused(
     proposal = registry.propose_issuance(schema=schema, attributes=ATTRS)
 
     with raises_code(errors.UNKNOWN_SCHEMA):
-        gb.join_group(proposal=proposal)
+        gb.join(proposal=proposal)
 
 
 async def test_a_credential_that_misfits_its_schema_is_refused_before_anything_anchors(
@@ -688,11 +695,11 @@ async def test_an_issuance_naming_another_groups_registry_is_refused(
 
     proposal = theirs.propose_issuance(schema=schema, attributes=ATTRS)
     dom, _ = _substreams(proposal)
-    misaddressed = _forged(first._hab(ga.aid).mhab, proposal,
+    misaddressed = _forged(first._hab(ga.group.aid).mhab, proposal,
                            payload=dict(dom.serder.sad["a"], rd=mine.regid))
 
     with raises_code(errors.WRONG_REGISTRY):
-        gb.join_group(proposal=misaddressed)
+        gb.join(proposal=misaddressed)
 
 
 # --- I6 to I8: what a joint act leaves retained ---
@@ -724,7 +731,7 @@ async def test_a_jointly_issued_credential_is_retained_under_the_group(first, se
     for facet in (ga, gb):
         (kept,) = facet.credentials(role=produce.ISSUED)
         assert kept.said == said
-        assert kept.issuer == ga.aid, "the group issued it, and the entry reads the bytes"
+        assert kept.issuer == ga.group.aid, "the group issued it, and the entry reads the bytes"
         assert kept.acdc == issuance.acdc
         assert kept.tel == issuance.chain, "the chain as it was handed over"
     assert alice.credentials() == () and bob.credentials() == (), (
@@ -733,6 +740,12 @@ async def test_a_jointly_issued_credential_is_retained_under_the_group(first, se
 
     verdict = await ga.recheck(said=said, recency=60)
     assert verdict.state == "issued" and verdict.registry == registry.regid
+
+    # Forgetting is local and needs no authority: one member's lockbox drops its copy, and the
+    # other member's copy is untouched, since each keeps its own (@368skmjs).
+    ga.forget(said=said)
+    assert ga.credentials(role=produce.ISSUED) == ()
+    assert [kept.said for kept in gb.credentials(role=produce.ISSUED)] == [said]
 
 
 async def test_an_issuance_short_of_signatures_is_retained_nowhere(first, second, pool):
@@ -748,7 +761,7 @@ async def test_an_issuance_short_of_signatures_is_retained_nowhere(first, second
     second.learn_schema(raw=SCHEMA_RAW)
     registry = await registry_of(ga, gb)
 
-    await ga.assemble_group(
+    await ga.assemble(
         proposal=registry.propose_issuance(schema=schema, attributes=ATTRS),
         signatures=[], timeout=8.0,
     )
@@ -799,8 +812,8 @@ async def test_a_revocation_short_of_signatures_leaves_the_retained_chain_alone(
     issuance = await jointly(ga, gb, registry.propose_issuance(schema=schema, attributes=ATTRS))
     said = serdering.SerderACDC(raw=_bare(issuance.acdc)).said
 
-    await ga.assemble_group(proposal=registry.propose_revocation(said=said),
-                            signatures=[], timeout=8.0)
+    await ga.assemble(proposal=registry.propose_revocation(said=said),
+                      signatures=[], timeout=8.0)
 
     (kept,) = ga.credentials(role=produce.ISSUED)
     assert kept.tel == issuance.chain, "the chain it was issued with, ungrown"
@@ -879,7 +892,7 @@ async def test_the_registry_verbs_refuse_what_is_not_bytes_and_what_does_not_par
     registry = await registry_of(ga, gb)
 
     with raises_code(errors.MALFORMED_PROPOSAL):
-        gb.review_group(proposal=b"-_AAABAAnot a registry proposal at all")
+        gb.review(proposal=b"-_AAABAAnot a registry proposal at all")
 
     with pytest.raises(TypeError):
         registry.propose_issuance(schema=A_DIGEST, attributes="not a mapping")
@@ -900,11 +913,11 @@ async def test_a_proposal_short_of_its_substreams_is_malformed(first, second, po
     """
     ga, gb, _ = await grouped(pool, first, second)
     proposal = ga.propose_registry()
-    stripped = _forged(first._hab(ga.aid).mhab, proposal,
+    stripped = _forged(first._hab(ga.group.aid).mhab, proposal,
                        nests=[_substreams(proposal)[1][0]])
 
     with raises_code(errors.MALFORMED_PROPOSAL):
-        gb.review_group(proposal=stripped)
+        gb.review(proposal=stripped)
 
 
 async def test_a_proposal_overtaken_by_another_act_is_refused(first, second, pool,
@@ -929,7 +942,7 @@ async def test_a_proposal_overtaken_by_another_act_is_refused(first, second, poo
     await jointly(gb, ga, theirs)
 
     with raises_code(errors.WRONG_PRIOR):
-        ga.join_group(proposal=stale)
+        ga.join(proposal=stale)
 
 
 async def test_issuing_from_a_registry_this_group_never_incepted_is_refused(
@@ -944,7 +957,8 @@ async def test_issuing_from_a_registry_this_group_never_incepted_is_refused(
 
     ga, gb, _ = await grouped(pool, first, second)
     schema = first.learn_schema(raw=SCHEMA_RAW)
-    stranger_registry = Registry(lockbox=first, aid=ga.aid, regid=A_DIGEST)
+    stranger_registry = Registry(lockbox=first, aid=ga.group.aid, regid=A_DIGEST,
+                                 member=ga.member)
 
     with raises_code(errors.WRONG_REGISTRY):
         stranger_registry.propose_issuance(schema=schema, attributes=ATTRS)
@@ -968,15 +982,15 @@ async def test_a_credential_the_joining_member_cannot_validate_is_refused(
     registry = await registry_of(ga, gb)
 
     honest = registry.propose_issuance(schema=schema, attributes=ATTRS)
-    misfit = messaging.acdcmap(israid=ga.aid, regid=registry.regid, schema=schema,
+    misfit = messaging.acdcmap(israid=ga.group.aid, regid=registry.regid, schema=schema,
                                attribute={"name": 314})
     dom, carried = _substreams(honest)
-    swapped = _forged(first._hab(ga.aid).mhab, honest,
+    swapped = _forged(first._hab(ga.group.aid).mhab, honest,
                       payload=dict(dom.serder.sad["a"], acdc=misfit.said),
                       nests=[carried[0], _nest_of(misfit), carried[2]])
 
     with raises_code(errors.SCHEMA_MISMATCH):
-        gb.join_group(proposal=swapped)
+        gb.join(proposal=swapped)
 
 
 def _nest_of(serder):
@@ -997,17 +1011,17 @@ async def test_a_registry_ceremony_names_the_registry_rather_than_the_group(
     ga, gb, _ = await grouped(pool, first, second)
 
     proposal = ga.propose_registry(alias="ledger")
-    signature = gb.join_group(proposal=proposal)
-    registry = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
+    signature = gb.join(proposal=proposal)
+    registry = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
     # The joining member never ran `propose_registry`, so assembly is where IT gets to name the
     # registry — and each side names it privately, an alias being the owner's note to themselves.
-    theirs = await gb.assemble_group(proposal=signature, signatures=[proposal], alias="theirs",
-                                     timeout=8.0)
+    theirs = await gb.assemble(proposal=signature, signatures=[proposal], alias="theirs",
+                               timeout=8.0)
 
     assert registry.alias == "ledger"
     assert theirs.alias == "theirs"
     assert registry.regid == theirs.regid, "one registry, two private names for it"
-    assert ga.alias == "grp", "the group keeps the name it was assembled under"
+    assert ga.group.alias == "grp", "the group keeps the name it was assembled under"
 
 
 async def test_assembling_the_same_issuance_twice_issues_one_credential(first, second, pool):
@@ -1024,18 +1038,18 @@ async def test_assembling_the_same_issuance_twice_issues_one_credential(first, s
     registry = await registry_of(ga, gb)
 
     proposal = registry.propose_issuance(schema=schema, attributes=ATTRS)
-    signature = gb.join_group(proposal=proposal)
-    once = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
-    settled = ga.key_state.sn
-    twice = await ga.assemble_group(proposal=proposal, signatures=[signature], timeout=8.0)
+    signature = gb.join(proposal=proposal)
+    once = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
+    settled = ga.group.key_state.sn
+    twice = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
 
     credential = serdering.SerderACDC(raw=once.acdc[len(_GENUS):])
     assert isinstance(once.said, str) and once.said == credential.said
     assert twice.said == once.said
     assert once.acdc == twice.acdc
     assert once.chain == twice.chain, "the chain did not grow on the second assembly"
-    assert ga.key_state.sn == settled, "resuming a settled act writes no second anchor"
-    assert [row for row in first.pending() if row.aid == ga.aid] == [], \
+    assert ga.group.key_state.sn == settled, "resuming a settled act writes no second anchor"
+    assert [row for row in first.pending() if row.aid == ga.group.aid] == [], \
         "resuming signed a second anchoring event over the same seal (tick 4wur)"
 
 
@@ -1122,7 +1136,7 @@ async def test_a_member_holding_its_own_proposal_can_still_join_the_peers(
     issuance = await jointly(gb, ga, theirs)
 
     assert issuance.acdc, "the group moved, despite this member holding a proposal of its own"
-    assert ga.key_state.sn == gb.key_state.sn, "and both members are at the same place"
+    assert ga.group.key_state.sn == gb.group.key_state.sn, "and both members are at the same place"
 
 
 async def test_the_queue_survives_a_group_tel_act_in_flight(pool, first, second):
@@ -1145,7 +1159,7 @@ async def test_the_queue_survives_a_group_tel_act_in_flight(pool, first, second)
     ga = await alice.assemble_group(proposal=proposal, signatures=[signature], alias="grp")
     await bob.assemble_group(proposal=signature, signatures=[proposal], alias="grp")
 
-    await ga.assemble_group(proposal=ga.propose_registry(), signatures=[], timeout=8.0)
+    await ga.assemble(proposal=ga.propose_registry(), signatures=[], timeout=8.0)
 
     rows = first.pending()
 
@@ -1168,9 +1182,9 @@ async def test_a_group_tel_act_in_flight_gets_its_own_row(pool, first, second):
     ga = await alice.assemble_group(proposal=proposal, signatures=[signature], alias="grp")
     await bob.assemble_group(proposal=signature, signatures=[proposal], alias="grp")
 
-    await ga.assemble_group(proposal=ga.propose_registry(), signatures=[], timeout=8.0)
+    await ga.assemble(proposal=ga.propose_registry(), signatures=[], timeout=8.0)
 
-    (row,) = [waiting for waiting in first.pending() if waiting.aid == ga.aid]
+    (row,) = [waiting for waiting in first.pending() if waiting.aid == ga.group.aid]
     assert row.act == MULTISIG_ANCHOR
     assert (row.held, row.needed) == (1, 2), "one member has signed, two are needed"
     assert row.missing == (bob.aid,), "and the queue names who still owes one"

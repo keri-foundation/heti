@@ -804,16 +804,34 @@ class OwnFacet(Facet):
         **Idempotent and re-runnable**, which is what makes a resume verb unnecessary: resuming is
         assembling again with whatever signatures are now in hand (@7eqlgph8).
 
-        Short of the signing threshold this **returns** a :class:`~heti.anchored.produce.grouping.
-        GroupFacet` reporting ``complete=False`` rather than raising, because collecting signatures
+        Returns this facet's :class:`~heti.anchored.produce.grouping.Membership` of the group.
+        Short of the signing threshold its group reports ``complete=False`` rather than raising,
+        because collecting signatures
         is somebody else's act — the same reading of @8vhr5458 that made minting a delegated facet
         return. Witnessing *is* heti's, so a complete group short of its toad raises
         ``e.state.pending.witness.r`` with the group existing either way.
         """
         from . import grouping
 
-        return await grouping.assemble(facet=self, proposal=proposal, signatures=signatures,
-                                       alias=alias, timeout=timeout)
+        result = await grouping.assemble(facet=self, proposal=proposal, signatures=signatures,
+                                         alias=alias, timeout=timeout)
+        # A key event's ceremony yields the group; what this member holds afterwards is its
+        # membership of it (@6z382ntl). A TEL act or a grant yields its own artifact unchanged.
+        if isinstance(result, grouping.GroupFacet):
+            return grouping.Membership(member=self, group=result)
+        return result
+
+    def memberships(self) -> tuple:
+        """Every group this identifier takes part in, or took part in, as far as this lockbox
+        knows: current ones, pending inceptions, and history (@6z382ntl).
+
+        Listed whether or not the membership is current, because it is true that this identifier
+        took part; :attr:`~heti.anchored.produce.grouping.Membership.current` says whether it can
+        contribute to what the group does next.
+        """
+        from . import grouping
+
+        return grouping._memberships(self)
 
     def _demand_approved(self) -> None:
         """Refuse anything that would emit a claim no validator could accept.

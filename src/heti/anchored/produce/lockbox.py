@@ -351,15 +351,17 @@ class Lockbox:
         """
         self._open_or_raise()
         registries = self._rips()
-        # A jointly controlled identifier is one of MY identifiers that I happen to share, so it
-        # is listed here beside the rest and comes back as a `GroupFacet` (@7eqlgph8).
-        mine = [grouping.own_facet(lockbox=self, aid=aid) for aid in self._hby.habs]
+        # A group is a contact, never one of mine, even though its hab lives in this store: what
+        # is mine is the identifier I take part in it with (@6z382ntl).
+        held = [grouping.own_facet(lockbox=self, aid=aid) for aid in self._hby.habs]
+        mine = [facet for facet in held if not isinstance(facet, grouping.GroupFacet)]
+        groups = [facet for facet in held if isinstance(facet, grouping.GroupFacet)]
         theirs = [
             OtherFacet(lockbox=self, aid=entry["id"])
             for entry in self._contacts.list()
             if entry["id"] not in self._hby.habs and entry["id"] not in registries
         ]
-        return tuple(mine + theirs)
+        return tuple(mine + groups + theirs)
 
     def facet(self, *, aid: str | None = None, alias: str | None = None):
         """One facet, addressed by its AID or by an alias — never both, and never neither.
@@ -479,13 +481,18 @@ class Lockbox:
         if alias is not None and not isinstance(alias, str):
             raise TypeError(f"alias must be a str, not {type(alias).__name__}")
         named = _aid_in(oobi) if isinstance(oobi, str) else _demand_url(oobi)
-        if named in self._hby.habs:
+        group = grouping._is_group(self, named)
+        if named in self._hby.habs and not group:
             raise errors.ALREADY_MINE(aid=named)
 
         await self._resolve_other(aid=named, oobi=oobi, timeout=timeout)
         self._contacts.set(pre=named, field=OOBI_FIELD, val=oobi)
         if alias is not None:
             self._contacts.set(pre=named, field=ALIAS_FIELD, val=alias)
+        # A group this lockbox takes part in is a contact like any other, so resolving its OOBI
+        # is allowed and answers with its group facet (@6z382ntl).
+        if group:
+            return grouping.GroupFacet(lockbox=self, aid=named)
         return OtherFacet(lockbox=self, aid=named)
 
     def remember(self, *, aid: str, alias: str | None = None) -> OtherFacet:
@@ -537,7 +544,18 @@ class Lockbox:
         """
         self._open_or_raise()
         where = oobi if oobi is not None else self._contacts.get(aid, OOBI_FIELD)
-        if where is None:
+        # A group this lockbox took part in has key state and designated witnesses without ever
+        # having been resolved from an OOBI, so its own witnesses are where to ask (tick 6sad).
+        witnessed_group = grouping._is_group(self, aid) and aid in self._hby.kevers
+        if witnessed_group:
+            # keripy counts a group as LOCALLY OWNED until `db.groups` lists it, and files a
+            # remote event about a locally owned prefix in its misfit escrow, so a rotation the
+            # other members made would never reach this lockbox's copy. keripy fills that set on
+            # reload for every group hab that has key state (keri/db/basing.py:1435); this applies
+            # the same rule now rather than waiting for a reopen. A group with no key state yet
+            # stays out of it, which is the case grouping._derive warns about.
+            self._hby.db.groups.add(aid)
+        if where is None and not witnessed_group:
             # An entry can exist with no address behind it since @93zcwvcs — an identifier that
             # carries its own key is worth writing down before anybody has fetched anything — so
             # the refresh every other entry answers has nowhere to ask here, and says so rather
@@ -545,7 +563,8 @@ class Lockbox:
             raise errors.NO_OOBI(aid=aid)
         # A refresh already has a proved witness set and signed endpoints. A silent introducing
         # witness must not consume the whole deadline before those witnesses can be tried.
-        candidates = [where]
+        candidates = [where] if where is not None else []
+        where = where if where is not None else f"the designated witnesses of {aid}"
         with self._locks.environment:
             previous = self._established(aid) if aid in self._hby.kevers else None
             if previous is not None:

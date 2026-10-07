@@ -1452,6 +1452,17 @@ CLOCK_SKEWED = ErrorCode(
 # a published return type rather than a capability to withhold. So only `grant` refuses here, and
 # it refuses by RELOCATING, because a ceremony that performs it now exists.
 
+NOT_A_CURRENT_MEMBER = ErrorCode(
+    "e.state.conflict.member.former.f",
+    "That identifier no longer takes part in this group, so it cannot contribute to what the group "
+    "does next.",
+    detail="{member} took part in {gid} earlier, but the group's latest key event no longer holds "
+           "its key for signing or commits to its next key for rotating.",
+    args=("member", "gid"),
+    hint="What the group did while it took part is still on record, and the group is still a "
+         "contact. Only the current members can contribute now (@6z382ntl).",
+)
+
 MUST_BE_PROPOSED = ErrorCode(
     "e.state.conflict.identifier.joint.f",
     "This identifier is a multisig, so that act has to be proposed rather than performed alone.",

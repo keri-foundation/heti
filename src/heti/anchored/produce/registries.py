@@ -241,10 +241,13 @@ class Registry:
     is true now.
     """
 
-    def __init__(self, *, lockbox, aid: str, regid: str) -> None:
+    def __init__(self, *, lockbox, aid: str, regid: str, member=None) -> None:
         self._lockbox = lockbox
         self._aid = aid
         self._regid = regid
+        # For a group's registry, the member a proposal through this handle contributes as
+        # (the node beneath @6z382ntl); None for a single signer's own registry.
+        self._member = member
 
     def __repr__(self) -> str:
         return f"Registry(regid={self._regid!r})"
@@ -564,9 +567,9 @@ class Registry:
         satisfy, so the caller would get a registry that looks issued and is not.
         """
         from . import errors as codes
-        from .grouping import GroupFacet, own_facet
+        from .grouping import _is_group
 
-        if isinstance(own_facet(lockbox=self._lockbox, aid=self._aid), GroupFacet):
+        if _is_group(self._lockbox, self._aid):
             raise codes.JOINTLY_CONTROLLED(regid=self._regid, gid=self._aid, verb=verb)
 
     def _head(self) -> object:
@@ -991,7 +994,7 @@ async def create(*, facet, alias, nonce, timeout) -> Registry:
     return Registry(lockbox=lockbox, aid=facet.aid, regid=serder.said)
 
 
-def owned(*, lockbox, aid: str) -> tuple[Registry, ...]:
+def owned(*, lockbox, aid: str, member=None) -> tuple[Registry, ...]:
     """The body of :meth:`OwnFacet.registries`: this facet's registries, from the store.
 
     Read off the event store rather than the acceptance markers, so a registry whose anchor is
@@ -1000,7 +1003,7 @@ def owned(*, lockbox, aid: str) -> tuple[Registry, ...]:
     """
     lockbox._open_or_raise()
     return tuple(
-        Registry(lockbox=lockbox, aid=aid, regid=regid)
+        Registry(lockbox=lockbox, aid=aid, regid=regid, member=member)
         for regid in lockbox._rips(aid=aid)
     )
 

@@ -100,12 +100,13 @@ from keri.kering import Ilks, Kinds, MissingSignatureError, Version
 from keri.peer.exchanging import serializeParsedSubstream
 
 from . import designation, errors, fitness
-from .facets import OwnFacet, _demand_live
+from .facets import OtherFacet, OwnFacet, _demand_live
 
 __all__ = ["GroupFacet", "GroupGrant", "GroupIssuance", "GroupMember", "GroupProposal",
-           "GroupRegistry", "GroupRevocation", "GroupRotation", "JointGrant", "assemble", "join",
-           "own_facet", "propose", "propose_grant", "propose_issuance", "propose_registry",
-           "propose_revocation", "propose_rotation", "review"]
+           "GroupRegistry", "GroupRevocation", "GroupRotation", "JointGrant", "Membership",
+           "assemble", "join", "own_facet", "propose", "propose_grant",
+           "propose_issuance", "propose_registry", "propose_revocation", "propose_rotation",
+           "review"]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -387,20 +388,27 @@ class GroupRotation:
     """
 
 
-class GroupFacet(OwnFacet):
-    """A jointly controlled identifier of this party's: one of mine that I happen to share.
+class _GroupActor(OwnFacet):
+    """The group as the ceremony code acts on it: a hab in this lockbox, contributed to by one
+    member. Internal, and never listed or returned — :class:`Membership` is the published door
+    and :class:`GroupFacet` the published view (the node beneath @6z382ntl).
 
-    It belongs in :meth:`~heti.anchored.produce.lockbox.Lockbox.facets` beside the rest, because
-    that is what it is (@7eqlgph8) — and it is a distinct type rather than a flag on ``OwnFacet``
-    because it genuinely answers differently: before its members' signatures meet the threshold it
-    has an identifier and no key state at all.
+    It keeps the machinery the ceremony functions were written against (``_hab``, ``_kever``,
+    ``approved``, retained credentials under the group's AID), and it names the member doing the
+    contributing, so that :func:`_as_member` acts as that member rather than as whichever member
+    keripy's cached hab happens to carry.
 
-    **:meth:`sign` returns ONE member's indexed signature, not a group signature.** A caller
-    holding a group facet cannot produce anything a verifier will accept without collecting the
-    other members' signatures too, and the shape of the return value will not tell them so — it is
-    the same ``bytes`` a single-signature facet returns. Signing *as* a group is its own ceremony
-    and is not built yet.
+    **:meth:`sign` returns ONE member's indexed signature, not a group signature.** A verifier
+    accepts nothing until the other members' signatures are collected too (tick `2qbd`).
     """
+
+    def __init__(self, *, lockbox, aid: str, member=None) -> None:
+        super().__init__(lockbox=lockbox, aid=aid)
+        self._member = member
+
+    def sign(self, *, data: bytes) -> bytes:
+        with _as_member(self, self._aid):
+            return super().sign(data=data)
 
     @property
     def members(self) -> tuple[str, ...]:
@@ -420,17 +428,6 @@ class GroupFacet(OwnFacet):
         self._lockbox._open_or_raise()
         return tuple(self._lockbox._hab(self._aid).rmids)
 
-    @property
-    def complete(self) -> bool:
-        """Whether the members' signatures have met the threshold, so the group has key state.
-
-        Read against the store rather than against heti's own arithmetic: the question is whether
-        keripy *accepted* the inception, never whether heti folded enough artifacts to think it
-        should have.
-        """
-        self._lockbox._open_or_raise()
-        return self._aid in self._lockbox._hby.kevers
-
     def _kever(self):
         """Key state, or a coded refusal — never the ``KeyError`` the base class would raise.
 
@@ -443,6 +440,178 @@ class GroupFacet(OwnFacet):
         if self._aid not in self._lockbox._hby.kevers:
             raise errors.PENDING_SIGNATURES(aid=self._aid)
         return self._lockbox._hby.kevers[self._aid]
+
+
+    def grant(self, *, recipient, issuance=None, acdc=None, tel=None, message: str = "") -> bytes:
+        """Refused, and relocated to the ceremony that performs it.
+
+        A grant carries the group's endorsement on the message itself, so a lone one would carry
+        one member's signature where the identifier's threshold takes more — an artifact typed as
+        a grant that no recipient could accept (tick `2qbd`). Refused rather than dispatched, for
+        the reason @9fnfvyhh gives one layer up: letting a verb quietly become a ceremony would
+        hide that other people are now needed.
+
+        **``sign``, ``admit`` and ``spurn`` are deliberately NOT refused beside it**, and the
+        asymmetry is evidence rather than oversight. A refusal was written for all four and the
+        suite refuted it: `G17` has both members sign one payload with their own group facets and
+        a keystore-free consumer accept the pair against the group's declared threshold, while one
+        alone is refused — so signing as a group *works*, and the departure rows rest on it too.
+        What tick `2qbd` actually names is narrower than "signing is unbuilt": a SINGLE call
+        returns a partial signature whose type does not say so. Closing that means changing what
+        a published method returns, which is a wire-shaped decision of its own; @7hdrt8ng narrowed
+        this commission to the grant, and breaking a working capability is not what narrowing
+        means. The residue stays on the tick.
+
+        ~4nfp asks a larger question this refusal is one face of: whether demanding that multisig
+        evidence be assembled locally, before anything goes on the wire, is right at all. It is
+        what lets heti sidestep the escrow KRAM's long window exists to serve, and it is also what
+        makes a group's coordination the caller's problem. Read the tick before revisiting.
+        """
+        raise errors.MUST_BE_PROPOSED(aid=self._aid, verb="grant", ceremony="propose_grant")
+
+
+def own_facet(*, lockbox, aid: str):
+    """The facet for an AID this lockbox holds a hab for: one of mine, or a group I take part in.
+
+    keripy's own tell is ``mhab``: only a group hab carries a local member hab inside it, and it
+    carries one whether or not the group has been assembled yet. A group's facet is a contact's,
+    never one of mine (@6z382ntl), even though its hab lives here.
+    """
+    if _is_group(lockbox, aid):
+        return GroupFacet(lockbox=lockbox, aid=aid)
+    return OwnFacet(lockbox=lockbox, aid=aid)
+
+
+def _is_group(lockbox, aid: str) -> bool:
+    """Whether ``aid`` is a group this lockbox holds a hab for."""
+    hab = lockbox._hby.habs.get(aid)
+    return hab is not None and getattr(hab, "mhab", None) is not None
+
+
+class GroupFacet(OtherFacet):
+    """A group identifier, as every party sees it: a contact (@6z382ntl).
+
+    A group has a meaning of its own, independent of any one party's membership, so it is listed
+    among contacts before anybody here joins it, while somebody here is a member, and after they
+    leave. It reads like any contact — alias, OOBIs, key state, key history — and adds the roster
+    and whether the inception has been assembled. It has no mutators, by type: every act for a
+    group is the group's act made of members' contributions, and a contribution goes through a
+    :class:`Membership`, which names the member making it.
+    """
+
+    @property
+    def members(self) -> tuple[str, ...]:
+        """The signing roster, in the order the identifier was derived from (``smids``)."""
+        return _GroupActor(lockbox=self._lockbox, aid=self._aid).members
+
+    @property
+    def rotators(self) -> tuple[str, ...]:
+        """The members holding rotation authority (``rmids``)."""
+        return _GroupActor(lockbox=self._lockbox, aid=self._aid).rotators
+
+    @property
+    def complete(self) -> bool:
+        """Whether the members' signatures have met the threshold, so the group has key state."""
+        self._lockbox._open_or_raise()
+        return self._aid in self._lockbox._hby.kevers
+
+    def _kever(self):
+        """Key state, or the coded wait for an inception still collecting signatures."""
+        self._lockbox._open_or_raise()
+        if self._aid not in self._lockbox._hby.kevers:
+            raise errors.PENDING_SIGNATURES(aid=self._aid)
+        return self._lockbox._hby.kevers[self._aid]
+
+    @property
+    def approved(self) -> bool:
+        """Whether a delegated group's latest establishment event has its delegator's seal
+        behind it. A fact about the group, so it reads the same whoever asks."""
+        return _GroupActor(lockbox=self._lockbox, aid=self._aid).approved
+
+    def credentials(self, *, role: str | None = None) -> tuple:
+        """What this group issued and holds, as far as this lockbox keeps it: the record, never
+        a door to act on it."""
+        return _GroupActor(lockbox=self._lockbox, aid=self._aid).credentials(role=role)
+
+    async def refresh(self, *, timeout: float = 10.0):
+        """Ask the group's own witnesses what its key history is now.
+
+        A member's lockbox holds the group's history because it took part in making it, so it
+        never resolved an OOBI for the group and has none on record; the designated witnesses it
+        learned while assembling are where a rotation it was not party to can be found (tick
+        `6sad`). Everything a contact refresh checks still holds.
+        """
+        return await self._lockbox._resolve_other(aid=self._aid, timeout=timeout)
+
+
+class Membership:
+    """One of my identifiers taking part in a group: the pair a contribution comes from.
+
+    A group event is the group's act, made of members' contributions, each signed at the
+    member's own index under the member's own key (`kswg-keri-specification`
+    spec/spec-body.md:10, §Fractionally weighted threshold). This is the door to contributing.
+
+    **Authority is two spans, read off the group's key history** (the node beneath @6z382ntl).
+    :attr:`signing` is whether the group's current key list holds this member's key with a weight
+    that counts; :attr:`rotating` is whether the group's prior-next commitment covers this
+    member's next key. Neither is stored: a refresh that brings in a rotation removing the member
+    closes both, and :attr:`current` goes false with nothing to update. A membership whose spans
+    have closed is history — every contributing verb refuses by name — and is still listed, since
+    it is true that the member took part.
+    """
+
+    def __init__(self, *, member, group: GroupFacet) -> None:
+        self.member = member
+        self.group = group
+
+    def __repr__(self) -> str:
+        return f"Membership(member={self.member.aid!r}, group={self.group.aid!r})"
+
+    def __eq__(self, other) -> bool:
+        return (isinstance(other, Membership) and other.member.aid == self.member.aid
+                and other.group.aid == self.group.aid)
+
+    def __hash__(self) -> int:
+        return hash((self.member.aid, self.group.aid))
+
+    # --- the two spans ---
+
+    @property
+    def signing(self) -> bool:
+        """Whether this member's key counts toward the group's current signing threshold."""
+        return _spans(self.member, self.group).signing
+
+    @property
+    def rotating(self) -> bool:
+        """Whether the group's latest prior-next commitment covers this member's next key."""
+        return _spans(self.member, self.group).rotating
+
+    @property
+    def current(self) -> bool:
+        """Whether this member can contribute to anything the group does next."""
+        spans = _spans(self.member, self.group)
+        return spans.signing or spans.rotating
+
+    @property
+    def since(self) -> int | None:
+        """The sequence number of the first establishment event this member took part in, or
+        None while the group's inception is still collecting signatures."""
+        return _spans(self.member, self.group).since
+
+    @property
+    def until(self) -> int | None:
+        """The sequence number of the establishment event that ended both spans, or None while
+        either is open."""
+        return _spans(self.member, self.group).until
+
+    # --- contributing ---
+
+    def _actor(self, *, needs: str | None) -> _GroupActor:
+        if needs is not None and self.group.complete:
+            spans = _spans(self.member, self.group)
+            if not getattr(spans, needs):
+                raise errors.NOT_A_CURRENT_MEMBER(member=self.member.aid, gid=self.group.aid)
+        return _GroupActor(lockbox=self.member._lockbox, aid=self.group.aid, member=self.member)
 
     def propose_rotation(self, *, members=None, isith=None, nsith=None, departing=None,
                          cuts=None, adds=None, toad: int | None = None) -> bytes:
@@ -478,8 +647,10 @@ class GroupFacet(OwnFacet):
         counts for nothing" has no m-of-n form. heti splices the zeros and will not invent the
         survivors' weights, which are a security decision it has no posture on (@0wrjurj0).
         """
-        return propose_rotation(facet=self, members=members, isith=isith, nsith=nsith,
-                                departing=departing, cuts=cuts, adds=adds, toad=toad)
+        actor = self._actor(needs="rotating")
+        with _as_member(actor, actor.aid):
+            return propose_rotation(facet=actor, members=members, isith=isith, nsith=nsith,
+                                    departing=departing, cuts=cuts, adds=adds, toad=toad)
 
     def propose_registry(self, *, nonce: str | None = None, stamp: str | None = None,
                          alias: str | None = None) -> bytes:
@@ -497,7 +668,9 @@ class GroupFacet(OwnFacet):
         choosing the same nonce. ``stamp`` exists so a caller can reproduce a derivation
         deliberately; it is not something a ceremony needs.
         """
-        return propose_registry(facet=self, nonce=nonce, stamp=stamp, alias=alias)
+        actor = self._actor(needs="signing")
+        with _as_member(actor, actor.aid):
+            return propose_registry(facet=actor, nonce=nonce, stamp=stamp, alias=alias)
 
     def propose_grant(self, *, recipient: str, said: str, message: str = "") -> bytes:
         """Propose handing a credential this group issued to somebody outside it.
@@ -510,45 +683,183 @@ class GroupFacet(OwnFacet):
         Synchronous, because proposing is building and endorsing: heti carries no transport, so
         conveying the bytes is the caller's (@8vhr5458).
         """
-        return propose_grant(facet=self, recipient=recipient, said=said, message=message)
+        actor = self._actor(needs="signing")
+        with _as_member(actor, actor.aid):
+            return propose_grant(facet=actor, recipient=recipient, said=said, message=message)
 
-    def grant(self, *, recipient, issuance=None, acdc=None, tel=None, message: str = "") -> bytes:
-        """Refused, and relocated to the ceremony that performs it.
+    def registries(self) -> tuple:
+        """The group's registries, as handles that propose issuances and revocations as this
+        member. Listing needs no authority; proposing through a handle does."""
+        from . import registries
 
-        A grant carries the group's endorsement on the message itself, so a lone one would carry
-        one member's signature where the identifier's threshold takes more — an artifact typed as
-        a grant that no recipient could accept (tick `2qbd`). Refused rather than dispatched, for
-        the reason @9fnfvyhh gives one layer up: letting a verb quietly become a ceremony would
-        hide that other people are now needed.
+        return registries.owned(lockbox=self.member._lockbox, aid=self.group.aid,
+                                member=self.member)
 
-        **``sign``, ``admit`` and ``spurn`` are deliberately NOT refused beside it**, and the
-        asymmetry is evidence rather than oversight. A refusal was written for all four and the
-        suite refuted it: `G17` has both members sign one payload with their own group facets and
-        a keystore-free consumer accept the pair against the group's declared threshold, while one
-        alone is refused — so signing as a group *works*, and the departure rows rest on it too.
-        What tick `2qbd` actually names is narrower than "signing is unbuilt": a SINGLE call
-        returns a partial signature whose type does not say so. Closing that means changing what
-        a published method returns, which is a wire-shaped decision of its own; @7hdrt8ng narrowed
-        this commission to the grant, and breaking a working capability is not what narrowing
-        means. The residue stays on the tick.
+    def credentials(self, *, role: str | None = None) -> tuple:
+        """What the group issued and holds, as far as this lockbox keeps it."""
+        return self.group.credentials(role=role)
 
-        ~4nfp asks a larger question this refusal is one face of: whether demanding that multisig
-        evidence be assembled locally, before anything goes on the wire, is right at all. It is
-        what lets heti sidestep the escrow KRAM's long window exists to serve, and it is also what
-        makes a group's coordination the caller's problem. Read the tick before revisiting.
-        """
-        raise errors.MUST_BE_PROPOSED(aid=self._aid, verb="grant", ceremony="propose_grant")
+    async def publish(self, *, timeout: float | None = None) -> int:
+        """Send the group's latest key event to its witnesses again, and report how many have
+        receipted it. Re-sending what is already signed needs no authority."""
+        actor = _GroupActor(lockbox=self.member._lockbox, aid=self.group.aid, member=self.member)
+        return await actor.publish(timeout=timeout)
+
+    def forget(self, *, said: str) -> None:
+        """Stop keeping this lockbox's copy of a credential the group holds. Local, and revokes
+        nothing, so it needs no authority (@368skmjs)."""
+        _GroupActor(lockbox=self.member._lockbox, aid=self.group.aid).forget(said=said)
+
+    async def recheck(self, *, said: str, recency, timeout: float | None = None):
+        """Re-verify a credential the group holds, against what its registry says now."""
+        actor = _GroupActor(lockbox=self.member._lockbox, aid=self.group.aid)
+        return await actor.recheck(said=said, recency=recency, timeout=timeout)
+
+    def sign(self, *, data: bytes) -> bytes:
+        """This member's indexed signature over ``data`` for the group: one contribution, which a
+        verifier accepts only once enough members' contributions satisfy the threshold."""
+        return self._actor(needs="signing").sign(data=data)
+
+    def review(self, *, proposal: bytes):
+        """Describe what joining ``proposal`` would commit this member to. Refuses an artifact
+        about any other group: a membership speaks for one group only."""
+        described = self.member.review_group(proposal=_frozen(proposal))
+        self._demand_ours(described)
+        return described
+
+    def join(self, *, proposal: bytes) -> bytes:
+        """Contribute this member's signature to ``proposal``, which must be this group's.
+
+        The proposal is copied once, and the check and the signature both read that copy: a
+        mutable buffer could otherwise show this group to the check and another to the signing
+        (hostile pass on bakobo/heti#34)."""
+        proposal = _frozen(proposal)
+        self.review(proposal=proposal)
+        return self.member.join_group(proposal=proposal)
+
+    async def assemble(self, *, proposal: bytes, signatures, alias: str | None = None,
+                       timeout: float | None = None):
+        """Fold the members' contributions into ``proposal``, as this member, checking and
+        folding one immutable copy of it."""
+        proposal = _frozen(proposal)
+        self.review(proposal=proposal)
+        return await self.member.assemble_group(proposal=proposal, signatures=signatures,
+                                                alias=alias, timeout=timeout)
+
+    def _demand_ours(self, described) -> None:
+        if described.gid != self.group.aid:
+            raise errors.WRONG_GROUP(gid=self.group.aid, named=described.gid)
 
 
-def own_facet(*, lockbox, aid: str):
-    """A facet for one of this party's own AIDs, jointly controlled or not.
+def _frozen(proposal):
+    """One immutable copy of a proposal's bytes, as a plain ``bytes``; anything else passes
+    through to be refused by the parser in its own words.
 
-    keripy's own tell is ``mhab``: only a group hab carries a local member hab inside it, and it
-    carries one whether or not the group has been assembled yet.
+    Taken through the buffer rather than ``bytes()``: a ``bytes`` subclass can answer
+    ``__bytes__`` with itself and slice differently on every read, and the buffer is the one
+    thing it cannot lie about (hostile pass on bakobo/heti#34)."""
+    if isinstance(proposal, (bytes, bytearray, memoryview)):
+        return memoryview(proposal).tobytes()
+    return proposal
+
+
+@dataclasses.dataclass(frozen=True)
+class _Spans:
+    signing: bool
+    rotating: bool
+    since: int | None
+    until: int | None
+
+
+def _establishments(lockbox, aid: str):
+    """The establishment events in ``aid``'s key history, in order, as serders."""
+    for message in lockbox._hby.db.clonePreIter(pre=aid):
+        serder = serdering.SerderKERI(raw=bytes(message))
+        if serder.ilk in (Ilks.icp, Ilks.rot, Ilks.dip, Ilks.drt):
+            yield serder
+
+
+def _counts(serder, index: int, *, threshold: str = "kt") -> bool:
+    """Whether the entry at ``index`` carries weight under ``threshold`` (``kt`` for the current
+    keys, ``nt`` for the next-key digests): a weight of 0 in a weighted threshold is present in
+    the list and counts for nothing, which is how a departing member's exposed key sits in a
+    rotation (spec-body.md §Custodial Rotation)."""
+    stated = serder.ked.get(threshold)
+    if not isinstance(stated, list):
+        return True  # an m-of-n count weighs every key alike
+    weights = _leaf_weights(stated)
+    return index < len(weights) and weights[index] > 0
+
+
+def _leaf_weights(stated) -> list:
+    """Each key's effective weight in a weighted threshold, in key-list order: its own weight
+    times the weight of every nested group it sits in (spec-body.md §Fractionally weighted
+    threshold). A flat list is one clause; a list of lists is several clauses, concatenated."""
+    from fractions import Fraction
+
+    clauses = stated if stated and isinstance(stated[0], list) else [stated]
+    leaves = []
+
+    def walk(entries, scale):
+        for entry in entries:
+            if isinstance(entry, dict):
+                (outer, inner), = entry.items()
+                walk(inner, scale * Fraction(outer))
+            else:
+                leaves.append(scale * Fraction(entry))
+
+    for clause in clauses:
+        walk(clause, Fraction(1))
+    return leaves
+
+
+def _spans(member, group) -> _Spans:
+    """Read both spans off the group's key history against the member's own.
+
+    The member's every signing key and every next-key digest are collected from its own
+    establishment events, so a key it has since rotated away from still identifies it in the
+    group's older events.
     """
-    if getattr(lockbox._hby.habs[aid], "mhab", None) is None:
-        return OwnFacet(lockbox=lockbox, aid=aid)
-    return GroupFacet(lockbox=lockbox, aid=aid)
+    lockbox = member._lockbox
+    lockbox._open_or_raise()
+    keys, digests = set(), set()
+    for serder in _establishments(lockbox, member.aid):
+        keys.update(serder.ked.get("k") or ())
+        digests.update(serder.ked.get("n") or ())
+    since = until = None
+    signing = rotating = False
+    for serder in _establishments(lockbox, group.aid):
+        listed = serder.ked.get("k") or ()
+        signing = any(key in keys and _counts(serder, index) for index, key in enumerate(listed))
+        committed = serder.ked.get("n") or ()
+        rotating = any(digest in digests and _counts(serder, index, threshold="nt")
+                       for index, digest in enumerate(committed))
+        if signing or rotating:
+            since = serder.sn if since is None else since
+            until = None
+        elif since is not None and until is None:
+            until = serder.sn
+    return _Spans(signing=signing, rotating=rotating, since=since, until=until)
+
+
+def _memberships(member) -> tuple[Membership, ...]:
+    """Every group this member takes part in or took part in, as far as this lockbox knows.
+
+    A group counts when its key history names one of the member's keys, or, before its inception
+    is assembled, when its roster names the member. Ordered by group AID.
+    """
+    lockbox = member._lockbox
+    lockbox._open_or_raise()
+    found = []
+    for gid in sorted(lockbox._hby.habs):
+        if not _is_group(lockbox, gid):
+            continue
+        group = GroupFacet(lockbox=lockbox, aid=gid)
+        hab = lockbox._hby.habs[gid]
+        named = member.aid in (hab.smids or ()) or member.aid in (hab.rmids or ())
+        if named or _spans(member, group).since is not None:
+            found.append(Membership(member=member, group=group))
+    return tuple(found)
 
 
 # --- propose ---
@@ -937,7 +1248,10 @@ def review(*, facet, proposal):
     which only in order to name the fields.
     """
     facet._lockbox._open_or_raise()
-    return _described(facet, proposal)[0]
+    described = _described(facet, proposal)[0]
+    with _as_member(facet, described.gid) as swapped:
+        # Read again as this member, so `is_me` marks it rather than keripy's cached member.
+        return _described(facet, proposal)[0] if swapped else described
 
 
 def _described(facet, proposal):
@@ -1158,11 +1472,13 @@ def _as_member(facet, gid: str):
     """
     habs = facet._lockbox._hby.habs
     hab = habs.get(gid)
-    if hab is None or facet.aid == gid or facet.aid not in habs or hab.mhab.pre == facet.aid:
+    # A group actor carries the member it contributes as; a member facet is that member itself.
+    acting = getattr(facet, "_member", None) or facet
+    if hab is None or acting.aid == gid or acting.aid not in habs or hab.mhab.pre == acting.aid:
         yield False
         return
     _overridable(hab)
-    token = _ACTING.set({**_ACTING.get(), id(hab): habs[facet.aid]})
+    token = _ACTING.set({**_ACTING.get(), id(hab): habs[acting.aid]})
     try:
         yield True
     finally:
@@ -1248,6 +1564,7 @@ def _demand_rotatable(facet, described: GroupRotation, body) -> None:
                                  current=kever.serder.said)
 
     roster = tuple(member.aid for member in described.members)
+    _demand_current(facet, described.gid, needs="rotating", joining=roster)
     _demand_roster(list(roster))
     _demand_derivable(lockbox, roster, described.rotators, described.threshold,
                       described.next_threshold)
@@ -1445,7 +1762,17 @@ async def assemble(*, facet, proposal, signatures, alias=None, timeout=None):
         if swapped:
             described, body, rite = _described(facet, proposal)
         rite.demanded(facet, described, body)
-        return await rite.assembled(rite, facet, described, body, signatures, alias, timeout)
+        result = await rite.assembled(rite, facet, described, body, signatures, alias, timeout)
+    # A group registry handle remembers the member that assembled it, so a proposal through it
+    # contributes as that member (the hostile pass and Copilot on bakobo/heti#34).
+    from .registries import Registry
+
+    acting = getattr(facet, "_member", None) or facet
+    if (isinstance(result, Registry) and result._member is None and acting.aid != result._aid
+            and _is_group(facet._lockbox, result._aid)):
+        return Registry(lockbox=facet._lockbox, aid=result._aid, regid=result.regid,
+                        member=acting)
+    return result
 
 
 async def _assembled_event(rite, facet, described, body, signatures, alias, timeout) -> GroupFacet:
@@ -1455,7 +1782,7 @@ async def _assembled_event(rite, facet, described, body, signatures, alias, time
     for signature in signatures:
         _fold(lockbox, described, signature)
 
-    group = GroupFacet(lockbox=lockbox, aid=described.gid)
+    group = _GroupActor(lockbox=lockbox, aid=described.gid)
 
     # Whether the event was ACCEPTED, asked of the store — never "heti folded enough artifacts, so
     # it must be done". And one escrow pass rather than a loop, deliberately: @3gx32zqn's fixed
@@ -1749,9 +2076,27 @@ def _demand_sealed(described, carried: str) -> None:
 
 
 def _demand_group_member(facet, described) -> None:
-    """An outsider holds no member hab for the group, so it has no index to sign at."""
+    """An outsider holds no member hab for the group, so it has no index to sign at — and a
+    former member holds one and has no key the group's current signing list counts.
+
+    The second half is the one that matters: holding the group's hab only says this lockbox once
+    took part, never that it still does (tick 6sad, @6z382ntl).
+    """
     if not described.is_mine:
         raise errors.NOT_IN_ROSTER(aid=facet.aid, roster=described.gid)
+    _demand_current(facet, described.gid, needs="signing")
+
+
+def _demand_current(facet, gid: str, *, needs: str, joining=()) -> None:
+    """Refuse a member whose span ``needs`` has closed. A member named in ``joining`` — the
+    roster a rotation proposes — passes, since an added member has no span yet to read."""
+    lockbox = facet._lockbox
+    acting = getattr(facet, "_member", None) or facet
+    if acting.aid == gid or gid not in lockbox._hby.kevers or acting.aid in joining:
+        return
+    group = GroupFacet(lockbox=lockbox, aid=gid)
+    if not getattr(_spans(acting, group), needs):
+        raise errors.NOT_A_CURRENT_MEMBER(member=acting.aid, gid=gid)
 
 
 def _demand_anchorable(lockbox, described) -> None:
@@ -2193,6 +2538,39 @@ def propose_registry(*, facet, nonce, stamp, alias) -> bytes:
 
 def propose_issuance(*, registry, schema, attributes, issuee, rules, compact_rules,
                      stamp) -> bytes:
+    """Propose a joint issuance through ``registry``, as the member the handle carries."""
+    with _registry_member(registry):
+        return _propose_issuance(registry=registry, schema=schema, attributes=attributes,
+                                 issuee=issuee, rules=rules, compact_rules=compact_rules,
+                                 stamp=stamp)
+
+
+def propose_revocation(*, registry, said, stamp) -> bytes:
+    """Propose a joint revocation through ``registry``, as the member the handle carries."""
+    with _registry_member(registry):
+        return _propose_revocation(registry=registry, said=said, stamp=stamp)
+
+
+@contextlib.contextmanager
+def _registry_member(registry):
+    """Act as the member a group registry handle carries, refusing a former member by name."""
+    member = getattr(registry, "_member", None)
+    group = _is_group(registry._lockbox, registry._aid)
+    if group and member is None:
+        raise TypeError("a group's registry contributes through a member: take the handle from "
+                        "a Membership's registries(), or from assembling the registry")
+    if not group:
+        yield  # a single signer's registry, refused by name inside
+    else:
+        actor = Membership(member=member,
+                           group=GroupFacet(lockbox=registry._lockbox, aid=registry._aid)
+                           )._actor(needs="signing")
+        with _as_member(actor, actor.aid):
+            yield
+
+
+def _propose_issuance(*, registry, schema, attributes, issuee, rules, compact_rules,
+                      stamp) -> bytes:
     """Build this member's copy of a joint issuance, anchor it, and return the bytes.
 
     ~5nto — ``attributes`` only. A group cannot jointly issue the ``acg`` a single issuer now
@@ -2249,7 +2627,7 @@ def propose_issuance(*, registry, schema, attributes, issuee, rules, compact_rul
     return _artifact(RITES[ISSUANCE], draft, roster=(), rotators=(), sn=draft.sn)
 
 
-def propose_revocation(*, registry, said, stamp) -> bytes:
+def _propose_revocation(*, registry, said, stamp) -> bytes:
     """Build this member's copy of a joint revocation, anchor it, and return the bytes."""
     lockbox = registry._lockbox
     lockbox._open_or_raise()
@@ -2270,7 +2648,7 @@ def propose_revocation(*, registry, said, stamp) -> bytes:
     return _artifact(RITES[REVOCATION], draft, roster=(), rotators=(), sn=draft.sn)
 
 
-def _group_or_raise(lockbox, registry, *, verb: str) -> GroupFacet:
+def _group_or_raise(lockbox, registry, *, verb: str) -> "_GroupActor":
     """The registry's own facet, refused by name when the ceremony does not apply to it.
 
     ``Registry`` is one type for a group and a single signer alike, because every existing
@@ -2278,13 +2656,13 @@ def _group_or_raise(lockbox, registry, *, verb: str) -> GroupFacet:
     same way whoever controls the issuer. What differs is the *act*, so the refusal names the verb
     that does apply rather than only reporting that this one does not.
     """
-    facet = own_facet(lockbox=lockbox, aid=registry._aid)
-    if not isinstance(facet, GroupFacet):
+    if not _is_group(lockbox, registry._aid):
         raise errors.SINGLY_CONTROLLED(
             regid=registry.regid, aid=registry._aid,
             verb="issue" if verb == "propose_issuance" else "revoke",
         )
-    return facet
+    return _GroupActor(lockbox=lockbox, aid=registry._aid,
+                       member=getattr(registry, "_member", None))
 
 
 def _issued() -> str:
