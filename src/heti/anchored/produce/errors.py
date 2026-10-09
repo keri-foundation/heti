@@ -963,8 +963,9 @@ UNVERIFIED_BLIND = ErrorCode(
 
 MISSING_BLINDER = ErrorCode(
     "e.input.missing.blinder.f",
-    "The blinded registry head needs its disclosed state before I can judge the credential.",
-    hint="Supply the head's blinder with verify_acdc(blinder=) or admit(blinder=).",
+    "The blinded registry needs its disclosed state before I can judge the credential.",
+    hint="Ask the holder for a grant, which carries the disclosures, or supply them with "
+         "verify_acdc(blinders=) or admit(blinders=).",
 )
 
 BLINDER_OVERSIZE = ErrorCode(

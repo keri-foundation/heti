@@ -967,7 +967,7 @@ class Lockbox:
     # --- the verify half: bytes in, one verdict out (@5j6lwe52) ---
 
     async def verify_acdc(self, *, acdc, tel=None, recency, timeout: float | None = None,
-                          far=None, blinder=None):
+                          far=None, blinders=None):
         """Verify an ACDC from bytes, gathering the issuer's KEL for itself.
 
         ``acdc`` is the credential, in any serialization ``SerderACDC`` parses, genus-pinned or
@@ -985,10 +985,12 @@ class Lockbox:
         When omitted, an edge-bearing credential is handled as before: ``E1E`` surfaced unwalked,
         anything else refused (@7x58x34w, @7glgxqpp).
 
-        ``blinder`` is the disclosed blinded-state block for a ``bup`` registry head, as a
-        keripy ``Blinder`` or its CESR text or bytes. The fork verifies it against the head's
-        commitment. A missing or mismatched disclosure refuses by name; a public or direct
-        credential has no blind commitment to disclose (@3zy8whss).
+        ``blinders`` are the disclosures of a blinded registry's state: one keripy ``Blinder``,
+        several, or their CESR text or bytes. A verifier needs one for every blinded update from
+        the head back to the latest that binds the credential, churn included, and keripy's
+        ``vetBinds`` checks each against the update that committed to it (tick 7vhf). A missing
+        or mismatched disclosure refuses by name; a public or direct credential has no blind
+        commitment to disclose (@3zy8whss).
 
         Returns an :class:`~heti.anchored.produce.AcdcVerdict` — what was verified and nothing
         more, and never a presenter claim: bytes have no presenter, so verifying a targeted
@@ -997,10 +999,10 @@ class Lockbox:
         from . import verifying
 
         return await verifying.verify(lockbox=self, acdc=acdc, tel=tel, recency=recency,
-                                      timeout=timeout, far=far, blinder=blinder)
+                                      timeout=timeout, far=far, blinders=blinders)
 
     async def verify_current_acdc(self, *, acdc, source, freshness, recency,
-                                  timeout: float | None = None, far=None, blinder=None,
+                                  timeout: float | None = None, far=None, blinders=None,
                                   now=time.time):
         """Verify an ACDC against the registry state a local Observer holds (@347crmn4).
 
@@ -1036,7 +1038,7 @@ class Lockbox:
         # credential's own registry is Observer-sourced in this round (@347crmn4).
         return await verifying.verify(lockbox=self, acdc=acdc, tel=observed.chain,
                                       recency=recency, timeout=timeout, far=far,
-                                      blinder=blinder)
+                                      blinders=blinders)
 
     async def verify_signed_acdc(self, *, acdc: bytes, recency: float,
                                  timeout: float | None = None):

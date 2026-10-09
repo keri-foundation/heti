@@ -87,8 +87,8 @@ async def test_the_issuer_keeps_the_salt_encrypted_and_can_derive_from_it(box):
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     from heti.anchored.produce import blinding
 
-    stored = blinding.store(reger=box._reger).salts.get(keys=(issuance.regid,))
-    salt = blinding.salt(lockbox=box, regid=issuance.regid)
+    stored = blinding.store(reger=box._reger).salts.get(keys=(issuer.aid, issuance.regid))
+    salt = blinding.salt(lockbox=box, aid=issuer.aid, regid=issuance.regid)
     assert stored is not None and salt.encode() not in bytes(stored), "encrypted at rest"
     assert Blinder.blind(salt=salt, sn=1, acdc=issuance.said, state="issued").qb64 \
         == issuance.blinder
@@ -120,7 +120,7 @@ async def test_revoking_blinds_the_revoked_state_on_the_credentials_own_registry
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     chain = await issuer.revoke(said=issuance.said)
     assert [event.ilk for event in _events(chain)] == [Ilks.rip, Ilks.bup, Ilks.bup]
-    salt = blinding.salt(lockbox=box, regid=issuance.regid)
+    salt = blinding.salt(lockbox=box, aid=issuer.aid, regid=issuance.regid)
     assert _vetted(box, issuance, chain, salt).state == "revoked"
 
 
@@ -134,7 +134,7 @@ async def test_churn_adds_a_vacuous_update_and_the_state_reads_through_it(box):
     await issuer.churn(said=issuance.said)
     chain = await issuer.churn(said=issuance.said)
     assert [event.ilk for event in _events(chain)] == [Ilks.rip] + [Ilks.bup] * 3
-    salt = blinding.salt(lockbox=box, regid=issuance.regid)
+    salt = blinding.salt(lockbox=box, aid=issuer.aid, regid=issuance.regid)
     assert _vetted(box, issuance, chain, salt).state == "issued"
     chain = await issuer.revoke(said=issuance.said)
     chain = await issuer.churn(said=issuance.said)
@@ -160,3 +160,236 @@ async def test_revoking_or_churning_a_credential_this_facet_never_issued_is_refu
     for verb in ("revoke", "churn"):
         with raises_code(errors.NOT_ISSUED):
             await getattr(holder, verb)(said=issuance.said)
+
+
+# --- slice 3: the issuee opens the salt from the grant, and presents onward ---
+
+
+async def test_the_issuee_admits_the_issuers_grant_and_keeps_the_salt_by_its_own_right(box):
+    """The grant carries the sealed salt; the issuee opens it, reads the state with
+    disclosures of its own, and holds the salt encrypted under its own facet."""
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    grant = issuer.grant(recipient=holder.aid, issuance=issuance)
+    result = await holder.admit(grant=grant, recency=60)
+    assert result.verdict.state == "issued"
+    salt = blinding.salt(lockbox=box, aid=holder.aid, regid=issuance.regid)
+    assert salt == blinding.salt(lockbox=box, aid=issuer.aid, regid=issuance.regid)
+
+
+async def test_the_holder_reads_churn_and_revocation_without_asking_the_issuer(box):
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    await holder.admit(grant=issuer.grant(recipient=holder.aid, issuance=issuance), recency=60)
+    churned = await issuer.churn(said=issuance.said)
+    # The newer chain reaches the holder however it does; the disclosures are its own.
+    rip, *updates = _events(churned)
+    from heti.anchored.produce import blinding, credentials
+
+    salt = blinding.salt(lockbox=box, aid=holder.aid, regid=issuance.regid)
+    disclosures = blinding.needed(blinding.disclosed(salt=salt, said=issuance.said,
+                                                     updates=updates))
+    assert [bool(each.crew.td) for each in disclosures] == [True, False]
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=churned, recency=60,
+                                    blinders=disclosures)
+    assert verdict.state == "issued"
+    revoked = await issuer.revoke(said=issuance.said)
+    found = credentials.disclosures(lockbox=box, aid=holder.aid, acdc=issuance.acdc,
+                                    tel=revoked)
+    with pytest.raises(Exception, match="revoked"):
+        await box.verify_acdc(acdc=issuance.acdc, tel=revoked, recency=60, blinders=found)
+
+
+async def test_a_holder_presents_onward_and_the_verifier_needs_nothing_conveyed_separately(box):
+    issuer, holder, schema = await _issuer_and_holder(box)
+    verifier = await box.mint(alias="verifier", **NONE)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    await holder.admit(grant=issuer.grant(recipient=holder.aid, issuance=issuance), recency=60)
+    await issuer.churn(said=issuance.said)
+    held = holder.credentials(role="held")[0]
+    onward = holder.grant(recipient=verifier.aid, acdc=held.acdc, tel=held.tel)
+    result = await verifier.admit(grant=onward, recency=60)
+    assert result.verdict.state == "issued"
+    assert result.presenter == holder.aid
+    from heti.anchored.produce import blinding
+
+    assert blinding.held(lockbox=box, aid=verifier.aid, regid=issuance.regid) is None, \
+        "a verifier is shown disclosures, never the salt"
+
+
+async def test_a_presentation_discloses_only_back_to_the_latest_binding_update(box):
+    """Earlier history stays private: after a revocation and a churn, the presentation carries
+    the revocation's disclosure and the churn's, not the issuance's."""
+    import json
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    verifier = await box.mint(alias="verifier", **NONE)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    await issuer.revoke(said=issuance.said)
+    chain = await issuer.churn(said=issuance.said)
+    onward = issuer.grant(recipient=verifier.aid, acdc=issuance.acdc, tel=chain)
+    body = onward[onward.index(b"{"):]
+    attributes = json.loads(body[:json.JSONDecoder().raw_decode(body.decode(
+        "utf-8", "ignore"))[1]])["a"]
+    shown = [Blinder(clan=BlindState, qb64=each) for each in attributes["blinders"]]
+    assert [each.crew.ts for each in shown] == ["revoked", ""]
+    assert "sealed" not in attributes, "only an issuance grant hands over the salt"
+
+
+async def test_a_sealed_salt_this_facet_cannot_open_is_ignored_not_trusted(box, raises_code):
+    """A stranger granted the issuance cannot open the salt, so it reads the state only from
+    the disclosures the grant carries — and keeps no salt."""
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    stranger = await box.mint(alias="stranger", **NONE)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    result = await stranger.admit(grant=issuer.grant(recipient=stranger.aid, issuance=issuance),
+                                  recency=60)
+    assert result.verdict.state == "issued"
+    assert blinding.held(lockbox=box, aid=stranger.aid, regid=issuance.regid) is None
+
+
+async def test_a_sealed_salt_that_does_not_reproduce_the_chain_is_neither_used_nor_kept(
+        box, raises_code):
+    """An issuer that seals the wrong salt cannot plant it in the holder's lockbox."""
+    import dataclasses
+
+    from heti.anchored.produce import blinding, errors
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    keys = box.facet(aid=holder.aid).key_state.keys
+    forged = dataclasses.replace(issuance, sealed=blinding.sealed(keys=keys, salt=blinding.mint()))
+    grant = issuer.grant(recipient=holder.aid, issuance=forged)
+    result = await holder.admit(grant=grant, recency=60)
+    assert result.verdict.state == "issued", "read from the issuer's own disclosures"
+    assert blinding.held(lockbox=box, aid=holder.aid, regid=issuance.regid) is None
+
+
+async def test_acting_on_a_registry_whose_salt_this_lockbox_lost_is_refused_by_name(
+        box, raises_code):
+    from heti.anchored.produce import blinding, errors
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    blinding.store(reger=box._reger).salts.rem(keys=(issuer.aid, issuance.regid))
+    with raises_code(errors.NO_REGISTRY_SALT):
+        await issuer.revoke(said=issuance.said)
+
+
+def test_an_issuee_key_with_no_x25519_form_is_refused_by_name(raises_code):
+    from keri.core import MtrDex
+    from keri.core.signing import Salter
+
+    from heti.anchored.produce import blinding, errors
+
+    key = Salter().signer(code=MtrDex.ECDSA_256r1_Seed, transferable=True).verfer.qb64
+    with raises_code(errors.UNSEALABLE_ISSUEE):
+        blinding.sealed(keys=(key,), salt=blinding.mint())
+
+
+# --- the salt helpers, at their edges ---
+
+
+def test_a_salt_reproduces_only_blinded_updates_it_committed():
+    """A public update, or a blinded one from another salt, gets no disclosure — and with no
+    disclosure nothing is standing and nothing is trimmed."""
+    from types import SimpleNamespace
+
+    from heti.anchored.produce import blinding
+
+    salt = blinding.mint()
+    public = SimpleNamespace(ilk=Ilks.upd, sad={})
+    foreign = SimpleNamespace(ilk=Ilks.bup, sad={
+        "n": "1", "b": blinding.blind(salt=blinding.mint(), sn=1).said})
+    assert blinding.disclosed(salt=salt, said="E" * 44, updates=[public, foreign]) == []
+    assert blinding.standing(salt=salt, said="E" * 44, updates=[foreign]) is None
+    churn = [blinding.blind(salt=salt, sn=1), blinding.blind(salt=salt, sn=2)]
+    assert blinding.needed(churn) == churn
+
+
+async def test_a_cipher_sealed_to_somebody_else_does_not_open(box, monkeypatch):
+    from heti.anchored.produce import blinding
+
+    issuer, holder, _ = await _issuer_and_holder(box)
+    keys = box.facet(aid=issuer.aid).key_state.keys
+    theirs = blinding.sealed(keys=keys, salt=blinding.mint())
+    assert blinding.opened(lockbox=box, aid=holder.aid, sealed=theirs) is None
+    mine = blinding.sealed(keys=box.facet(aid=holder.aid).key_state.keys,
+                           salt=blinding.mint())
+    hab = box._hab(holder.aid)
+    # A key this keystore holds no private half for, as a group's other members' keys are.
+    monkeypatch.setattr(hab.ks.pris, "get", lambda *args, **kwargs: None)
+    assert blinding.opened(lockbox=box, aid=holder.aid, sealed=mine) is None
+
+
+async def test_disclosures_that_are_not_disclosures_are_refused(box, raises_code):
+    from heti.anchored.produce import errors
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    with pytest.raises(TypeError, match="blinders are"):
+        await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                              blinders=[object()])
+    with raises_code(errors.UNVERIFIED_BLIND):
+        await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                              blinders="not a disclosure")
+    blinder = Blinder(clan=BlindState, qb64=issuance.blinder)
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=[blinder, ])
+    assert verdict.state == "issued"
+
+
+async def _grant_with(issuer, holder, issuance, **attributes):
+    """The issuer's grant with ``a`` fields replaced, signed again so only they differ."""
+    from keri.acdc import ipexing
+    from keri.core import Diger, Noncer, exchange
+    from keri.kering import Vrsn_2_0
+
+    from heti.anchored.produce import ipex, verifying
+
+    honest = issuer.grant(recipient=holder.aid, issuance=issuance)
+    dom = ipex._exn(honest)
+    hab = issuer._lockbox._hab(issuer.aid)
+    rip, updates = verifying._chain(bytes(issuance.chain))
+    exn = exchange(sender=hab.pre, receiver=holder.aid, xid=Diger(ser=Noncer().qb64b).qb64,
+                   route="/ipex/grant", pvrsn=Vrsn_2_0, gvrsn=Vrsn_2_0,
+                   kind=hab.kever.serder.kind, attributes=dict(dom.serder.sad["a"], **attributes))
+    nests = [ipexing._normalizeNodeStream(bytes(verifying._acdc(issuance.acdc).raw))]
+    nests += [ipexing._normalizeNestedStream(bytes(event.raw)) for event in [rip, *updates]]
+    return ipex._GENUS + bytes(ipexing._sign(hab=hab, serder=exn, nests=nests))
+
+
+async def test_hostile_disclosures_and_sealed_salts_refuse_by_name_or_open_to_nothing(
+        box, raises_code):
+    """DeepSeek on the slice: an empty disclosure must not crash retention after verifying, a
+    sealed value that is not a salt must open to nothing, and the sealed list is bounded."""
+    from keri.core import MtrDex
+    from keri.core.signing import Encrypter
+
+    from heti.anchored.produce import blinding, errors
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    with_empty = await _grant_with(issuer, holder, issuance, sealed=[],
+                                   blinders=["", issuance.blinder])
+    assert (await holder.admit(grant=with_empty, recency=60)).verdict.state == "issued"
+    assert holder.credentials(role="held")[0].blinders == issuance.blinder.encode()
+
+    key = box.facet(aid=holder.aid).key_state.keys[0]
+    not_a_salt = Encrypter(verkey=key).encrypt(ser=issuer.aid,
+                                               code=MtrDex.X25519_Cipher_L0).qb64
+    odd = await _grant_with(issuer, holder, issuance, sealed=[not_a_salt])
+    assert (await holder.admit(grant=odd, recency=60)).verdict.state == "issued"
+    assert blinding.held(lockbox=box, aid=holder.aid, regid=issuance.regid) is None
+
+    flood = await _grant_with(issuer, holder, issuance, sealed=["x"] * 65)
+    with raises_code(errors.MALFORMED_GRANT):
+        await holder.admit(grant=flood, recency=60)
+    for field in ({"sealed": "x"}, {"blinders": "x"}):
+        with raises_code(errors.MALFORMED_GRANT):
+            await holder.admit(grant=await _grant_with(issuer, holder, issuance, **field),
+                               recency=60)

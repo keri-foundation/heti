@@ -42,12 +42,12 @@ async def test_disclosed_blind_verifies_and_missing_or_wrong_blind_refuses(
     wrong = Blinder.blind(acdc=blinder.crew.td, state="revoked", sn=1,
                           salt=SALT)
     with raises_code(errors.UNVERIFIED_BLIND):
-        await box.verify_acdc(acdc=acdc, tel=tel, recency=60, blinder=wrong)
+        await box.verify_acdc(acdc=acdc, tel=tel, recency=60, blinders=wrong)
     verdict = await box.verify_acdc(acdc=acdc, tel=tel, recency=60,
-                                    blinder=blinder.qb64)
+                                    blinders=blinder.qb64)
     assert verdict.state == "issued"
     as_bytes = await box.verify_acdc(acdc=acdc, tel=tel, recency=60,
-                                     blinder=blinder.qb64.encode())
+                                     blinders=blinder.qb64.encode())
     assert as_bytes.said == verdict.said
 
 
@@ -57,7 +57,7 @@ async def test_admit_uses_presented_blinder_and_does_not_receipt_bad_state(
     grant = issuer.grant(recipient=recipient.aid, acdc=acdc, tel=tel)
     with raises_code(errors.MISSING_BLINDER):
         await recipient.admit(grant=grant, recency=60)
-    result = await recipient.admit(grant=grant, recency=60, blinder=blinder.qb64)
+    result = await recipient.admit(grant=grant, recency=60, blinders=blinder.qb64)
     assert result.verdict.state == "issued"
 
 
@@ -66,7 +66,7 @@ async def test_holder_regrants_retained_blind_with_separate_disclosure(
     issuer, holder, acdc, tel, blinder = blind_issue
     verifier = await box.mint(witnesses=(), toad=0)
     first = issuer.grant(recipient=holder.aid, acdc=acdc, tel=tel)
-    await holder.admit(grant=first, recency=60, blinder=blinder.qb64b)
+    await holder.admit(grant=first, recency=60, blinders=blinder.qb64b)
     retained = holder.credentials(role="held")[0]
 
     onward = holder.grant(recipient=verifier.aid, acdc=retained.acdc,
@@ -74,7 +74,7 @@ async def test_holder_regrants_retained_blind_with_separate_disclosure(
     with raises_code(errors.MISSING_BLINDER):
         await verifier.admit(grant=onward, recency=60)
     result = await verifier.admit(grant=onward, recency=60,
-                                  blinder=retained.blinder)
+                                  blinders=retained.blinders)
     assert result.verdict.state == "issued"
     assert result.presenter == holder.aid
 
@@ -86,55 +86,55 @@ async def test_admitted_blind_rechecks_from_retained_evidence_after_reopening(
     grant = issuer.grant(recipient=recipient.aid, acdc=acdc, tel=tel)
     disclosed = {"object": blinder, "text": blinder.qb64,
                  "bytes": blinder.qb64b}[form]
-    result = await recipient.admit(grant=grant, recency=60, blinder=disclosed)
+    result = await recipient.admit(grant=grant, recency=60, blinders=disclosed)
     assert result.verdict.state == "issued"
     said = result.verdict.said
-    assert recipient.credentials(role="held")[0].blinder == blinder.qb64b
+    assert recipient.credentials(role="held")[0].blinders == blinder.qb64b
     assert (await recipient.recheck(said=said, recency=60)).state == "issued"
 
     box.close()
     with produce.Lockbox.open(path=home, passcode=passcode) as reopened:
         holder = reopened.facet(aid=recipient.aid)
-        assert holder.credentials(role="held")[0].blinder == blinder.qb64b
+        assert holder.credentials(role="held")[0].blinders == blinder.qb64b
         assert (await holder.recheck(said=said, recency=60)).state == "issued"
         holder.forget(said=said)
         assert reopened._kept.blinders.get(keys=(recipient.aid, "held", said)) is None
 
 
 async def test_disclosed_blind_is_bounded_before_any_credential_is_parsed(box, raises_code):
-    with pytest.raises(TypeError, match="blinder must be"):
-        await box.verify_acdc(acdc=b"invalid", recency=60, blinder=object())
+    with pytest.raises(TypeError, match="blinders are"):
+        await box.verify_acdc(acdc=b"invalid", recency=60, blinders=object())
     with raises_code(errors.BLINDER_OVERSIZE):
-        await box.verify_acdc(acdc=b"invalid", recency=60, blinder="x" * 8193)
+        await box.verify_acdc(acdc=b"invalid", recency=60, blinders="x" * 65537)
     with raises_code(errors.BLINDER_OVERSIZE):
-        await box.verify_acdc(acdc=b"invalid", recency=60, blinder="é" * 5000)
+        await box.verify_acdc(acdc=b"invalid", recency=60, blinders="é" * 40000)
 
 
 async def test_a_blinder_with_no_blinded_registry_head_is_refused(box, blind_issue,
                                                                   raises_code):
     issuer, _, acdc, _, blinder = blind_issue
     with raises_code(errors.UNVERIFIED_BLIND):
-        await box.verify_acdc(acdc=acdc, recency=60, blinder=blinder)
+        await box.verify_acdc(acdc=acdc, recency=60, blinders=blinder)
     schema = box.learn_schema(raw=SCHEMA_RAW)
     registry = await issuer.create_registry()
     issued = await registry.issue(schema=schema, attributes=ATTRS)
     with raises_code(errors.UNVERIFIED_BLIND):
         await box.verify_acdc(acdc=issued.acdc, tel=issued.chain,
-                              recency=60, blinder=blinder)
+                              recency=60, blinders=blinder)
 
 
 async def test_a_fork_record_without_disclosed_blinded_state_is_refused(
         box, blind_issue, monkeypatch, raises_code):
     """No caller may receive an issued verdict when the fork returns no state."""
     _, _, acdc, tel, blinder = blind_issue
-    original = regeventing.vet
+    original = regeventing.vetBinds
 
     def no_state(*args, **kwargs):
         return original(*args, **kwargs)._replace(state=None)
 
-    monkeypatch.setattr(regeventing, "vet", no_state)
+    monkeypatch.setattr(regeventing, "vetBinds", no_state)
     with raises_code(errors.UNVERIFIED_BLIND):
-        await box.verify_acdc(acdc=acdc, tel=tel, recency=60, blinder=blinder)
+        await box.verify_acdc(acdc=acdc, tel=tel, recency=60, blinders=blinder)
 
 
 async def test_a_fork_blinded_record_without_state_or_blinder_is_missing_evidence(

@@ -15,8 +15,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from keri.core import Blinder, MtrDex
-from keri.core.signing import Encrypter, Salter
+from keri.core import Blinder, BlindState, MtrDex
+from keri.core.signing import Decrypter, Encrypter, Salter
 
 from . import errors
 from .credentials import _Blobs
@@ -28,8 +28,10 @@ class _Salts:
 
 
 def store(*, reger) -> _Salts:
-    """The salt sub-db, beside the registry events it blinds: keyed by registry SAID, holding
-    the salt as an X25519 cipher under the keystore's own encryption key."""
+    """The salt sub-db, beside the registry events it blinds: keyed by the facet that holds it
+    and the registry SAID, holding the salt as an X25519 cipher under the keystore's own
+    encryption key. Keyed by facet because an issuer and its issuee may share a lockbox, and
+    each holds its copy by its own right."""
     return _Salts(salts=_Blobs(db=reger, subkey="ksal."))
 
 
@@ -38,19 +40,28 @@ def mint() -> str:
     return Salter().qb64
 
 
-def keep(*, lockbox, regid: str, salt: str) -> None:
-    """Hold ``salt`` for ``regid``, encrypted. Pinned, so keeping it twice keeps one copy."""
+def keep(*, lockbox, aid: str, regid: str, salt: str) -> None:
+    """Hold ``salt`` for ``regid`` on behalf of ``aid``, encrypted. Pinned, so keeping it twice
+    keeps one copy."""
     encrypter = lockbox._hby.mgr.encrypter
     cipher = encrypter.encrypt(ser=salt, code=MtrDex.X25519_Cipher_Salt)
-    store(reger=lockbox._reger).salts.pin(keys=(regid,), val=cipher.qb64b)
+    store(reger=lockbox._reger).salts.pin(keys=(aid, regid), val=cipher.qb64b)
 
 
-def salt(*, lockbox, regid: str) -> str:
-    """The salt this lockbox holds for ``regid``, decrypted for the moment it is used."""
-    held = store(reger=lockbox._reger).salts.get(keys=(regid,))
-    if held is None:
+def held(*, lockbox, aid: str, regid: str) -> str | None:
+    """The salt ``aid`` holds for ``regid``, decrypted for the moment it is used, or None."""
+    cipher = store(reger=lockbox._reger).salts.get(keys=(aid, regid))
+    if cipher is None:
+        return None
+    return lockbox._hby.mgr.decrypter.decrypt(qb64=bytes(cipher)).qb64
+
+
+def salt(*, lockbox, aid: str, regid: str) -> str:
+    """The salt ``aid`` holds for ``regid``, refused by name when it holds none."""
+    found = held(lockbox=lockbox, aid=aid, regid=regid)
+    if found is None:
         raise errors.NO_REGISTRY_SALT(regid=regid)
-    return lockbox._hby.mgr.decrypter.decrypt(qb64=bytes(held)).qb64
+    return found
 
 
 def blind(*, salt: str, sn: int, acdc: str = "", state: str = "") -> Blinder:
@@ -72,6 +83,28 @@ def sealed(*, keys, salt: str) -> tuple[str, ...]:
             raise errors.UNSEALABLE_ISSUEE(key=key) from None
         ciphers.append(encrypter.encrypt(ser=salt, code=MtrDex.X25519_Cipher_Salt).qb64)
     return tuple(ciphers)
+
+
+def opened(*, lockbox, aid: str, sealed) -> str | None:
+    """The salt in ``sealed``, opened with one of ``aid``'s current private keys, or None.
+
+    Every cipher is tried against every current key, because the issuer sealed to the keys it
+    saw and the issuee may since have reordered or rotated some of them; a cipher none of them
+    opens is simply not this facet's to read.
+    """
+    hab = lockbox._hab(aid)
+    for verfer in hab.kever.verfers:
+        signer = hab.ks.pris.get(verfer.qb64, decrypter=hab.mgr.decrypter)
+        if signer is None:
+            continue
+        decrypter = Decrypter(seed=signer.qb64b)
+        for cipher in sealed:
+            try:
+                # Re-read as a salt, so a sealed value of any other kind opens to nothing.
+                return Salter(qb64=decrypter.decrypt(qb64=cipher).qb64).qb64
+            except Exception:
+                continue
+    return None
 
 
 def disclosed(*, salt: str, said: str, updates) -> list[Blinder]:
@@ -107,3 +140,31 @@ def standing(*, salt: str, said: str, updates) -> str | None:
         if blinder.crew.td:
             return blinder.crew.ts
     return None
+
+
+def needed(blinders) -> list[Blinder]:
+    """The suffix of ``blinders``, oldest first, that a verifier needs: the latest non-vacuous
+    disclosure and every churn after it (keripy ``vetBinds``). Earlier history stays private."""
+    blinders = list(blinders)
+    for index in range(len(blinders) - 1, -1, -1):
+        if blinders[index].crew.td:
+            return blinders[index:]
+    return blinders
+
+
+def stream(blinders) -> bytes:
+    """Disclosures as one CESR stream, the form they are kept and conveyed in."""
+    return b"".join(blinder.qb64b for blinder in blinders)
+
+
+def parsed(value) -> list[Blinder]:
+    """Disclosures out of a Blinder, an iterable of them, or their CESR text or bytes."""
+    if isinstance(value, Blinder):
+        return [value]
+    if isinstance(value, (str, bytes, bytearray)):
+        ims = bytearray(value.encode() if isinstance(value, str) else value)
+        blinders = []
+        while ims:
+            blinders.append(Blinder(clan=BlindState, qb64b=ims, strip=True))
+        return blinders
+    return [one for each in value for one in parsed(each)]

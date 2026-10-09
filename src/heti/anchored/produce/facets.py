@@ -703,7 +703,7 @@ class OwnFacet(Facet):
     # --- the IPEX ceremony: signed acts, so they belong to the facet (@8ht325vx) ---
 
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
-              far=None, message: str = "") -> bytes:
+              far=None, message: str = "", blinders=None) -> bytes:
         """Grant a credential: build and sign the IPEX grant exn, and hand back the bytes.
 
         Pass ``issuance=`` from registry or direct issue, or ``acdc=`` and ``tel=``
@@ -712,9 +712,10 @@ class OwnFacet(Facet):
         can verify from the bytes plus KELs it gathers itself.
         For a credential with edges, pass ``far=[(acdc, tel), ...]`` with every node the
         chain reaches. A direct far credential uses ``tel=None``.
-        A blinded head's disclosure is kept with a held credential, but grant does not
-        carry it. Convey ``credentials(role="held")[...].blinder`` separately so the
-        recipient can pass it to ``admit(blinder=...)``.
+        A blinded registry's state travels in the grant (tick 7vhf). The disclosures a recipient
+        needs are derived from the salt this facet holds for the registry, as issuer or issuee,
+        or taken from ``blinders=`` when it holds none; a grant from ``issuance=`` also carries
+        the salt sealed to the issuee's keys, which the issuee opens on admit.
 
         Synchronous, because granting is building and signing: heti carries no transport, so
         conveying the returned bytes — and bringing back the admit or spurn they earn — is the
@@ -723,7 +724,7 @@ class OwnFacet(Facet):
         from . import ipex
 
         return ipex.grant(facet=self, recipient=recipient, issuance=issuance, acdc=acdc,
-                          tel=tel, far=far, message=message)
+                          tel=tel, far=far, message=message, blinders=blinders)
 
     async def issue_direct(self, *, schema: str, attributes, issuee: str | None = None,
                            edge=None, rules=None, compact_rules: bool = False,
@@ -744,7 +745,7 @@ class OwnFacet(Facet):
                                              timeout=timeout)
 
     async def admit(self, *, grant, recency, timeout: float | None = None,
-                    message: str = "", retention: float | None = None, blinder=None):
+                    message: str = "", retention: float | None = None, blinders=None):
         """Verify a received grant end to end, and sign the receipt only if it all holds.
 
         Admitting IS verifying: the same registry judgment and gathering as
@@ -754,9 +755,12 @@ class OwnFacet(Facet):
         does not verify yields a named refusal and no admit; to refuse a sound grant on
         policy, :meth:`spurn` — heti holds no policy seam (@3pszqp).
 
-        ``blinder`` supplies the disclosed state for a blinded TEL head to the same fork
-        judgment as :meth:`Lockbox.verify_acdc`; it never substitutes for registry evidence.
-        When this facet is the issuee, the verified disclosure is retained for recheck.
+        A blinded registry's state is read with the disclosures the grant carries, or with
+        ``blinders=`` when the caller conveyed them separately, through the same judgment as
+        :meth:`Lockbox.verify_acdc`; they never substitute for registry evidence. When this
+        facet is the issuee and the grant carries the registry's salt sealed to its keys, it
+        opens the salt, reads the state with disclosures of its own, and keeps the salt
+        encrypted, so later churn and revocation stay readable without asking the issuer.
 
         Returns an :class:`~heti.anchored.produce.AdmitResult` when the sender's threshold is
         met: the signed receipt to convey back, the verdict, the presenter claim the ceremony
@@ -775,7 +779,7 @@ class OwnFacet(Facet):
         from . import ipex
 
         return await ipex.admit(facet=self, grant=grant, recency=recency, timeout=timeout,
-                                message=message, retention=retention, blinder=blinder)
+                                message=message, retention=retention, blinders=blinders)
 
     def spurn(self, *, grant, message: str = "") -> bytes:
         """Refuse a received grant: a signed refusal that asserts nothing about its validity.

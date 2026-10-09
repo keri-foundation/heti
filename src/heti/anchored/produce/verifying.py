@@ -184,8 +184,10 @@ credential's, because one registry commits many credentials and its chain grows 
 the Observer's answer bound, so :meth:`Lockbox.verify_current_acdc` never refuses what its
 Observer delivered."""
 
-BLINDER_BYTES_LIMIT = 8192
-"""A disclosed blinded-state block is a short CESR value, bounded before vet parses it."""
+BLINDER_BYTES_LIMIT = 65536
+"""The disclosures conveyed with one credential, bounded before anything parses them. One is
+about a hundred CESR characters, and a verifier needs one per update back to the latest that
+binds the credential, so this leaves room for several hundred churns between real acts."""
 
 ANCHORED = "anchored"
 """The one state a direct (registry-less) ACDC can verify to (@89kk7cft, spec :1667)."""
@@ -488,7 +490,7 @@ class AcdcVerdict:
     """
 
 
-async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None):
+async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=None):
     """The body of :meth:`Lockbox.verify_acdc`, kept beside the types it returns."""
     lockbox._open_or_raise()
     if not isinstance(acdc, (bytes, bytearray)):
@@ -498,20 +500,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
     _demand_recency(recency)
     _demand_near_bounded(acdc, tel)
     presented = _presented(far)
-    if blinder is not None:
-        if not isinstance(blinder, (Blinder, str, bytes)):
-            raise TypeError("blinder must be a Blinder or its CESR bytes or text.")
-        value = blinder.qb64 if isinstance(blinder, Blinder) else blinder
-        # Bound the code-point count before encoding: at most 8192 characters can
-        # cost at most 32768 UTF-8 bytes, and the second check enforces the real
-        # byte limit advertised in the error.
-        size = len(value)
-        if size > BLINDER_BYTES_LIMIT:
-            raise errors.BLINDER_OVERSIZE(size=size, limit=BLINDER_BYTES_LIMIT)
-        if isinstance(value, str):
-            size = len(value.encode("utf-8"))
-        if size > BLINDER_BYTES_LIMIT:
-            raise errors.BLINDER_OVERSIZE(size=size, limit=BLINDER_BYTES_LIMIT)
+    blinders = _disclosures(blinders)
 
     serder = _acdc(bytes(acdc))
     edges = _unwalked(serder) if presented is None else None
@@ -530,7 +519,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
     couple = _direct_couple(database, serder, issuer, presented=chain is not None)
 
     if chain is None:
-        if blinder is not None:
+        if blinders is not None:
             raise errors.UNVERIFIED_BLIND(
                 cause="a direct credential has no blinded registry head")
         if couple is None:
@@ -547,7 +536,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinder=None
     rip, updates = chain
     if couple is not None:
         raise errors.DIRECT_REGISTRY_CONFLICT(said=serder.said, regid=rip.said)
-    record = _vetted(rip, updates, database=database, acdc=serder, blinder=blinder)
+    record = _vetted(rip, updates, database=database, acdc=serder, blinders=blinders)
     if record.state == REVOKED:
         raise errors.ACDC_REVOKED(said=serder.said, regid=record.regid)
     walked, observed, ward = await _walked(lockbox, serder, presented, observation,
@@ -1192,29 +1181,74 @@ def _direct_couple(database, serder, issuer: str, *, presented: bool):
         raise errors.MISANCHORED(cause=str(failure)) from failure
 
 
-def _vetted(rip, updates, *, database, acdc, blinder=None):
+def _disclosures(value):
+    """The conveyed disclosures as keripy Blinders, or None — bounded, then parsed.
+
+    Accepts one ``Blinder``, an iterable of them, or their CESR text or bytes, one or several
+    concatenated. A value that does not parse refuses as an unverifiable blind rather than
+    leaking keripy's parse error.
+    """
+    from . import blinding
+
+    if value is None:
+        return None
+    if isinstance(value, (Blinder, str, bytes, bytearray)):
+        items = [value]
+    else:
+        try:
+            items = list(value)
+        except TypeError:
+            raise TypeError("blinders are Blinders or their CESR text or bytes.") from None
+    size = 0
+    for item in items:
+        if isinstance(item, Blinder):
+            size += len(item.qb64b)
+        elif isinstance(item, str):
+            # Code points first, so a huge str is refused before it is encoded.
+            size += len(item) if len(item) > BLINDER_BYTES_LIMIT else len(item.encode("utf-8"))
+        elif isinstance(item, (bytes, bytearray)):
+            size += len(item)
+        else:
+            raise TypeError("blinders are Blinders or their CESR text or bytes.")
+        if size > BLINDER_BYTES_LIMIT:
+            raise errors.BLINDER_OVERSIZE(size=size, limit=BLINDER_BYTES_LIMIT)
+    try:
+        return [one for item in items for one in blinding.parsed(item)]
+    except Exception as failure:
+        raise errors.UNVERIFIED_BLIND(cause=f"a disclosure does not parse: {failure}") from None
+
+
+def _vetted(rip, updates, *, database, acdc, blinders=None):
     """The registry judgment, which is the fork's and only the fork's (@6sky0f0s, @7wd9j4m4).
 
     The translation preserves the standard's line between establishing nothing retryably and
     refusing permanently: a missing anchor may be in flight (the maes posture), everything else
     the core refuses is refused here by the leaf that carries its meaning, with the core's own
     sentence as the cause.
+
+    With disclosures the judgment is ``vetBinds``, which reads a blinded registry's state through
+    any churn back to the latest update that binds the credential (tick 7vhf). Without them it is
+    ``vet``, which reads a public head and leaves a blinded one unread.
     """
     try:
-        record = regeventing.vet(rip, updates, db=database, acdc=acdc,
-                                 blinder=blinder)
-        if blinder is not None and record.ilk != Ilks.bup:
-            raise errors.UNVERIFIED_BLIND(
-                cause="the registry head is public and has no blind commitment")
-        if record.state is None:
-            if blinder is not None:
+        if blinders is not None:
+            if not updates or updates[-1].ilk != Ilks.bup:
+                raise errors.UNVERIFIED_BLIND(
+                    cause="the registry head is public and has no blind commitment")
+            record = regeventing.vetBinds(rip, updates, db=database, blinders=blinders,
+                                          target=acdc.said, acdc=acdc)
+            if record.state is None:
+                # Fail closed should the fork ever return a binding with no state.
                 raise errors.UNVERIFIED_BLIND(cause="the disclosed state could not be verified")
+            return record
+        record = regeventing.vet(rip, updates, db=database, acdc=acdc)
+        if record.state is None:
             if record.ilk == Ilks.bup:
                 raise errors.MISSING_BLINDER()
             raise errors.MALFORMED_REGISTRY(cause="the public registry head has no state")
         return record
     except kering.UnverifiedBlindError as failure:
-        if blinder is None:
+        if blinders is None:
             raise errors.MISSING_BLINDER() from failure
         raise errors.UNVERIFIED_BLIND(cause=str(failure)) from failure
     except (kering.ValidationError, kering.InvalidValueError) as failure:

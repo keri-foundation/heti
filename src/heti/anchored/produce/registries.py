@@ -480,9 +480,9 @@ class Registry:
                                  stamp=nowIso8601())
         # The salt and the credential are kept BEFORE the anchor: if it falls short of toad they
         # are the only record of what this registry committed to.
-        blinding.keep(lockbox=lockbox, regid=self._regid, salt=salt)
+        blinding.keep(lockbox=lockbox, aid=self._aid, regid=self._regid, salt=salt)
         credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
-                         acdc=_pinned(acdc.raw), tel=None, blinder=blinder)
+                         acdc=_pinned(acdc.raw), tel=None, blinders=[blinder])
         lockbox._ingest(rip)
         await facet.anchor(seals=({"s": rip.sad["n"], "d": rip.said},
                                   {"s": bup.sad["n"], "d": bup.said}), timeout=timeout)
@@ -492,7 +492,7 @@ class Registry:
         lockbox._ingest(bup)
         lockbox._drain()
         credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
-                         acdc=_pinned(acdc.raw), tel=self.chain(), blinder=blinder)
+                         acdc=_pinned(acdc.raw), tel=self.chain(), blinders=[blinder])
         return Issuance(acdc=_pinned(acdc.raw), chain=self.chain(), kel=facet.kel(),
                         said=acdc.said, nonced=nonced, regid=self._regid,
                         blinder=blinder.qb64, sealed=sealed)
@@ -1092,9 +1092,7 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> bytes:
     chain through the salt this lockbox holds, and the next blinded update is ingested, anchored,
     and settled, the shape every registry act already takes.
     """
-    from keri.acdc import regeventing
-
-    from . import blinding, credentials
+    from . import blinding, credentials, verifying
 
     lockbox = facet._lockbox
     lockbox._open_or_raise()
@@ -1109,8 +1107,8 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> bytes:
     if await facet._settle_prior(timeout):
         raise errors.PRIOR_SETTLED(aid=facet.aid)
     lockbox._drain()
-    salt = blinding.salt(lockbox=lockbox, regid=regid)
-    updates = [regeventing._coerce(event) for event in _chain_events(registry)][1:]
+    salt = blinding.salt(lockbox=lockbox, aid=facet.aid, regid=regid)
+    _, updates = verifying._chain(registry.chain())
     if revoking and blinding.standing(salt=salt, said=said, updates=updates) == REVOKED:
         raise errors.ALREADY_REVOKED(regid=regid, said=said)
     head = registry._head()
@@ -1122,17 +1120,10 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> bytes:
     lockbox._ingest(bup)
     await facet.anchor(seals=({"s": bup.sad["n"], "d": bup.said},), timeout=timeout)
     lockbox._drain()
-    return registry.chain()
-
-
-def _chain_events(registry) -> list:
-    """The registry's settled events, in order, as their raw bytes."""
-    reger = registry._lockbox._reger
-    events, on = [], 0
-    while (accepted := reger.tels.get(keys=registry._regid, on=on)) is not None:
-        events.append(reger.evts.get(keys=accepted.qb64).raw)
-        on += 1
-    return events
+    chain = registry.chain()
+    credentials.renew(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED, said=said,
+                      tel=chain)
+    return chain
 
 
 def _settled_act(lockbox, aid: str):
