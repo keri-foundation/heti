@@ -31,6 +31,8 @@ from fiki import to_aid, verify_request as fiki_verify
 from .dialect import EphemeralVerdict
 from .errors import (
     DIGEST_MISMATCH,
+    DUPLICATE_COVERED_COMP,
+    INSUFFICIENT_COVERAGE,
     MALFORMED_DIGEST,
     MALFORMED_KEY,
     MALFORMED_SIG,
@@ -42,10 +44,13 @@ from .errors import (
     MISSING_SIG,
     MISSING_SIG_INPUT,
     MISSING_SIG_LABEL,
+    MULTISIG_SIGNER,
     SIG_EXPIRED,
     SIG_MISMATCH,
     SIG_STALE,
+    UNAUTHENTICATED_REQUEST,
     UNCOVERED_BODY,
+    UNKNOWN_SIGNER,
     UNSUPPORTED_ALG,
     UNSUPPORTED_COMP,
 )
@@ -61,6 +66,10 @@ from .errors import (
 # UncoveredBody is a signing-side refusal and this dialect is verify-only; MalformedDigest can
 # only arrive through fiki's own signer. They still need codes, because the day heti gains a
 # vanilla signer is not the day to start inventing them.
+#
+# Four more are in the same position since fiki 0.8.0 (@8cknk6eg). InsufficientCoverage needs a
+# minimum, UnknownKey and UnsupportedSigner a resolver or an expected keyid, and Unauthenticated a
+# response, and this dialect hands fiki none of those.
 _CODES = {
     fiki_errors.MissingSignature: MISSING_SIG,
     fiki_errors.MissingSignatureInput: MISSING_SIG_INPUT,
@@ -80,6 +89,11 @@ _CODES = {
     fiki_errors.SignatureMismatch: SIG_MISMATCH,
     fiki_errors.SignatureExpired: SIG_EXPIRED,
     fiki_errors.SignatureTooOld: SIG_STALE,
+    fiki_errors.DuplicateComponent: DUPLICATE_COVERED_COMP,
+    fiki_errors.InsufficientCoverage: INSUFFICIENT_COVERAGE,
+    fiki_errors.UnknownKey: UNKNOWN_SIGNER,
+    fiki_errors.UnsupportedSigner: MULTISIG_SIGNER,
+    fiki_errors.Unauthenticated: UNAUTHENTICATED_REQUEST,
 }
 
 # The arguments each code's detail template needs, pulled from the exception rather than
@@ -96,6 +110,10 @@ _ARGS = {
     UNSUPPORTED_ALG: lambda ex: {"alg": ex.alg},
     SIG_EXPIRED: lambda ex: {"expires": ex.expires, "now": ex.now},
     SIG_STALE: lambda ex: {"created": ex.created, "now": ex.now, "max_age": ex.max_age},
+    DUPLICATE_COVERED_COMP: lambda ex: {"component": ex.component},
+    INSUFFICIENT_COVERAGE: lambda ex: {"component": ex.component},
+    UNKNOWN_SIGNER: lambda ex: {"keyid": ex.keyid},
+    MULTISIG_SIGNER: lambda ex: {"keyid": ex.keyid},
 }
 
 

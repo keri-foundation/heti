@@ -224,7 +224,9 @@ def test_rejects_more_than_one_signature_label(raises_code):
         signer, method="GET", path="/a", headers={"Host": "h"},
         components=["@method"], keyid=_inline_keyid(signer),
     )
-    headers["Signature-Input"] += ', sig2=("@method");created=1'
+    # sig2 carries a keyid because fiki 0.8.0 requires one while it reads Signature-Input, before
+    # it counts labels; without it this would test the missing keyid instead.
+    headers["Signature-Input"] += f', sig2=("@method");created=1;keyid="{_inline_keyid(signer)}"'
     with raises_code(errors.MALFORMED_SIG_LABEL):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
 
@@ -341,6 +343,22 @@ def test_rejects_an_unsupported_derived_component(raises_code):
     )
     with raises_code(errors.UNSUPPORTED_COMP):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+
+
+def test_rejects_a_component_covered_twice(raises_code):
+    # The one 0.8.0 refusal this dialect can actually receive (@8cknk6eg): two copies of one
+    # component would make the signature base something neither copy says it is.
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method"], keyid=_inline_keyid(signer),
+    )
+    headers["Signature-Input"] = headers["Signature-Input"].replace(
+        '("@method")', '("@method" "@method")', 1
+    )
+    with raises_code(errors.DUPLICATE_COVERED_COMP) as caught:
+        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+    assert "@method" in caught.value.detail
 
 
 def test_rejects_a_missing_authority_when_covered(raises_code):

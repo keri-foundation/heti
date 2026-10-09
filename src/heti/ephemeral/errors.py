@@ -165,3 +165,47 @@ SIG_STALE = ErrorCode(
            "limit as of {now}.",
     args=("created", "now", "max_age"),
 )
+
+# The five fiki 0.8.0 refusals (`this.i` @8cknk6eg). Only DUPLICATE_COVERED_COMP can reach a caller
+# of the vanilla dialect today: the other four need a minimum, a resolver, an expected keyid or a
+# response, and heti passes fiki none of them. They are coded anyway, because @4n9m4xfz's mapping
+# is total and the day heti passes one is not the day to start naming codes.
+
+DUPLICATE_COVERED_COMP = ErrorCode(
+    "e.input.format.covered-comp.dup.f",
+    "The signature covers one component twice, so I can't rebuild what was signed.",
+    detail="The signature covers {component} twice, so the signature base would not be what "
+           "either copy says it is.",
+    args=("component",),
+)
+
+# A verifier's stated minimum refuses a signature that may well verify, which is a rule rather
+# than a forgery — the same reason SIG_EXPIRED and SIG_STALE sit under `e.rule.`.
+INSUFFICIENT_COVERAGE = ErrorCode(
+    "e.rule.coverage.f",
+    "The signature covers less than this verifier requires, so I won't accept it.",
+    detail="The signature doesn't cover {component}, which this verifier requires. A signature "
+           "over too little leaves an intermediary free to change the rest.",
+    args=("component",),
+)
+
+UNKNOWN_SIGNER = ErrorCode(
+    "e.id.invalid.signer.f",
+    "The request is signed by a key I don't accept for this request.",
+    detail='The request is signed by "{keyid}", which isn\'t a signer I know or the one I expected.',
+    args=("keyid",),
+)
+
+MULTISIG_SIGNER = ErrorCode(
+    "e.feature.unsupported.aid.multisig.f",
+    "The signer has no single key that can sign alone, and this signature carries only one.",
+    detail='The key state of "{keyid}" needs more than one signature to satisfy its threshold, '
+           "and RFC 9421 carries one, so I can't verify a request signed for it.",
+    args=("keyid",),
+)
+
+UNAUTHENTICATED_REQUEST = ErrorCode(
+    "e.id.invalid.request.f",
+    "The server refused the request as unauthenticated, and its refusal is unsigned, so I can't "
+    "trust anything else it says.",
+)
