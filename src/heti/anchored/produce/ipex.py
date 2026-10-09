@@ -77,6 +77,10 @@ _EXN_FIXED_FIELDS = 1024
 """Headroom for the exchange body's fields other than ``a`` — version, ilk, SAIDs, timestamp and
 route run to a few hundred bytes — so the estimate errs toward refusing."""
 
+_SEALED_LIMIT = 64
+"""The most sealed copies of a salt one grant may carry: one per issuee key, and no KEL heti has
+seen comes near it. Bounded because each is a decryption attempt before anything is verified."""
+
 _GRANT_BYTES_LIMIT = boxing.FETCH_CAP
 """An envelope bound before Parser sees nests: the largest single answer any heti fetch door
 accepts, so a grant at the ceiling is one a caller could have received (@rhiwlxp4, tick 44qa)."""
@@ -151,7 +155,7 @@ class AdmitResult:
     ``None`` when the signed grant carries no text message, which is never the same as ``""``."""
 
 
-def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
+def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=None) -> bytes:
     """The body of :meth:`OwnFacet.grant`: build and sign the grant exn, return the bytes."""
     lockbox = facet._lockbox
     lockbox._open_or_raise()
@@ -194,12 +198,26 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
     else:
         rip, updates = verifying._chain(bytes(tel))
         events = [rip] + updates
+    sealed = _handoff(facet, serder=verifying._acdc(bytes(acdc)), recipient=recipient, tel=tel)
+    disclosed = credentials.disclosures(lockbox=lockbox, aid=facet.aid, acdc=bytes(acdc),
+                                        tel=None if tel is None else bytes(tel),
+                                        kept=blinders)
+    if disclosed is not None:
+        disclosed = [blinder.qb64 for blinder in verifying._disclosures(disclosed)]
     hab = lockbox._hab(facet.aid)
     # ipexing.grant's own recipe, with the chain nested the way grouping nests it (@2ezf0mns):
     # #1643's builder refuses a registry event as an artifact, so it cannot carry heti's chain.
     attributes = {"m": message, "o": [serder.said]}
     if events:
         attributes["tel"] = [event.said for event in events]
+    if disclosed:
+        # What a recipient needs to read a blinded registry's state, signed with the rest
+        # (tick 7vhf): derived from the salt this facet holds, or as the caller supplied them.
+        attributes["blinders"] = disclosed
+    if sealed:
+        # The registry's salt, sealed to each of the issuee's keys: the one-time handoff that
+        # makes the issuee the designated discloser (@7dcltme4).
+        attributes["sealed"] = list(sealed)
     far_nests = []
     if presented is not None:
         attributes["far"] = []
@@ -238,7 +256,7 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None) -> bytes:
 
 
 async def admit(*, facet, grant, recency, timeout, message,
-                retention=None, blinder=None) -> AdmitResult | HeldGrant:
+                retention=None, blinders=None) -> AdmitResult | HeldGrant:
     """The body of :meth:`OwnFacet.admit`: verify the grant end to end, then sign the receipt.
 
     The order is the contract. Substream integrity first, before any gathering (I9); then the
@@ -287,11 +305,15 @@ async def admit(*, facet, grant, recency, timeout, message,
         if not offered.complete:
             return HeldGrant(said=dom.serder.said, signed=offered.signed)
 
+    credential = verifying._acdc(acdc)
+    salt, blinders = _blinding(dom, facet=facet, credential=credential, tel=tel,
+                               blinders=blinders)
+    # Parsed once, and the parsed disclosures are what is verified and what is kept.
+    blinders = verifying._disclosures(blinders)
     verdict = await verifying.verify(lockbox=lockbox, acdc=acdc, tel=tel,
                                      recency=recency, timeout=timeout, far=far,
-                                     blinder=blinder)
+                                     blinders=blinders)
 
-    credential = verifying._acdc(acdc)
     issuer = credential.sad["i"]
     # The fork's own answer, never a hand-read of `a` (@u75gb3uv): an aggregate ACDC has
     # no attribute section at all -- `a` and `A` are an alternate pair -- and names its issuee in
@@ -312,14 +334,78 @@ async def admit(*, facet, grant, recency, timeout, message,
         # presentations received is a correlation store aimed at other people, and Daniel
         # deferred it on 2026-08-16 rather than refusing it. Nothing is kept on a refusal
         # either, because every refusal above leaves through a raise.
+        if salt is not None:
+            from . import blinding
+
+            blinding.keep(lockbox=lockbox, aid=facet.aid, regid=credential.sad["rd"], salt=salt)
         credentials.keep(lockbox=lockbox, aid=facet.aid, role=credentials.HELD,
-                         acdc=acdc, tel=tel, blinder=blinder)
+                         acdc=acdc, tel=tel, blinders=blinders)
     return AdmitResult(admit=_GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
                        presenter=sender if issuee is not None else None,
                        acdc=acdc, tel=tel, far=() if far is None else tuple(far),
                        issuer=issuer, issuee=issuee,
                        grant_said=dom.serder.said, recipient=recipient,
                        message=_signed_message(dom.serder.sad["a"]))
+
+
+def _handoff(facet, *, serder, recipient, tel) -> tuple[str, ...]:
+    """The registry's salt sealed to the recipient's current keys, when this facet issued the
+    credential and the recipient is its issuee; otherwise nothing (@7dcltme4).
+
+    Sealed at grant time rather than at issuance, so the keys are the issuee's current ones and
+    any grant the issuer makes of its own credential to its issuee hands the salt over.
+    """
+    from . import blinding
+
+    if tel is None or serder.iseaid != recipient:
+        return ()
+    # Decided by this facet's own records, never by what the bytes say about themselves: only a
+    # credential this facet issued and retains, under this exact SAID, releases its registry's
+    # salt. A crafted credential naming this facet as issuer has another SAID (GLM on the slice).
+    lockbox = facet._lockbox
+    if credentials.retained(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED,
+                            said=serder.said) is None:
+        return ()
+    salt = blinding.held(lockbox=lockbox, aid=facet.aid, regid=serder.sad["rd"])
+    if salt is None:
+        return ()
+    keys = lockbox.facet(aid=recipient).key_state.keys
+    return blinding.sealed(keys=keys, salt=salt)
+
+
+def _blinding(dom, *, facet, credential, tel, blinders):
+    """The salt the grant hands this facet, if any, and the disclosures to verify with.
+
+    A salt sealed to this facet's keys is opened only when this facet is the credential's
+    issuee, and when it opens, the disclosures are derived from it rather than taken from the
+    grant — a holder reads its own registry with its own salt. Otherwise the caller's
+    disclosures win over the grant's, and neither is trusted further than ``vetBinds`` checks
+    them against the updates that committed to them.
+    """
+    from . import blinding
+
+    attributes = dom.serder.sad["a"]
+    sealed = attributes.get("sealed", [])
+    conveyed = attributes.get("blinders")
+    if not isinstance(sealed, list) or not all(isinstance(each, str) for each in sealed):
+        raise errors.MALFORMED_GRANT(cause="a.sealed is not a list of sealed salts")
+    if len(sealed) > _SEALED_LIMIT:
+        raise errors.MALFORMED_GRANT(
+            cause=f"a.sealed carries {len(sealed)} copies of a salt; the limit is {_SEALED_LIMIT}")
+    if conveyed is not None and (not isinstance(conveyed, list)
+                                 or not all(isinstance(each, str) for each in conveyed)):
+        raise errors.MALFORMED_GRANT(cause="a.blinders is not a list of disclosures")
+    salt = None
+    if sealed and tel is not None and credential.iseaid == facet.aid:
+        salt = blinding.opened(lockbox=facet._lockbox, aid=facet.aid, sealed=sealed)
+    if salt is not None:
+        _, updates = verifying._chain(bytes(tel))
+        derived = blinding.disclosed(salt=salt, said=credential.said, updates=updates)
+        if len(derived) == sum(update.ilk == Ilks.bup for update in updates):
+            return salt, blinding.needed(derived)
+        # A salt that does not reproduce every update on the chain is not this registry's,
+        # whoever sealed it, so it is neither used nor kept.
+    return None, blinders if blinders is not None else conveyed
 
 
 def _signed_message(attributes) -> str | None:

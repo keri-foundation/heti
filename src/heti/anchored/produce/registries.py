@@ -10,8 +10,10 @@ why ingest happens *before* anchoring and acceptance drains only after the ancho
 The oracle for all of it is ``vet()`` from ``keri.acdc.regeventing``: the suite proves produce
 output through the T2 core, never through bookkeeping kept here.
 
-Registries are unblinded this tranche: ``upd`` only, public state, no salts anywhere in this
-module or behind it (@895yr58n holds the blindable package whole, on tick ``7vhf``).
+Two shapes live here while tick ``7vhf`` lands. ``OwnFacet.issue`` incepts a registry per
+credential and publishes its state only as blinded ``bup`` updates, the salt in ``blinding``
+(@7dcltme4). The older ``Registry.issue``/``revoke`` path, a person-chosen registry with public
+``upd`` state, stays until group issuance moves to the new shape, and is then removed.
 
 What a caller carries away is bytes — the ACDC, the TEL chain, the KEL evidence — genus-pinned
 like everything heti emits, so the deployment's own transport serves and none is prejudged
@@ -136,6 +138,15 @@ class Issuance:
     kel: bytes
     said: str
     """The issued credential's SAID, available without parsing its pinned bytes."""
+
+    regid: str = ""
+    """The SAID of the registry this credential's state lives in — its own, under the
+    one-registry-per-credential model (tick 7vhf)."""
+
+    blinder: str = ""
+    """The disclosure of the credential's issued state, qb64: what a verifier needs to read the
+    blinded update. Derivable again from the registry's salt."""
+
 
     nonced: tuple[str, ...] = ()
     """Which nonce slots heti filled, by path — ``u`` for the top level, ``a.u`` for the attribute
@@ -419,6 +430,86 @@ class Registry:
         await facet.anchor(seals=({"s": upd.sad["n"], "d": upd.said},), timeout=timeout)
         lockbox._drain()
         return self._retained(_pinned(acdc.raw), acdc.said, facet, nonced, update=upd)
+
+    async def _issue_blinded(self, *, facet, salt, rip, schema, attributes, aggregate, issuee,
+                             edge, rules, compact_rules, nonce, timeout) -> Issuance:
+        """Issue the one credential this registry exists for, its state blinded (tick 7vhf).
+
+        ``rip`` is this registry's inception, built but not yet ingested; ``salt`` is the
+        registry's own. The credential is built and validated against its schema before anything
+        is ingested or anchored, then the inception and the blinded update binding the credential
+        to ``issued`` are ingested and anchored together in one interaction event, so the
+        registry and its first state exist at the same key event or not at all.
+        """
+        from . import blinding, credentials
+
+        lockbox = self._lockbox
+        if (attributes is None) == (aggregate is None):
+            raise TypeError(
+                "a credential carries attributes or an aggregate, exactly one of them — `a` and "
+                "`A` are an alternate pair, and the fork's own builder refuses both or neither."
+            )
+        if attributes is not None and not isinstance(attributes, Mapping):
+            raise TypeError(f"attributes must be a mapping, not {type(attributes).__name__}")
+        if issuee is not None:
+            _demand_aid(issuee)
+        _demand_compact_flag(compact_rules)
+        rule = _ruled(rules, compact_rules)
+        if not (nonce is None or nonce is False or isinstance(nonce, str)):
+            raise TypeError(
+                "nonce names the top-level value as a str, or is False to mint none at all; "
+                f"{nonce!r} is neither."
+            )
+        schemer = lockbox._schema(schema)
+        acdc, nonced = self._built(schema=schema, schemer=schemer, attributes=attributes,
+                                   aggregate=aggregate, issuee=issuee, edge=edge, rule=rule,
+                                   nonce=nonce)
+        try:
+            fitness.fit(schemer, acdc.raw)
+        except Exception as failure:
+            raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
+        known = None if issuee is None else _known_keys(lockbox, issuee)
+        if known is not None:
+            # Sealed and discarded: an issuee the salt cannot be handed to is refused before
+            # anything commits. The handoff itself is sealed at grant time, to the keys current
+            # then (ipex.grant). An issuee this lockbox has not resolved is issued to as before
+            # and checked when it is granted (Copilot on #38).
+            blinding.sealed(keys=known, salt=salt)
+
+        settled = await facet._settle_prior(timeout)
+        if _reconcile(lockbox, self._aid) or settled:
+            # A per-credential registry has no earlier act of this verb to resume: a retry would
+            # incept a second registry for the same credential, so it is refused by name —
+            # whether this call settled the earlier issue or another act already had. What it
+            # issued is recorded first, so the caller can find it and grant it.
+            raise errors.PRIOR_SETTLED(aid=self._aid)
+        lockbox._drain()
+        blinder = blinding.blind(salt=salt, sn=1, acdc=acdc.said, state=ISSUED)
+        bup = messaging.blindate(regid=self._regid, prior=rip.said, blid=blinder.said, sn=1,
+                                 stamp=nowIso8601())
+        # The salt, the credential and both events are kept BEFORE the anchor: if it falls short
+        # of toad they are the only record of what this registry committed to, and the update
+        # cannot be rebuilt later because its stamp is part of what the anchor seals.
+        blinding.keep(lockbox=lockbox, aid=self._aid, regid=self._regid, salt=salt)
+        credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
+                         acdc=_pinned(acdc.raw), tel=_pinned(bytes(rip.raw) + bytes(bup.raw)),
+                         blinders=[blinder])
+        blinding.begin(lockbox=lockbox, aid=self._aid, said=acdc.said)
+        lockbox._ingest(rip)
+        await facet.anchor(seals=({"s": rip.sad["n"], "d": rip.said},
+                                  {"s": bup.sad["n"], "d": bup.said}), timeout=timeout)
+        _demand_sealed(lockbox, self._aid, rip.said, bup.said)
+        lockbox._drain()
+        # keripy accepts an update only on a registry it has already accepted, so the blinded
+        # update is ingested once the shared anchor has settled the inception.
+        lockbox._ingest(bup)
+        lockbox._drain()
+        credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
+                         acdc=_pinned(acdc.raw), tel=self.chain(), blinders=[blinder])
+        blinding.finish(lockbox=lockbox, aid=self._aid)
+        return Issuance(acdc=_pinned(acdc.raw), chain=self.chain(), kel=facet.kel(),
+                        said=acdc.said, nonced=nonced, regid=self._regid,
+                        blinder=blinder.qb64)
 
     def _built(self, *, schema, schemer, attributes, aggregate, issuee, rule, nonce, edge=None,
                prior=None):
@@ -1006,6 +1097,135 @@ def owned(*, lockbox, aid: str, member=None) -> tuple[Registry, ...]:
         Registry(lockbox=lockbox, aid=aid, regid=regid, member=member)
         for regid in lockbox._rips(aid=aid)
     )
+
+
+async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocation:
+    """Revoke or churn the registry of a credential ``facet`` issued (tick 7vhf).
+
+    The registry is read off the issuer's own copy of the credential, its current state off the
+    chain through the salt this lockbox holds, and the next blinded update is ingested, anchored,
+    and settled, the shape every registry act already takes.
+    """
+    from . import blinding, credentials, verifying
+
+    lockbox = facet._lockbox
+    lockbox._open_or_raise()
+    kept = credentials.retained(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED,
+                                said=said)
+    if kept is None:
+        raise errors.NOT_ISSUED(regid="any registry of this facet's", said=said)
+    regid = credentials._read(kept).sad.get("rd")
+    if not regid:
+        # A direct credential is sealed in the issuer's KEL and has no state to change.
+        raise errors.NO_REGISTRY(said=said)
+    registry = Registry(lockbox=lockbox, aid=facet.aid, regid=regid)
+    _demand_live(facet.key_state)
+    facet._demand_approved()
+    if await facet._settle_prior(timeout):
+        # What the settled act added is recorded before refusing, so the retained chain never
+        # trails the registry (the hostile pass on #38). An interrupted issue is reconciled
+        # first, since until its update is ingested this registry's chain is short of it and
+        # renewing from it would overwrite the only copy (Copilot on #38).
+        _reconcile(lockbox, facet.aid)
+        lockbox._drain()
+        credentials.renew(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED, said=said,
+                          tel=registry.chain())
+        raise errors.PRIOR_SETTLED(aid=facet.aid)
+    # An issue left in flight and since settled is recorded before acting on any registry, so
+    # this act builds on that registry's update rather than beside it.
+    _reconcile(lockbox, facet.aid)
+    lockbox._drain()
+    salt = blinding.salt(lockbox=lockbox, aid=facet.aid, regid=regid)
+    _, updates = verifying._chain(registry.chain())
+    if revoking and blinding.standing(salt=salt, said=said, updates=updates) == REVOKED:
+        raise errors.ALREADY_REVOKED(regid=regid, said=said)
+    head = registry._head()
+    sn = _following(head)
+    blinder = (blinding.blind(salt=salt, sn=sn, acdc=said, state=REVOKED) if revoking
+               else blinding.blind(salt=salt, sn=sn))
+    bup = messaging.blindate(regid=regid, prior=head.said, blid=blinder.said, sn=sn,
+                             stamp=nowIso8601())
+    lockbox._ingest(bup)
+    await facet.anchor(seals=({"s": bup.sad["n"], "d": bup.said},), timeout=timeout)
+    _demand_sealed(lockbox, facet.aid, bup.said)
+    lockbox._drain()
+    chain = registry.chain()
+    credentials.renew(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED, said=said,
+                      tel=chain)
+    return Revocation(chain=chain, kel=facet.kel())
+
+
+def _demand_aid(aid) -> None:
+    """Refuse an issuee that is not an AID, the calling programmer's mistake.
+
+    ``Prefixer`` reads the length its code declares and ignores what follows, so the parse is
+    compared back to the value, as ``lockbox._demand_own_key`` does (codex on #38).
+    """
+    if not isinstance(aid, str):
+        raise TypeError(f"issuee is an AID, a str, not {type(aid).__name__}")
+    try:
+        parsed = coring.Prefixer(qb64=aid).qb64
+    except Exception:
+        parsed = None
+    if parsed != aid:
+        raise TypeError(f"issuee is an AID, and {aid!r} does not parse as one")
+
+
+def _known_keys(lockbox, aid: str):
+    """``aid``'s current keys if this lockbox holds its key state, else None."""
+    kever = lockbox._hby.kevers.get(aid)
+    return None if kever is None else tuple(verfer.qb64 for verfer in kever.verfers)
+
+
+def _demand_sealed(lockbox, aid: str, *saids: str) -> None:
+    """Refuse unless ``aid``'s latest event seals every one of ``saids``.
+
+    ``anchor`` resumes rather than acts when it finds an earlier event of this facet's pending,
+    and returns without writing these seals; a concurrent act on the same facet can leave one
+    pending between this verb's own check and its anchor (Copilot on #38). The event this
+    verb ingested then stays unaccepted, and the caller is told to retry.
+    """
+    seals = lockbox._hab(aid).kever.serder.sad.get("a") or []
+    sealed = {seal.get("d") for seal in seals if isinstance(seal, Mapping)}
+    if not set(saids) <= sealed:
+        raise errors.PRIOR_SETTLED(aid=aid)
+
+
+def _reconcile(lockbox, aid: str) -> bool:
+    """Finish recording the issue ``aid`` left in flight, if its anchor has settled since.
+
+    ``OwnFacet.issue`` keeps the credential and its unaccepted events, and marks the issue in
+    flight, before anchoring; it ingests the update only once the anchor settles. An issue
+    interrupted short of toad is settled later — by a retry, or by whatever act this facet makes
+    next — and this ingests the kept update and records the settled chain, which is what lets
+    the caller find the credential in ``credentials(role="issued")`` and grant it.
+
+    The inception and the update are sealed by one anchor, so an accepted inception means the
+    update's anchor exists too. Returns True when an in-flight issue was found settled.
+    """
+    from . import blinding, credentials, verifying
+
+    said = blinding.in_flight(lockbox=lockbox, aid=aid)
+    if said is None:
+        return False
+    lockbox._drain()
+    kept = credentials.retained(lockbox=lockbox, aid=aid, role=credentials.ISSUED, said=said)
+    tel = lockbox._kept.tels.get(keys=(aid, credentials.ISSUED, said))
+    rip, updates = verifying._chain(tel)
+    if credentials._read(kept).sad["rd"] != rip.said:
+        raise errors.MALFORMED_REGISTRY(cause="the kept chain is not this credential's registry")
+    if lockbox._reger.heads.get(keys=rip.said) is None:
+        return False
+    registry = Registry(lockbox=lockbox, aid=aid, regid=rip.said)
+    # Only the issue's own update is kept, and nothing but this ingests it, so it is never
+    # already accepted while the marker stands.
+    for update in updates:
+        lockbox._ingest(update)
+    lockbox._drain()
+    credentials.renew(lockbox=lockbox, aid=aid, role=credentials.ISSUED, said=said,
+                      tel=registry.chain())
+    blinding.finish(lockbox=lockbox, aid=aid)
+    return True
 
 
 def _settled_act(lockbox, aid: str):

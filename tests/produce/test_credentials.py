@@ -245,7 +245,7 @@ def test_r3_an_entry_carries_evidence_and_has_no_field_a_verdict_could_sit_in():
     named = {field.name for field in dataclasses.fields(produce.CredentialEntry)}
 
     assert named == {"said", "schema", "issuer", "issuee", "issued_at", "role",
-                     "attributes", "acdc", "tel", "blinder"}
+                     "attributes", "acdc", "tel", "blinders"}
 
 
 async def test_r3_a_revoked_credential_is_still_listed_and_refuses_when_asked_about(
@@ -373,7 +373,7 @@ async def test_r6_recheck_reverifies_the_retained_evidence_through_verify_acdc(b
     assert isinstance(verdict, produce.AcdcVerdict)
     assert verdict.state == "issued" and verdict.said == _said(issuance)
     assert asked["acdc"] == issuance.acdc and asked["tel"] == issuance.chain
-    assert asked["blinder"] is None
+    assert asked["blinders"] is None
     assert asked["recency"] == 60
 
 

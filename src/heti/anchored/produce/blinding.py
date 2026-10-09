@@ -1,0 +1,188 @@
+"""A credential registry's salt: held by the issuer, handed to the issuee, used to blind state.
+
+Every registry heti issues is one credential's, and its state is committed only as blinded
+updates (``bup``), each a ``Blinder`` derived from the registry's salt with the event's sequence
+number as the path (keri/core/structing.py ``Blinder.blind``). The decision is in ``this.i``
+beneath @895yr58n (tick 7vhf).
+
+The salt is the one secret here. The issuer holds it encrypted under the keystore's own encrypter,
+as keripy holds its salts, and no API returns it in plaintext. The issuee is the designated
+discloser and receives it once, sealed to each of its current keys, so it can derive any blinder on
+its own registry without asking the issuer per event.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from keri.core import Blinder, BlindState, MtrDex
+from keri.core.signing import Decrypter, Encrypter, Salter
+
+from . import errors
+from .credentials import _Blobs
+
+
+@dataclass(frozen=True)
+class _Salts:
+    salts: _Blobs
+    pending: _Blobs
+
+
+def store(*, reger) -> _Salts:
+    """The salt sub-db, beside the registry events it blinds: keyed by the facet that holds it
+    and the registry SAID, holding the salt as an X25519 cipher under the keystore's own
+    encryption key. Keyed by facet because an issuer and its issuee may share a lockbox, and
+    each holds its copy by its own right."""
+    return _Salts(salts=_Blobs(db=reger, subkey="ksal."),
+                  pending=_Blobs(db=reger, subkey="kpis."))
+
+
+def begin(*, lockbox, aid: str, said: str) -> None:
+    """Mark ``said`` as the issue ``aid`` has in flight, until :func:`finish` clears it."""
+    store(reger=lockbox._reger).pending.pin(keys=(aid,), val=said.encode())
+
+
+def finish(*, lockbox, aid: str) -> None:
+    """Clear ``aid``'s in-flight issue."""
+    store(reger=lockbox._reger).pending.rem(keys=(aid,))
+
+
+def in_flight(*, lockbox, aid: str) -> str | None:
+    """The SAID of the issue ``aid`` left in flight, or None."""
+    said = store(reger=lockbox._reger).pending.get(keys=(aid,))
+    return None if said is None else bytes(said).decode()
+
+
+def mint() -> str:
+    """A fresh registry salt, qb64."""
+    return Salter().qb64
+
+
+def keep(*, lockbox, aid: str, regid: str, salt: str) -> None:
+    """Hold ``salt`` for ``regid`` on behalf of ``aid``, encrypted. Pinned, so keeping it twice
+    keeps one copy."""
+    encrypter = lockbox._hby.mgr.encrypter
+    cipher = encrypter.encrypt(ser=salt, code=MtrDex.X25519_Cipher_Salt)
+    store(reger=lockbox._reger).salts.pin(keys=(aid, regid), val=cipher.qb64b)
+
+
+def held(*, lockbox, aid: str, regid: str) -> str | None:
+    """The salt ``aid`` holds for ``regid``, decrypted for the moment it is used, or None."""
+    cipher = store(reger=lockbox._reger).salts.get(keys=(aid, regid))
+    if cipher is None:
+        return None
+    return lockbox._hby.mgr.decrypter.decrypt(qb64=bytes(cipher)).qb64
+
+
+def salt(*, lockbox, aid: str, regid: str) -> str:
+    """The salt ``aid`` holds for ``regid``, refused by name when it holds none."""
+    found = held(lockbox=lockbox, aid=aid, regid=regid)
+    if found is None:
+        raise errors.NO_REGISTRY_SALT(regid=regid)
+    return found
+
+
+def blind(*, salt: str, sn: int, acdc: str = "", state: str = "") -> Blinder:
+    """The blinder for one update: keripy's own derivation, with the sequence number as path."""
+    return Blinder.blind(salt=salt, sn=sn, acdc=acdc, state=state)
+
+
+def sealed(*, keys, salt: str) -> tuple[str, ...]:
+    """``salt`` sealed to each of an issuee's current keys, as X25519 sealed-box ciphers.
+
+    Each key's holder alone can open its copy. A key with no X25519 form — anything but
+    Ed25519 — is refused by name, since the handoff cannot be made to it.
+    """
+    ciphers = []
+    for key in keys:
+        try:
+            encrypter = Encrypter(verkey=key)
+        except Exception:
+            raise errors.UNSEALABLE_ISSUEE(key=key) from None
+        ciphers.append(encrypter.encrypt(ser=salt, code=MtrDex.X25519_Cipher_Salt).qb64)
+    return tuple(ciphers)
+
+
+def opened(*, lockbox, aid: str, sealed) -> str | None:
+    """The salt in ``sealed``, opened with one of ``aid``'s current private keys, or None.
+
+    Every cipher is tried against every current key, because the issuer sealed to the keys it
+    saw and the issuee may since have reordered or rotated some of them; a cipher none of them
+    opens is simply not this facet's to read.
+    """
+    hab = lockbox._hab(aid)
+    for verfer in hab.kever.verfers:
+        signer = hab.ks.pris.get(verfer.qb64, decrypter=hab.mgr.decrypter)
+        if signer is None:
+            continue
+        decrypter = Decrypter(seed=signer.qb64b)
+        for cipher in sealed:
+            try:
+                # Re-read as a salt, so a sealed value of any other kind opens to nothing.
+                return Salter(qb64=decrypter.decrypt(qb64=cipher).qb64).qb64
+            except Exception:
+                continue
+    return None
+
+
+def disclosed(*, salt: str, said: str, updates) -> list[Blinder]:
+    """The disclosure for every blinded update in ``updates``, rebuilt from the registry's salt.
+
+    Each update commits to one blinder, derived at its own sequence number from one of the
+    states a credential's registry can be in: ``said`` issued, ``said`` revoked, or nothing at
+    all (churn). The candidate whose SAID matches the update's ``b`` is its disclosure. An update
+    none of them reproduces is left out, and a verifier then refuses for want of it, which is the
+    fail-closed outcome rather than a guessed state.
+    """
+    from keri.kering import Ilks
+
+    from .registries import ISSUED, REVOKED
+
+    blinders = []
+    for update in updates:
+        if update.ilk != Ilks.bup:
+            continue
+        sn = int(update.sad["n"], 16)
+        for acdc, state in ((said, ISSUED), (said, REVOKED), ("", "")):
+            candidate = blind(salt=salt, sn=sn, acdc=acdc, state=state)
+            if candidate.said == update.sad["b"]:
+                blinders.append(candidate)
+                break
+    return blinders
+
+
+def standing(*, salt: str, said: str, updates) -> str | None:
+    """The state the latest non-vacuous update commits ``said`` to, read through churn, or
+    None when no update binds it."""
+    for blinder in reversed(disclosed(salt=salt, said=said, updates=updates)):
+        if blinder.crew.td:
+            return blinder.crew.ts
+    return None
+
+
+def needed(blinders) -> list[Blinder]:
+    """The suffix of ``blinders``, oldest first, that a verifier needs: the latest non-vacuous
+    disclosure and every churn after it (keripy ``vetBinds``). Earlier history stays private."""
+    blinders = list(blinders)
+    for index in range(len(blinders) - 1, -1, -1):
+        if blinders[index].crew.td:
+            return blinders[index:]
+    return blinders
+
+
+def stream(blinders) -> bytes:
+    """Disclosures as one CESR stream, the form they are kept and conveyed in."""
+    return b"".join(blinder.qb64b for blinder in blinders)
+
+
+def parsed(value) -> list[Blinder]:
+    """Disclosures out of a Blinder, an iterable of them, or their CESR text or bytes."""
+    if isinstance(value, Blinder):
+        return [value]
+    if isinstance(value, (str, bytes, bytearray)):
+        ims = bytearray(value.encode() if isinstance(value, str) else value)
+        blinders = []
+        while ims:
+            blinders.append(Blinder(clan=BlindState, qb64b=ims, strip=True))
+        return blinders
+    return [one for each in value for one in parsed(each)]

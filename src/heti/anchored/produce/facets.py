@@ -584,6 +584,67 @@ class OwnFacet(Facet):
 
         return await registries.create(facet=self, alias=alias, nonce=nonce, timeout=timeout)
 
+    async def issue(self, *, schema: str, attributes=None, aggregate=None,
+                    issuee: str | None = None, edge=None, rules=None,
+                    compact_rules: bool = False, nonce: str | bool | None = None,
+                    timeout: float | None = None):
+        """Issue a credential in a registry of its own, its state blinded (tick 7vhf).
+
+        Incepts the credential's registry with a fresh salt and blinds the ``issued`` state, so
+        a stock-keripy verifier accepts the chain given the disclosure. The issuer keeps the salt
+        encrypted and never returns it in plaintext; a grant of the credential to its issuee
+        carries it sealed to the issuee's current keys. An interrupted issue is not resumed:
+        the retry settles it, records its chain, and refuses with ``PRIOR_SETTLED``, and the
+        credential is then in ``credentials(role="issued")``. The arguments mean what they mean on
+        :meth:`~heti.anchored.produce.registries.Registry.issue`.
+        """
+        from keri.acdc import messaging
+        from keri.help import nowIso8601
+
+        from . import blinding, registries
+
+        self._lockbox._open_or_raise()
+        state = self.key_state
+        _demand_live(state)
+        self._demand_approved()
+        if "EO" in state.traits:
+            # anchor() would refuse too, but only after the salt, the credential and the
+            # inception had been kept; refusing here leaves nothing behind (Copilot on #38).
+            raise errors.TRAIT_FORBIDS(aid=self._aid, trait="EO")
+        salt = blinding.mint()
+        rip = messaging.regcept(israid=self._aid, uuid=blinding.mint(), stamp=nowIso8601())
+        registry = registries.Registry(lockbox=self._lockbox, aid=self._aid, regid=rip.said)
+        return await registry._issue_blinded(
+            facet=self, salt=salt, rip=rip, schema=schema, attributes=attributes,
+            aggregate=aggregate, issuee=issuee, edge=edge, rules=rules,
+            compact_rules=compact_rules, nonce=nonce, timeout=timeout)
+
+    async def revoke(self, *, said: str, timeout: float | None = None):
+        """Revoke a credential this facet issued, blinding ``revoked`` on its own registry.
+
+        Returns a ``Revocation``: the registry's settled chain and this facet's KEL. Refuses a
+        credential this facet never issued
+        (``NOT_ISSUED``) and one already revoked (``ALREADY_REVOKED``), read off the registry
+        through this facet's salt (tick 7vhf).
+        """
+        from . import registries
+
+        return await registries.blinded_act(facet=self, said=said, revoking=True,
+                                            timeout=timeout)
+
+    async def churn(self, *, said: str, timeout: float | None = None):
+        """Add a no-op blinded update to a credential's registry, changing nothing it states.
+
+        Blinded state hides when an issuer acts only if updates that change nothing also happen
+        (ACDC spec :2131-2137). heti runs nothing between calls, so the issuing application
+        drives this, on whatever schedule hides its real acts (tick 7vhf). Returns a
+        ``Revocation`` shape: the settled chain and this facet's KEL.
+        """
+        from . import registries
+
+        return await registries.blinded_act(facet=self, said=said, revoking=False,
+                                            timeout=timeout)
+
     def registries(self) -> tuple:
         """Every registry this facet has incepted, and no other facet's.
 
@@ -650,7 +711,7 @@ class OwnFacet(Facet):
     # --- the IPEX ceremony: signed acts, so they belong to the facet (@8ht325vx) ---
 
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
-              far=None, message: str = "") -> bytes:
+              far=None, message: str = "", blinders=None) -> bytes:
         """Grant a credential: build and sign the IPEX grant exn, and hand back the bytes.
 
         Pass ``issuance=`` from registry or direct issue, or ``acdc=`` and ``tel=``
@@ -659,9 +720,11 @@ class OwnFacet(Facet):
         can verify from the bytes plus KELs it gathers itself.
         For a credential with edges, pass ``far=[(acdc, tel), ...]`` with every node the
         chain reaches. A direct far credential uses ``tel=None``.
-        A blinded head's disclosure is kept with a held credential, but grant does not
-        carry it. Convey ``credentials(role="held")[...].blinder`` separately so the
-        recipient can pass it to ``admit(blinder=...)``.
+        A blinded registry's state travels in the grant (tick 7vhf). The disclosures a recipient
+        needs are derived from the salt this facet holds for the registry, as issuer or issuee,
+        or taken from ``blinders=`` when it holds none. A grant from the issuer to the
+        credential's issuee also carries the salt, sealed to the issuee's current keys, which
+        the issuee opens on admit.
 
         Synchronous, because granting is building and signing: heti carries no transport, so
         conveying the returned bytes — and bringing back the admit or spurn they earn — is the
@@ -670,7 +733,7 @@ class OwnFacet(Facet):
         from . import ipex
 
         return ipex.grant(facet=self, recipient=recipient, issuance=issuance, acdc=acdc,
-                          tel=tel, far=far, message=message)
+                          tel=tel, far=far, message=message, blinders=blinders)
 
     async def issue_direct(self, *, schema: str, attributes, issuee: str | None = None,
                            edge=None, rules=None, compact_rules: bool = False,
@@ -691,7 +754,7 @@ class OwnFacet(Facet):
                                              timeout=timeout)
 
     async def admit(self, *, grant, recency, timeout: float | None = None,
-                    message: str = "", retention: float | None = None, blinder=None):
+                    message: str = "", retention: float | None = None, blinders=None):
         """Verify a received grant end to end, and sign the receipt only if it all holds.
 
         Admitting IS verifying: the same registry judgment and gathering as
@@ -701,9 +764,12 @@ class OwnFacet(Facet):
         does not verify yields a named refusal and no admit; to refuse a sound grant on
         policy, :meth:`spurn` — heti holds no policy seam (@3pszqp).
 
-        ``blinder`` supplies the disclosed state for a blinded TEL head to the same fork
-        judgment as :meth:`Lockbox.verify_acdc`; it never substitutes for registry evidence.
-        When this facet is the issuee, the verified disclosure is retained for recheck.
+        A blinded registry's state is read with the disclosures the grant carries, or with
+        ``blinders=`` when the caller conveyed them separately, through the same judgment as
+        :meth:`Lockbox.verify_acdc`; they never substitute for registry evidence. When this
+        facet is the issuee and the grant carries the registry's salt sealed to its keys, it
+        opens the salt, reads the state with disclosures of its own, and keeps the salt
+        encrypted, so later churn and revocation stay readable without asking the issuer.
 
         Returns an :class:`~heti.anchored.produce.AdmitResult` when the sender's threshold is
         met: the signed receipt to convey back, the verdict, the presenter claim the ceremony
@@ -722,7 +788,7 @@ class OwnFacet(Facet):
         from . import ipex
 
         return await ipex.admit(facet=self, grant=grant, recency=recency, timeout=timeout,
-                                message=message, retention=retention, blinder=blinder)
+                                message=message, retention=retention, blinders=blinders)
 
     def spurn(self, *, grant, message: str = "") -> bytes:
         """Refuse a received grant: a signed refusal that asserts nothing about its validity.
