@@ -148,14 +148,17 @@ class VanillaRfc9421Dialect:
         # fiki refuses this as a ValueError, its caller's mistake. Here it is the request's, so it
         # is coded before fiki is asked, rather than by catching fiki's ValueError, which would
         # also swallow genuine misuse of fiki's API (@8cknk6eg).
-        # A name or value that is not a string is left for fiki's TypeError, the caller's mistake,
-        # even beside a duplicate: a malformed call must never be reported as the request's fault.
-        if all(type(n) is str and type(v) is str for n, v in headers.items()):
-            seen = set()
-            for name in headers:
-                if name.lower() in seen:
-                    raise DUPLICATE_HEADER(name=name.lower())
-                seen.add(name.lower())
+        # Walked in fiki's own order (fiki/base.py `canonical`), so whichever problem fiki would
+        # reach first is the one reported: a duplicate reached first is coded as the request's, and
+        # a name or value that is not exactly a str stops the walk and is left for fiki's TypeError,
+        # the caller's mistake.
+        seen = set()
+        for name, value in headers.items():
+            if type(name) is not str or type(value) is not str:
+                break
+            if name.lower() in seen:
+                raise DUPLICATE_HEADER(name=name.lower())
+            seen.add(name.lower())
 
         try:
             verdict = fiki_verify(

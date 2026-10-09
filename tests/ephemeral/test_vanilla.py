@@ -375,6 +375,20 @@ def test_a_header_name_that_is_not_a_string_is_still_fikis_type_error():
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
 
 
+def test_a_duplicate_before_a_malformed_header_is_still_coded(raises_code):
+    # fiki reads headers in order and refuses the first problem it reaches, so heti does too: a
+    # duplicate reached before a malformed entry is the request's fault, whatever follows it.
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method"], keyid=_inline_keyid(signer),
+    )
+    headers["host"] = "h"
+    headers["X"] = 123
+    with raises_code(errors.DUPLICATE_HEADER):
+        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+
+
 def test_a_header_value_that_is_not_a_string_is_still_fikis_type_error():
     # Even beside a second spelling of its name: the malformed call outranks the duplicate, since
     # a caller handling coded refusals must not be told the request was at fault (hostile #37).
