@@ -20,6 +20,7 @@ are written for a person where they are minted.
 
 from __future__ import annotations
 
+from heti.config import CONFIG_MALFORMED, CONFIG_UNREADABLE
 from heti.errors import BakoboError, ErrorCode
 from heti.tui.register import reword
 from heti.tui.style import RED, Style
@@ -92,38 +93,9 @@ UNKNOWN_COMMAND = ErrorCode(
 
 # --- reading the settings a person wrote (`this.i` @7trt3us8) ---
 #
-# Both of these are a **typo**, and both read like one. The file is prose a human typed into an
-# editor, so what a refusal owes them is which file, what is wrong with it, and the shape it
-# should have had — never a parser's complaint on its own. Permanent, every time: nothing about
-# asking again fixes a misspelled key.
-
-CONFIG_UNREADABLE = ErrorCode(
-    "e.input.format.config.f",
-    "Your heti settings are not readable as TOML, so I did nothing with them.",
-    detail="I could not read {path} as TOML: {cause}.",
-    args=("path", "cause"),
-    hint="Open that file and fix the line it names. heti only ever reads this file — nothing "
-         "here has changed it, and there is nothing to undo.",
-)
-
-CONFIG_MALFORMED = ErrorCode(
-    # A child of the leaf above, on the same reading as `UNKNOWN_COMMAND` under
-    # `COMMAND_MALFORMED`: a settings file heti cannot act on IS-A settings file it could not
-    # read, decidable from the bytes alone.
-    #
-    # An unknown key is refused rather than skipped, and that is the whole reason this exists.
-    # `oobi` where `oobis` belongs parses perfectly and means a witness set with nobody in it —
-    # so a build that passed over it would mint the weak posture and no screen would ever say
-    # so, which is exactly what @0wrjurj0 forbids.
-    "e.input.format.config.witnesses.f",
-    "Your heti settings do not say which witnesses they mean, so I did nothing with them.",
-    detail="{path} {cause}.",
-    args=("path", "cause"),
-    hint="The shape is a `[witnesses]` table with `oobis = [\"<address>\", ...]` and "
-         "`toad = <n>`, where an address is what `witness <url>` takes and the toad is how "
-         "many of them must receipt a key event. A set carries its threshold, because a set "
-         "without one is not something heti will choose on your behalf.",
-)
+# CONFIG_UNREADABLE and CONFIG_MALFORMED were minted here and now live in `heti.config`, the
+# library-level reader (@5lz940sh). They are imported at the top of this module, so
+# `heti.tui.errors.CONFIG_*` is still the same code, with the same string and the same prose.
 
 # --- the session's own state ---
 
