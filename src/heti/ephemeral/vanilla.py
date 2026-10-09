@@ -32,6 +32,7 @@ from .dialect import EphemeralVerdict
 from .errors import (
     DIGEST_MISMATCH,
     DUPLICATE_COVERED_COMP,
+    DUPLICATE_HEADER,
     INSUFFICIENT_COVERAGE,
     MALFORMED_DIGEST,
     MALFORMED_KEY,
@@ -143,6 +144,16 @@ class VanillaRfc9421Dialect:
                     "The expected_key argument must be a 32-byte Ed25519 public key, given as bytes."
                 )
             expected_aid = to_aid(bytes(expected_key))
+
+        # fiki refuses this as a ValueError, its caller's mistake. Here it is the request's, so it
+        # is coded before fiki is asked, rather than by catching fiki's ValueError, which would
+        # also swallow genuine misuse of fiki's API (@8cknk6eg).
+        seen = set()
+        for name in headers:
+            lowered = name.lower() if isinstance(name, str) else name
+            if lowered in seen:
+                raise DUPLICATE_HEADER(name=lowered)
+            seen.add(lowered)
 
         try:
             verdict = fiki_verify(

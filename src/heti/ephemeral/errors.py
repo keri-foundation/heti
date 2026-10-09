@@ -209,3 +209,16 @@ UNAUTHENTICATED_REQUEST = ErrorCode(
     "The server refused the request as unauthenticated, and its refusal is unsigned, so I can't "
     "trust anything else it says.",
 )
+
+# Not a fiki class: fiki raises ValueError for this, because to fiki it is its caller's mistake.
+# To heti it is the request's, since a server copying header lines into a dict gets both
+# spellings off the wire (@8cknk6eg, @cohnne).
+DUPLICATE_HEADER = ErrorCode(
+    "e.input.format.header.dup.f",
+    "The request names one header twice in different cases, so I can't tell which value was "
+    "signed.",
+    detail='The request names the header "{name}" more than once, in different cases, and a '
+           "header has one value.",
+    args=("name",),
+    hint="Combine the repeated header lines into one before verifying.",
+)
