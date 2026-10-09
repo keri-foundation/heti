@@ -451,8 +451,8 @@ class Registry:
             )
         if attributes is not None and not isinstance(attributes, Mapping):
             raise TypeError(f"attributes must be a mapping, not {type(attributes).__name__}")
-        if issuee is not None and not isinstance(issuee, str):
-            raise TypeError(f"issuee is an AID, a str, not {type(issuee).__name__}")
+        if issuee is not None:
+            _demand_aid(issuee)
         _demand_compact_flag(compact_rules)
         rule = _ruled(rules, compact_rules)
         if not (nonce is None or nonce is False or isinstance(nonce, str)):
@@ -1153,6 +1153,22 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocatio
     credentials.renew(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED, said=said,
                       tel=chain)
     return Revocation(chain=chain, kel=facet.kel())
+
+
+def _demand_aid(aid) -> None:
+    """Refuse an issuee that is not an AID, the calling programmer's mistake.
+
+    ``Prefixer`` reads the length its code declares and ignores what follows, so the parse is
+    compared back to the value, as ``lockbox._demand_own_key`` does (codex on #38).
+    """
+    if not isinstance(aid, str):
+        raise TypeError(f"issuee is an AID, a str, not {type(aid).__name__}")
+    try:
+        parsed = coring.Prefixer(qb64=aid).qb64
+    except Exception:
+        parsed = None
+    if parsed != aid:
+        raise TypeError(f"issuee is an AID, and {aid!r} does not parse as one")
 
 
 def _known_keys(lockbox, aid: str):

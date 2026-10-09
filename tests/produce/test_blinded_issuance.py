@@ -413,7 +413,9 @@ async def test_issue_refuses_the_callers_mistakes_before_anything_anchors(box, r
     before = box._hab(issuer.aid).kever.sner.num
     for wrong in ({}, {"attributes": ATTRS, "aggregate": [ATTRS]}, {"attributes": [ATTRS]},
                   {"attributes": ATTRS, "nonce": 7}, {"attributes": ATTRS, "issuee": 42},
-                  {"attributes": ATTRS, "issuee": [holder.aid]}):
+                  {"attributes": ATTRS, "issuee": [holder.aid]}, {"attributes": ATTRS, "issuee": ""},
+                  {"attributes": ATTRS, "issuee": "not-an-aid"},
+                  {"attributes": ATTRS, "issuee": holder.aid + "x"}):
         with pytest.raises(TypeError):
             await issuer.issue(schema=schema, **wrong)
     with raises_code(errors.SCHEMA_MISMATCH):
