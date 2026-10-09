@@ -16,7 +16,7 @@ them from the dependency. Reading them from a sibling checkout would make this s
 the first thing to be disabled — so the copy lives here and the digests below turn "fiki moved" into
 a failure rather than a divergence nobody sees (``dev/standards/contracts.md``, tier 1 and tier 2).
 
-**Three cases are excluded, and each exclusion is asserted rather than skipped**, so a deliberate
+**Six cases are excluded, and each exclusion is asserted rather than skipped**, so a deliberate
 divergence cannot quietly become a bug. See :data:`ACCEPTS_HETI_REFUSES` and
 :data:`REFUSALS_HETI_ACCEPTS`.
 """
@@ -30,7 +30,7 @@ import pytest
 from fiki import VECTORS_FORMAT
 
 from heti.ephemeral.vanilla import VanillaRfc9421Dialect
-from heti.ephemeral.errors import SIG_EXPIRED
+from heti.ephemeral.errors import SIG_EXPIRED, SIG_MISMATCH
 from heti.ephemeral.vanilla import _CODES
 
 import fiki.errors as fiki_errors
@@ -38,8 +38,8 @@ import fiki.errors as fiki_errors
 VECTORS = pathlib.Path(__file__).parent.parent / "vectors" / "fiki"
 
 DIGESTS = {
-    "accepts.json": "04ced12cf8abd4e2b1e6d2a1614f72ff49241fe616987d6d82f6a9293be023eb",
-    "refusals.json": "92d57527993588f8dc1001c334580f5e89b55248705cfc247e1ade7d3e1d5b31",
+    "accepts.json": "4de6b0e1131ede2330ad6b670f3ec6f602a0fc8f950c69b3dddb4302d51b04cc",
+    "refusals.json": "a905a1a7e0e0ab0fbe83192e97c5da681ef22fff1dacac81459f8faeb882886d",
 }
 """sha256 of each vendored vector file, so a stale copy fails here.
 
@@ -54,12 +54,30 @@ ACCEPTS_HETI_REFUSES = {
         "divergence: heti cannot express 'verify as at this instant' on this surface at all, which "
         "@p3w5kq's no-freshness position did not intend to decide. Tracked as a tick."
     ),
+    "port-with-leading-zeros": (  # ~36tj
+        "The signer reduced :000443 to 443, the https default, and left it out of @authority. heti "
+        "takes no scheme, so fiki is handed Host 'api.example.com:000443' with nothing saying 443 "
+        "is the default, and the base differs. A LIMITATION of the same kind: heti will not guess "
+        "a scheme (@4n9m4xfz). Tick 36tj."
+    ),
+    "port-of-thousands-of-leading-zeros": "the same default-port limitation as above (tick 36tj)",
 }
-"""Accepts cases heti refuses. A limitation, named."""
+"""Accepts cases heti refuses. Limitations, named."""
+
+ACCEPTS_HETI_REFUSES_WITH = {
+    "before-its-expiry": SIG_EXPIRED,
+    "port-with-leading-zeros": SIG_MISMATCH,
+    "port-of-thousands-of-leading-zeros": SIG_MISMATCH,
+}
+"""The code each of those is refused with, so a limitation cannot turn into a different failure."""
 
 REFUSALS_HETI_ACCEPTS = {
     "older-than-max-age": "needs a max_age heti declines to pass (@p3w5kq)",
     "created-in-the-future-beyond-skew": "needs a max_age heti declines to pass (@p3w5kq)",
+    "ip-literal-that-is-not-an-address": (  # ~5ekg
+        "a FIKI gap, not a heti position: fiki-py checks an IP-literal's contents only in an "
+        "absolute URL, and heti supplies the authority through Host (fiki tick 465p)"
+    ),
 }
 """Refusal cases heti accepts, deliberately.
 
@@ -68,6 +86,10 @@ verification wearing anchored clothes" (@p3w5kq), and fiki skips the whole check
 ``max_age`` and the signer's ``expires`` are absent (``fiki/messages.py``: ``if expires is None and
 max_age is None: return``). So heti is deliberately MORE PERMISSIVE here, and these two cases prove
 it stays deliberate. If heti ever gains a freshness policy, these tests fail and say so.
+
+``ip-literal-that-is-not-an-address`` is here for a different reason, and is the one entry heti
+does not endorse. It is asserted so that fiki's fix arrives as a failure here, which is the cue to
+delete it.
 """
 
 
@@ -86,12 +108,19 @@ def _as_heti_args(case):
     ``Host`` header, because it will not synthesize an absolute URL (that would mean guessing a
     scheme, and the default-port rule turns on exactly that). Doing that translation here is not
     incidental — it is what every heti caller must do, so a vector that breaks it is worth knowing.
+
+    The authority is cut out by hand rather than by ``urlsplit``, which validates an IP-literal and
+    raises on ``[not-an-ip]`` before fiki is asked. A server never splits a URL to get its Host: it
+    receives the header as sent, so the hostile authority has to reach fiki that way too.
     """
-    parts = urllib.parse.urlsplit(case["url"])
+    rest = case["url"].split("://", 1)[1] if "://" in case["url"] else case["url"]
+    cut = min((rest.find(c) for c in "/?#" if c in rest), default=len(rest))
+    netloc, target = (rest[:cut], rest[cut:]) if "://" in case["url"] else ("", rest)
+    parts = urllib.parse.urlsplit(target)
     path = parts.path + (f"?{parts.query}" if parts.query else "")
     headers = dict(case["headers"])
-    if parts.netloc and not any(name.lower() == "host" for name in headers):
-        headers["Host"] = parts.netloc
+    if netloc and not any(name.lower() == "host" for name in headers):
+        headers["Host"] = netloc
     body = case["body"].encode() if isinstance(case["body"], str) else case["body"]
     return {"method": case["method"], "path": path, "headers": headers, "body": body}
 
@@ -138,7 +167,7 @@ def test_the_accepts_case_heti_cannot_verify_fails_for_the_reason_recorded(case_
     case = next(c for c in _load("accepts.json")["cases"] if c["id"] == case_id)
     with pytest.raises(BakoboError) as caught:
         VanillaRfc9421Dialect().verify(**_as_heti_args(case))
-    assert caught.value.code == SIG_EXPIRED.code
+    assert caught.value.code == ACCEPTS_HETI_REFUSES_WITH[case_id].code
 
 
 # -- refusals ----------------------------------------------------------------
@@ -156,11 +185,12 @@ def test_heti_refuses_what_fiki_refuses_with_the_code_it_maps_to(case):
 
 
 @pytest.mark.parametrize("case_id", sorted(REFUSALS_HETI_ACCEPTS))
-def test_the_freshness_refusals_heti_declines_are_still_accepted_deliberately(case_id):
-    """@p3w5kq in one assertion. If heti gains a freshness policy, this fails and says to move it."""
+def test_the_refusals_heti_does_not_reproduce_are_still_accepted(case_id):
+    """@p3w5kq, plus one fiki gap. If heti gains a freshness policy, or fiki closes tick 465p,
+    this fails and says to move the entry."""
     case = next(c for c in _load("refusals.json")["cases"] if c["id"] == case_id)
     verdict = VanillaRfc9421Dialect().verify(**_as_heti_args(case))
-    assert verdict.aid, "heti accepts it, which is the recorded position rather than a bug"
+    assert verdict.aid, f"heti accepts it, as recorded: {REFUSALS_HETI_ACCEPTS[case_id]}"
 
 
 def test_every_refusal_case_names_an_error_heti_has_a_code_for():
