@@ -72,3 +72,38 @@ def sealed(*, keys, salt: str) -> tuple[str, ...]:
             raise errors.UNSEALABLE_ISSUEE(key=key) from None
         ciphers.append(encrypter.encrypt(ser=salt, code=MtrDex.X25519_Cipher_Salt).qb64)
     return tuple(ciphers)
+
+
+def disclosed(*, salt: str, said: str, updates) -> list[Blinder]:
+    """The disclosure for every blinded update in ``updates``, rebuilt from the registry's salt.
+
+    Each update commits to one blinder, derived at its own sequence number from one of the
+    states a credential's registry can be in: ``said`` issued, ``said`` revoked, or nothing at
+    all (churn). The candidate whose SAID matches the update's ``b`` is its disclosure. An update
+    none of them reproduces is left out, and a verifier then refuses for want of it, which is the
+    fail-closed outcome rather than a guessed state.
+    """
+    from keri.kering import Ilks
+
+    from .registries import ISSUED, REVOKED
+
+    blinders = []
+    for update in updates:
+        if update.ilk != Ilks.bup:
+            continue
+        sn = int(update.sad["n"], 16)
+        for acdc, state in ((said, ISSUED), (said, REVOKED), ("", "")):
+            candidate = blind(salt=salt, sn=sn, acdc=acdc, state=state)
+            if candidate.said == update.sad["b"]:
+                blinders.append(candidate)
+                break
+    return blinders
+
+
+def standing(*, salt: str, said: str, updates) -> str | None:
+    """The state the latest non-vacuous update commits ``said`` to, read through churn, or
+    None when no update binds it."""
+    for blinder in reversed(disclosed(salt=salt, said=said, updates=updates)):
+        if blinder.crew.td:
+            return blinder.crew.ts
+    return None

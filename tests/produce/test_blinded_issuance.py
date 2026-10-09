@@ -98,3 +98,65 @@ async def test_an_untargeted_credential_hands_no_salt_to_anybody(box):
     issuer, _, schema = await _issuer_and_holder(box)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS)
     assert issuance.sealed == ()
+
+
+# --- slice 2: revoking and churning a credential's registry ---
+
+
+def _vetted(box, issuance, chain, salt):
+    """keripy's own verdict on a chain, given every disclosure the salt derives."""
+    from heti.anchored.produce import blinding
+
+    rip, *updates = _events(chain)
+    blinders = blinding.disclosed(salt=salt, said=issuance.said, updates=updates)
+    return regeventing.vetBinds(rip, updates, db=box._hby.db, blinders=blinders,
+                                target=issuance.said)
+
+
+async def test_revoking_blinds_the_revoked_state_on_the_credentials_own_registry(box):
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    chain = await issuer.revoke(said=issuance.said)
+    assert [event.ilk for event in _events(chain)] == [Ilks.rip, Ilks.bup, Ilks.bup]
+    salt = blinding.salt(lockbox=box, regid=issuance.regid)
+    assert _vetted(box, issuance, chain, salt).state == "revoked"
+
+
+async def test_churn_adds_a_vacuous_update_and_the_state_reads_through_it(box):
+    """A churned registry's head binds nothing, so a verifier needs every disclosure back to the
+    last update that does — which the salt derives (keripy's vetBinds)."""
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    await issuer.churn(said=issuance.said)
+    chain = await issuer.churn(said=issuance.said)
+    assert [event.ilk for event in _events(chain)] == [Ilks.rip] + [Ilks.bup] * 3
+    salt = blinding.salt(lockbox=box, regid=issuance.regid)
+    assert _vetted(box, issuance, chain, salt).state == "issued"
+    chain = await issuer.revoke(said=issuance.said)
+    chain = await issuer.churn(said=issuance.said)
+    assert _vetted(box, issuance, chain, salt).state == "revoked"
+
+
+async def test_revoking_twice_is_refused_by_name(box, raises_code):
+    from heti.anchored.produce import errors
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    await issuer.revoke(said=issuance.said)
+    with raises_code(errors.ALREADY_REVOKED):
+        await issuer.revoke(said=issuance.said)
+
+
+async def test_revoking_or_churning_a_credential_this_facet_never_issued_is_refused(
+        box, raises_code):
+    from heti.anchored.produce import errors
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    for verb in ("revoke", "churn"):
+        with raises_code(errors.NOT_ISSUED):
+            await getattr(holder, verb)(said=issuance.said)

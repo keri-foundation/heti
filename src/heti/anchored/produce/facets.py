@@ -612,6 +612,31 @@ class OwnFacet(Facet):
             aggregate=aggregate, issuee=issuee, edge=edge, rules=rules,
             compact_rules=compact_rules, nonce=nonce, timeout=timeout)
 
+    async def revoke(self, *, said: str, timeout: float | None = None) -> bytes:
+        """Revoke a credential this facet issued, blinding ``revoked`` on its own registry.
+
+        Returns the registry's settled chain. Refuses a credential this facet never issued
+        (``NOT_ISSUED``) and one already revoked (``ALREADY_REVOKED``), read off the registry
+        through this facet's salt (tick 7vhf).
+        """
+        from . import registries
+
+        return await registries.blinded_act(facet=self, said=said, revoking=True,
+                                            timeout=timeout)
+
+    async def churn(self, *, said: str, timeout: float | None = None) -> bytes:
+        """Add a no-op blinded update to a credential's registry, changing nothing it states.
+
+        Blinded state hides when an issuer acts only if updates that change nothing also happen
+        (ACDC spec :2131-2137). heti runs nothing between calls, so the issuing application
+        drives this, on whatever schedule hides its real acts (tick 7vhf). Returns the settled
+        chain.
+        """
+        from . import registries
+
+        return await registries.blinded_act(facet=self, said=said, revoking=False,
+                                            timeout=timeout)
+
     def registries(self) -> tuple:
         """Every registry this facet has incepted, and no other facet's.
 

@@ -1085,6 +1085,56 @@ def owned(*, lockbox, aid: str, member=None) -> tuple[Registry, ...]:
     )
 
 
+async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> bytes:
+    """Revoke or churn the registry of a credential ``facet`` issued (tick 7vhf).
+
+    The registry is read off the issuer's own copy of the credential, its current state off the
+    chain through the salt this lockbox holds, and the next blinded update is ingested, anchored,
+    and settled, the shape every registry act already takes.
+    """
+    from keri.acdc import regeventing
+
+    from . import blinding, credentials
+
+    lockbox = facet._lockbox
+    lockbox._open_or_raise()
+    kept = credentials.retained(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED,
+                                said=said)
+    if kept is None:
+        raise errors.NOT_ISSUED(regid="any registry of this facet's", said=said)
+    regid = credentials._read(kept).sad["rd"]
+    registry = Registry(lockbox=lockbox, aid=facet.aid, regid=regid)
+    _demand_live(facet.key_state)
+    facet._demand_approved()
+    if await facet._settle_prior(timeout):
+        raise errors.PRIOR_SETTLED(aid=facet.aid)
+    lockbox._drain()
+    salt = blinding.salt(lockbox=lockbox, regid=regid)
+    updates = [regeventing._coerce(event) for event in _chain_events(registry)][1:]
+    if revoking and blinding.standing(salt=salt, said=said, updates=updates) == REVOKED:
+        raise errors.ALREADY_REVOKED(regid=regid, said=said)
+    head = registry._head()
+    sn = _following(head)
+    blinder = (blinding.blind(salt=salt, sn=sn, acdc=said, state=REVOKED) if revoking
+               else blinding.blind(salt=salt, sn=sn))
+    bup = messaging.blindate(regid=regid, prior=head.said, blid=blinder.said, sn=sn,
+                             stamp=nowIso8601())
+    lockbox._ingest(bup)
+    await facet.anchor(seals=({"s": bup.sad["n"], "d": bup.said},), timeout=timeout)
+    lockbox._drain()
+    return registry.chain()
+
+
+def _chain_events(registry) -> list:
+    """The registry's settled events, in order, as their raw bytes."""
+    reger = registry._lockbox._reger
+    events, on = [], 0
+    while (accepted := reger.tels.get(keys=registry._regid, on=on)) is not None:
+        events.append(reger.evts.get(keys=accepted.qb64).raw)
+        on += 1
+    return events
+
+
 def _settled_act(lockbox, aid: str):
     """The registry event whose couple the facet's just-settled latest act carries, if any.
 
