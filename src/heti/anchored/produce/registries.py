@@ -466,11 +466,13 @@ class Registry:
             fitness.fit(schemer, acdc.raw)
         except Exception as failure:
             raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
-        if issuee is not None:
+        known = None if issuee is None else _known_keys(lockbox, issuee)
+        if known is not None:
             # Sealed and discarded: an issuee the salt cannot be handed to is refused before
             # anything commits. The handoff itself is sealed at grant time, to the keys current
-            # then (ipex.grant).
-            blinding.sealed(keys=lockbox.facet(aid=issuee).key_state.keys, salt=salt)
+            # then (ipex.grant). An issuee this lockbox has not resolved is issued to as before
+            # and checked when it is granted (Copilot on #38).
+            blinding.sealed(keys=known, salt=salt)
 
         settled = await facet._settle_prior(timeout)
         if _reconcile(lockbox, self._aid) or settled:
@@ -494,6 +496,7 @@ class Registry:
         lockbox._ingest(rip)
         await facet.anchor(seals=({"s": rip.sad["n"], "d": rip.said},
                                   {"s": bup.sad["n"], "d": bup.said}), timeout=timeout)
+        _demand_sealed(lockbox, self._aid, rip.said)
         lockbox._drain()
         # keripy accepts an update only on a registry it has already accepted, so the blinded
         # update is ingested once the shared anchor has settled the inception.
@@ -1118,7 +1121,10 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocatio
     facet._demand_approved()
     if await facet._settle_prior(timeout):
         # What the settled act added is recorded before refusing, so the retained chain never
-        # trails the registry (the hostile pass on #38).
+        # trails the registry (the hostile pass on #38). An interrupted issue is reconciled
+        # first, since until its update is ingested this registry's chain is short of it and
+        # renewing from it would overwrite the only copy (Copilot on #38).
+        _reconcile(lockbox, facet.aid)
         lockbox._drain()
         credentials.renew(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED, said=said,
                           tel=registry.chain())
@@ -1139,11 +1145,31 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocatio
                              stamp=nowIso8601())
     lockbox._ingest(bup)
     await facet.anchor(seals=({"s": bup.sad["n"], "d": bup.said},), timeout=timeout)
+    _demand_sealed(lockbox, facet.aid, bup.said)
     lockbox._drain()
     chain = registry.chain()
     credentials.renew(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED, said=said,
                       tel=chain)
     return Revocation(chain=chain, kel=facet.kel())
+
+
+def _known_keys(lockbox, aid: str):
+    """``aid``'s current keys if this lockbox holds its key state, else None."""
+    kever = lockbox._hby.kevers.get(aid)
+    return None if kever is None else tuple(verfer.qb64 for verfer in kever.verfers)
+
+
+def _demand_sealed(lockbox, aid: str, said: str) -> None:
+    """Refuse unless ``aid``'s latest event seals ``said``.
+
+    ``anchor`` resumes rather than acts when it finds an earlier event of this facet's pending,
+    and returns without writing these seals; a concurrent act on the same facet can leave one
+    pending between this verb's own check and its anchor (Copilot on #38). The event this
+    verb ingested then stays unaccepted, and the caller is told to retry.
+    """
+    seals = lockbox._hab(aid).kever.serder.sad.get("a") or []
+    if not any(isinstance(seal, Mapping) and seal.get("d") == said for seal in seals):
+        raise errors.PRIOR_SETTLED(aid=aid)
 
 
 def _reconcile(lockbox, aid: str) -> bool:

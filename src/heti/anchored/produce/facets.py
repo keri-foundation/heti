@@ -604,8 +604,13 @@ class OwnFacet(Facet):
         from . import blinding, registries
 
         self._lockbox._open_or_raise()
-        _demand_live(self.key_state)
+        state = self.key_state
+        _demand_live(state)
         self._demand_approved()
+        if "EO" in state.traits:
+            # anchor() would refuse too, but only after the salt, the credential and the
+            # inception had been kept; refusing here leaves nothing behind (Copilot on #38).
+            raise errors.TRAIT_FORBIDS(aid=self._aid, trait="EO")
         salt = blinding.mint()
         rip = messaging.regcept(israid=self._aid, uuid=blinding.mint(), stamp=nowIso8601())
         registry = registries.Registry(lockbox=self._lockbox, aid=self._aid, regid=rip.said)

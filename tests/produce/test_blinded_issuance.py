@@ -599,3 +599,76 @@ async def test_disclosures_are_bounded_while_drawn_and_empties_still_cost(box, r
     assert len(drawn) <= 65537
     with pytest.raises(TypeError, match="blinders are"):
         await box.verify_acdc(acdc=b"invalid", recency=60, blinders=7)
+
+
+# --- Copilot on #38 ---
+
+
+async def test_an_establishment_only_facet_is_refused_before_anything_is_kept(box, raises_code):
+    from heti.anchored.produce import errors
+
+    issuer = await box.mint(establishment_only=True, **NONE)
+    schema = box.learn_schema(raw=SCHEMA_RAW)
+    with raises_code(errors.TRAIT_FORBIDS):
+        await issuer.issue(schema=schema, attributes=ATTRS)
+    assert issuer.credentials(role="issued") == ()
+
+
+async def test_an_anchor_that_resumed_instead_of_sealing_is_refused(box, monkeypatch,
+                                                                    raises_code):
+    """When anchor() finds another act pending it settles that and writes nothing of ours;
+    neither the issue nor a churn may then report success."""
+    from heti.anchored.produce import blinding, errors
+    from heti.anchored.produce.facets import OwnFacet
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS)
+
+    async def resumed(self, *, seals, timeout=None):
+        return self.key_state
+
+    monkeypatch.setattr(OwnFacet, "anchor", resumed)
+    with raises_code(errors.PRIOR_SETTLED):
+        await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    with raises_code(errors.PRIOR_SETTLED):
+        await issuer.churn(said=issuance.said)
+    assert blinding.in_flight(lockbox=box, aid=issuer.aid) is not None
+
+
+async def test_a_revoke_that_settles_an_interrupted_issue_keeps_its_update(box, raises_code):
+    from heti.anchored.produce import blinding, errors
+
+    from .test_registries import _witnessed
+    from .witnesses import DROP, PASS, Pool
+
+    pool = await Pool(count=2).start()
+    try:
+        issuer, witnesses = await _witnessed(box, pool)
+        schema = box.learn_schema(raw=SCHEMA_RAW)
+        pool.set(witnesses[1], DROP)
+        with pytest.raises(errors.BakoboError):
+            await issuer.issue(schema=schema, attributes=ATTRS, timeout=4.0)
+        said = blinding.in_flight(lockbox=box, aid=issuer.aid)
+        pool.set(witnesses[1], PASS)
+        with raises_code(errors.PRIOR_SETTLED):
+            await issuer.revoke(said=said, timeout=8.0)
+        (kept,) = issuer.credentials(role="issued")
+        assert [event.ilk for event in _events(kept.tel)] == [Ilks.rip, Ilks.bup]
+        assert blinding.in_flight(lockbox=box, aid=issuer.aid) is None
+        revocation = await issuer.revoke(said=said, timeout=8.0)
+        assert len(_events(revocation.chain)) == 3
+    finally:
+        await pool.stop()
+
+
+async def test_an_issuee_this_lockbox_has_not_resolved_is_issued_to_and_checked_at_grant(
+        box, raises_code):
+    from keri.core.signing import Salter
+
+    from heti.anchored.produce import errors
+
+    issuer, _, schema = await _issuer_and_holder(box)
+    remote = Salter().signer(transferable=False).verfer.qb64
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=remote)
+    with raises_code(errors.NO_SUCH_FACET):
+        issuer.grant(recipient=remote, issuance=issuance)
