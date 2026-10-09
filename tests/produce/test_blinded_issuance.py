@@ -544,3 +544,58 @@ async def test_a_credential_crafted_to_name_this_issuer_releases_no_salt(box):
 
     grant = issuer.grant(recipient=attacker.aid, acdc=GENUS + crafted.raw, tel=issuance.chain)
     assert "sealed" not in _attributes(grant)
+
+
+# --- the hostile pass on #38 ---
+
+
+async def test_a_revocation_settled_on_retry_is_recorded_before_the_refusal(box, raises_code):
+    from heti.anchored.produce import errors
+
+    from .test_registries import _witnessed
+    from .witnesses import DROP, PASS, Pool
+
+    pool = await Pool(count=2).start()
+    try:
+        issuer, witnesses = await _witnessed(box, pool)
+        schema = box.learn_schema(raw=SCHEMA_RAW)
+        issuance = await issuer.issue(schema=schema, attributes=ATTRS, timeout=8.0)
+        pool.set(witnesses[1], DROP)
+        with pytest.raises(errors.BakoboError):
+            await issuer.revoke(said=issuance.said, timeout=4.0)
+        pool.set(witnesses[1], PASS)
+        with raises_code(errors.PRIOR_SETTLED):
+            await issuer.revoke(said=issuance.said, timeout=8.0)
+        (kept,) = issuer.credentials(role="issued")
+        assert [event.ilk for event in _events(kept.tel)] == [Ilks.rip, Ilks.bup, Ilks.bup]
+        with raises_code(errors.ALREADY_REVOKED):
+            await issuer.revoke(said=issuance.said, timeout=8.0)
+    finally:
+        await pool.stop()
+
+
+async def test_a_directly_issued_credential_has_no_registry_to_revoke_or_churn(box, raises_code):
+    from heti.anchored.produce import errors
+
+    issuer, _, schema = await _issuer_and_holder(box)
+    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    for verb in ("revoke", "churn"):
+        with raises_code(errors.NO_REGISTRY):
+            await getattr(issuer, verb)(said=direct.said)
+
+
+async def test_disclosures_are_bounded_while_drawn_and_empties_still_cost(box, raises_code):
+    from heti.anchored.produce import errors
+
+    drawn = []
+
+    def endless():
+        while True:
+            drawn.append(1)
+            yield ""
+
+    with raises_code(errors.BLINDER_OVERSIZE):
+        await box.verify_acdc(acdc=b"invalid", recency=60, blinders=endless())
+    assert len(drawn) <= 65537
+    with pytest.raises(TypeError, match="blinders are"):
+        await box.verify_acdc(acdc=b"invalid", recency=60, blinders=7)

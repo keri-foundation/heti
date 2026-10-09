@@ -1193,25 +1193,29 @@ def _disclosures(value):
     if value is None:
         return None
     if isinstance(value, (Blinder, str, bytes, bytearray)):
-        items = [value]
-    else:
-        try:
-            items = list(value)
-        except TypeError:
-            raise TypeError("blinders are Blinders or their CESR text or bytes.") from None
-    size = 0
-    for item in items:
+        value = [value]
+    try:
+        stream = iter(value)
+    except TypeError:
+        raise TypeError("blinders are Blinders or their CESR text or bytes.") from None
+    items, size = [], 0
+    # Measured while drawn, never materialized first, and every item costs at least a byte, so
+    # an endless or empty-padded iterable is refused at the bound rather than read to the end
+    # (the hostile pass on #38).
+    for item in stream:
         if isinstance(item, Blinder):
-            size += len(item.qb64b)
+            cost = len(item.qb64b)
         elif isinstance(item, str):
             # Code points first, so a huge str is refused before it is encoded.
-            size += len(item) if len(item) > BLINDER_BYTES_LIMIT else len(item.encode("utf-8"))
+            cost = len(item) if len(item) > BLINDER_BYTES_LIMIT else len(item.encode("utf-8"))
         elif isinstance(item, (bytes, bytearray)):
-            size += len(item)
+            cost = len(item)
         else:
             raise TypeError("blinders are Blinders or their CESR text or bytes.")
+        size += max(cost, 1)
         if size > BLINDER_BYTES_LIMIT:
             raise errors.BLINDER_OVERSIZE(size=size, limit=BLINDER_BYTES_LIMIT)
+        items.append(item)
     try:
         return [one for item in items for one in blinding.parsed(item)]
     except Exception as failure:

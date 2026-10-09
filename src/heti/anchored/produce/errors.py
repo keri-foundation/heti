@@ -1563,8 +1563,9 @@ OBSERVER_UNAUTHENTICATED = ErrorCode(
 
 NO_REGISTRY = ErrorCode(
     "e.input.missing.registry.f",
-    "That credential names no registry, so there is no current state for an Observer to report.",
-    detail="The ACDC {said} has no rd field; verify it with verify_acdc instead.",
+    "That credential names no registry, so it has no registry state to read or change.",
+    detail="The ACDC {said} has no rd field: it was issued directly, sealed in its issuer's KEL. "
+           "Verify it with verify_acdc; it cannot be revoked or churned.",
     args=("said",),
 )
 

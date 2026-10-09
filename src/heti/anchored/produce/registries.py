@@ -1109,11 +1109,19 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocatio
                                 said=said)
     if kept is None:
         raise errors.NOT_ISSUED(regid="any registry of this facet's", said=said)
-    regid = credentials._read(kept).sad["rd"]
+    regid = credentials._read(kept).sad.get("rd")
+    if not regid:
+        # A direct credential is sealed in the issuer's KEL and has no state to change.
+        raise errors.NO_REGISTRY(said=said)
     registry = Registry(lockbox=lockbox, aid=facet.aid, regid=regid)
     _demand_live(facet.key_state)
     facet._demand_approved()
     if await facet._settle_prior(timeout):
+        # What the settled act added is recorded before refusing, so the retained chain never
+        # trails the registry (the hostile pass on #38).
+        lockbox._drain()
+        credentials.renew(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED, said=said,
+                          tel=registry.chain())
         raise errors.PRIOR_SETTLED(aid=facet.aid)
     # An issue left in flight and since settled is recorded before acting on any registry, so
     # this act builds on that registry's update rather than beside it.
