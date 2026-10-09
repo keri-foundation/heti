@@ -74,7 +74,7 @@ ACCEPTS_HETI_REFUSES_WITH = {
 REFUSALS_HETI_ACCEPTS = {
     "older-than-max-age": "needs a max_age heti declines to pass (@p3w5kq)",
     "created-in-the-future-beyond-skew": "needs a max_age heti declines to pass (@p3w5kq)",
-    "ip-literal-that-is-not-an-address": (
+    "ip-literal-that-is-not-an-address": (  # ~5ekg
         "a FIKI gap, not a heti position: fiki-py checks an IP-literal's contents only in an "
         "absolute URL, and heti supplies the authority through Host (fiki tick 465p)"
     ),
