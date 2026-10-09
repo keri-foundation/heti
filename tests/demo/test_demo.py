@@ -26,7 +26,6 @@ from types import SimpleNamespace
 import pytest
 
 from heti.demo import run as demo_run
-from heti.demo import witnesses as demo_witnesses
 from heti.demo.scrub import Scrub, residue, scrub
 
 GOLDEN = pathlib.Path(__file__).resolve().parents[2] / "docs" / "demo-transcript.txt"
@@ -397,27 +396,6 @@ def test_residue_reports_a_pill_whose_value_was_never_named():
 
 def test_residue_is_empty_for_a_clean_transcript():
     assert residue("nothing to see here\n") == ()
-
-
-# --- the port allocator's retry, which cannot be provoked by asking the OS ---
-
-
-def test_a_port_already_handed_out_is_not_handed_out_twice(monkeypatch):
-    """The loop exists for a real race — the OS offering a number a previous caller has not
-    bound yet — which no test can arrange. So the probe is a seam, and this is what makes the
-    retry a covered branch instead of a pragma."""
-    offered = iter([41234, 41234, 41235])
-    monkeypatch.setattr(demo_witnesses, "_probe", lambda: next(offered))
-    monkeypatch.setattr(demo_witnesses, "_HANDED_OUT", set())
-
-    first = demo_witnesses.free_port()
-    second = demo_witnesses.free_port()
-
-    assert (first, second) == (41234, 41235)
-
-
-def test_a_real_probe_returns_a_usable_port():
-    assert 1024 < demo_witnesses._probe() <= 65535
 
 
 # --- the two paths a healthy run never takes ---

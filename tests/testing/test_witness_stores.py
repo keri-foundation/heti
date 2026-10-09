@@ -1,4 +1,4 @@
-"""The demo's witnesses leave nothing of theirs on disk, which is what their stop() promises.
+"""Temporary witnesses leave nothing of theirs on disk, which is what their stop() promises.
 
 Same defect and same shape as the produce harness's (`tests/produce/test_witnesses.py`), but here
 it is shipped code rather than test scaffolding: anyone who runs the demo pays it.
@@ -15,7 +15,7 @@ import pytest
 
 
 
-from heti.demo.witnesses import Witnesses
+from heti.testing.witnesses import TemporaryWitnesses as Witnesses
 
 
 def roots(witnesses):
@@ -131,7 +131,7 @@ def test_the_stores_open_through_one_function_a_copy_of_start_can_call(monkeypat
     from keri.core import signing
 
     from heti.anchored import stores
-    from heti.demo.witnesses import open_witness_stores
+    from heti.testing.witnesses import open_witness_stores
 
     monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(SIZE))
     configuration = configing.Configer(name="wit9", base="", temp=False, reopen=True,
@@ -154,7 +154,7 @@ def test_the_stores_open_through_one_function_a_copy_of_start_can_call(monkeypat
 def test_a_witness_size_that_is_not_one_refuses_before_anything_opens(monkeypatch, raises_code,
                                                                        tmp_path):
     from heti.anchored import errors, stores
-    from heti.demo.witnesses import open_witness_stores
+    from heti.testing.witnesses import open_witness_stores
 
     monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, "big")
     with raises_code(errors.MAP_SIZE_INVALID):
@@ -166,7 +166,7 @@ def test_a_mailbox_that_fails_to_open_takes_the_witnesses_keystore_with_it(monke
     """Nothing is left open, or on disk under a temporary home, when the second store fails."""
     from keri.app import storing
 
-    from heti.demo import witnesses
+    from heti.testing import witnesses
 
     opened = []
     real = witnesses.habbing.Habery
@@ -194,7 +194,7 @@ def test_a_store_relocated_out_of_a_restartable_home_is_refused(monkeypatch, rai
     from hio.base import filing
 
     from heti.anchored.produce import errors
-    from heti.demo.witnesses import open_witness_stores
+    from heti.testing.witnesses import open_witness_stores
 
     elsewhere = tmp_path / "elsewhere"
     real = filing.Filer.remake
@@ -212,7 +212,7 @@ def test_a_store_relocated_out_of_a_restartable_home_is_refused(monkeypatch, rai
 
 def test_a_resize_that_fails_closes_every_store_it_opened(monkeypatch, raises_code, tmp_path):
     from heti.anchored import errors, stores
-    from heti.demo import witnesses
+    from heti.testing import witnesses
 
     opened = []
     real = witnesses.habbing.Habery
@@ -245,7 +245,7 @@ async def test_a_bad_map_size_refuses_before_start_opens_anything(monkeypatch, r
 
     from types import SimpleNamespace
 
-    from heti.demo import witnesses
+    from heti.testing import witnesses
 
     monkeypatch.setattr(witnesses, "configing", SimpleNamespace(Configer=Recording))
     monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, "big")
@@ -262,7 +262,7 @@ def test_a_store_relocated_elsewhere_inside_its_home_is_refused_too(monkeypatch,
     from hio.base import filing
 
     from heti.anchored.produce import errors
-    from heti.demo.witnesses import open_witness_stores
+    from heti.testing.witnesses import open_witness_stores
 
     home = tmp_path / "home"
     real = filing.Filer.remake
@@ -280,7 +280,7 @@ def test_a_store_relocated_elsewhere_inside_its_home_is_refused_too(monkeypatch,
 def test_a_home_named_from_the_users_directory_opens_where_it_says(monkeypatch, tmp_path):
     """keripy expands ``~`` in a home, so the check does too, rather than refusing a home that
     opened exactly where it was asked to."""
-    from heti.demo.witnesses import open_witness_stores
+    from heti.testing.witnesses import open_witness_stores
 
     monkeypatch.setenv("HOME", str(tmp_path))
     environment, mailbox = open_witness_stores(name="wit9", cf=None, salt=None, temp=False,
@@ -296,7 +296,7 @@ def test_a_store_whose_name_climbs_out_of_its_home_is_refused(raises_code, tmp_p
     """Resolved, not compared as strings (codex's second fix pass): a store keripy put exactly
     where its name says is still outside the home when that name climbs out of it."""
     from heti.anchored.produce import errors
-    from heti.demo.witnesses import _demand_inside
+    from heti.testing.witnesses import _demand_inside
 
     home = tmp_path / "home"
     stub = type("Baser", (), {"TailDirPath": "keri/db"})()
@@ -327,7 +327,7 @@ async def test_a_witness_stopped_gracefully_restarts_holding_what_it_held(tmp_pa
     from keri.app import configing, habbing
     from keri.core import signing
 
-    from heti.demo.witnesses import free_port, open_witness_stores
+    from heti.testing.witnesses import free_port, open_witness_stores
 
     @dataclass
     class Homed(Witnesses):

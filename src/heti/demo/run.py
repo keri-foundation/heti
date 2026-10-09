@@ -27,13 +27,13 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from heti.testing import TemporaryWitnesses as Witnesses
 from heti.tui.commands import run_line
 from heti.tui.console import Console
 from heti.tui.session import Session
 
 from .delivery import Delivery
 from .scrub import Scrub, residue
-from .witnesses import Witnesses
 
 __all__ = ["Performance", "perform"]
 

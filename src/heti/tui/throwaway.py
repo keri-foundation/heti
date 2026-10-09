@@ -59,16 +59,16 @@ def _pool():
     that never binds, substitutes it here rather than binding a real socket to prove a
     refusal.
     """
-    from heti.demo.witnesses import Witnesses
+    from heti.testing import TemporaryWitnesses
 
-    return Witnesses
+    return TemporaryWitnesses
 
 
 class _Chatter:
     """Where keripy's announcements about itself go, and where nobody else's writing goes.
 
-    ``Witnesses._serve`` turns its scheduler inside ``contextlib.redirect_stdout``, which swaps
-    ``sys.stdout`` for every thread rather than for one. In the demo the other thread was only
+    ``TemporaryWitnesses._serve`` turns its scheduler inside ``contextlib.redirect_stdout``,
+    which swaps ``sys.stdout`` for every thread rather than for one. In the demo the other thread was only
     ever the story's; in a session it is a person's. ``heti.tui.console``'s open prompt is
     ``input(prompt)``, which resolves ``sys.stdout`` at the instant it is called, so a prompt
     written inside one of those windows would land in the buffer and somebody would sit at a
@@ -96,7 +96,7 @@ class _Chatter:
         self._through.flush()
 
     def getvalue(self) -> str:
-        """What keripy said for itself — the shape ``Witnesses.overheard`` reads."""
+        """What keripy said for itself — the shape ``TemporaryWitnesses.overheard`` reads."""
         return self._said.getvalue()
 
 
