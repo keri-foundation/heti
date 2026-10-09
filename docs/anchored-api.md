@@ -468,7 +468,6 @@ class Issuance:
     said: str        # the credential's SAID
     regid: str = ""  # its own registry's SAID, from OwnFacet.issue
     blinder: str = ""                # the issued state's disclosure, qb64
-    sealed: tuple[str, ...] = ()     # the registry's salt sealed to each issuee key
 
 @dataclass(frozen=True)
 class DirectIssuance:
@@ -661,8 +660,8 @@ Six things worth reading twice, each of which cost a design argument:
   grant carry them. A missing disclosure raises `e.input.missing.blinder.f`; one that does not
   verify raises `e.proof.blind.f`.
 - **The salt travels once, sealed** (`@7dcltme4`). `OwnFacet.issue` mints a salt per credential,
-  holds it encrypted, and a grant built from that `Issuance` carries it sealed to each of the
-  issuee's keys (`a.sealed`). The issuee opens it on `admit`, keeps it encrypted only if it
+  holds it encrypted, and a grant from the issuer to the issuee carries it sealed to each of the
+  issuee's current keys (`a.sealed`). The issuee opens it on `admit`, keeps it encrypted only if it
   reproduces every update on the chain, and from then on derives its own disclosures. Every grant
   carries the disclosures a recipient needs (`a.blinders`) — derived from the granting facet's
   salt when it holds one, else from `blinders=` — and never the salt itself, except to the issuee.

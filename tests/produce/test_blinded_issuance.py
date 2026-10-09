@@ -68,18 +68,28 @@ async def test_a_stock_keripy_verifier_accepts_the_chain_with_the_disclosed_blin
     assert record.state == "issued"
 
 
+def _attributes(grant: bytes) -> dict:
+    """The signed ``a`` section of a grant."""
+    from heti.anchored.produce import ipex
+
+    return ipex._exn(grant).serder.sad["a"]
+
+
 async def test_the_issuee_alone_opens_the_salt_and_derives_the_same_blinder(box):
     """The designated-discloser handoff: the salt travels sealed to each of the issuee's current
     keys, and what the issuee derives from it is exactly the blinder the issuer committed to."""
     issuer, holder, schema = await _issuer_and_holder(box)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     hab = box._hby.habs[holder.aid]
-    (sealed,) = issuance.sealed
+    (sealed,) = _attributes(issuer.grant(recipient=holder.aid, issuance=issuance))["sealed"]
     signer = hab.ks.pris.get(hab.kever.verfers[0].qb64, decrypter=hab.mgr.decrypter)
     salt = Decrypter(seed=signer.qb64b).decrypt(qb64=sealed).qb64
     derived = Blinder.blind(salt=salt, sn=1, acdc=issuance.said, state="issued")
     assert derived.qb64 == issuance.blinder
     assert salt not in repr(issuance), "the salt never appears in the clear"
+    stranger = await box.mint(alias="stranger", **NONE)
+    assert "sealed" not in _attributes(issuer.grant(recipient=stranger.aid, issuance=issuance)), \
+        "only the issuee is handed the salt"
 
 
 async def test_the_issuer_keeps_the_salt_encrypted_and_can_derive_from_it(box):
@@ -95,9 +105,9 @@ async def test_the_issuer_keeps_the_salt_encrypted_and_can_derive_from_it(box):
 
 
 async def test_an_untargeted_credential_hands_no_salt_to_anybody(box):
-    issuer, _, schema = await _issuer_and_holder(box)
+    issuer, holder, schema = await _issuer_and_holder(box)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS)
-    assert issuance.sealed == ()
+    assert "sealed" not in _attributes(issuer.grant(recipient=holder.aid, issuance=issuance))
 
 
 # --- slice 2: revoking and churning a credential's registry ---
@@ -238,9 +248,9 @@ async def test_a_presentation_discloses_only_back_to_the_latest_binding_update(b
     assert "sealed" not in attributes, "only an issuance grant hands over the salt"
 
 
-async def test_a_sealed_salt_this_facet_cannot_open_is_ignored_not_trusted(box, raises_code):
-    """A stranger granted the issuance cannot open the salt, so it reads the state only from
-    the disclosures the grant carries — and keeps no salt."""
+async def test_a_stranger_granted_the_issuance_reads_disclosures_and_keeps_no_salt(box):
+    """A grant to anybody but the issuee carries no salt, so the recipient reads the state
+    only from the disclosures the grant carries — and keeps no salt."""
     from heti.anchored.produce import blinding
 
     issuer, holder, schema = await _issuer_and_holder(box)
@@ -255,15 +265,13 @@ async def test_a_sealed_salt_this_facet_cannot_open_is_ignored_not_trusted(box, 
 async def test_a_sealed_salt_that_does_not_reproduce_the_chain_is_neither_used_nor_kept(
         box, raises_code):
     """An issuer that seals the wrong salt cannot plant it in the holder's lockbox."""
-    import dataclasses
-
-    from heti.anchored.produce import blinding, errors
+    from heti.anchored.produce import blinding
 
     issuer, holder, schema = await _issuer_and_holder(box)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     keys = box.facet(aid=holder.aid).key_state.keys
-    forged = dataclasses.replace(issuance, sealed=blinding.sealed(keys=keys, salt=blinding.mint()))
-    grant = issuer.grant(recipient=holder.aid, issuance=forged)
+    forged = list(blinding.sealed(keys=keys, salt=blinding.mint()))
+    grant = await _grant_with(issuer, holder, issuance, sealed=forged)
     result = await holder.admit(grant=grant, recency=60)
     assert result.verdict.state == "issued", "read from the issuer's own disclosures"
     assert blinding.held(lockbox=box, aid=holder.aid, regid=issuance.regid) is None
@@ -393,3 +401,146 @@ async def test_hostile_disclosures_and_sealed_salts_refuse_by_name_or_open_to_no
         with raises_code(errors.MALFORMED_GRANT):
             await holder.admit(grant=await _grant_with(issuer, holder, issuance, **field),
                                recency=60)
+
+
+# --- refusals before anything commits, and an interrupted act ---
+
+
+async def test_issue_refuses_the_callers_mistakes_before_anything_anchors(box, raises_code):
+    from heti.anchored.produce import errors
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    before = box._hab(issuer.aid).kever.sner.num
+    for wrong in ({}, {"attributes": ATTRS, "aggregate": [ATTRS]}, {"attributes": [ATTRS]},
+                  {"attributes": ATTRS, "nonce": 7}):
+        with pytest.raises(TypeError):
+            await issuer.issue(schema=schema, **wrong)
+    with raises_code(errors.SCHEMA_MISMATCH):
+        await issuer.issue(schema=schema, attributes={"name": 314})
+    assert box._hab(issuer.aid).kever.sner.num == before
+    assert issuer.credentials(role="issued") == ()
+
+
+async def test_an_interrupted_issue_is_settled_recorded_and_refused_on_retry(
+        box, raises_code):
+    """The retry finishes the first issue's anchor and records its chain, so the credential is
+    findable and grantable, and refuses rather than incepting a second registry."""
+    from heti.anchored.produce import errors
+
+    from .test_registries import _witnessed
+    from .witnesses import DROP, PASS, Pool
+
+    pool = await Pool(count=2).start()
+    try:
+        issuer, witnesses = await _witnessed(box, pool)
+        holder = await box.mint(alias="holder", **NONE)
+        schema = box.learn_schema(raw=SCHEMA_RAW)
+        # Retained neighbours the reconciliation must pass over untouched: one fully issued, one
+        # direct (no chain at all), and a kept chain whose registry this lockbox never accepted.
+        whole = await issuer.issue(schema=schema, attributes=ATTRS, timeout=8.0)
+        await issuer.issue_direct(schema=schema, attributes=ATTRS, timeout=8.0)
+        from heti.anchored.produce import credentials
+
+        stray = await (await box.mint(alias="stray", **NONE)).issue(schema=schema,
+                                                                     attributes=ATTRS)
+        box._reger.heads.rem(keys=stray.regid)
+        credentials.keep(lockbox=box, aid=issuer.aid, role=credentials.ISSUED,
+                         acdc=stray.acdc, tel=stray.chain)
+        pool.set(witnesses[1], DROP)
+        with pytest.raises(errors.BakoboError):
+            await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid, timeout=4.0)
+        pending = next(entry for entry in issuer.credentials(role="issued")
+                       if entry.issuee == holder.aid)
+        assert box._reger.heads.get(keys=_events(pending.tel)[0].said) is None, \
+            "kept, but nothing accepted short of toad"
+        pool.set(witnesses[1], PASS)
+        with raises_code(errors.PRIOR_SETTLED):
+            await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid, timeout=8.0)
+        settled = next(entry for entry in issuer.credentials(role="issued")
+                       if entry.issuee == holder.aid)
+        kept = {entry.said: entry.tel for entry in issuer.credentials(role="issued")}
+        assert kept[whole.said] == whole.chain and kept[stray.said] == stray.chain
+        assert [event.ilk for event in _events(settled.tel)] == [Ilks.rip, Ilks.bup]
+        grant = issuer.grant(recipient=holder.aid, acdc=settled.acdc, tel=settled.tel)
+        assert (await holder.admit(grant=grant, recency=60)).verdict.state == "issued"
+
+        pool.set(witnesses[1], DROP)
+        with pytest.raises(errors.BakoboError):
+            await issuer.churn(said=settled.said, timeout=4.0)
+        pool.set(witnesses[1], PASS)
+        with raises_code(errors.PRIOR_SETTLED):
+            await issuer.revoke(said=settled.said, timeout=8.0)
+    finally:
+        await pool.stop()
+
+
+async def test_an_issue_settled_by_another_act_is_still_recorded_and_refused(box, raises_code):
+    """GLM on the slice: when some other act settles the interrupted issue's anchor first, the
+    next issue still records it and refuses, rather than incepting a second registry; and a
+    revoke reached first builds on the recorded update."""
+    from heti.anchored.produce import blinding, errors
+
+    from .test_registries import A_DIGEST, _witnessed
+    from .witnesses import DROP, PASS, Pool
+
+    pool = await Pool(count=2).start()
+    try:
+        issuer, witnesses = await _witnessed(box, pool)
+        holder = await box.mint(alias="holder", **NONE)
+        schema = box.learn_schema(raw=SCHEMA_RAW)
+        for then in ("issue", "revoke"):
+            pool.set(witnesses[1], DROP)
+            with pytest.raises(errors.BakoboError):
+                await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid,
+                                   timeout=4.0)
+            pool.set(witnesses[1], PASS)
+            await issuer.anchor(seals=({"d": A_DIGEST},), timeout=8.0)  # settles it, then acts
+            said = blinding.in_flight(lockbox=box, aid=issuer.aid)
+            assert said is not None, "the anchor settled, and the issue is not yet recorded"
+            if then == "issue":
+                with raises_code(errors.PRIOR_SETTLED):
+                    await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid,
+                                       timeout=8.0)
+            else:
+                revocation = await issuer.revoke(said=said, timeout=8.0)
+                assert [event.ilk for event in _events(revocation.chain)] == \
+                    [Ilks.rip, Ilks.bup, Ilks.bup]
+            settled = {entry.said: entry for entry in issuer.credentials(role="issued")}
+            assert len(_events(settled[said].tel)) >= 2
+            assert blinding.in_flight(lockbox=box, aid=issuer.aid) is None
+    finally:
+        await pool.stop()
+
+
+async def test_an_in_flight_marker_never_binds_a_chain_to_the_wrong_credential(
+        box, raises_code):
+    """A kept chain that is not the marked credential's own registry is refused, never
+    recorded; a marker whose registry was never accepted records nothing."""
+    from heti.anchored.produce import blinding, credentials, errors, registries
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    one = await issuer.issue(schema=schema, attributes=ATTRS)
+    two = await issuer.issue(schema=schema, attributes=ATTRS)
+    blinding.begin(lockbox=box, aid=issuer.aid, said=one.said)
+    box._kept.tels.pin(keys=(issuer.aid, credentials.ISSUED, one.said), val=two.chain)
+    with raises_code(errors.MALFORMED_REGISTRY):
+        registries._reconcile(box, issuer.aid)
+    box._kept.tels.pin(keys=(issuer.aid, credentials.ISSUED, one.said), val=one.chain)
+    box._reger.heads.rem(keys=one.regid)
+    assert registries._reconcile(box, issuer.aid) is False
+
+
+async def test_a_credential_crafted_to_name_this_issuer_releases_no_salt(box):
+    """GLM on the slice: bytes that say this facet issued them to the recipient, over a registry
+    whose salt it holds, are not an issuance it retains — so the grant seals nothing."""
+    from keri.acdc import messaging
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    attacker = await box.mint(alias="attacker", **NONE)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    crafted = messaging.acdcmap(israid=issuer.aid, regid=issuance.regid, schema=schema,
+                                attribute=dict(ATTRS, i=attacker.aid))
+    from .test_registries import GENUS
+
+    grant = issuer.grant(recipient=attacker.aid, acdc=GENUS + crafted.raw, tel=issuance.chain)
+    assert "sealed" not in _attributes(grant)

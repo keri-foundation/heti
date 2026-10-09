@@ -25,6 +25,7 @@ from .credentials import _Blobs
 @dataclass(frozen=True)
 class _Salts:
     salts: _Blobs
+    pending: _Blobs
 
 
 def store(*, reger) -> _Salts:
@@ -32,7 +33,24 @@ def store(*, reger) -> _Salts:
     and the registry SAID, holding the salt as an X25519 cipher under the keystore's own
     encryption key. Keyed by facet because an issuer and its issuee may share a lockbox, and
     each holds its copy by its own right."""
-    return _Salts(salts=_Blobs(db=reger, subkey="ksal."))
+    return _Salts(salts=_Blobs(db=reger, subkey="ksal."),
+                  pending=_Blobs(db=reger, subkey="kpis."))
+
+
+def begin(*, lockbox, aid: str, said: str) -> None:
+    """Mark ``said`` as the issue ``aid`` has in flight, until :func:`finish` clears it."""
+    store(reger=lockbox._reger).pending.pin(keys=(aid,), val=said.encode())
+
+
+def finish(*, lockbox, aid: str) -> None:
+    """Clear ``aid``'s in-flight issue."""
+    store(reger=lockbox._reger).pending.rem(keys=(aid,))
+
+
+def in_flight(*, lockbox, aid: str) -> str | None:
+    """The SAID of the issue ``aid`` left in flight, or None."""
+    said = store(reger=lockbox._reger).pending.get(keys=(aid,))
+    return None if said is None else bytes(said).decode()
 
 
 def mint() -> str:

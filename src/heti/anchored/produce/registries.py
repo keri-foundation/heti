@@ -147,9 +147,6 @@ class Issuance:
     """The disclosure of the credential's issued state, qb64: what a verifier needs to read the
     blinded update. Derivable again from the registry's salt."""
 
-    sealed: tuple[str, ...] = ()
-    """The registry's salt sealed to each of the issuee's current keys, qb64 X25519 ciphers.
-    Empty for an untargeted credential. Conveyed to the issuee, which alone can open it."""
 
     nonced: tuple[str, ...] = ()
     """Which nonce slots heti filled, by path — ``u`` for the top level, ``a.u`` for the attribute
@@ -469,22 +466,31 @@ class Registry:
             fitness.fit(schemer, acdc.raw)
         except Exception as failure:
             raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
-        keys = () if issuee is None else lockbox.facet(aid=issuee).key_state.keys
-        sealed = blinding.sealed(keys=keys, salt=salt)
+        if issuee is not None:
+            # Sealed and discarded: an issuee the salt cannot be handed to is refused before
+            # anything commits. The handoff itself is sealed at grant time, to the keys current
+            # then (ipex.grant).
+            blinding.sealed(keys=lockbox.facet(aid=issuee).key_state.keys, salt=salt)
 
-        if await facet._settle_prior(timeout):
+        settled = await facet._settle_prior(timeout)
+        if _reconcile(lockbox, self._aid) or settled:
             # A per-credential registry has no earlier act of this verb to resume: a retry would
-            # incept a second registry for the same credential, so it is refused by name.
+            # incept a second registry for the same credential, so it is refused by name —
+            # whether this call settled the earlier issue or another act already had. What it
+            # issued is recorded first, so the caller can find it and grant it.
             raise errors.PRIOR_SETTLED(aid=self._aid)
         lockbox._drain()
         blinder = blinding.blind(salt=salt, sn=1, acdc=acdc.said, state=ISSUED)
         bup = messaging.blindate(regid=self._regid, prior=rip.said, blid=blinder.said, sn=1,
                                  stamp=nowIso8601())
-        # The salt and the credential are kept BEFORE the anchor: if it falls short of toad they
-        # are the only record of what this registry committed to.
+        # The salt, the credential and both events are kept BEFORE the anchor: if it falls short
+        # of toad they are the only record of what this registry committed to, and the update
+        # cannot be rebuilt later because its stamp is part of what the anchor seals.
         blinding.keep(lockbox=lockbox, aid=self._aid, regid=self._regid, salt=salt)
         credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
-                         acdc=_pinned(acdc.raw), tel=None, blinders=[blinder])
+                         acdc=_pinned(acdc.raw), tel=_pinned(bytes(rip.raw) + bytes(bup.raw)),
+                         blinders=[blinder])
+        blinding.begin(lockbox=lockbox, aid=self._aid, said=acdc.said)
         lockbox._ingest(rip)
         await facet.anchor(seals=({"s": rip.sad["n"], "d": rip.said},
                                   {"s": bup.sad["n"], "d": bup.said}), timeout=timeout)
@@ -495,9 +501,10 @@ class Registry:
         lockbox._drain()
         credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
                          acdc=_pinned(acdc.raw), tel=self.chain(), blinders=[blinder])
+        blinding.finish(lockbox=lockbox, aid=self._aid)
         return Issuance(acdc=_pinned(acdc.raw), chain=self.chain(), kel=facet.kel(),
                         said=acdc.said, nonced=nonced, regid=self._regid,
-                        blinder=blinder.qb64, sealed=sealed)
+                        blinder=blinder.qb64)
 
     def _built(self, *, schema, schemer, attributes, aggregate, issuee, rule, nonce, edge=None,
                prior=None):
@@ -1108,6 +1115,9 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocatio
     facet._demand_approved()
     if await facet._settle_prior(timeout):
         raise errors.PRIOR_SETTLED(aid=facet.aid)
+    # An issue left in flight and since settled is recorded before acting on any registry, so
+    # this act builds on that registry's update rather than beside it.
+    _reconcile(lockbox, facet.aid)
     lockbox._drain()
     salt = blinding.salt(lockbox=lockbox, aid=facet.aid, regid=regid)
     _, updates = verifying._chain(registry.chain())
@@ -1126,6 +1136,43 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocatio
     credentials.renew(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED, said=said,
                       tel=chain)
     return Revocation(chain=chain, kel=facet.kel())
+
+
+def _reconcile(lockbox, aid: str) -> bool:
+    """Finish recording the issue ``aid`` left in flight, if its anchor has settled since.
+
+    ``OwnFacet.issue`` keeps the credential and its unaccepted events, and marks the issue in
+    flight, before anchoring; it ingests the update only once the anchor settles. An issue
+    interrupted short of toad is settled later — by a retry, or by whatever act this facet makes
+    next — and this ingests the kept update and records the settled chain, which is what lets
+    the caller find the credential in ``credentials(role="issued")`` and grant it.
+
+    The inception and the update are sealed by one anchor, so an accepted inception means the
+    update's anchor exists too. Returns True when an in-flight issue was found settled.
+    """
+    from . import blinding, credentials, verifying
+
+    said = blinding.in_flight(lockbox=lockbox, aid=aid)
+    if said is None:
+        return False
+    lockbox._drain()
+    kept = credentials.retained(lockbox=lockbox, aid=aid, role=credentials.ISSUED, said=said)
+    tel = lockbox._kept.tels.get(keys=(aid, credentials.ISSUED, said))
+    rip, updates = verifying._chain(tel)
+    if credentials._read(kept).sad["rd"] != rip.said:
+        raise errors.MALFORMED_REGISTRY(cause="the kept chain is not this credential's registry")
+    if lockbox._reger.heads.get(keys=rip.said) is None:
+        return False
+    registry = Registry(lockbox=lockbox, aid=aid, regid=rip.said)
+    # Only the issue's own update is kept, and nothing but this ingests it, so it is never
+    # already accepted while the marker stands.
+    for update in updates:
+        lockbox._ingest(update)
+    lockbox._drain()
+    credentials.renew(lockbox=lockbox, aid=aid, role=credentials.ISSUED, said=said,
+                      tel=registry.chain())
+    blinding.finish(lockbox=lockbox, aid=aid)
+    return True
 
 
 def _settled_act(lockbox, aid: str):

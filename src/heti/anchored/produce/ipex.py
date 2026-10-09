@@ -198,7 +198,7 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=
     else:
         rip, updates = verifying._chain(bytes(tel))
         events = [rip] + updates
-    sealed = getattr(issuance, "sealed", ())
+    sealed = _handoff(facet, serder=verifying._acdc(bytes(acdc)), recipient=recipient, tel=tel)
     disclosed = credentials.disclosures(lockbox=lockbox, aid=facet.aid, acdc=bytes(acdc),
                                         tel=None if tel is None else bytes(tel),
                                         kept=blinders)
@@ -346,6 +346,31 @@ async def admit(*, facet, grant, recency, timeout, message,
                        issuer=issuer, issuee=issuee,
                        grant_said=dom.serder.said, recipient=recipient,
                        message=_signed_message(dom.serder.sad["a"]))
+
+
+def _handoff(facet, *, serder, recipient, tel) -> tuple[str, ...]:
+    """The registry's salt sealed to the recipient's current keys, when this facet issued the
+    credential and the recipient is its issuee; otherwise nothing (@7dcltme4).
+
+    Sealed at grant time rather than at issuance, so the keys are the issuee's current ones and
+    any grant the issuer makes of its own credential to its issuee hands the salt over.
+    """
+    from . import blinding
+
+    if tel is None or serder.iseaid != recipient:
+        return ()
+    # Decided by this facet's own records, never by what the bytes say about themselves: only a
+    # credential this facet issued and retains, under this exact SAID, releases its registry's
+    # salt. A crafted credential naming this facet as issuer has another SAID (GLM on the slice).
+    lockbox = facet._lockbox
+    if credentials.retained(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED,
+                            said=serder.said) is None:
+        return ()
+    salt = blinding.held(lockbox=lockbox, aid=facet.aid, regid=serder.sad["rd"])
+    if salt is None:
+        return ()
+    keys = lockbox.facet(aid=recipient).key_state.keys
+    return blinding.sealed(keys=keys, salt=salt)
 
 
 def _blinding(dom, *, facet, credential, tel, blinders):

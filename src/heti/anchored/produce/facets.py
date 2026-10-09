@@ -591,9 +591,11 @@ class OwnFacet(Facet):
         """Issue a credential in a registry of its own, its state blinded (tick 7vhf).
 
         Incepts the credential's registry with a fresh salt and blinds the ``issued`` state, so
-        a stock-keripy verifier accepts the chain given the disclosure. The salt is handed to
-        the issuee sealed to its current keys (:attr:`Issuance.sealed`); the issuer keeps it
-        encrypted and never returns it in plaintext. The arguments mean what they mean on
+        a stock-keripy verifier accepts the chain given the disclosure. The issuer keeps the salt
+        encrypted and never returns it in plaintext; a grant of the credential to its issuee
+        carries it sealed to the issuee's current keys. An interrupted issue is not resumed:
+        the retry settles it, records its chain, and refuses with ``PRIOR_SETTLED``, and the
+        credential is then in ``credentials(role="issued")``. The arguments mean what they mean on
         :meth:`~heti.anchored.produce.registries.Registry.issue`.
         """
         from keri.acdc import messaging
@@ -715,8 +717,9 @@ class OwnFacet(Facet):
         chain reaches. A direct far credential uses ``tel=None``.
         A blinded registry's state travels in the grant (tick 7vhf). The disclosures a recipient
         needs are derived from the salt this facet holds for the registry, as issuer or issuee,
-        or taken from ``blinders=`` when it holds none; a grant from ``issuance=`` also carries
-        the salt sealed to the issuee's keys, which the issuee opens on admit.
+        or taken from ``blinders=`` when it holds none. A grant from the issuer to the
+        credential's issuee also carries the salt, sealed to the issuee's current keys, which
+        the issuee opens on admit.
 
         Synchronous, because granting is building and signing: heti carries no transport, so
         conveying the returned bytes — and bringing back the admit or spurn they earn — is the
