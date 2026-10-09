@@ -451,6 +451,8 @@ class Registry:
             )
         if attributes is not None and not isinstance(attributes, Mapping):
             raise TypeError(f"attributes must be a mapping, not {type(attributes).__name__}")
+        if issuee is not None and not isinstance(issuee, str):
+            raise TypeError(f"issuee is an AID, a str, not {type(issuee).__name__}")
         _demand_compact_flag(compact_rules)
         rule = _ruled(rules, compact_rules)
         if not (nonce is None or nonce is False or isinstance(nonce, str)):
@@ -496,7 +498,7 @@ class Registry:
         lockbox._ingest(rip)
         await facet.anchor(seals=({"s": rip.sad["n"], "d": rip.said},
                                   {"s": bup.sad["n"], "d": bup.said}), timeout=timeout)
-        _demand_sealed(lockbox, self._aid, rip.said)
+        _demand_sealed(lockbox, self._aid, rip.said, bup.said)
         lockbox._drain()
         # keripy accepts an update only on a registry it has already accepted, so the blinded
         # update is ingested once the shared anchor has settled the inception.
@@ -1159,8 +1161,8 @@ def _known_keys(lockbox, aid: str):
     return None if kever is None else tuple(verfer.qb64 for verfer in kever.verfers)
 
 
-def _demand_sealed(lockbox, aid: str, said: str) -> None:
-    """Refuse unless ``aid``'s latest event seals ``said``.
+def _demand_sealed(lockbox, aid: str, *saids: str) -> None:
+    """Refuse unless ``aid``'s latest event seals every one of ``saids``.
 
     ``anchor`` resumes rather than acts when it finds an earlier event of this facet's pending,
     and returns without writing these seals; a concurrent act on the same facet can leave one
@@ -1168,7 +1170,8 @@ def _demand_sealed(lockbox, aid: str, said: str) -> None:
     verb ingested then stays unaccepted, and the caller is told to retry.
     """
     seals = lockbox._hab(aid).kever.serder.sad.get("a") or []
-    if not any(isinstance(seal, Mapping) and seal.get("d") == said for seal in seals):
+    sealed = {seal.get("d") for seal in seals if isinstance(seal, Mapping)}
+    if not set(saids) <= sealed:
         raise errors.PRIOR_SETTLED(aid=aid)
 
 

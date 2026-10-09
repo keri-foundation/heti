@@ -412,7 +412,8 @@ async def test_issue_refuses_the_callers_mistakes_before_anything_anchors(box, r
     issuer, holder, schema = await _issuer_and_holder(box)
     before = box._hab(issuer.aid).kever.sner.num
     for wrong in ({}, {"attributes": ATTRS, "aggregate": [ATTRS]}, {"attributes": [ATTRS]},
-                  {"attributes": ATTRS, "nonce": 7}):
+                  {"attributes": ATTRS, "nonce": 7}, {"attributes": ATTRS, "issuee": 42},
+                  {"attributes": ATTRS, "issuee": [holder.aid]}):
         with pytest.raises(TypeError):
             await issuer.issue(schema=schema, **wrong)
     with raises_code(errors.SCHEMA_MISMATCH):
@@ -672,3 +673,17 @@ async def test_an_issuee_this_lockbox_has_not_resolved_is_issued_to_and_checked_
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=remote)
     with raises_code(errors.NO_SUCH_FACET):
         issuer.grant(recipient=remote, issuance=issuance)
+
+
+def test_an_anchor_that_seals_only_the_inception_is_not_an_issuance(box, raises_code):
+    """codex on #38's fix: the inception's seal alone is not both seals."""
+    from types import SimpleNamespace
+
+    from heti.anchored.produce import errors, registries
+
+    hab = SimpleNamespace(kever=SimpleNamespace(serder=SimpleNamespace(
+        sad={"a": [{"s": "0", "d": "Erip"}, "not a seal"]})))
+    lockbox = SimpleNamespace(_hab=lambda aid: hab)
+    with raises_code(errors.PRIOR_SETTLED):
+        registries._demand_sealed(lockbox, "Eaid", "Erip", "Ebup")
+    registries._demand_sealed(lockbox, "Eaid", "Erip")
