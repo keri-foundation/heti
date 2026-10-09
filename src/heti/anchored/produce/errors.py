@@ -599,6 +599,27 @@ NOT_RETAINED = ErrorCode(
          "evidence has to be conveyed again by whoever still holds it.",
 )
 
+NO_REGISTRY_SALT = ErrorCode(
+    "e.state.missing.registry.salt.f",
+    "I hold no salt for that registry, so I cannot blind or unblind its state.",
+    detail="This lockbox holds no salt for the registry {regid}. A registry's salt is held by the "
+           "issuer that incepted it and by the issuee it was handed to, and by nobody else.",
+    args=("regid",),
+    hint="Act on the registry from the lockbox that issued the credential, or from the issuee's, "
+         "after it has admitted the credential and opened its salt (tick 7vhf).",
+)
+
+UNSEALABLE_ISSUEE = ErrorCode(
+    "e.feature.unsupported.issuee.key.f",
+    "I can't hand that issuee its credential's salt, because one of its keys has no form I can "
+    "seal to.",
+    detail="The issuee's current key {key} is not an Ed25519 key, and a registry's salt is sealed "
+           "to each issuee key as an X25519 sealed box, which only an Ed25519 key converts to.",
+    args=("key",),
+    hint="Issue to an identifier whose current keys are Ed25519. Without the salt the issuee could "
+         "not show its credential's standing to anybody (tick 7vhf).",
+)
+
 PRIOR_SETTLED = ErrorCode(
     "e.state.pending.prior.r",
     "This facet's previous act was still short of its witnesses, so I finished that instead.",

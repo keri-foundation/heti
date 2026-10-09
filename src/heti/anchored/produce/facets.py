@@ -584,6 +584,34 @@ class OwnFacet(Facet):
 
         return await registries.create(facet=self, alias=alias, nonce=nonce, timeout=timeout)
 
+    async def issue(self, *, schema: str, attributes=None, aggregate=None,
+                    issuee: str | None = None, edge=None, rules=None,
+                    compact_rules: bool = False, nonce: str | bool | None = None,
+                    timeout: float | None = None):
+        """Issue a credential in a registry of its own, its state blinded (tick 7vhf).
+
+        Incepts the credential's registry with a fresh salt and blinds the ``issued`` state, so
+        a stock-keripy verifier accepts the chain given the disclosure. The salt is handed to
+        the issuee sealed to its current keys (:attr:`Issuance.sealed`); the issuer keeps it
+        encrypted and never returns it in plaintext. The arguments mean what they mean on
+        :meth:`~heti.anchored.produce.registries.Registry.issue`.
+        """
+        from keri.acdc import messaging
+        from keri.help import nowIso8601
+
+        from . import blinding, registries
+
+        self._lockbox._open_or_raise()
+        _demand_live(self.key_state)
+        self._demand_approved()
+        salt = blinding.mint()
+        rip = messaging.regcept(israid=self._aid, uuid=blinding.mint(), stamp=nowIso8601())
+        registry = registries.Registry(lockbox=self._lockbox, aid=self._aid, regid=rip.said)
+        return await registry._issue_blinded(
+            facet=self, salt=salt, rip=rip, schema=schema, attributes=attributes,
+            aggregate=aggregate, issuee=issuee, edge=edge, rules=rules,
+            compact_rules=compact_rules, nonce=nonce, timeout=timeout)
+
     def registries(self) -> tuple:
         """Every registry this facet has incepted, and no other facet's.
 

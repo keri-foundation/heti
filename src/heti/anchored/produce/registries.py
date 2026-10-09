@@ -137,6 +137,18 @@ class Issuance:
     said: str
     """The issued credential's SAID, available without parsing its pinned bytes."""
 
+    regid: str = ""
+    """The SAID of the registry this credential's state lives in — its own, under the
+    one-registry-per-credential model (tick 7vhf)."""
+
+    blinder: str = ""
+    """The disclosure of the credential's issued state, qb64: what a verifier needs to read the
+    blinded update. Derivable again from the registry's salt."""
+
+    sealed: tuple[str, ...] = ()
+    """The registry's salt sealed to each of the issuee's current keys, qb64 X25519 ciphers.
+    Empty for an untargeted credential. Conveyed to the issuee, which alone can open it."""
+
     nonced: tuple[str, ...] = ()
     """Which nonce slots heti filled, by path — ``u`` for the top level, ``a.u`` for the attribute
     block (@8znj834r). Empty means heti minted nothing, which is what a schema offering no slot
@@ -419,6 +431,71 @@ class Registry:
         await facet.anchor(seals=({"s": upd.sad["n"], "d": upd.said},), timeout=timeout)
         lockbox._drain()
         return self._retained(_pinned(acdc.raw), acdc.said, facet, nonced, update=upd)
+
+    async def _issue_blinded(self, *, facet, salt, rip, schema, attributes, aggregate, issuee,
+                             edge, rules, compact_rules, nonce, timeout) -> Issuance:
+        """Issue the one credential this registry exists for, its state blinded (tick 7vhf).
+
+        ``rip`` is this registry's inception, built but not yet ingested; ``salt`` is the
+        registry's own. The credential is built and validated against its schema before anything
+        is ingested or anchored, then the inception and the blinded update binding the credential
+        to ``issued`` are ingested and anchored together in one interaction event, so the
+        registry and its first state exist at the same key event or not at all.
+        """
+        from . import blinding, credentials
+
+        lockbox = self._lockbox
+        if (attributes is None) == (aggregate is None):
+            raise TypeError(
+                "a credential carries attributes or an aggregate, exactly one of them — `a` and "
+                "`A` are an alternate pair, and the fork's own builder refuses both or neither."
+            )
+        if attributes is not None and not isinstance(attributes, Mapping):
+            raise TypeError(f"attributes must be a mapping, not {type(attributes).__name__}")
+        _demand_compact_flag(compact_rules)
+        rule = _ruled(rules, compact_rules)
+        if not (nonce is None or nonce is False or isinstance(nonce, str)):
+            raise TypeError(
+                "nonce names the top-level value as a str, or is False to mint none at all; "
+                f"{nonce!r} is neither."
+            )
+        schemer = lockbox._schema(schema)
+        acdc, nonced = self._built(schema=schema, schemer=schemer, attributes=attributes,
+                                   aggregate=aggregate, issuee=issuee, edge=edge, rule=rule,
+                                   nonce=nonce)
+        try:
+            fitness.fit(schemer, acdc.raw)
+        except Exception as failure:
+            raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
+        keys = () if issuee is None else lockbox.facet(aid=issuee).key_state.keys
+        sealed = blinding.sealed(keys=keys, salt=salt)
+
+        if await facet._settle_prior(timeout):
+            # A per-credential registry has no earlier act of this verb to resume: a retry would
+            # incept a second registry for the same credential, so it is refused by name.
+            raise errors.PRIOR_SETTLED(aid=self._aid)
+        lockbox._drain()
+        blinder = blinding.blind(salt=salt, sn=1, acdc=acdc.said, state=ISSUED)
+        bup = messaging.blindate(regid=self._regid, prior=rip.said, blid=blinder.said, sn=1,
+                                 stamp=nowIso8601())
+        # The salt and the credential are kept BEFORE the anchor: if it falls short of toad they
+        # are the only record of what this registry committed to.
+        blinding.keep(lockbox=lockbox, regid=self._regid, salt=salt)
+        credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
+                         acdc=_pinned(acdc.raw), tel=None, blinder=blinder)
+        lockbox._ingest(rip)
+        await facet.anchor(seals=({"s": rip.sad["n"], "d": rip.said},
+                                  {"s": bup.sad["n"], "d": bup.said}), timeout=timeout)
+        lockbox._drain()
+        # keripy accepts an update only on a registry it has already accepted, so the blinded
+        # update is ingested once the shared anchor has settled the inception.
+        lockbox._ingest(bup)
+        lockbox._drain()
+        credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
+                         acdc=_pinned(acdc.raw), tel=self.chain(), blinder=blinder)
+        return Issuance(acdc=_pinned(acdc.raw), chain=self.chain(), kel=facet.kel(),
+                        said=acdc.said, nonced=nonced, regid=self._regid,
+                        blinder=blinder.qb64, sealed=sealed)
 
     def _built(self, *, schema, schemer, attributes, aggregate, issuee, rule, nonce, edge=None,
                prior=None):
