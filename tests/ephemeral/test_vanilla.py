@@ -375,6 +375,19 @@ def test_a_header_name_that_is_not_a_string_is_still_fikis_type_error():
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
 
 
+def test_a_header_value_that_is_not_a_string_is_still_fikis_type_error():
+    # Even beside a second spelling of its name: the malformed call outranks the duplicate, since
+    # a caller handling coded refusals must not be told the request was at fault (hostile #37).
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method"], keyid=_inline_keyid(signer),
+    )
+    headers["host"] = 123
+    with pytest.raises(TypeError):
+        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+
+
 def test_rejects_a_component_covered_twice(raises_code):
     # The one 0.8.0 refusal this dialect can actually receive (@8cknk6eg): two copies of one
     # component would make the signature base something neither copy says it is.
