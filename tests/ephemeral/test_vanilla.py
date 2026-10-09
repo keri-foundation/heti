@@ -224,7 +224,9 @@ def test_rejects_more_than_one_signature_label(raises_code):
         signer, method="GET", path="/a", headers={"Host": "h"},
         components=["@method"], keyid=_inline_keyid(signer),
     )
-    headers["Signature-Input"] += ', sig2=("@method");created=1'
+    # sig2 carries a keyid because fiki 0.8.0 requires one while it reads Signature-Input, before
+    # it counts labels; without it this would test the missing keyid instead.
+    headers["Signature-Input"] += f', sig2=("@method");created=1;keyid="{_inline_keyid(signer)}"'
     with raises_code(errors.MALFORMED_SIG_LABEL):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
 
@@ -341,6 +343,79 @@ def test_rejects_an_unsupported_derived_component(raises_code):
     )
     with raises_code(errors.UNSUPPORTED_COMP):
         VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+
+
+@pytest.mark.parametrize("first,second", [("Host", "host"), ("Signature", "signature")])
+def test_rejects_one_header_named_twice_in_different_cases(raises_code, first, second):
+    # fiki 0.8.0 refuses this as a ValueError, its caller's mistake (fiki @235933km). For heti it
+    # is the request's: a server that copies a request's header lines into a dict gets both
+    # spellings straight off the wire, so it has to be coded rather than escape uncoded
+    # (@cohnne, @8cknk6eg).
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method"], keyid=_inline_keyid(signer),
+    )
+    headers[second] = headers[first]
+    with raises_code(errors.DUPLICATE_HEADER) as caught:
+        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+    assert f'"{second.lower()}"' in caught.value.detail
+
+
+def test_a_header_name_that_is_not_a_string_is_still_fikis_type_error():
+    # The duplicate check must not turn a malformed call into a coded refusal: a name that is not
+    # a string is the calling programmer's mistake, and fiki says so (@cohnne).
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method"], keyid=_inline_keyid(signer),
+    )
+    headers[1] = "x"
+    with pytest.raises(TypeError):
+        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+
+
+def test_a_duplicate_before_a_malformed_header_is_still_coded(raises_code):
+    # fiki reads headers in order and refuses the first problem it reaches, so heti does too: a
+    # duplicate reached before a malformed entry is the request's fault, whatever follows it.
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method"], keyid=_inline_keyid(signer),
+    )
+    headers["host"] = "h"
+    headers["X"] = 123
+    with raises_code(errors.DUPLICATE_HEADER):
+        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+
+
+def test_a_header_value_that_is_not_a_string_is_still_fikis_type_error():
+    # Even beside a second spelling of its name: the malformed call outranks the duplicate, since
+    # a caller handling coded refusals must not be told the request was at fault (hostile #37).
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method"], keyid=_inline_keyid(signer),
+    )
+    headers["host"] = 123
+    with pytest.raises(TypeError):
+        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+
+
+def test_rejects_a_component_covered_twice(raises_code):
+    # The one 0.8.0 refusal this dialect can actually receive (@8cknk6eg): two copies of one
+    # component would make the signature base something neither copy says it is.
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method"], keyid=_inline_keyid(signer),
+    )
+    headers["Signature-Input"] = headers["Signature-Input"].replace(
+        '("@method")', '("@method" "@method")', 1
+    )
+    with raises_code(errors.DUPLICATE_COVERED_COMP) as caught:
+        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+    assert "@method" in caught.value.detail
 
 
 def test_rejects_a_missing_authority_when_covered(raises_code):

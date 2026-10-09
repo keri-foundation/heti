@@ -156,6 +156,13 @@ def test_an_unattributed_segment_verifies_but_counts_toward_no_threshold(kel):
     assert verdict.agreement.agreed == ()
 
 
+def test_unattributed_evidence_cannot_hide_a_later_attributed_source(kel):
+    """An uncountable first segment must not prevent a later source meeting the threshold."""
+    evidence = kel.evidence(sources=(None, "BOne"))
+    verdict = resolve_key_state(aid=kel.aid, evidence=evidence, threshold=1)
+    assert verdict.agreement.agreed == ("BOne",)
+
+
 def test_a_threshold_the_sources_cannot_meet_is_refused(kel):
     with pytest.raises(Exception) as caught:
         resolve_key_state(aid=kel.aid, evidence=kel.evidence(sources=("BOne",)), threshold=2)

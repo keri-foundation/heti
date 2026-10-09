@@ -45,7 +45,7 @@ def _placeholders(template):
 
 
 def test_the_registry_was_discovered():
-    assert len(_REGISTRY) == 21
+    assert len(_REGISTRY) == 27
 
 
 @pytest.mark.parametrize("name,entry", _REGISTRY, ids=_IDS)
@@ -113,6 +113,6 @@ def test_a_handler_can_take_a_whole_branch_by_prefix():
     """The point of the grammar: coarse handling without enumerating leaves."""
     raised = [entry(**{arg: "x" for arg in entry.args}) for _, entry in _REGISTRY]
     unusable = [err.code for err in raised if err.is_a("e.input")]
-    assert len(unusable) == 14
+    assert len(unusable) == 16
     assert errors.SIG_MISMATCH.code not in unusable
     assert errors.SIG_MISMATCH().is_a("e.proof")
