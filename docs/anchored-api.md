@@ -426,21 +426,26 @@ def disclose(*, acdc: bytes, reveal: Sequence[int] = (),
 class Lockbox:
     def learn_schema(self, *, raw: bytes) -> str: ...   # immutable tier: SAID-keyed, self-addressing, idempotent
     async def verify_acdc(self, *, acdc, tel=None, recency, timeout=None,
-                          far=None, blinder=None) -> AcdcVerdict: ...
+                          far=None, blinders=None) -> AcdcVerdict: ...
     async def verify_signed_acdc(self, *, acdc: bytes, recency: float,
                                  timeout: float | None = None) -> SignedAcdcVerdict: ...
     async def verify_nonce_seal(self, *, aid: str, nonce: str, recency: float,
                                 timeout: float | None = None) -> Observation: ...
 
 class OwnFacet(Facet):
+    # one registry per credential, its state blinded (`@7dcltme4`, tick 7vhf)
+    async def issue(self, *, schema, attributes=None, aggregate=None, issuee=None, edge=None,
+                    rules=None, compact_rules=False, nonce=None, timeout=None) -> Issuance: ...
+    async def revoke(self, *, said, timeout=None) -> Revocation: ...
+    async def churn(self, *, said, timeout=None) -> Revocation: ...  # a no-op blinded update
     async def create_registry(self, *, alias=None, nonce=None, timeout=None) -> Registry: ...
     async def issue_direct(self, *, schema, attributes, issuee=None, edge=None,
                            rules=None, compact_rules=False, nonce=None, timeout=None) -> DirectIssuance: ...
     def registries(self) -> tuple[Registry, ...]: ...   # this facet's only (`@3v6pr7st`)
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
-              far=None, message="") -> bytes: ...
+              far=None, message="", blinders=None) -> bytes: ...
     async def admit(self, *, grant, recency, timeout=None, message="",
-                    blinder=None) -> AdmitResult: ...
+                    blinders=None) -> AdmitResult: ...
     def spurn(self, *, grant, message="") -> bytes: ...  # a signed refusal that asserts nothing
 
 class Registry:
@@ -461,6 +466,9 @@ class Issuance:
     chain: bytes     # the settled TEL through this credential's issuing update
     kel: bytes       # the issuer facet's key history with its receipts
     said: str        # the credential's SAID
+    regid: str = ""  # its own registry's SAID, from OwnFacet.issue
+    blinder: str = ""                # the issued state's disclosure, qb64
+    sealed: tuple[str, ...] = ()     # the registry's salt sealed to each issuee key
 
 @dataclass(frozen=True)
 class DirectIssuance:
@@ -646,12 +654,19 @@ Six things worth reading twice, each of which cost a design argument:
   declaring one of those `credentialType` labels refuses under
   `e.feature.unsupported.sedi-profile.f` before profile attributes are read; future
   revisions require a reviewed allowlist update.
-- **Disclosed blinded state is an input to judgment** (`@3zy8whss`). Pass `blinder=` to
-  `verify_acdc` or `admit` when a TEL has a blinded head; heti bounds the value and hands it
-  to the fork's `vet`. A missing blinder raises `e.input.missing.blinder.f`; a supplied
-  disclosure that does not verify raises `e.proof.blind.f`. A held credential retains its
-  blinder for recheck and re-grant. The grant carries ACDC and TEL only: the holder must
-  convey `CredentialEntry.blinder` separately for the next recipient's `admit(blinder=)`.
+- **Disclosed blinded state is an input to judgment** (`@3zy8whss`, `@7dcltme4`). A blinded
+  registry is read through keripy's `vetBinds`, which needs a disclosure for every blinded update
+  from the head back to the latest one that binds the credential, churn included; pass them as
+  `blinders=` (one `Blinder`, several, or their CESR text or bytes) to `verify_acdc`, or let a
+  grant carry them. A missing disclosure raises `e.input.missing.blinder.f`; one that does not
+  verify raises `e.proof.blind.f`.
+- **The salt travels once, sealed** (`@7dcltme4`). `OwnFacet.issue` mints a salt per credential,
+  holds it encrypted, and a grant built from that `Issuance` carries it sealed to each of the
+  issuee's keys (`a.sealed`). The issuee opens it on `admit`, keeps it encrypted only if it
+  reproduces every update on the chain, and from then on derives its own disclosures. Every grant
+  carries the disclosures a recipient needs (`a.blinders`) — derived from the granting facet's
+  salt when it holds one, else from `blinders=` — and never the salt itself, except to the issuee.
+
 - **`rules` on `issue` takes either form the section travels in** (`@6lqnrpkh`): a **mapping** is
   the expanded section — its own `d` alongside the legal language — and a **str** is that section
   compacted to its SAID, which is the only form `sedi-age`, `sedi-id`, `sedi-guardian`,

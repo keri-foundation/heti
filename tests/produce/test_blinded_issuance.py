@@ -118,7 +118,7 @@ async def test_revoking_blinds_the_revoked_state_on_the_credentials_own_registry
 
     issuer, holder, schema = await _issuer_and_holder(box)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
-    chain = await issuer.revoke(said=issuance.said)
+    chain = (await issuer.revoke(said=issuance.said)).chain
     assert [event.ilk for event in _events(chain)] == [Ilks.rip, Ilks.bup, Ilks.bup]
     salt = blinding.salt(lockbox=box, aid=issuer.aid, regid=issuance.regid)
     assert _vetted(box, issuance, chain, salt).state == "revoked"
@@ -132,12 +132,12 @@ async def test_churn_adds_a_vacuous_update_and_the_state_reads_through_it(box):
     issuer, holder, schema = await _issuer_and_holder(box)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     await issuer.churn(said=issuance.said)
-    chain = await issuer.churn(said=issuance.said)
+    chain = (await issuer.churn(said=issuance.said)).chain
     assert [event.ilk for event in _events(chain)] == [Ilks.rip] + [Ilks.bup] * 3
     salt = blinding.salt(lockbox=box, aid=issuer.aid, regid=issuance.regid)
     assert _vetted(box, issuance, chain, salt).state == "issued"
-    chain = await issuer.revoke(said=issuance.said)
-    chain = await issuer.churn(said=issuance.said)
+    chain = (await issuer.revoke(said=issuance.said)).chain
+    chain = (await issuer.churn(said=issuance.said)).chain
     assert _vetted(box, issuance, chain, salt).state == "revoked"
 
 
@@ -183,7 +183,7 @@ async def test_the_holder_reads_churn_and_revocation_without_asking_the_issuer(b
     issuer, holder, schema = await _issuer_and_holder(box)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     await holder.admit(grant=issuer.grant(recipient=holder.aid, issuance=issuance), recency=60)
-    churned = await issuer.churn(said=issuance.said)
+    churned = (await issuer.churn(said=issuance.said)).chain
     # The newer chain reaches the holder however it does; the disclosures are its own.
     rip, *updates = _events(churned)
     from heti.anchored.produce import blinding, credentials
@@ -195,7 +195,7 @@ async def test_the_holder_reads_churn_and_revocation_without_asking_the_issuer(b
     verdict = await box.verify_acdc(acdc=issuance.acdc, tel=churned, recency=60,
                                     blinders=disclosures)
     assert verdict.state == "issued"
-    revoked = await issuer.revoke(said=issuance.said)
+    revoked = (await issuer.revoke(said=issuance.said)).chain
     found = credentials.disclosures(lockbox=box, aid=holder.aid, acdc=issuance.acdc,
                                     tel=revoked)
     with pytest.raises(Exception, match="revoked"):
@@ -228,7 +228,7 @@ async def test_a_presentation_discloses_only_back_to_the_latest_binding_update(b
     verifier = await box.mint(alias="verifier", **NONE)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     await issuer.revoke(said=issuance.said)
-    chain = await issuer.churn(said=issuance.said)
+    chain = (await issuer.churn(said=issuance.said)).chain
     onward = issuer.grant(recipient=verifier.aid, acdc=issuance.acdc, tel=chain)
     body = onward[onward.index(b"{"):]
     attributes = json.loads(body[:json.JSONDecoder().raw_decode(body.decode(

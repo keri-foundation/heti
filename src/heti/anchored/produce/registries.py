@@ -10,8 +10,10 @@ why ingest happens *before* anchoring and acceptance drains only after the ancho
 The oracle for all of it is ``vet()`` from ``keri.acdc.regeventing``: the suite proves produce
 output through the T2 core, never through bookkeeping kept here.
 
-Registries are unblinded this tranche: ``upd`` only, public state, no salts anywhere in this
-module or behind it (@895yr58n holds the blindable package whole, on tick ``7vhf``).
+Two shapes live here while tick ``7vhf`` lands. ``OwnFacet.issue`` incepts a registry per
+credential and publishes its state only as blinded ``bup`` updates, the salt in ``blinding``
+(@7dcltme4). The older ``Registry.issue``/``revoke`` path, a person-chosen registry with public
+``upd`` state, stays until group issuance moves to the new shape, and is then removed.
 
 What a caller carries away is bytes — the ACDC, the TEL chain, the KEL evidence — genus-pinned
 like everything heti emits, so the deployment's own transport serves and none is prejudged
@@ -1085,7 +1087,7 @@ def owned(*, lockbox, aid: str, member=None) -> tuple[Registry, ...]:
     )
 
 
-async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> bytes:
+async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocation:
     """Revoke or churn the registry of a credential ``facet`` issued (tick 7vhf).
 
     The registry is read off the issuer's own copy of the credential, its current state off the
@@ -1123,7 +1125,7 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> bytes:
     chain = registry.chain()
     credentials.renew(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED, said=said,
                       tel=chain)
-    return chain
+    return Revocation(chain=chain, kel=facet.kel())
 
 
 def _settled_act(lockbox, aid: str):
