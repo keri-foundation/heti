@@ -47,8 +47,8 @@ NONE = dict(witnesses=(), toad=0)
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -769,7 +769,7 @@ async def test_i8_negotiation_verbs_are_refused_by_name(
 
 
 async def test_i9_substream_said_mismatch_refuses_before_any_gathering(
-        box, issuer, holder, schema, issuance, tmp_path, passcode, raises_code):
+        box, issuer, holder, schema, issuance, tmp_path, passcode, raises_code, recovery):
     """I9. A grant whose nested substreams do not match its a section is refused as
     malformed. The admitting lockbox below holds no schema and no contacts, so anything
     past the integrity check would refuse differently — the proof it comes first."""
@@ -782,7 +782,7 @@ async def test_i9_substream_said_mismatch_refuses_before_any_gathering(
                     attrs=dict(m="", o=[said], tel=chain),
                     artifacts=[_acdc_raw(issuance), rip, alien])
 
-    with produce.Lockbox.create(path=str(tmp_path / "blank"), passcode=passcode) as blank:
+    with produce.Lockbox.create(path=str(tmp_path / "blank"), passcode=passcode, recovery=recovery) as blank:
         admitting = await blank.mint(**NONE)
         with raises_code(errors.MALFORMED_GRANT):
             await admitting.admit(grant=wire, recency=60)
@@ -791,18 +791,18 @@ async def test_i9_substream_said_mismatch_refuses_before_any_gathering(
 # --- I10: the full loop, three real lockboxes over real witnesses ---
 
 
-async def test_i10_the_full_loop_over_real_witnesses(tmp_path, passcode):
+async def test_i10_the_full_loop_over_real_witnesses(tmp_path, passcode, recovery):
     """I10. Issue → grant → admit → re-grant → admit, every artifact conveyed as bytes by
     this test: an issuing lockbox and a holding lockbox behind real witnesses, a verifying
     lockbox that gathers both KELs for itself."""
     pool = await Pool(count=2).start()
     try:
         with produce.Lockbox.create(path=str(tmp_path / "issuing"), passcode=passcode,
-                                    timeout=8.0) as issuing, \
+                                    timeout=8.0, recovery=recovery) as issuing, \
              produce.Lockbox.create(path=str(tmp_path / "holding"), passcode=passcode,
-                                    timeout=8.0) as holding, \
+                                    timeout=8.0, recovery=recovery) as holding, \
              produce.Lockbox.create(path=str(tmp_path / "verifying"), passcode=passcode,
-                                    timeout=8.0) as verifying:
+                                    timeout=8.0, recovery=recovery) as verifying:
             issuer_witnesses = tuple([await issuing.learn_witness(oobi=pool.oobi(aid))
                                       for aid in pool.aids])
             issuer = await issuing.mint(witnesses=issuer_witnesses, toad=2)
@@ -1059,8 +1059,8 @@ async def test_admit_and_spurn_programmer_errors_are_type_errors(box, issuer, ho
         holder.spurn(grant=wire, message=42)
 
 
-async def test_the_verbs_demand_an_open_lockbox(home, passcode, raises_code):
-    box = produce.Lockbox.create(path=home, passcode=passcode)
+async def test_the_verbs_demand_an_open_lockbox(home, passcode, raises_code, recovery):
+    box = produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
     issuer = await box.mint(**NONE)
     holder = await box.mint(**NONE)
     schema = box.learn_schema(raw=SCHEMA_RAW)

@@ -50,8 +50,8 @@ A_SAID = "EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z"
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -353,8 +353,8 @@ async def test_resolving_refuses_an_oobi_that_is_not_a_url(box):
 # --- S5: a closed lockbox answers nothing ---
 
 
-async def test_a_closed_lockbox_refuses_every_schema_verb(home, passcode, raises_code):
-    box = produce.Lockbox.create(path=home, passcode=passcode)
+async def test_a_closed_lockbox_refuses_every_schema_verb(home, passcode, raises_code, recovery):
+    box = produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
     box.close()
 
     with raises_code(errors.LOCKBOX_CLOSED):
@@ -413,11 +413,11 @@ async def test_a_schema_under_another_segment_is_not_called_a_data_oobi(box, hos
 
 
 async def test_a_role_less_oobi_that_establishes_an_identifier_without_endpoints_is_no_endpoint(
-        box, host, raises_code, tmp_path, passcode):
+        box, host, raises_code, tmp_path, passcode, recovery):
     """Copilot on #26: a missing endpoint is not a missing identifier. When the answer DID
     establish the AID the path named, the document fallback does not apply."""
     with produce.Lockbox.create(path=str(tmp_path / "elsewhere"), passcode=passcode,
-                                timeout=8.0) as elsewhere:
+                                timeout=8.0, recovery=recovery) as elsewhere:
         stranger = await elsewhere.mint(witnesses=(), toad=0)
         host.body = stranger.kel()
         with raises_code(errors.NO_ENDPOINT):

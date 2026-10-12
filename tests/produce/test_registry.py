@@ -37,6 +37,8 @@ _GRAMMAR = re.compile(r"^[ew](\.[a-z0-9]+(-[a-z0-9]+)*)+\.[fr]$")
 _MINTED_HERE = {
     "BAD_PASSCODE", "SHORT_PASSCODE", "LOCKBOX_EXISTS", "LOCKBOX_OPEN", "LOCKBOX_CLOSED",
     "LOCKBOX_BUSY", "LOCKBOX_HELD",
+    "MALFORMED_RECOVERY", "WRONG_RECOVERY", "RECOVERY_REQUIRED", "NO_RECOVERY_SET",
+    "RECOVERY_EXISTS",
     "NO_LOCKBOX", "NO_PARENT", "FILESYSTEM_REFUSED", "NO_SUCH_FACET", "AMBIGUOUS_ALIAS",
     "MALFORMED_WITNESS", "TRANSFERABLE_WITNESS", "DUPLICATE_WITNESS", "UNDESIGNATED_WITNESS",
     "WITNESS_CUT_AND_ADDED", "BAD_TOAD", "ALREADY_MINE", "MALFORMED_SEAL", "TRAIT_FORBIDS",
@@ -160,6 +162,11 @@ def test_codes_are_unique():
 
 RAISED_BY = {
     "BAD_PASSCODE": "test_lockbox.py",
+    "MALFORMED_RECOVERY": "test_recovery_code.py",
+    "WRONG_RECOVERY": "test_recovery_code.py",
+    "RECOVERY_REQUIRED": "test_recovery_code.py",
+    "NO_RECOVERY_SET": "test_recovery_code.py",
+    "RECOVERY_EXISTS": "test_recovery_code.py",
     "OVERSIZE": "test_bounds.py",
     "SHORT_PASSCODE": "test_lockbox.py",
     "LOCKBOX_EXISTS": "test_lockbox.py",

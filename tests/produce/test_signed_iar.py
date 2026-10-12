@@ -11,7 +11,7 @@ from keri.core.mapping import Compactor
 from keri.kering import Kinds, Vrsn_2_0
 
 from heti.anchored import produce
-from heti.anchored.produce import errors
+from heti.anchored.produce import errors, sealing
 from heti.anchored.produce.registries import _minted
 
 from .test_sam_iar_vectors import RESIDENCE, SCHEMA, VECTORS
@@ -37,8 +37,8 @@ def test_new_verdict_fields_preserve_existing_positional_constructors():
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -290,13 +290,17 @@ async def test_nonce_check_rejects_noncanonical_aid_and_nonce(box, parties):
 
 async def test_signed_iar_accepts_a_weighted_establishment_threshold(box, parties):
     pat, guy, schema = parties
+    # OwnFacet.rotate has no isith, so this reaches keripy directly and does by hand what a
+    # rotation through heti does: unseal the committed next key, rotate, seal the new one.
+    sealing.unseal_into_keystore(box, pat.aid)
     box._hab(pat.aid).rotate(isith=["1"])
+    sealing.repair(box, pat.aid, box._sealing_key)
     assert pat._kever().serder.sad["kt"] == ["1"]
     wire, acdc, _ = iar(box, pat, guy, schema)
     assert (await box.verify_signed_acdc(acdc=wire, recency=60)).said == acdc.said
 
 
-async def test_signed_iar_refuses_stale_key_observation(box, tmp_path, passcode):
+async def test_signed_iar_refuses_stale_key_observation(box, tmp_path, passcode, recovery):
     pool = await Pool(count=1).start()
     try:
         witness = pool.aids[0]
@@ -306,7 +310,7 @@ async def test_signed_iar_refuses_stale_key_observation(box, tmp_path, passcode)
         schema = box.learn_schema(raw=SCHEMA.read_bytes())
         wire, _, _ = iar(box, pat, guy, schema)
         with produce.Lockbox.create(path=str(tmp_path / "verifier"), passcode=passcode,
-                                    timeout=8.0) as verifier:
+                                    timeout=8.0, recovery=recovery) as verifier:
             verifier.learn_schema(raw=SCHEMA.read_bytes())
             oobi = f"{pool.relays[witness].url}oobi/{pat.aid}/witness/{witness}"
             await verifier.add_other(oobi=oobi)

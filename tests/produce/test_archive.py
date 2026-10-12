@@ -52,10 +52,10 @@ async def pool():
 
 
 @pytest.fixture
-def stranger(tmp_path, passcode):
+def stranger(tmp_path, passcode, recovery):
     """A second party with a lockbox of its own — somebody else, not a mock of one."""
     with produce.Lockbox.create(path=str(tmp_path / "stranger"), passcode=passcode,
-                                timeout=8.0) as opened:
+                                timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -72,13 +72,13 @@ def archive(tmp_path):
 
 
 @pytest.fixture
-async def simple(home, passcode):
+async def simple(home, passcode, recovery):
     """One witnessless lockbox with a single identifier in it, closed and ready to be copied.
 
     Every refusal below wants a lockbox that exists and nothing more, and standing up witnesses
     to reach a refusal about a zip file would be paying for evidence the refusal never looks at.
     """
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         await box.mint(alias="work", **NONE)
     return home
 
@@ -87,7 +87,7 @@ async def simple(home, passcode):
 
 
 async def test_a_lockbox_survives_the_round_trip_whole(home, passcode, archive, elsewhere,
-                                                       stranger, pool):
+                                                       stranger, pool, recovery):
     """An identifier that still signs, a contact still in the book, a credential still retained.
 
     The retained credential is the sharpest of the three: it is the newest thing on disk, it
@@ -96,7 +96,7 @@ async def test_a_lockbox_survives_the_round_trip_whole(home, passcode, archive, 
     perfect and has forgotten everything its owner was issued (@368skmjs).
     """
     theirs, oobi = await introduce(stranger, pool)
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         witnesses = tuple([await box.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
         mine = await box.mint(alias="work", witnesses=witnesses, toad=2)
         contact = await box.add_other(oobi=oobi, alias="the other party")
@@ -134,7 +134,7 @@ async def test_a_lockbox_survives_the_round_trip_whole(home, passcode, archive, 
 
 
 async def test_the_restored_lockbox_can_be_written_to_as_well_as_read(simple, passcode, archive,
-                                                                     elsewhere):
+                                                                     elsewhere, recovery):
     """A restore that produced a readable store and an unrotatable one would look like a success.
 
     Rotation is the act @6gd83l6k names as the one whose loss is unrecoverable and silent: a
@@ -145,17 +145,17 @@ async def test_the_restored_lockbox_can_be_written_to_as_well_as_read(simple, pa
     produce.Lockbox.back_up(path=simple, passcode=passcode, archive=archive)
     produce.Lockbox.restore(archive=archive, path=elsewhere, secret=passcode)
 
-    with produce.Lockbox.open(path=elsewhere, passcode=passcode) as box:
+    with produce.Lockbox.open(path=elsewhere, passcode=passcode, recovery=recovery) as box:
         facet = box.facet(alias="work")
         assert (await facet.rotate()).sn == 1
         assert (await facet.rotate()).sn == 2
 
 
-async def test_the_original_lockbox_is_untouched_by_being_backed_up(simple, passcode, archive):
+async def test_the_original_lockbox_is_untouched_by_being_backed_up(simple, passcode, archive, recovery):
     """A backup reads. Whatever it has to do to read coherently, what it read is unchanged."""
     produce.Lockbox.back_up(path=simple, passcode=passcode, archive=archive)
 
-    with produce.Lockbox.open(path=simple, passcode=passcode) as box:
+    with produce.Lockbox.open(path=simple, passcode=passcode, recovery=recovery) as box:
         facet = box.facet(alias="work")
         assert (await facet.rotate()).sn == 1
 
@@ -333,13 +333,13 @@ def test_the_wrong_passcode_writes_no_archive(simple, archive, raises_code):
 
 
 async def test_backing_up_an_open_lockbox_is_refused_and_says_to_close_it(home, passcode, archive,
-                                                                         raises_code):
+                                                                         raises_code, recovery):
     """A coherent snapshot is only possible when nobody is inside, so this is the whole design.
 
     Distinct from LOCKBOX_OPEN, which is about a second handle and whose remedy is the opposite:
     share the one you have.
     """
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         await box.mint(**NONE)
         with raises_code(errors.LOCKBOX_BUSY) as caught:
             produce.Lockbox.back_up(path=home, passcode=passcode, archive=archive)
@@ -475,9 +475,9 @@ _SHAPED = (("keri/ks/lockbox/data.mdb", b"x"), ("keri/db/lockbox/data.mdb", b"y"
 """The least an archive can hold and still be shaped like a lockbox."""
 
 
-async def test_restoring_over_an_existing_lockbox_is_refused(home, passcode, archive, raises_code):
+async def test_restoring_over_an_existing_lockbox_is_refused(home, passcode, archive, raises_code, recovery):
     """The `create` posture, reused rather than re-minted: key material is never written over."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         aid = (await box.mint(alias="work", **NONE)).aid
     produce.Lockbox.back_up(path=home, passcode=passcode, archive=archive)
 
@@ -772,7 +772,7 @@ async def test_a_lockbox_that_knows_nobody_has_nothing_to_re_resolve(simple, pas
 
 async def test_the_report_names_every_contact_and_every_designated_witness(home, passcode,
                                                                            archive, elsewhere,
-                                                                           stranger, pool):
+                                                                           stranger, pool, recovery):
     """A restore is not a pure inverse, and this is the part of it that has to be said out loud.
 
     Two roles, because the act that re-establishes them differs: only a witness can publish its
@@ -780,7 +780,7 @@ async def test_the_report_names_every_contact_and_every_designated_witness(home,
     and its key history re-read along with it (@6rhk39t8).
     """
     theirs, oobi = await introduce(stranger, pool)
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         witnesses = tuple([await box.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
         await box.mint(alias="work", witnesses=witnesses, toad=2)
         await box.mint(alias="clinic", witnesses=witnesses, toad=2)
@@ -854,7 +854,7 @@ def test_a_report_that_reads_cleanly_comes_back_whole(tmp_path, elsewhere, passc
 
 
 async def test_an_archive_carries_the_addresses_it_held_frozen_at_the_moment_it_was_made(
-        home, passcode, archive, elsewhere, pool):
+        home, passcode, archive, elsewhere, pool, recovery):
     """Measured 2026-08-16, because what a restore should say depends on what one actually loses.
 
     The archive is a copy of the whole store, and a witness's signed loc-scheme reply lives in
@@ -864,7 +864,7 @@ async def test_an_archive_carries_the_addresses_it_held_frozen_at_the_moment_it_
     nothing in it can say which have moved since. That is why the report names them rather than
     heti pretending a restore is a pure inverse of a backup.
     """
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         witnesses = tuple([await box.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
         facet = await box.mint(alias="work", witnesses=witnesses, toad=2)
         aid, oobis = facet.aid, facet.oobis

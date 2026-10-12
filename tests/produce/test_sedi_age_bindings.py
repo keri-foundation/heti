@@ -54,8 +54,8 @@ def test_an_age_that_leaves_its_identity_open_is_refused(raises_code, changes, c
 
 
 async def test_a_far_age_naming_another_schema_refuses_the_presentation(home, passcode,
-                                                                        raises_code):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+                                                                        raises_code, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid)
         residence_schema = box.learn_schema(raw=RESIDENCE_RAW)
@@ -75,9 +75,9 @@ async def test_a_far_age_naming_another_schema_refuses_the_presentation(home, pa
 
 
 async def test_a_far_core_issued_under_another_schema_cannot_satisfy_coreidentity(
-        home, passcode, raises_code):
+        home, passcode, raises_code, recovery):
     """Codex on heti#28: the fork checks a far node's shape against the edge's s, not its own s."""
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid)
         lookalike = json.loads(CORE_RAW)
@@ -104,12 +104,12 @@ async def test_a_far_core_issued_under_another_schema_cannot_satisfy_coreidentit
         assert fake.said in caught.value.detail
 
 
-async def test_a_lookalike_age_cannot_back_an_age_portrait_claim(home, passcode, raises_code):
+async def test_a_lookalike_age_cannot_back_an_age_portrait_claim(home, passcode, raises_code, recovery):
     """Codex on heti#28 (@2zf2zue9): the presentation's age edge names Sam's Age, the far node is
     issued under a lookalike schema, so @3njsju7c's checks would never run on it."""
     from .test_county_presentation import AGE_PORTRAIT_RAW
 
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid)
         lookalike = json.loads(AGE_RAW)

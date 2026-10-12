@@ -80,6 +80,36 @@ BAD_PASSCODE = ErrorCode(
          "which half of the guess to keep.",
 )
 
+MALFORMED_RECOVERY = ErrorCode(
+    "e.input.format.recovery-code.f",
+    "That recovery code is not one heti generated.",
+    hint="Use the 32-character code shown when the lockbox was created, kept on paper.",
+)
+
+WRONG_RECOVERY = ErrorCode(
+    "e.id.invalid.recovery-code.f",
+    "That recovery code does not open this lockbox's next keys.",
+    hint="Check the code kept apart from this lockbox and its backups.",
+)
+
+RECOVERY_REQUIRED = ErrorCode(
+    "e.state.missing.recovery-code.f",
+    "This act needs the recovery code, and none is held for this lockbox.",
+    hint="Pass recovery= with the code kept on paper, or open the lockbox with it.",
+)
+
+NO_RECOVERY_SET = ErrorCode(
+    "e.state.missing.lockbox.recovery-code.f",
+    "This lockbox has no recovery code yet.",
+    hint="Call set_recovery, or use the TUI recovery verb, before minting or rotating.",
+)
+
+RECOVERY_EXISTS = ErrorCode(
+    "e.state.conflict.lockbox.recovery-code.f",
+    "This lockbox already has a recovery code, and replacing it would strand its next keys.",
+    hint="Use the code recorded when this lockbox was created.",
+)
+
 SHORT_PASSCODE = ErrorCode(
     "e.input.range.passcode.f",
     "That passcode is too short to protect a lockbox, so I won't build one around it.",

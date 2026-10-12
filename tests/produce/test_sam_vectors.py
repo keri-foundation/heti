@@ -58,11 +58,11 @@ def test_sam_source_vectors_are_stable_and_expose_the_next_key_mismatch():
 
 
 @pytest.mark.asyncio
-async def test_seeded_heti_mint_and_registry_use_the_sam_inputs(home, passcode, monkeypatch):
+async def test_seeded_heti_mint_and_registry_use_the_sam_inputs(home, passcode, monkeypatch, recovery):
     """Seeded real paths differ only because a valid KEL commits to next-key digests."""
     pool = await Pool(count=5, seeds=tuple(s.qb64 for s in WITNESSES)).start()
     try:
-        with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
             known = tuple([await box.learn_witness(oobi=pool.oobi(aid))
                            for aid in pool.aids])
             assert known == tuple(s.verfer.qb64 for s in WITNESSES)

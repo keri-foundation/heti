@@ -32,8 +32,8 @@ NONE = dict(witnesses=(), toad=0)
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -304,10 +304,10 @@ async def test_a_ground_of_the_wrong_type_is_a_programming_error(box) -> None:
 # --- N7: it is one store, and it persists ---
 
 
-async def test_naming_survives_closing_and_reopening_the_lockbox(home, passcode) -> None:
+async def test_naming_survives_closing_and_reopening_the_lockbox(home, passcode, recovery) -> None:
     """The parts are in the contact store inside the home, so a backup carries them for the same
     reason it carries everything else: it carries the whole home."""
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         facet = await box.mint(alias="x", **NONE)
         facet.rename(alias="me-as-ceo-at-acme", role="CEO", scope="Acme", reflexive=True)
         facet.accept_weaknesses(record="witnesses")
@@ -337,10 +337,10 @@ async def test_somebody_elses_entry_is_named_the_same_way(box) -> None:
     assert box.facet(alias="wanda-as-witness,0").aid == aid
 
 
-async def test_a_closed_lockbox_answers_nothing_about_naming(home, passcode) -> None:
+async def test_a_closed_lockbox_answers_nothing_about_naming(home, passcode, recovery) -> None:
     """The standing rule for every read: a facet held across a close says so rather than
     answering from a stale copy."""
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         facet = await box.mint(alias="x", **NONE)
 
     with pytest.raises(errors.BakoboError):

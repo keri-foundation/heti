@@ -48,7 +48,7 @@ async def test_a_pool_strands_no_temp_directories_when_it_stops():
     assert [root for root in opened if os.path.exists(root)] == []
 
 
-async def test_each_witness_reports_the_controller_events_it_accepted(home, passcode):
+async def test_each_witness_reports_the_controller_events_it_accepted(home, passcode, recovery):
     """``receipts_seen_by`` is the harness's view from *outside* heti.
 
     ``witnessing.receipts`` counts the receipts a controller gathered onto its own KEL, which is
@@ -59,7 +59,7 @@ async def test_each_witness_reports_the_controller_events_it_accepted(home, pass
     """
     running = await Pool(count=2).start()
     try:
-        with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
             witnesses = tuple([await box.learn_witness(oobi=running.oobi(aid))
                                for aid in running.aids])
             witnessed = await box.mint(witnesses=witnesses, toad=2)

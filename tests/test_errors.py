@@ -108,3 +108,32 @@ def test_the_seam_still_re_exports_what_the_raise_sites_import():
     """The machinery is bakobo.errors' and is tested there; what this guards is the import site."""
     assert is_a("e.input.missing.sig.f", "e.input")
     assert _NO_ARGS().is_a("e.input.missing")
+
+
+@pytest.mark.parametrize("code, identity", [
+    ("MALFORMED_RECOVERY", "e.input.format.recovery-code.f"),
+    ("WRONG_RECOVERY", "e.id.invalid.recovery-code.f"),
+    ("RECOVERY_REQUIRED", "e.state.missing.recovery-code.f"),
+    ("NO_RECOVERY_SET", "e.state.missing.lockbox.recovery-code.f"),
+    ("RECOVERY_EXISTS", "e.state.conflict.lockbox.recovery-code.f"),
+])
+def test_recovery_refusals_are_final_and_offer_a_remedy(code, identity):
+    from heti.anchored.produce import errors
+
+    refused = getattr(errors, code)()
+    assert refused.code == identity
+    assert refused.retryable is False
+    assert refused.hint
+
+
+@pytest.mark.parametrize("code, identity", [
+    ("RECOVERY_UNCONFIRMED", "e.input.missing.confirmation.recovery-code.f"),
+    ("RECOVERY_NOT_SET", "e.input.missing.confirmation.recovery-code.legacy.f"),
+])
+def test_recovery_ceremony_refusals_are_named_and_final(code, identity):
+    from heti.tui import errors
+
+    refused = getattr(errors, code)()
+    assert refused.code == identity
+    assert refused.retryable is False
+    assert refused.hint

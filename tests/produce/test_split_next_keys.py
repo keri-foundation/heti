@@ -14,9 +14,12 @@ salt, and stripping stored keys while leaving the salt would pass a check of the
 change nothing.
 """
 
+import pathlib
+import re
+
 import pytest
 from keri.app.keeping import Algos, SaltyCreator
-from keri.core import coring
+from keri.core import coring, signing
 
 from heti.anchored import produce
 
@@ -31,7 +34,17 @@ def producible(box) -> set[str]:
     """Every public key this open lockbox could sign with: stored, or derivable from a salt."""
     hby = box._hby
     mgr = hby.mgr
-    found = {pub for (pub,), _signer in mgr.ks.pris.getTopItemIter(decrypter=mgr.decrypter)}
+    found = set()
+    for _key, cipher in mgr.ks.getTopItemIter(db=mgr.ks.pris.sdb):
+        try:
+            found.add(mgr.decrypter.decrypt(qb64=bytes(cipher), transferable=True).verfer.qb64)
+            continue
+        except Exception:  # noqa: BLE001 — not a cipher the passcode opens
+            pass
+        try:  # a seed stored in plain text, as keripy's ingest leaves one, needs no passcode
+            found.add(signing.Signer(qb64b=bytes(cipher), transferable=True).verfer.qb64)
+        except Exception:  # noqa: BLE001 — sealed under some other key: the passcode opens nothing
+            continue
     for (pre,), prms in mgr.ks.prms.getTopItemIter():
         if prms.algo != Algos.salty or not prms.salt:
             continue
@@ -123,3 +136,99 @@ async def test_the_probe_sees_a_key_derivable_from_a_salt_with_no_key_stored(tmp
         for (pub,), _signer in list(mgr.ks.pris.getTopItemIter(decrypter=mgr.decrypter)):
             mgr.ks.pris.rem(pub)
         assert leaked(box, facet.aid) == committed_next(box, facet.aid)
+
+
+# --- the bytes on disk, not only the records: what a thief with a hex editor and the passcode gets ---
+
+CIPHER_SEED = re.compile(rb"(?=(P[A-Za-z0-9_-]{123}))")
+"""keripy stores a private seed as a 124-character X25519 sealed box whose code is ``P``. The
+lookahead makes the scan overlapping, so a cipher is found whatever byte happens to precede it."""
+
+
+def carvable(home: str, box) -> set[str]:
+    """Every committed next-key digest recoverable by scanning the raw files under ``home`` for
+    seed ciphers and opening each with the passcode's decrypter.
+
+    The record view in :func:`leaked` asks what the store *holds*. This asks what its files
+    *contain*: LMDB is copy-on-write and does not zero a freed page, so a value that was written
+    and then deleted can still be read off the disk, and a backup copies every page verbatim.
+    Measured 2026-10-12 — the first implementation sealed each next key after keripy had written
+    it under the passcode, and the deleted copy was still in ``data.mdb``.
+    """
+    decrypter = box._hby.mgr.decrypter
+    digests = {d for aid in box._hby.kevers for d in committed_next(box, aid)
+               if aid in box._hby.habs}
+    found = set()
+    for path in pathlib.Path(home).rglob("*"):
+        if not path.is_file():
+            continue
+        for match in CIPHER_SEED.finditer(path.read_bytes()):
+            try:
+                signer = decrypter.decrypt(qb64=match.group(1), transferable=True)
+            except Exception:  # noqa: BLE001 — most matches are not ciphers at all
+                continue
+            for digest in digests:
+                code = coring.Diger(qb64=digest).code
+                if coring.Diger(ser=signer.verfer.qb64b, code=code).qb64 == digest:
+                    found.add(digest)
+    return found
+
+
+async def test_no_file_in_the_home_holds_a_committed_next_key_after_a_mint(home, passcode,
+                                                                          recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        await box.mint(**NONE)
+        assert carvable(home, box) == set()
+
+
+async def test_no_file_in_the_home_holds_a_committed_next_key_after_rotations(home, passcode,
+                                                                             recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        facet = await box.mint(**NONE)
+        await facet.rotate()
+        await facet.rotate()
+        assert carvable(home, box) == set()
+
+
+async def test_no_file_in_a_backup_holds_a_committed_next_key(home, passcode, recovery,
+                                                             tmp_path):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        facet = await box.mint(**NONE)
+        await facet.rotate()
+    archive = str(tmp_path / "lockbox.zip")
+    produce.Lockbox.back_up(path=home, passcode=passcode, archive=archive)
+    elsewhere = str(tmp_path / "thief")
+    produce.Lockbox.restore(archive=archive, path=elsewhere, secret=passcode)
+    with produce.Lockbox.open(path=elsewhere, passcode=passcode) as stolen:
+        assert carvable(elsewhere, stolen) == set()
+
+
+async def test_the_carver_sees_a_committed_key_left_in_a_file(home, passcode, recovery):
+    """Guards the carver: the committed next key, encrypted under the passcode the way keripy
+    writes it and dropped in a stray file under the home, is found."""
+    from heti.anchored.produce import sealing
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        facet = await box.mint(**NONE)
+        sealing.unseal_into_keystore(box, facet.aid, recovery=recovery)
+        mgr = box._hby.mgr
+        pub = box._hby.mgr.ks.sits.get(facet.aid).nxt.pubs[0]
+        signer = mgr.ks.pris.get(pub, decrypter=mgr.decrypter)
+        stray = pathlib.Path(home) / "stray.bin"
+        stray.write_bytes(b"\x00junk" + mgr.encrypter.encrypt(prim=signer).qb64b + b"junk")
+        assert carvable(home, box) == committed_next(box, facet.aid)
+
+
+async def test_a_next_key_unsealed_for_a_rotation_is_unreadable_with_the_passcode(home, passcode,
+                                                                                 recovery):
+    """The crash window: a process killed after unsealing and before resealing leaves the key
+    in the keystore, so it must be there under the recovery code's key, not the passcode's."""
+    from heti.anchored.produce import sealing
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        facet = await box.mint(**NONE)
+        with sealing.transient(box, box._sealing_key) as pair:
+            sealing.unseal_into_keystore(box, facet.aid, encrypter=pair.encrypter)
+        # As if the process died here: the record is present, but not under the passcode.
+        assert leaked(box, facet.aid) == set()
+        assert carvable(home, box) == set()
+        sealing.repair(box, facet.aid, box._sealing_key)
+        assert (await facet.rotate()).sn == 1

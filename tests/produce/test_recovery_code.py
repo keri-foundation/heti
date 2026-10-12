@@ -246,3 +246,53 @@ async def test_a_lockbox_that_has_a_code_refuses_a_second_one(home, passcode, re
     with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         with raises_code(errors.RECOVERY_EXISTS):
             box.set_recovery(recovery=produce.new_recovery_code())
+
+
+async def test_an_abandoned_identifier_is_split(home, passcode, recovery):
+    """With no next key committed there is nothing left to keep apart."""
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        facet = await box.mint(**NONE)
+        await facet.abandon()
+        assert facet.split is True
+
+
+def test_a_create_that_cannot_store_the_check_leaves_the_path_unheld(home, passcode, recovery,
+                                                                     monkeypatch):
+    """If storing the code's check fails, the store is shut rather than left open and claimed,
+    so the same path can be opened afterwards."""
+    from heti.anchored.produce import sealing
+
+    def refuse(box, code):
+        raise RuntimeError("the keystore would not take the check")
+
+    monkeypatch.setattr(sealing, "install", refuse)
+    with pytest.raises(RuntimeError):
+        produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
+    monkeypatch.undo()
+    with produce.Lockbox.open(path=home, passcode=passcode) as box:
+        assert box.has_recovery is False
+
+
+# --- a rotation keripy establishes and then raises after ---
+
+@pytest.mark.parametrize("act", ["rotate", "abandon"])
+async def test_an_act_that_lands_and_then_raises_leaves_keys_where_they_belong(
+        home, passcode, recovery, monkeypatch, act):
+    """If keripy's event lands and something after it raises, the keys that became current must
+    stay where signing reads them, and any new next key must be sealed rather than left behind."""
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        facet = await box.mint(**NONE)
+        hab = box._hab(facet.aid)
+        real = type(hab).rotate
+
+        def lands_then_raises(self, *args, **kwargs):
+            real(self, *args, **kwargs)
+            raise RuntimeError("something after the event fell over")
+
+        monkeypatch.setattr(type(hab), "rotate", lands_then_raises)
+        with pytest.raises(RuntimeError):
+            await getattr(facet, act)()
+        monkeypatch.undo()
+        assert facet.key_state.sn == 1
+        assert facet.sign(data=b"still signs")
+        assert leaked(box, facet.aid) == set()

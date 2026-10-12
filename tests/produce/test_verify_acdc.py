@@ -54,15 +54,15 @@ async def pool3():
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
 @pytest.fixture
-def verifier(tmp_path, passcode):
+def verifier(tmp_path, passcode, recovery):
     with produce.Lockbox.create(path=str(tmp_path / "verifier"), passcode=passcode,
-                                timeout=8.0) as opened:
+                                timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -381,8 +381,8 @@ async def test_the_bounds_hold_the_near_node_and_the_shipped_values(box, raises_
                                       source=Unasked(), freshness=60, recency=60)
 
 
-async def test_verify_acdc_on_a_closed_lockbox_raises(home, passcode, raises_code):
-    box = produce.Lockbox.create(path=home, passcode=passcode)
+async def test_verify_acdc_on_a_closed_lockbox_raises(home, passcode, raises_code, recovery):
+    box = produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
     facet = await box.mint(**NONE)
     schema = box.learn_schema(raw=SCHEMA_RAW)
     registry = await facet.create_registry()
@@ -479,7 +479,7 @@ async def test_evidence_within_recency_serves_when_the_gather_fails_and_the_age_
 
 
 async def test_a_reopened_lockbox_has_no_observation_to_lean_on(
-        tmp_path, passcode, box, pool, raises_code):
+        tmp_path, passcode, box, pool, raises_code, recovery):
     """Observation instants are heti's own (@5j6lwe52), so they are this process's memory of
     its own gathers, not a persisted assertion: after a reopen, a failed gather has nothing
     within any bound and the gather's own error surfaces."""
@@ -489,7 +489,7 @@ async def test_a_reopened_lockbox_has_no_observation_to_lean_on(
     issuance = await registry.issue(schema=schema, attributes=ATTRS, timeout=8.0)
 
     where = str(tmp_path / "reopening")
-    verifier = produce.Lockbox.create(path=where, passcode=passcode, timeout=8.0)
+    verifier = produce.Lockbox.create(path=where, passcode=passcode, timeout=8.0, recovery=recovery)
     verifier.learn_schema(raw=SCHEMA_RAW)
     await verifier.add_other(oobi=_witness_oobi(pool, facet.aid, witnesses[0]))
     verifier.close()

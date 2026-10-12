@@ -42,22 +42,22 @@ async def pool():
 
 
 @pytest.fixture
-def boss(home, passcode):
+def boss(home, passcode, recovery):
     """The delegator's lockbox, and the one most single-party rows run in."""
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
 @pytest.fixture
-def staff(tmp_path, passcode):
+def staff(tmp_path, passcode, recovery):
     """The delegatee's lockbox — a second party, not a mock of one."""
     with produce.Lockbox.create(path=str(tmp_path / "staff"), passcode=passcode,
-                                timeout=8.0) as opened:
+                                timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
 @pytest.fixture
-def outsider(tmp_path, passcode):
+def outsider(tmp_path, passcode, recovery):
     """A third party who controls neither identifier and only watches.
 
     A delegator cannot hold its own delegatee as a *contact*: keripy sends a nonlocally sourced
@@ -66,7 +66,7 @@ def outsider(tmp_path, passcode):
     somebody else's delegated identifier in its address book is somebody outside the ceremony.
     """
     with produce.Lockbox.create(path=str(tmp_path / "outsider"), passcode=passcode,
-                                timeout=8.0) as opened:
+                                timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -271,9 +271,9 @@ async def test_somebody_elses_identifier_is_never_in_my_queue(boss, staff, outsi
 
 # --- Q13 to Q16: the shape of the answer ---
 
-def test_an_empty_lockbox_has_an_empty_queue(home, passcode):
+def test_an_empty_lockbox_has_an_empty_queue(home, passcode, recovery):
     """Q13. A lockbox with no facets is waiting on nothing, which is an answer and not an error."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         assert box.pending() == ()
 
 
@@ -326,10 +326,10 @@ async def test_two_kinds_of_wait_on_one_facet_are_two_rows(boss, staff, pool):
     assert [row.missing for row in rows] == [(top.aid,), (designated[1],)]
 
 
-def test_reading_the_queue_of_a_closed_lockbox_raises(home, passcode, raises_code):
+def test_reading_the_queue_of_a_closed_lockbox_raises(home, passcode, raises_code, recovery):
     """Q16. The whole surface shuts, read models included — a closed lockbox never quietly
     reopens itself to answer a question."""
-    box = produce.Lockbox.create(path=home, passcode=passcode)
+    box = produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
     box.close()
 
     with raises_code(errors.LOCKBOX_CLOSED):

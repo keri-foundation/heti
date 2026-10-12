@@ -30,8 +30,8 @@ def evidence_from(facet) -> Evidence:
 
 
 @pytest.fixture
-async def facet(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+async def facet(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         yield await box.mint(alias="signer", **NONE)
 
 
@@ -94,9 +94,9 @@ async def test_signing_anything_but_bytes_is_a_programmer_error(facet, bad):
         facet.sign(data=bad)
 
 
-async def test_signing_on_a_closed_lockbox_raises(home, passcode, raises_code):
+async def test_signing_on_a_closed_lockbox_raises(home, passcode, raises_code, recovery):
     """S7. Also M19's shape: the whole surface shuts, not only the mutators."""
-    box = produce.Lockbox.create(path=home, passcode=passcode)
+    box = produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
     facet = await box.mint(**NONE)
     box.close()
     with raises_code(errors.LOCKBOX_CLOSED):
@@ -147,9 +147,9 @@ def test_signing_is_absent_from_other_peoples_facets():
 
 # --- the exported KEL itself ---
 
-async def test_an_exported_kel_is_genus_pinned_and_names_only_this_facet(home, passcode):
+async def test_an_exported_kel_is_genus_pinned_and_names_only_this_facet(home, passcode, recovery):
     """X3's cryptographic half: a KEL carrying a sibling's AID is a leak no signature check sees."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         mine = await box.mint(alias="mine", **NONE)
         sibling = await box.mint(alias="sibling", **NONE)
         await mine.rotate()
@@ -166,7 +166,7 @@ async def test_a_facet_prints_as_its_aid(facet):
     assert type(facet).__name__ in repr(facet)
 
 
-def test_a_lockbox_reports_where_it_lives(home, passcode):
+def test_a_lockbox_reports_where_it_lives(home, passcode, recovery):
     """Resolved, because that is what the open-path guard compares and a caller may want to see."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         assert box.path == home

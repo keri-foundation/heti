@@ -72,17 +72,17 @@ async def pool():
 
 
 @pytest.fixture
-def first(home, passcode):
+def first(home, passcode, recovery):
     """One party's lockbox."""
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
 @pytest.fixture
-def second(tmp_path, passcode):
+def second(tmp_path, passcode, recovery):
     """A second party — not a mock of one."""
     with produce.Lockbox.create(path=str(tmp_path / "second"), passcode=passcode,
-                                timeout=8.0) as opened:
+                                timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -474,14 +474,14 @@ async def test_nothing_runs_after_a_call_either(first, second, pool):
     assert busiest(pool) == 0
 
 
-async def test_closing_a_lockbox_with_a_courier_alive_stops_nothing(home, passcode, pool):
+async def test_closing_a_lockbox_with_a_courier_alive_stops_nothing(home, passcode, pool, recovery):
     """C16. "Closing a lockbox stops nothing because nothing was started" (`@2lgh9zx2`).
 
     The courier therefore has no lifecycle at all — no ``start``, no ``stop``, no ``close`` — and
     the absence is the statement. A courier with a ``close`` would be a courier a reader assumes
     holds something open.
     """
-    box = produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0)
+    box = produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery)
     await known(box, pool)
     carrier = Courier(lockbox=box)
     quiet(pool)

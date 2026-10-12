@@ -36,8 +36,8 @@ async def pool():
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -277,9 +277,9 @@ async def test_an_abandonment_short_of_toad_is_finished_with_publish(box, pool):
     assert await facet.publish(timeout=8.0) >= 2
 
 
-async def test_anchoring_on_a_closed_lockbox_raises(home, passcode, raises_code):
+async def test_anchoring_on_a_closed_lockbox_raises(home, passcode, raises_code, recovery):
     """A11."""
-    box = produce.Lockbox.create(path=home, passcode=passcode)
+    box = produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
     facet = await box.mint(**NONE)
     box.close()
     with raises_code(errors.LOCKBOX_CLOSED):
