@@ -54,6 +54,11 @@ _MINTED_HERE = {
     "NOT_RETAINED",
     "NOT_AN_ACDC", "ACDC_OVERSIZE", "EDGE_BEARING", "TOO_MANY_FAR_NODES", "FAR_NODE_OVERSIZE",
     "FAR_NODE_UNNEEDED",
+    "AS_OF_MISSING",
+    "AS_OF_UNBOUND",
+    "AS_OF_BEYOND_EVIDENCE",
+    "AS_OF_UNNEEDED",
+    "TOO_MANY_AS_OF",
     "FAR_NODE_MISSING", "FAR_NODE_REVOKED", "FAR_NODE_INDETERMINATE",
     "EDGE_UNSATISFIED", "EDGE_UNDECIDABLE",
     "EDGE_MALFORMED", "MISFIT_ACDC", "MISAGGREGATED", "MISBOUND",
@@ -108,7 +113,8 @@ def test_the_registry_holds_what_this_half_minted_plus_what_it_reuses():
     """Reuse is deliberate: a code classifies by meaning and never by origin (@cohnne)."""
     found = {name for name, _ in _REGISTRY}
     assert _MINTED_HERE <= found, f"missing from the registry: {_MINTED_HERE - found}"
-    assert found - _MINTED_HERE == {"DUPLICITY", "MISSING_KEL", "PENDING_WITNESS"}
+    assert found - _MINTED_HERE == {"DUPLICITY", "MISSING_KEL", "PENDING_WITNESS",
+                                    "UNSUPPORTED_TIME_ADDRESSING"}
 
 
 @pytest.mark.parametrize("name,entry", _REGISTRY, ids=_IDS)
@@ -221,6 +227,12 @@ RAISED_BY = {
     "TOO_MANY_FAR_NODES": "test_verify_chain.py",
     "FAR_NODE_OVERSIZE": "test_verify_chain.py",
     "FAR_NODE_UNNEEDED": "test_verify_chain.py",
+    "AS_OF_MISSING": "test_asof_chains.py",
+    "AS_OF_UNBOUND": "test_asof_chains.py",
+    "AS_OF_BEYOND_EVIDENCE": "test_asof_chains.py",
+    "AS_OF_UNNEEDED": "test_asof_chains.py",
+    "TOO_MANY_AS_OF": "test_asof_chains.py",
+    "UNSUPPORTED_TIME_ADDRESSING": "test_asof_chains.py",
     "FAR_NODE_MISSING": "test_verify_chain.py",
     "FAR_NODE_REVOKED": "test_verify_chain.py",
     "FAR_NODE_INDETERMINATE": "test_verify_chain.py",

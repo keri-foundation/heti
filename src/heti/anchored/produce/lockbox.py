@@ -967,7 +967,7 @@ class Lockbox:
     # --- the verify half: bytes in, one verdict out (@5j6lwe52) ---
 
     async def verify_acdc(self, *, acdc, tel=None, recency, timeout: float | None = None,
-                          far=None, blinders=None):
+                          far=None, blinders=None, as_of=None, rule=None):
         """Verify an ACDC from bytes, gathering the issuer's KEL for itself.
 
         ``acdc`` is the credential, in any serialization ``SerderACDC`` parses, genus-pinned or
@@ -992,6 +992,15 @@ class Lockbox:
         or mismatched disclosure refuses by name; a public or direct credential has no blind
         commitment to disclose (@3zy8whss).
 
+        ``as_of`` maps each registry-backed credential SAID to a TEL sequence number or event
+        SAID; every reached link needs a position. ``rule`` chooses the position per link and
+        defaults to ``AT_ACT`` when ``as_of`` is supplied, or ``CURRENT`` otherwise. A custom
+        rule receives ``(said, near, entry)`` and returns a position or ``HEAD`` (@5lt7thzh).
+        ``as_of`` must come from the caller's own record — typically ``verdict.as_of`` saved
+        when the act was accepted — and never from the presenter: whoever chooses the positions
+        chooses which state is judged, so a presenter-chosen position is a presenter-chosen
+        verdict, exactly as a request-asserted KEL ``as_of`` would be (@nh3txp).
+
         Returns an :class:`~heti.anchored.produce.AcdcVerdict` — what was verified and nothing
         more, and never a presenter claim: bytes have no presenter, so verifying a targeted
         ACDC this way proves what the artifact is, not who conveys it (@8wgrc4ld).
@@ -999,7 +1008,8 @@ class Lockbox:
         from . import verifying
 
         return await verifying.verify(lockbox=self, acdc=acdc, tel=tel, recency=recency,
-                                      timeout=timeout, far=far, blinders=blinders)
+                                      timeout=timeout, far=far, blinders=blinders,
+                                      as_of=as_of, rule=rule)
 
     async def verify_current_acdc(self, *, acdc, source, freshness, recency,
                                   timeout: float | None = None, far=None, blinders=None,
