@@ -35,7 +35,8 @@ def present(facet, *, offer: Offer, acdc: bytes, tel: bytes | None, far=None, bl
 async def admit(facet, *, presentation: bytes, engagement: Engagement, source, freshness,
                 recency, timeout: float | None = None, message: str = ""):
     """The verifier's side: open the presentation with ``engagement`` and admit what is inside."""
-    grant, kel = engagement.open(presentation)
-    return await facet.admit_offline(grant=grant, kel=kel, challenge=engagement.challenge,
-                                     source=source, freshness=freshness, recency=recency,
-                                     timeout=timeout, message=message)
+    with engagement.answering():
+        grant, kel = engagement.open(presentation)
+        return await facet.admit_offline(grant=grant, kel=kel, challenge=engagement.challenge,
+                                         source=source, freshness=freshness, recency=recency,
+                                         timeout=timeout, message=message)

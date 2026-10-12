@@ -14,6 +14,7 @@ made it, so a presentation recorded off the screen or the radio opens for nobody
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 import secrets
 import struct
 import uuid
@@ -105,9 +106,9 @@ class Engagement:
 
     offer: Offer
     _secret: bytes = field(repr=False)
-    _opened: list = field(default_factory=list, repr=False, compare=False)
-    """Non-empty once a presentation has opened under this engagement's key (hostile pass on
-    #40): the engagement is one-time, so a second presentation it opens is a replay."""
+    _state: list = field(default_factory=list, repr=False, compare=False)
+    """Empty while the engagement is unanswered; ``["busy"]`` while an admit is in flight, and
+    ``["spent"]`` once one has succeeded. See :meth:`answering`."""
 
     @classmethod
     def create(cls, *, verifier: str, channels=("qr",), service: str | None = None) -> Engagement:
@@ -140,12 +141,27 @@ class Engagement:
             plain = pysodium.crypto_box_seal_open(bytes(presentation), public, self._secret)
         except ValueError:
             raise errors.PRESENTATION_UNSEALED() from None
-        # Spent only by a presentation that opened, so bytes damaged in transit leave the holder
-        # free to send again; once one has opened, the challenge has been answered.
-        if self._opened:
-            raise errors.ENGAGEMENT_SPENT()
-        self._opened.append(True)
         return unpack(plain)
+
+    @contextmanager
+    def answering(self):
+        """Hold the engagement for one admit, and spend it only if that admit succeeds.
+
+        One-time, so a recorded presentation cannot be admitted twice (hostile pass on #40). But
+        the key is public, so anyone in sight of the QR can seal bytes to it: spending on a
+        successful open, or on anything short of a successful admit, would let a bystander use
+        the engagement up before the holder's real answer arrives (the fix pass on #40). A
+        second admit while one is in flight is refused, and a failed one leaves it unanswered.
+        """
+        if self._state:
+            raise errors.ENGAGEMENT_SPENT()
+        self._state.append("busy")
+        try:
+            yield
+        except BaseException:
+            self._state.clear()
+            raise
+        self._state[:] = ["spent"]
 
 
 def seal(plain: bytes, *, key: str) -> bytes:

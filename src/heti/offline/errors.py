@@ -23,9 +23,11 @@ PRESENTATION_MALFORMED = ErrorCode(
 
 ENGAGEMENT_SPENT = ErrorCode(
     "e.state.conflict.engagement.spent.f",
-    "A presentation has already opened under this engagement, so I won't open another.",
-    hint="An engagement is one-time: its challenge is answered once (@0d2clccd). A second "
-         "presentation under it is a replay or a second holder. Show a fresh engagement.",
+    "This engagement has already been answered, or is being answered now, so I won't admit "
+    "another presentation under it.",
+    hint="An engagement is one-time: its challenge is answered by one successful admit "
+         "(@0d2clccd). Another presentation under it is a replay or a second holder. Show a "
+         "fresh engagement.",
 )
 
 PRESENTATION_UNSEALED = ErrorCode(

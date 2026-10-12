@@ -1,5 +1,6 @@
 """Unit tests for the offline engagement and envelope contract (@0d2clccd)."""
 
+import asyncio
 import json
 import struct
 import uuid
@@ -8,6 +9,7 @@ from dataclasses import replace
 import pytest
 from keri.core import Matter, MtrDex
 
+from heti.errors import BakoboError
 from heti.offline import engagement, errors
 
 
@@ -224,17 +226,24 @@ def test_an_envelope_declaring_an_oversized_part_is_refused(
         engagement.unpack(plain)
 
 
-def test_an_engagement_opens_one_presentation_and_refuses_a_second(raises_code):
-    """One-time: a recorded answer replayed to the same verifier is refused (hostile pass, #40)."""
+def test_an_engagement_is_spent_only_by_a_successful_answer(raises_code):
+    """One-time, but not spendable by a bystander: anyone can seal to the public key, so neither
+    opening nor a failed admit uses it up (hostile pass and its fix pass on #40)."""
     created = engagement.Engagement.create(verifier=AID)
+    junk = engagement.seal(b"bad", key=created.offer.key)
+    with raises_code(errors.PRESENTATION_MALFORMED):
+        with created.answering():
+            created.open(junk)
     sealed = engagement.seal(engagement.pack(grant=b"g", kel=b"k"), key=created.offer.key)
-    damaged = bytearray(sealed)
-    damaged[-1] ^= 0x01
-    with raises_code(errors.PRESENTATION_UNSEALED):
-        created.open(bytes(damaged))  # damage in transit does not spend it
     assert created.open(sealed) == (b"g", b"k")
+    assert created.open(sealed) == (b"g", b"k"), "opening alone spends nothing"
+    with created.answering():
+        with raises_code(errors.ENGAGEMENT_SPENT):  # a second admit while one is in flight
+            with created.answering():
+                pass
     with raises_code(errors.ENGAGEMENT_SPENT):
-        created.open(sealed)
+        with created.answering():
+            pass
 
 
 def _text(**fields):
@@ -258,3 +267,31 @@ def test_an_engagement_that_only_normalizes_to_a_valid_one_is_refused(text, rais
     """Every wire text decodes to at most one offer, and every offer the holder can seal to."""
     with raises_code(errors.ENGAGEMENT_MALFORMED):
         engagement.Offer.decode(text)
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("down"), asyncio.CancelledError()])
+async def test_an_admit_that_fails_after_opening_leaves_the_engagement_answerable(failure):
+    """A failed or cancelled admit returned nothing, so nothing was admitted: the holder may
+    answer again, and only the call that returns a result spends the engagement."""
+    from heti import offline
+
+    class Facet:
+        def __init__(self):
+            self.outcomes = [failure, "admitted"]
+
+        async def admit_offline(self, **kwargs):
+            outcome = self.outcomes.pop(0)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome
+
+    created = engagement.Engagement.create(verifier=AID)
+    sealed = engagement.seal(engagement.pack(grant=b"g", kel=b"k"), key=created.offer.key)
+    facet = Facet()
+    arguments = dict(presentation=sealed, engagement=created, source=None, freshness=1,
+                     recency=1)
+    with pytest.raises(type(failure)):
+        await offline.admit(facet, **arguments)
+    assert await offline.admit(facet, **arguments) == "admitted"
+    with pytest.raises(BakoboError):
+        await offline.admit(facet, **arguments)

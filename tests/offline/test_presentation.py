@@ -217,6 +217,18 @@ async def test_a_presentation_replayed_to_another_engagement_is_refused(world, g
         await _admit(world, second, recorded)
 
 
+async def test_the_same_presentation_is_admitted_once_and_then_refused(world, go_offline,
+                                                                       raises_code):
+    go_offline().allow(world.observer)
+    engagement, offer = _engaged(world)
+    sealed = _present(world, offer)
+    with raises_code(offline_errors().PRESENTATION_MALFORMED):  # a bystander's junk
+        await _admit(world, engagement, offline.seal(b"bad", key=offer.key))
+    assert (await _admit(world, engagement, sealed)).verdict.state == "issued"
+    with raises_code(offline_errors().ENGAGEMENT_SPENT):
+        await _admit(world, engagement, sealed)
+
+
 async def test_a_grant_signed_over_another_challenge_is_refused(world, go_offline, raises_code):
     go_offline().allow(world.observer)
     engagement, offer = _engaged(world)
