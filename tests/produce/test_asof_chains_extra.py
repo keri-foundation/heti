@@ -102,3 +102,27 @@ def test_a_links_dt_is_its_own_events_not_the_forks_state_bearing_stamp(chain, v
     link = verifying._link(ACDC, record, chain, database=None)
     assert link.dt == chain[1][1].sad["dt"] != record.stamp
     assert vetted == []
+
+
+# --- the hostile pass on bakobo/heti#42 ---
+
+@pytest.mark.parametrize("rd,named", (("ERegistry", True), ("", False), (None, False), (7, False)))
+def test_only_a_non_empty_rd_names_a_registry(rd, named):
+    sad = {"d": "acdc"} if rd is None else {"d": "acdc", "rd": rd}
+    assert verifying._names_registry(SimpleNamespace(sad=sad)) is named
+
+
+@pytest.mark.parametrize("n", ("z", None, "1" + "0" * 32))
+def test_a_tel_event_whose_sequence_number_is_not_hex_refuses_by_name(chain, raises_code, n):
+    rip, updates = chain
+    broken = SimpleNamespace(sad={**updates[0].sad, "n": n}, said="broken", ilk=Ilks.upd)
+    with raises_code(errors.MALFORMED_REGISTRY):
+        verifying._positioned("acdc", True, (rip, [broken]), {}, CURRENT)
+
+
+def test_a_position_too_large_for_any_tel_is_refused_before_it_is_formatted(chain):
+    with pytest.raises(ValueError):
+        verifying._as_of_entries({"acdc": 10 ** 5000}, None)
+    with pytest.raises(ValueError):
+        verifying._positioned("acdc", True, chain, {}, lambda **_: verifying._MAX_SN + 1)
+    assert verifying._positioned("acdc", True, chain, {}, lambda **_: 2) == chain[1]

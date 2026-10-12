@@ -569,12 +569,48 @@ def _as_of_entries(as_of, rule):
         if isinstance(position, int):
             if position < 0:
                 raise ValueError("an as_of sequence number must be nonnegative")
+            if position > _MAX_SN:
+                raise ValueError("an as_of sequence number is larger than any TEL can reach")
         elif not isinstance(position, str):
             raise TypeError("an as_of position must be a sequence number or event SAID")
     chosen = rule if rule is not None else AT_ACT if as_of is not None else CURRENT
     if not callable(chosen):
         raise TypeError("rule must be callable")
     return entries, chosen
+
+
+_MAX_SN = 2 ** 128 - 1
+"""The largest sequence number CESR can carry (a 16-byte ``Seqner``); a position beyond it can
+name no TEL event, and bounding it keeps an unbounded ``int`` out of every refusal's text."""
+
+
+def _sn(event) -> int:
+    """A presented TEL event's sequence number, or the coded refusal for one that is not hex.
+
+    Positions are chosen before the fork vets the chain, so malformed evidence must be refused
+    here by name rather than escape as a bare ``ValueError`` (hostile pass on bakobo/heti#42).
+    """
+    try:
+        sn = int(event.sad["n"], 16)
+    except (KeyError, TypeError, ValueError) as failure:
+        raise errors.MALFORMED_REGISTRY(
+            cause=f"a registry event's sequence number is not hex ({type(failure).__name__})",
+        ) from failure
+    if sn > _MAX_SN:
+        # Presented bytes, so the same bound the caller's positions get (fix-diff review, ds).
+        raise errors.MALFORMED_REGISTRY(
+            cause="a registry event's sequence number is larger than CESR can carry")
+    return sn
+
+
+def _names_registry(serder) -> bool:
+    """Whether a credential names its registry: an ``rd`` that is a non-empty string.
+
+    An empty ``rd`` names nothing, and the fork treats it as a one-way binding, so it must not
+    admit a sequence-number position any more than an absent one does (hostile pass on #42).
+    """
+    rd = serder.sad.get("rd")
+    return isinstance(rd, str) and bool(rd)
 
 
 def _positioned(said, near, chain, entries, rule, *, bound=True):
@@ -587,7 +623,7 @@ def _positioned(said, near, chain, entries, rule, *, bound=True):
     """
     rip, updates = chain
     events = (rip, *updates)
-    head = max(int(event.sad["n"], 16) for event in events)
+    head = max(_sn(event) for event in events)
     position = rule(said=said, near=near, entry=entries.get(said))
     if position is None:
         raise errors.AS_OF_MISSING(said=said)
@@ -598,18 +634,20 @@ def _positioned(said, near, chain, entries, rule, *, bound=True):
     if isinstance(position, int):
         if position < 0:
             raise ValueError("a rule sequence number must be nonnegative")
+        if position > _MAX_SN:
+            raise ValueError("a rule sequence number is larger than any TEL can reach")
         if not bound:
             raise errors.AS_OF_UNBOUND(said=said, position=position)
         if position > head:
             raise errors.AS_OF_BEYOND_EVIDENCE(position=position, said=said, head=head)
-        return [event for event in updates if int(event.sad["n"], 16) <= position]
+        return [event for event in updates if _sn(event) <= position]
     if isinstance(position, str):
         _reject_time_addressing(position)
         match = next((event for event in events if event.said == position), None)
         if match is None:
             raise errors.AS_OF_BEYOND_EVIDENCE(position=position, said=said, head=head)
         return [event for event in updates
-                if int(event.sad["n"], 16) <= int(match.sad["n"], 16)]
+                if _sn(event) <= _sn(match)]
     if isinstance(position, (date, datetime)):
         _reject_time_addressing(position)
     raise TypeError("a rule position must be HEAD, a sequence number, or an event SAID")
@@ -631,15 +669,15 @@ def _link(acdc, record, chain, *, database):
     """
     rip, updates = chain
     events = {event.said: event for event in (rip, *updates)}
-    later = sorted((event for event in updates if int(event.sad["n"], 16) > record.sn),
-                   key=lambda event: int(event.sad["n"], 16))
+    later = sorted((event for event in updates if _sn(event) > record.sn),
+                   key=lambda event: _sn(event))
     if later:
         try:
             regeventing.vet(rip, updates, db=database)
         except (kering.ValidationError, kering.InvalidValueError) as failure:
             raise _translated(failure, acdc) from failure
     public = Ilks.upd
-    subsequent = tuple((int(event.sad["n"], 16), event.said,
+    subsequent = tuple((_sn(event), event.said,
                         event.sad.get("td") if event.ilk == public else None,
                         event.sad.get("ts") if event.ilk == public else None, event.sad["dt"])
                        for event in later)
@@ -700,7 +738,8 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=Non
     rip, _ = chain
     if couple is not None:
         raise errors.DIRECT_REGISTRY_CONFLICT(said=serder.said, regid=rip.said)
-    judged = _positioned(serder.said, True, chain, entries, chosen, bound="rd" in serder.sad)
+    judged = _positioned(serder.said, True, chain, entries, chosen,
+                         bound=_names_registry(serder))
     record = _vetted(rip, judged, database=database, acdc=serder, blinders=blinders)
     if record.state == REVOKED:  # a state neither issued nor revoked still passes: ~2lbg
         raise errors.ACDC_REVOKED(said=serder.said, regid=record.regid)
@@ -1051,7 +1090,7 @@ def _standing(database, far, evidence, *, entries, rule):
     rip, updates = chain
     if couple is not None:
         raise errors.DIRECT_REGISTRY_CONFLICT(said=far.said, regid=rip.said)
-    judged = _positioned(far.said, False, chain, entries, rule, bound="rd" in far.sad)
+    judged = _positioned(far.said, False, chain, entries, rule, bound=_names_registry(far))
     verdict = edging.registryStanding(far, rip, judged, db=database, terminal=(REVOKED,))
     for cause in verdict.causes:
         if isinstance(cause, Exception):
