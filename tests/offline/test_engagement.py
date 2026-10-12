@@ -295,3 +295,50 @@ async def test_an_admit_that_fails_after_opening_leaves_the_engagement_answerabl
     assert await offline.admit(facet, **arguments) == "admitted"
     with pytest.raises(BakoboError):
         await offline.admit(facet, **arguments)
+
+
+def test_a_failing_answer_never_reopens_an_engagement_another_answer_spent(raises_code):
+    """The fix pass on #40: a junk attempt that started first and failed last must not clear the
+    spend a valid admit recorded in between. Interleaved by hand, as two threads could."""
+    created = engagement.Engagement.create(verifier=AID)
+    junk = created.answering()
+    junk.__enter__()
+    created._state.clear()  # as if a second thread had passed the check before the first claimed
+    with created.answering():
+        pass  # the valid admit succeeds and spends it
+    failure = RuntimeError("junk")
+    assert junk.__exit__(RuntimeError, failure, None) is False, "the failure propagates"
+    with raises_code(errors.ENGAGEMENT_SPENT):
+        with created.answering():
+            pass
+
+
+def test_racing_threads_answer_an_engagement_exactly_once():
+    """Real threads released together, with the interpreter switching as often as it can: one
+    answer gets in and every other is refused (kimi on the fix diff for #40)."""
+    import sys
+    import threading
+
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        for _ in range(20):
+            created = engagement.Engagement.create(verifier=AID)
+            start, results = threading.Barrier(16), []
+
+            def attempt():
+                start.wait()
+                try:
+                    with created.answering():
+                        results.append("admitted")
+                except BakoboError:
+                    results.append("refused")
+
+            threads = [threading.Thread(target=attempt) for _ in range(16)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            assert results.count("admitted") == 1 and len(results) == 16
+    finally:
+        sys.setswitchinterval(interval)

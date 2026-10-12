@@ -17,6 +17,7 @@ import json
 from contextlib import contextmanager
 import secrets
 import struct
+import threading
 import uuid
 from dataclasses import dataclass, field
 
@@ -41,6 +42,7 @@ PRESENTATION_LIMIT = 2 * PART_LIMIT + 64
 overhead. Bounded before decryption, because decryption reads all of it."""
 
 _MAGIC = b"HOP1"
+_SPENT = "spent"
 _HEADER = struct.Struct(">4sII")
 
 
@@ -107,8 +109,9 @@ class Engagement:
     offer: Offer
     _secret: bytes = field(repr=False)
     _state: list = field(default_factory=list, repr=False, compare=False)
-    """Empty while the engagement is unanswered; ``["busy"]`` while an admit is in flight, and
-    ``["spent"]`` once one has succeeded. See :meth:`answering`."""
+    """Empty while the engagement is unanswered; one in-flight admit's token while it runs, and
+    ``_SPENT`` once one has succeeded. Changed only under ``_guard``. See :meth:`answering`."""
+    _guard: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     @classmethod
     def create(cls, *, verifier: str, channels=("qr",), service: str | None = None) -> Engagement:
@@ -153,15 +156,20 @@ class Engagement:
         the engagement up before the holder's real answer arrives (the fix pass on #40). A
         second admit while one is in flight is refused, and a failed one leaves it unanswered.
         """
-        if self._state:
-            raise errors.ENGAGEMENT_SPENT()
-        self._state.append("busy")
+        token = object()
+        with self._guard:  # check and claim as one step, whatever thread a transport runs on
+            if self._state:
+                raise errors.ENGAGEMENT_SPENT()
+            self._state.append(token)
         try:
             yield
         except BaseException:
-            self._state.clear()
+            with self._guard:  # release only this admit's own claim, never another's outcome
+                if self._state == [token]:
+                    self._state.clear()
             raise
-        self._state[:] = ["spent"]
+        with self._guard:
+            self._state[:] = [_SPENT]
 
 
 def seal(plain: bytes, *, key: str) -> bytes:
