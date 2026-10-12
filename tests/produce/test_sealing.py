@@ -185,3 +185,22 @@ def test_a_record_that_is_neither_cipher_nor_seed_reads_as_nothing():
             raise ValueError("not a seed")
 
     assert sealing._plain(Refusing(), "Dpub") is None
+
+
+async def test_a_storage_failure_is_not_read_as_an_answer(tmp_path, recovery, monkeypatch):
+    """Found by the hostile fix-pass on #41. A keystore read that fails for a reason other than
+    the bytes (here an OSError) means the question was never answered: repair must not report
+    success over a key it could not see, and split must not report a safety it never checked."""
+    with produce.Lockbox.create(path=str(tmp_path / "home"), passcode="0123456789abcdefghijk",
+                                recovery=recovery) as box:
+        facet = await box.mint(witnesses=(), toad=0)
+        sealing.unseal_into_keystore(box, facet.aid)  # a next key in the clear, to be repaired
+
+        def failing(*args, **kwargs):
+            raise OSError("the disk went away")
+
+        monkeypatch.setattr(box._hby.mgr.ks.pris, "get", failing)
+        with pytest.raises(OSError):
+            sealing.repair(box, facet.aid, box._sealing_key)
+        with pytest.raises(OSError):
+            facet.split  # noqa: B018 — the property is the act under test

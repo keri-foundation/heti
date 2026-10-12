@@ -22,6 +22,14 @@ from keri.core.coring import MtrDex
 
 from . import errors
 
+UNREADABLE = (ValueError, kering.KeriError)
+"""What decoding a record can raise when the bytes are not what was asked for: libsodium's
+refusal of a cipher under another key is a ValueError, and CESR parsing raises KeriError. Only
+these mean "this key cannot open it". A storage failure (an OSError, an LMDB error) means the
+question was never answered, so it propagates rather than being read as an answer: reading it
+as "absent" would let repair report success over an unsealed key, and reading it as "cannot
+open" would let split report a safety it never checked."""
+
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 CHECK_KEY = "code"
 
@@ -115,7 +123,7 @@ def passcode_opens(box, pub: str) -> bool:
         return pris.get(pub, decrypter=box._hby.mgr.decrypter) is not None
     except kering.InvalidCodeError:
         return _plain(pris, pub) is not None
-    except Exception:  # noqa: BLE001 — libsodium refuses a cipher under another key
+    except UNREADABLE:  # a cipher under another key: the passcode cannot open it
         return False
 
 
@@ -124,7 +132,7 @@ def _plain(pris, pub: str):
     heti does not hold reads as neither)."""
     try:
         return pris.get(pub)
-    except Exception:  # noqa: BLE001
+    except UNREADABLE:
         return None
 
 
@@ -146,7 +154,7 @@ def _read(box, pub: str, pair: Transient):
             # text. That is the worst case this module exists for, so it is sealed rather than
             # left behind by a repair that could not read it.
             return _plain(pris, pub)
-        except Exception:  # noqa: BLE001 — libsodium refuses a cipher under the other key
+        except UNREADABLE:  # a cipher under the other key
             continue
     return None
 
@@ -164,7 +172,7 @@ def repair(box, aid: str, key: bytes) -> None:
         try:
             mgr.ks.pris.get(pub, decrypter=pair.passcode_decrypter)
             continue  # already where signing reads it
-        except Exception:  # noqa: BLE001
+        except UNREADABLE:
             pass
         signer = _read(box, pub, pair)
         if signer is not None:
@@ -293,7 +301,7 @@ def unseal_into_keystore(lockbox, aid: str, *, recovery: str | None = None,
                                                    data[:pysodium.crypto_secretbox_NONCEBYTES],
                                                    key)
             signer = signing.Signer(qb64b=seed)
-        except Exception as failure:  # noqa: BLE001 — every way a damaged record fails to open
+        except UNREADABLE as failure:
             # The key was already proved against the check value, so a record that will not open
             # under it is damaged rather than opened with the wrong code.
             raise errors.SEALED_KEY_UNREADABLE(pub=pub, cause=f"{type(failure).__name__}") \
