@@ -156,7 +156,7 @@ def _rotated_kel(vector, *, rot_version=None) -> bytes:
         assert hab.pre == vector["prefix"]
         # The fork's Hab.rotate defaults to a 2.0 event even on a 1.x AID, and Habery.replay
         # frames a 1.x KEL with 2.0 count codes, so both are pinned to 1.x here by hand, which is
-        # how a 1.x witness would serve the KEL.
+        # how a 1.x witness would serve the KEL (~7e4u, ~6b2k).
         if rot_version is None:
             hab.rotate(version=Vrsn_1_0, gvrsn=Vrsn_1_0)
         else:

@@ -176,7 +176,7 @@ def _parse(kel: bytes, kevery) -> tuple[dict[str, int], dict[str, tuple[str, ...
     is left is a valid prefix of the KEL, and adopting it would take an AID at a key state its
     controller may have rotated away from. So the caller compares what each AID's events
     claimed, through the Kevery, with what was established, and a 2.0 version string anywhere in
-    a 1.x stream refuses outright, since it can only have been dropped."""
+    a 1.x stream refuses outright, since it can only have been dropped (~6mrl)."""
     if _VERSION_2.search(kel):
         raise KEL_UNVERIFIED()
     claimed: dict[str, int] = {}
