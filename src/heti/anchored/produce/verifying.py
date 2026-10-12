@@ -20,7 +20,7 @@ import copy
 import json
 import re
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -31,12 +31,14 @@ from keri.core import Blinder, Counter, Noncer, Parser, Prefixer, serdering
 from keri.core.mapping import Aggor, Compactor, Mapper
 from keri.kering import Ilks, Version, Vrsn_2_0
 
-from heti.anchored.consume.resolve import meets_threshold, read_key_state, satisfied_by
+from heti.anchored.consume.resolve import (_reject_time_addressing, meets_threshold,
+                                           read_key_state, satisfied_by)
 
 from . import errors, fitness, observed, schemas
 from .registries import REVOKED
 
-__all__ = ["AcdcVerdict", "Observation", "SignedAcdcVerdict", "WardAuthorizationEvidence"]
+__all__ = ["AT_ACT", "CURRENT", "HEAD", "AcdcVerdict", "LinkStanding", "Observation",
+           "SignedAcdcVerdict", "WardAuthorizationEvidence"]
 
 SIGNED_ACDC_BYTES_LIMIT = 256 * 1024
 _RFC3339 = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$")
@@ -404,6 +406,54 @@ class WardAuthorizationEvidence:
     routes: tuple[tuple[str, tuple[str, ...]], ...]
 
 
+class _Head:
+    def __repr__(self):
+        return "HEAD"
+
+
+HEAD = _Head()
+
+
+class _AtAct:
+    def __call__(self, *, said, near, entry):
+        return entry
+
+    def __repr__(self):
+        return "AT_ACT"
+
+
+class _Current:
+    def __call__(self, *, said, near, entry):
+        return HEAD
+
+    def __repr__(self):
+        return "CURRENT"
+
+
+AT_ACT = _AtAct()
+CURRENT = _Current()
+
+
+@dataclass(frozen=True)
+class LinkStanding:
+    """One registry-backed link as judged at a recorded TEL event (@5lt7thzh).
+
+    ``dt`` and the dates in ``subsequent`` are the issuer's own unverified claims. They are
+    reported verbatim and never decide standing.
+    """
+
+    acdc: str
+    registry: str
+    sn: int
+    said: str
+    state: str | None
+    dt: str
+    subsequent: tuple[tuple[int, str, str | None, str | None, str], ...]
+    """Each later presented event as ``(sn, said, target, state, dt)``: ``target`` is the
+    credential SAID the event commits to, which in a shared registry may not be this one, and is
+    ``None`` with ``state`` for a blinded event."""
+
+
 @dataclass(frozen=True)
 class AcdcVerdict:
     """What verify_acdc established, and nothing more (@5j6lwe52, @tynop7).
@@ -421,7 +471,7 @@ class AcdcVerdict:
     """The schema SAID the ACDC names and was validated against, from the immutable tier."""
 
     state: str
-    """The transaction state at the registry's verified head — or ``"anchored"`` for the direct
+    """The transaction state at the judged registry position — or ``"anchored"`` for the direct
     registry-less case, which has one state. Never ``"revoked"``: revoked is a refusal (F2)."""
 
     registry: str | None
@@ -429,10 +479,11 @@ class AcdcVerdict:
 
     head_sn: int | None
     head_said: str | None
-    """The verified head event's position in the registry chain; ``None`` for the direct case."""
+    """The judged TEL event's position, which is the presented head under ``CURRENT``;
+    ``None`` for the direct case."""
 
     anchored_at: tuple[int, str]
-    """The issuer-KEL ``(sn, said)`` couple carrying the decisive seal: the head event's anchor
+    """The issuer-KEL ``(sn, said)`` couple carrying the decisive seal: the judged event's anchor
     for a registry, the direct seal's event otherwise — where in the issuer's own history the
     commitment lives."""
 
@@ -489,9 +540,156 @@ class AcdcVerdict:
     caller cannot change a verdict after verification.
     """
 
+    links: tuple[LinkStanding, ...] = ()
+    """Registry-backed credentials judged, near first then far walk order. Each ``dt`` is the
+    issuer's own unverified claim and never decides standing (@5lt7thzh)."""
 
-async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=None):
+    rule: object = CURRENT
+    """The chain rule actually applied to each registry-backed link (@5lt7thzh)."""
+
+    @property
+    def as_of(self) -> Mapping[str, str]:
+        """Event SAIDs at which the links stood, ready for a later judgment (@5lt7thzh)."""
+        return MappingProxyType({link.acdc: link.said for link in self.links})
+
+
+def _as_of_entries(as_of, rule):
+    """Bound positions and check their types before parsing any presented artifact."""
+    if as_of is not None and not isinstance(as_of, Mapping):
+        raise TypeError("as_of must be a mapping or None")
+    if as_of is not None and len(as_of) > FAR_LIMIT + 1:
+        raise errors.TOO_MANY_AS_OF(count=len(as_of), limit=FAR_LIMIT + 1)
+    entries = {} if as_of is None else dict(as_of)
+    for said, position in entries.items():
+        if not isinstance(said, str):
+            raise TypeError("each as_of key must be a credential SAID string")
+        _reject_time_addressing(position)
+        if isinstance(position, bool):
+            raise TypeError("an as_of position must be a sequence number or event SAID")
+        if isinstance(position, int):
+            if position < 0:
+                raise ValueError("an as_of sequence number must be nonnegative")
+            if position > _MAX_SN:
+                raise ValueError("an as_of sequence number is larger than any TEL can reach")
+        elif not isinstance(position, str):
+            raise TypeError("an as_of position must be a sequence number or event SAID")
+    chosen = rule if rule is not None else AT_ACT if as_of is not None else CURRENT
+    if not callable(chosen):
+        raise TypeError("rule must be callable")
+    return entries, chosen
+
+
+_MAX_SN = 2 ** 128 - 1
+"""The largest sequence number CESR can carry (a 16-byte ``Seqner``); a position beyond it can
+name no TEL event, and bounding it keeps an unbounded ``int`` out of every refusal's text."""
+
+
+def _sn(event) -> int:
+    """A presented TEL event's sequence number, or the coded refusal for one that is not hex.
+
+    Positions are chosen before the fork vets the chain, so malformed evidence must be refused
+    here by name rather than escape as a bare ``ValueError`` (hostile pass on bakobo/heti#42).
+    """
+    try:
+        sn = int(event.sad["n"], 16)
+    except (KeyError, TypeError, ValueError) as failure:
+        raise errors.MALFORMED_REGISTRY(
+            cause=f"a registry event's sequence number is not hex ({type(failure).__name__})",
+        ) from failure
+    if sn > _MAX_SN:
+        # Presented bytes, so the same bound the caller's positions get (fix-diff review, ds).
+        raise errors.MALFORMED_REGISTRY(
+            cause="a registry event's sequence number is larger than CESR can carry")
+    return sn
+
+
+def _names_registry(serder) -> bool:
+    """Whether a credential names its registry: an ``rd`` that is a non-empty string.
+
+    An empty ``rd`` names nothing, and the fork treats it as a one-way binding, so it must not
+    admit a sequence-number position any more than an absent one does (hostile pass on #42).
+    """
+    rd = serder.sad.get("rd")
+    return isinstance(rd, str) and bool(rd)
+
+
+def _positioned(said, near, chain, entries, rule, *, bound=True):
+    """Choose a prefix of the presented TEL; a missing event cannot become its head.
+
+    ``bound`` says whether the credential names its registry (``rd``). A sequence number names a
+    slot in some registry, so for a credential that does not say which, the presenter would pick
+    the registry and with it the state; only an event SAID, which belongs to one registry, may
+    position such a credential (security review of @5lt7thzh, finding 2).
+    """
+    rip, updates = chain
+    events = (rip, *updates)
+    head = max(_sn(event) for event in events)
+    position = rule(said=said, near=near, entry=entries.get(said))
+    if position is None:
+        raise errors.AS_OF_MISSING(said=said)
+    if position is HEAD:
+        return updates
+    if isinstance(position, bool):
+        raise TypeError("a rule position must be HEAD, a sequence number, or an event SAID")
+    if isinstance(position, int):
+        if position < 0:
+            raise ValueError("a rule sequence number must be nonnegative")
+        if position > _MAX_SN:
+            raise ValueError("a rule sequence number is larger than any TEL can reach")
+        if not bound:
+            raise errors.AS_OF_UNBOUND(said=said, position=position)
+        if position > head:
+            raise errors.AS_OF_BEYOND_EVIDENCE(position=position, said=said, head=head)
+        return [event for event in updates if _sn(event) <= position]
+    if isinstance(position, str):
+        _reject_time_addressing(position)
+        match = next((event for event in events if event.said == position), None)
+        if match is None:
+            raise errors.AS_OF_BEYOND_EVIDENCE(position=position, said=said, head=head)
+        return [event for event in updates
+                if _sn(event) <= _sn(match)]
+    if isinstance(position, (date, datetime)):
+        _reject_time_addressing(position)
+    raise TypeError("a rule position must be HEAD, a sequence number, or an event SAID")
+
+
+def _link(acdc, record, chain, *, database):
+    """Report the vetted position and every presented event later in that TEL.
+
+    The later events are reported only once the whole presented chain has vetted, so a
+    ``subsequent`` entry is an event the issuer's KEL anchors, never bytes the presenter appended
+    past the judged position. The tail is vetted as a chain and NOT bound to this credential: in
+    a registry several credentials share, the tail's head may be another credential's event, and
+    that must not overturn a judgment the selected prefix already bound (security review of
+    @5lt7thzh, finding 1). Each later event therefore names its own target, so a revocation of a
+    sibling is never read as one of this credential; a blinded event's target and state are not
+    disclosed and are reported as ``None``. ``dt`` is read from the judged event itself, because
+    the fork's record carries the stamp of the latest state-bearing event, which after blinded
+    churn is an earlier one (finding 5).
+    """
+    rip, updates = chain
+    events = {event.said: event for event in (rip, *updates)}
+    later = sorted((event for event in updates if _sn(event) > record.sn),
+                   key=lambda event: _sn(event))
+    if later:
+        try:
+            regeventing.vet(rip, updates, db=database)
+        except (kering.ValidationError, kering.InvalidValueError) as failure:
+            raise _translated(failure, acdc) from failure
+    public = Ilks.upd
+    subsequent = tuple((_sn(event), event.said,
+                        event.sad.get("td") if event.ilk == public else None,
+                        event.sad.get("ts") if event.ilk == public else None, event.sad["dt"])
+                       for event in later)
+    return LinkStanding(acdc=acdc.said, registry=record.regid, sn=record.sn, said=record.said,
+                        state=record.state, dt=events[record.said].sad["dt"],
+                        subsequent=subsequent)
+
+
+async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=None,
+                 as_of=None, rule=None):
     """The body of :meth:`Lockbox.verify_acdc`, kept beside the types it returns."""
+    entries, chosen = _as_of_entries(as_of, rule)
     lockbox._open_or_raise()
     if not isinstance(acdc, (bytes, bytearray)):
         raise TypeError(f"acdc must be bytes, not {type(acdc).__name__}")
@@ -512,6 +710,8 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=Non
     _demand_sedi_guardians(serder)
     rules = _rules(serder)
     chain = _chain(bytes(tel)) if tel is not None else None
+    prepared = _prepare_walk(lockbox, serder, presented)
+    _reject_unneeded_as_of(entries, serder.said if chain is not None else None, prepared)
 
     issuer = serder.sad["i"]
     observation = await _observe(lockbox, issuer, recency, timeout)
@@ -524,29 +724,35 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=Non
                 cause="a direct credential has no blinded registry head")
         if couple is None:
             raise errors.UNANCHORED(said=serder.said)
-        walked, observed, ward = await _walked(lockbox, serder, presented, observation,
-                                               recency=recency, timeout=timeout)
+        walked, observed, ward, links = await _walked(lockbox, serder, prepared, observation,
+                                                      recency=recency, timeout=timeout,
+                                                      entries=entries, rule=chosen)
         return AcdcVerdict(
             said=serder.said, schema=schema, state=ANCHORED, registry=None,
             head_sn=None, head_said=None, anchored_at=couple, binding=None,
             observed=observed, rules=rules, unwalked_edges=edges, walked=walked,
             ward_authorization=ward, claims=_verified_claims(serder, schemer),
+            links=links, rule=chosen,
         )
 
-    rip, updates = chain
+    rip, _ = chain
     if couple is not None:
         raise errors.DIRECT_REGISTRY_CONFLICT(said=serder.said, regid=rip.said)
-    record = _vetted(rip, updates, database=database, acdc=serder, blinders=blinders)
-    if record.state == REVOKED:
+    judged = _positioned(serder.said, True, chain, entries, chosen,
+                         bound=_names_registry(serder))
+    record = _vetted(rip, judged, database=database, acdc=serder, blinders=blinders)
+    if record.state == REVOKED:  # a state neither issued nor revoked still passes: ~2lbg
         raise errors.ACDC_REVOKED(said=serder.said, regid=record.regid)
-    walked, observed, ward = await _walked(lockbox, serder, presented, observation,
-                                           recency=recency, timeout=timeout)
+    walked, observed, ward, far_links = await _walked(lockbox, serder, prepared, observation,
+                                                      recency=recency, timeout=timeout,
+                                                      entries=entries, rule=chosen)
     return AcdcVerdict(
         said=serder.said, schema=schema, state=record.state, registry=record.regid,
         head_sn=record.sn, head_said=record.said, anchored_at=record.anchors[-1],
         binding=record.binding, observed=observed, rules=rules,
         unwalked_edges=edges, walked=walked, ward_authorization=ward,
         claims=_verified_claims(serder, schemer),
+        links=(_link(serder, record, chain, database=database), *far_links), rule=chosen,
     )
 
 
@@ -657,17 +863,10 @@ def _presented(far):
             for raw, evidence in far]
 
 
-async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
-    """Walk the chain through the presented far nodes, or do nothing when none were presented.
-
-    Every far node an edge reaches is verified outright first — parsed, fitted to its own schema,
-    its issuer's KEL observed within the same recency bound, and its registry evidence vetted by
-    the fork or its direct seal found — and any failure there refuses with the far node's own
-    error. Only then does the fork's ``edging.verifyEdges`` judge what the edges assert, and its
-    verdict is translated into a named refusal or accepted (@7x58x34w).
-    """
+def _prepare_walk(lockbox, serder, presented):
+    """Discover reached far nodes before deciding any registry standing."""
     if presented is None:
-        return None, (observation,), None
+        return None
     nodes = {}
     for raw, evidence in presented:
         far = _acdc(raw)
@@ -686,15 +885,46 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
         reached = edging.reach(serder, table)
     except edging.EdgeShapeError as failure:
         raise errors.EDGE_MALFORMED(said=serder.said, cause=str(failure)) from failure
+    return nodes, table, reached
+
+
+def _reject_unneeded_as_of(entries, near, prepared):
+    """Only links this verification actually judges may have supplied positions."""
+    needed = {near} if near is not None else set()
+    if prepared is not None:
+        nodes, _, reached = prepared
+        needed.update(said for said in reached if nodes[said][1] is not None)
+    for said in entries:
+        if said not in needed:
+            raise errors.AS_OF_UNNEEDED(said=said)
+
+
+async def _walked(lockbox, serder, prepared, observation, *, recency, timeout,
+                  entries, rule):
+    """Walk the chain through the presented far nodes, or do nothing when none were presented.
+
+    Every far node an edge reaches is verified outright first — parsed, fitted to its own schema,
+    its issuer's KEL observed within the same recency bound, and its registry evidence vetted by
+    the fork at the position ``rule`` chooses (@5lt7thzh) or its direct seal found — and any
+    failure there refuses with the far node's own error. Only then does the fork's
+    ``edging.verifyEdges`` judge what the edges assert, and its verdict is translated into a
+    named refusal or accepted (@7x58x34w).
+    """
+    if prepared is None:
+        return None, (observation,), None, ()
+    nodes, table, reached = prepared
 
     database = lockbox._hby.db
-    observed, standings = [observation], {}
+    observed, standings, links = [observation], {}, []
     for said in reached:
         far, evidence = nodes[said]
         aid = far.sad["i"]
         if aid not in {seen.aid for seen in observed}:
             observed.append(await _observe(lockbox, aid, recency, timeout))
-        standings[said] = _standing(database, far, evidence)
+        standing, link = _standing(database, far, evidence, entries=entries, rule=rule)
+        standings[said] = standing
+        if link is not None:
+            links.append(link)
     _presentation_registry(lockbox, serder, table)
     ward = _ward_bindings(lockbox, serder, reached, table)
 
@@ -717,7 +947,7 @@ async def _walked(lockbox, serder, presented, observation, *, recency, timeout):
                                        cause="no edge of it, or of any far node it rests on, "
                                              "reaches that credential")
     _presentation_claims(lockbox, serder, table)
-    return reached, tuple(observed), ward
+    return reached, tuple(observed), ward, tuple(links)
 
 
 def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence | None:
@@ -842,7 +1072,7 @@ def _presentation_claims(lockbox, serder, table) -> None:
             cause=f"a.{field} disagrees with the disclosed value in source {source.said}")
 
 
-def _standing(database, far, evidence):
+def _standing(database, far, evidence, *, entries, rule):
     """A far node's own standing, as the fork's lattice reads it: a direct seal, or its registry.
 
     A far node heti cannot verify at all refuses here, with the code the near credential would
@@ -855,21 +1085,24 @@ def _standing(database, far, evidence):
     if evidence is None:
         if couple is None:
             raise errors.UNANCHORED(said=far.said)
-        return chaining.valid(f"{far.said} is sealed directly in its issuer's KEL")
-    rip, updates = _chain(evidence)
+        return chaining.valid(f"{far.said} is sealed directly in its issuer's KEL"), None
+    chain = _chain(evidence)
+    rip, updates = chain
     if couple is not None:
         raise errors.DIRECT_REGISTRY_CONFLICT(said=far.said, regid=rip.said)
-    verdict = edging.registryStanding(far, rip, updates, db=database, terminal=(REVOKED,))
+    judged = _positioned(far.said, False, chain, entries, rule, bound=_names_registry(far))
+    verdict = edging.registryStanding(far, rip, judged, db=database, terminal=(REVOKED,))
     for cause in verdict.causes:
         if isinstance(cause, Exception):
             raise _translated(cause, far) from cause
     if verdict.verdict == chaining.Verdicts.unknown:
-        # A verified head that states nothing, or a state neither issued nor revoked. Not a
+        # A verified position that states nothing, or a state neither issued nor revoked. Not a
         # truth value an OR may outvote: the far node has not verified, so it refuses here.
         record, = verdict.causes
         raise errors.FAR_NODE_INDETERMINATE(far=far.said, regid=record.regid,
                                             cause=verdict.reason)
-    return verdict
+    record, = verdict.causes
+    return verdict, _link(far, record, chain, database=database)
 
 
 def _judged(serder, verdict) -> None:
@@ -1111,7 +1344,7 @@ def _chain(pinned: bytes):
     """
     body = pinned[len(_GENUS):] if pinned.startswith(_GENUS) else pinned
     events, rest = [], body
-    while rest:
+    while rest:  # re-slicing the remainder per event is quadratic in event count: ~2uyl
         try:
             serder = serdering.SerderACDC(raw=rest)
         except Exception as failure:

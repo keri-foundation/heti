@@ -26,9 +26,11 @@ from .lockbox import Lockbox
 from .pending import Pending
 from .registries import DirectIssuance, Issuance, Registry, Revocation
 from .schemas import SchemaEntry, SchemaField
-from .verifying import AcdcVerdict, Observation, SignedAcdcVerdict, WardAuthorizationEvidence
+from .verifying import (AT_ACT, CURRENT, HEAD, AcdcVerdict, LinkStanding, Observation,
+                        SignedAcdcVerdict, WardAuthorizationEvidence)
 
-__all__ = ["AcdcVerdict", "AdmitResult", "Algorithm", "Backup", "CONTACT", "CREDENTIAL", "Courier",
+__all__ = ["AT_ACT", "CURRENT", "HEAD", "LinkStanding",
+           "AcdcVerdict", "AdmitResult", "Algorithm", "Backup", "CONTACT", "CREDENTIAL", "Courier",
            "CredentialEntry", "DELEGATE", "Delivery", "DirectIssuance", "Facet", "disclose",
            "GroupFacet", "GroupGrant", "GroupMember", "GroupProposal", "GroupRotation",
            "HELD", "HeldGrant", "ISSUED", "Inherited", "JointGrant",
