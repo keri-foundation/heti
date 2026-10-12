@@ -23,10 +23,12 @@ from heti.anchored.errors import (  # noqa: F401 — re-exported deliberately
     DUPLICITY,
     MISSING_KEL,
     PENDING_WITNESS,
+    UNSUPPORTED_TIME_ADDRESSING,
 )
 from heti.errors import BakoboError, ErrorCode
 
-__all__ = ["BakoboError", "DUPLICITY", "MISSING_KEL", "PENDING_WITNESS"]
+__all__ = ["BakoboError", "DUPLICITY", "MISSING_KEL", "PENDING_WITNESS",
+           "UNSUPPORTED_TIME_ADDRESSING"]
 
 SIGNED_ACDC_MALFORMED = ErrorCode(
     "e.input.format.signed-acdc.f",
@@ -689,6 +691,51 @@ EDGE_BEARING = ErrorCode(
 # chain failed. A far node's own refusals are not re-minted here: a far node that is unanchored
 # or misbound raises the same code the near credential would, naming the far node.
 
+AS_OF_MISSING = ErrorCode(
+    "e.input.missing.asof.f",
+    "I have no registry position at which to judge that credential.",
+    detail="The chain rule gave me no position for credential {said}, so I cannot judge it.",
+    args=("said",),
+    hint="Give the rule a position for every registry-backed link it judges.",
+)
+
+AS_OF_BEYOND_EVIDENCE = ErrorCode(
+    "e.input.missing.evidence.asof.f",
+    "The presented registry evidence does not reach that position.",
+    detail="Position {position} for credential {said} is not in the presented registry "
+           "evidence, whose head sequence number is {head}.",
+    args=("position", "said", "head"),
+    hint="Present the TEL through that position. A TEL cut short cannot stand in for one "
+         "that reaches it.",
+)
+
+AS_OF_UNBOUND = ErrorCode(
+    "e.input.format.asof.position.f",
+    "A sequence number cannot position a credential that does not name its registry.",
+    detail="Credential {said} carries no rd, so position {position} would name a slot in "
+           "whichever registry was presented rather than in the one you recorded.",
+    args=("said", "position"),
+    hint="Position it by the TEL event's SAID, which belongs to exactly one registry. "
+         "verdict.as_of already records SAIDs.",
+)
+
+AS_OF_UNNEEDED = ErrorCode(
+    "e.input.format.asof.unneeded.f",
+    "You supplied a registry position for a credential this verification never judged.",
+    detail="The position for credential {said} is unneeded because this verification never "
+           "judged its registry standing.",
+    args=("said",),
+    hint="Give positions only for the near credential and reached registry-backed far nodes.",
+)
+
+TOO_MANY_AS_OF = ErrorCode(
+    "e.input.range.asof.f",
+    "You supplied more registry positions than one chain can use.",
+    detail="You supplied {count} positions, and I accept at most {limit} for one chain.",
+    args=("count", "limit"),
+    hint="Supply one position for each registry-backed credential this verification reaches.",
+)
+
 TOO_MANY_FAR_NODES = ErrorCode(
     "e.input.range.farnodes.f",
     "You handed me more far nodes than I will verify for one credential.",
@@ -743,7 +790,7 @@ FAR_NODE_REVOKED = ErrorCode(
     "e.state.conflict.acdc.revoked.farnode.f",
     "That credential rests on one that has been revoked, so I refuse it.",
     detail="The ACDC {said} rests through an edge on {far}, which the registry {regid} records "
-           "as revoked at its verified head.",
+           "as revoked at the position it was judged at.",
     args=("said", "far", "regid"),
     hint="The credential itself may be unrevoked; what it depends on is not. Only the far "
          "node's issuer issuing again could change this.",
@@ -764,10 +811,10 @@ FAR_NODE_INDETERMINATE = ErrorCode(
     # Copilot on bakobo/heti#12). A missing anchor is the retryable UNANCHORED instead.
     "e.state.missing.farnode.standing.f",
     "A credential in that chain has a registry that does not establish its standing.",
-    detail="The far node {far} verifies against its registry {regid}, but the registry's head "
+    detail="The far node {far} verifies against its registry {regid}, but the judged position "
            "does not establish its standing: {cause}.",
     args=("far", "regid", "cause"),
-    hint="Only issued stands and only revoked refuses. A head that states nothing, or states "
+    hint="Only issued stands and only revoked refuses. A position that states nothing, or states "
          "something else, is evidence heti cannot read as either, and more of the same "
          "evidence will not change it.",
 )

@@ -821,7 +821,7 @@ async def test_f11_the_verdict_carries_no_presenter_binding_field_at_all(
     fields = {field.name for field in dataclasses.fields(verdict)}
     assert fields == {"said", "schema", "state", "registry", "head_sn", "head_said",
                       "anchored_at", "binding", "observed", "rules", "unwalked_edges",
-                      "walked", "ward_authorization", "claims"}
+                      "walked", "ward_authorization", "claims", "links", "rule"}
     assert verdict.ward_authorization is None
     assert verdict.claims["name"] == "Zork"
     assert "d" not in verdict.claims

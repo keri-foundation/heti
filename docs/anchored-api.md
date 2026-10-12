@@ -426,7 +426,7 @@ def disclose(*, acdc: bytes, reveal: Sequence[int] = (),
 class Lockbox:
     def learn_schema(self, *, raw: bytes) -> str: ...   # immutable tier: SAID-keyed, self-addressing, idempotent
     async def verify_acdc(self, *, acdc, tel=None, recency, timeout=None,
-                          far=None, blinders=None) -> AcdcVerdict: ...
+                          far=None, blinders=None, as_of=None, rule=None) -> AcdcVerdict: ...
     async def verify_signed_acdc(self, *, acdc: bytes, recency: float,
                                  timeout: float | None = None) -> SignedAcdcVerdict: ...
     async def verify_nonce_seal(self, *, aid: str, nonce: str, recency: float,
@@ -609,6 +609,7 @@ Six things worth reading twice, each of which cost a design argument:
   consulted KEL's true as-of and silence caveat. What it cannot mean is "no newer revocation
   exists": a withheld update is invisible to a fresh KEL gather, and the spec's answer to
   withholding is the relying party's own policy.
+- **`verify_acdc(as_of=, rule=)` judges recorded TEL positions** (`@5lt7thzh`). `as_of` maps each reached registry-backed credential SAID to a TEL sequence number or event SAID; a missing position or presented TEL that does not reach it refuses. `rule` receives `(said, near, entry)` for each such link and selects a position or `HEAD`. The shipped `AT_ACT` rule uses each entry and is the default when `as_of` is supplied; `CURRENT` uses the presented head and is the default otherwise. `AcdcVerdict.links` records the judged event and later presented events, and its read-only `as_of` maps link SAIDs to judged event SAIDs for later re-verification. TEL `dt` values are issuer claims reported verbatim; they never decide standing. `as_of` must come from the caller's own record of an acceptance, never from the presenter, because whoever chooses the positions chooses the verdict.
 - **A grant carries the whole TEL chain** (`@6kennwp9`) — `acdc` plus `tel` in its `a` section,
   every named artifact riding as a nested substream — because the fork's three-slot grant cannot
   carry the evidence a refusal-by-name of a *revoked* credential requires. This is also how a
