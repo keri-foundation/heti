@@ -318,7 +318,9 @@ async def test_a_damaged_sealed_key_is_a_coded_refusal(home, passcode, recovery,
     with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         facet = await box.mint(**NONE)
         _, sealed = sealing._stores(box)
-        sealed.pin(box._hby.mgr.ks.sits.get(facet.aid).nxt.pubs[0], "not-hex")
-        with raises_code(errors.SEALED_KEY_UNREADABLE):
-            await facet.rotate()
-        assert facet.key_state.sn == 0
+        pub = box._hby.mgr.ks.sits.get(facet.aid).nxt.pubs[0]
+        for damage in ("not-hex", "00"):  # unparseable, and too short to hold a nonce
+            sealed.pin(pub, damage)
+            with raises_code(errors.SEALED_KEY_UNREADABLE):
+                await facet.rotate()
+            assert facet.key_state.sn == 0

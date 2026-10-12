@@ -297,6 +297,10 @@ def unseal_into_keystore(lockbox, aid: str, *, recovery: str | None = None,
             continue  # A pre-code salty identifier already holds its successor in the keystore.
         try:
             data = bytes.fromhex(value)
+            if len(data) < pysodium.crypto_secretbox_NONCEBYTES + pysodium.crypto_secretbox_MACBYTES:
+                # pysodium checks a short nonce with TypeError, which UNREADABLE does not hold,
+                # so a truncated record is refused here as the damage it is.
+                raise ValueError("the sealed record is shorter than a nonce and a tag")
             seed = pysodium.crypto_secretbox_open(data[pysodium.crypto_secretbox_NONCEBYTES:],
                                                    data[:pysodium.crypto_secretbox_NONCEBYTES],
                                                    key)
