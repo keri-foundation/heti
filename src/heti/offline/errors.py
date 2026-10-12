@@ -28,3 +28,24 @@ PRESENTATION_UNSEALED = ErrorCode(
          "(@0d2clccd). One that will not open was sealed for another engagement, or was damaged "
          "on the way. Show a fresh engagement and ask the holder to present again.",
 )
+
+QR_PART_MALFORMED = ErrorCode(
+    "e.input.format.qr-part.f",
+    "That is not a QR presentation part I can read.",
+    detail="The QR part is malformed: {cause}.", args=("cause",),
+)
+
+QR_PART_INCONSISTENT = ErrorCode(
+    "e.input.conflict.qr-part.f",
+    "That QR part belongs to a different presentation.",
+)
+
+QR_MESSAGE_OVERSIZE = ErrorCode(
+    "e.input.range.qr-message.f",
+    "That QR presentation declares a message over the size limit.",
+)
+
+QR_MESSAGE_CORRUPT = ErrorCode(
+    "e.proof.checksum.qr-message.f",
+    "The assembled QR presentation does not match its checksum.",
+)

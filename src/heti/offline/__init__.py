@@ -17,10 +17,10 @@ The flow, verifier first::
 
 from __future__ import annotations
 
-from . import errors
+from . import errors, qr
 from .engagement import Engagement, Offer, pack, seal, unpack
 
-__all__ = ["Engagement", "Offer", "admit", "errors", "pack", "present", "seal", "unpack"]
+__all__ = ["Engagement", "Offer", "admit", "errors", "pack", "present", "qr", "seal", "unpack"]
 
 
 def present(facet, *, offer: Offer, acdc: bytes, tel: bytes | None, far=None, blinders=None,

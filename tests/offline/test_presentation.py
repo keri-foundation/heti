@@ -153,6 +153,29 @@ async def test_registry_state_older_than_the_bound_is_reported_stale(world, go_o
     assert caught.value.retryable, "the next batch, once online, refreshes it"
 
 
+async def test_a_presentation_crosses_an_animated_qr_with_frames_missed(world, go_offline):
+    """M3: the engagement and the answer both cross as QR, the answer as fountain-coded parts of
+    which a third are never seen and the rest arrive out of order (@0d2clccd)."""
+    import random
+
+    from heti.offline import qr
+
+    go_offline().allow(world.observer)
+    engagement = offline.Engagement.create(verifier=world.verifier.aid)
+    offer = offline.Offer.decode(engagement.encode())
+    encoder = qr.Encoder(_present(world, offer))
+    assert not encoder.single, "a real presentation needs an animated QR"
+    shown = [encoder.next_part() for _ in range(3 * encoder.parts_needed)]
+    seen = random.Random(18).sample(shown, k=2 * len(shown) // 3)
+    decoder = qr.Decoder()
+    received = None
+    for part in seen:
+        received = decoder.receive(part) or received
+    assert received is not None, "two thirds of three times the parts needed is enough"
+    result = await _admit(world, engagement, received)
+    assert result.verdict.state == "issued"
+
+
 # --- what the design promises beyond the tick's three ---
 
 
