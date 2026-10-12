@@ -81,6 +81,13 @@ def refused(code: str) -> bytes:
 
 @dataclass(frozen=True)
 class Reply:
+    """What the peer the holder reached says happened, and nothing more.
+
+    Unauthenticated: the engagement is unsigned, so any device advertising its service UUID can
+    send ``admitted`` with any bytes as the receipt. The verifier's own admit is the decision; this
+    is the holder's courtesy copy, and gates nothing (~5czd).
+    """
+
     admitted: bool
     receipt: bytes | None
     code: str | None

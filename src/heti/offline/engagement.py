@@ -71,12 +71,14 @@ class Offer:
         if not text.startswith(SCHEME):
             raise errors.ENGAGEMENT_MALFORMED(cause=f"it does not begin {SCHEME!r}")
         try:
-            document = json.loads(text[len(SCHEME):])
+            document = json.loads(text[len(SCHEME):], object_pairs_hook=_unique,
+                                  parse_constant=_no_constant)
         except ValueError:
-            raise errors.ENGAGEMENT_MALFORMED(cause="its body is not JSON") from None
+            raise errors.ENGAGEMENT_MALFORMED(
+                cause="its body is not JSON with each field once") from None
         if not isinstance(document, dict):
             raise errors.ENGAGEMENT_MALFORMED(cause="its body is not a JSON object")
-        if document.get("v") != VERSION or isinstance(document.get("v"), bool):
+        if type(document.get("v")) is not int or document.get("v") != VERSION:
             raise errors.ENGAGEMENT_MALFORMED(cause=f"its version is not {VERSION}")
         channels = document.get("c")
         if not isinstance(channels, list) or not channels or \
@@ -103,6 +105,9 @@ class Engagement:
 
     offer: Offer
     _secret: bytes = field(repr=False)
+    _opened: list = field(default_factory=list, repr=False, compare=False)
+    """Non-empty once a presentation has opened under this engagement's key (hostile pass on
+    #40): the engagement is one-time, so a second presentation it opens is a replay."""
 
     @classmethod
     def create(cls, *, verifier: str, channels=("qr",), service: str | None = None) -> Engagement:
@@ -135,6 +140,11 @@ class Engagement:
             plain = pysodium.crypto_box_seal_open(bytes(presentation), public, self._secret)
         except ValueError:
             raise errors.PRESENTATION_UNSEALED() from None
+        # Spent only by a presentation that opened, so bytes damaged in transit leave the holder
+        # free to send again; once one has opened, the challenge has been answered.
+        if self._opened:
+            raise errors.ENGAGEMENT_SPENT()
+        self._opened.append(True)
         return unpack(plain)
 
 
@@ -168,28 +178,51 @@ def unpack(plain: bytes) -> tuple[bytes, bytes]:
     return bytes(plain[_HEADER.size + kel_size:]), bytes(kel)
 
 
-def _aid(value) -> str:
+def _unique(pairs):
+    """A JSON object whose every field appears once; a repeated one is ambiguous on the wire."""
+    document = dict(pairs)
+    if len(document) != len(pairs):
+        raise ValueError("a field appears twice")
+    return document
+
+
+def _no_constant(name):
+    raise ValueError(f"{name} is not a JSON value")
+
+
+def _exact(value, parse, cause: str) -> str:
+    """``value`` parsed, and refused unless it is exactly what the parse reads: keripy's parsers
+    take the leading primitive of a longer string, which would let two texts mean one offer."""
     try:
-        return Prefixer(qb64=value).qb64
+        parsed = parse(value)
     except Exception:
-        raise errors.ENGAGEMENT_MALFORMED(cause="its verifier is not an AID") from None
+        parsed = None
+    if parsed is None or parsed.qb64 != value:
+        raise errors.ENGAGEMENT_MALFORMED(cause=cause)
+    return parsed
+
+
+def _aid(value) -> str:
+    return _exact(value, lambda v: Prefixer(qb64=v), "its verifier is not an AID").qb64
 
 
 def _challenge(value) -> str:
-    try:
-        salter = Salter(qb64=value)
-    except Exception:
-        raise errors.ENGAGEMENT_MALFORMED(cause="its challenge is not a 128-bit nonce") from None
-    return salter.qb64
+    return _exact(value, lambda v: Salter(qb64=v),
+                  "its challenge is not a 128-bit nonce").qb64
 
 
 def _key(value) -> str:
+    cause = "its key is not a usable X25519 public key"
+    matter = _exact(value, lambda v: Matter(qb64=v), cause)
+    if matter.code != MtrDex.X25519:
+        raise errors.ENGAGEMENT_MALFORMED(cause=cause)
     try:
-        matter = Matter(qb64=value)
-    except Exception:
-        matter = None
-    if matter is None or matter.code != MtrDex.X25519:
-        raise errors.ENGAGEMENT_MALFORMED(cause="its key is not an X25519 public key")
+        # libsodium refuses low-order points such as all zeros; finding that out here keeps a
+        # hostile engagement from failing the holder later, after it has built and signed a
+        # grant, with an uncoded error (hostile pass on #40).
+        pysodium.crypto_box_seal(b"", matter.raw)
+    except ValueError:
+        raise errors.ENGAGEMENT_MALFORMED(cause=cause) from None
     return matter.qb64
 
 

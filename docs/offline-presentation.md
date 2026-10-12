@@ -32,7 +32,7 @@ One line of text: the scheme `heti-offline:` followed by a compact JSON object (
 | `c` | the return channels offered, a non-empty list drawn from `"qr"` and `"ble"`, with no repeats |
 | `u` | the BLE GATT service UUID; present exactly when `c` includes `"ble"` |
 
-No other fields are allowed, and the whole text is at most 1024 characters. The engagement is not signed, so the holder does not authenticate the verifier. That is the same as ISO 18013-5 with its optional reader authentication switched off, and it is a stated limit of this version.
+No other fields are allowed, no field may appear twice, `v` must be the integer `1`, and each qb64 field must be exactly one primitive, with nothing trailing. The whole text is at most 1024 characters. `k` must be a key libsodium can seal to; a low-order point is refused when the engagement is read, not later. An engagement opens one presentation: once a presentation has opened under its key, another is refused as a replay, though bytes damaged in transit do not use it up. The engagement is not signed, so the holder does not authenticate the verifier. That is the same as ISO 18013-5 with its optional reader authentication switched off, and it is a stated limit of this version.
 
 ## Presentation
 
@@ -60,7 +60,7 @@ In this order, refusing by name at the first failure (`OwnFacet.admit_offline`):
 3. The grant is addressed to this verifier, and `a.challenge` equals this engagement's `n`.
 4. Every event in the presented KEL belongs to the grant's sender, and none is a delegated inception or rotation; the KEL replays and establishes the sender.
 5. The grant's signatures satisfy the sender's current key state as that KEL shows it, meeting its threshold in full. A partial group endorsement is refused, because face to face there is no later delivery.
-6. The credential names a registry, the verifier's Observer holds it, is not in a gap, and heard from the Registrar within `freshness` seconds. Otherwise the refusal says how old the state is.
+6. The credential names a registry, the verifier's Observer holds it, is not in a gap, and heard from the Registrar within `freshness` seconds. Otherwise the refusal says how old the state is. An Observer instant that is not a finite number, or that lies in the future, is refused rather than read as fresh.
 7. The credential verifies as `verify_acdc` verifies it, with the TEL taken from the Observer and never from the holder, and the issuer's KEL taken from the verifier's last gather within `recency`.
 8. A targeted credential is presented by its issuee or its issuer.
 
@@ -82,6 +82,6 @@ The verifier is the GATT server and advertises the service UUID from the engagem
 
 Each message travels as chunks of at most `MTU − 3` bytes. Each chunk begins with one flag byte, `0x01` when more chunks follow and `0x00` on the last, and an empty message is the single chunk `0x00`. A start (`0x01` on the state characteristic) discards any partial transfer. The verifier bounds the presentation it reassembles by the same limit it applies to a sealed presentation, and the holder bounds the reply at 64 KiB.
 
-The reply is `0x00` followed by the signed admit receipt, or `0x01` followed by the refusal's error code in ASCII, for example `e.state.pending.freshness.r`. A refusal carries only the code. Anyone in radio range may be listening, and the code says what kind of failure it was without saying what the verifier holds.
+The reply is `0x00` followed by the signed admit receipt, or `0x01` followed by the refusal's error code in ASCII, for example `e.state.pending.freshness.r`. The reply is unauthenticated. Any device advertising the engagement's service could send `0x00` with any bytes, so the holder's copy of the outcome is a courtesy and gates nothing. Authenticating the verifier to the holder is tick `5czd`. A refusal carries only the code. Anyone in radio range may be listening, and the code says what kind of failure it was without saying what the verifier holds.
 
 `heti.offline.ble` implements both sides with bleak (central) and bless (GATT server), installed through the `heti[ble]` extra. CI exercises it against an in-memory GATT pair. A real radio run is a manual step, because no CI machine has a radio, and it has not been done yet. bless reaches BlueZ through `dbus_next`, which uses a `typing` decorator that Python 3.15 removes, so the BLE leg may need a different GATT-server library before then.

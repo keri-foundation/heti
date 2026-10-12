@@ -21,6 +21,13 @@ PRESENTATION_MALFORMED = ErrorCode(
     detail="The presentation is malformed: {cause}.", args=("cause",),
 )
 
+ENGAGEMENT_SPENT = ErrorCode(
+    "e.state.conflict.engagement.spent.f",
+    "A presentation has already opened under this engagement, so I won't open another.",
+    hint="An engagement is one-time: its challenge is answered once (@0d2clccd). A second "
+         "presentation under it is a replay or a second holder. Show a fresh engagement.",
+)
+
 PRESENTATION_UNSEALED = ErrorCode(
     "e.proof.seal.presentation.f",
     "That presentation does not open with this engagement's key, so I cannot read it.",

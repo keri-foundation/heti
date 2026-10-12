@@ -32,6 +32,7 @@ from heti.anchored.consume.resolve import meets_threshold, read_key_state, satis
 
 from . import errors, ipex, verifying
 from . import lockbox as boxing
+from .observed import current_age
 
 __all__ = ["OfflineAdmitResult", "PRESENTED"]
 
@@ -118,9 +119,7 @@ async def admit_offline(*, facet, grant, kel, challenge, source, freshness, rece
     observed = await source.read(regid)
     if observed.gap:
         raise errors.OBSERVER_GAP()
-    age = now() - observed.arrived
-    if age > freshness:
-        raise errors.OBSERVER_STALE(age=round(age, 3), freshness=freshness)
+    age = current_age(observed, freshness=freshness, now=now(), url=source.url)
 
     _, blinders = ipex._blinding(dom, facet=facet, credential=credential, tel=tel, blinders=None)
     verdict = await verifying.verify(lockbox=lockbox, acdc=acdc, tel=observed.chain,

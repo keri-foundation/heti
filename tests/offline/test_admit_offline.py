@@ -178,3 +178,24 @@ async def test_duplicity_in_the_presenters_kel_surfaces_unchanged(party, raises_
     monkeypatch.setattr(party.box, "_established", forked)
     with raises_code(errors.DUPLICITY):
         await party.admit()
+
+
+@pytest.mark.parametrize("arrived", [float("nan"), float("inf"), 10 ** 1000])
+async def test_an_observer_instant_that_is_not_finite_is_refused(party, raises_code, arrived):
+    """A NaN age compares false with every bound, so it would pass as fresh (hostile pass, #40)."""
+    _serve(party.registry.regid, party.issuance.chain, arrived=arrived)
+    with raises_code(errors.OBSERVER_UNAVAILABLE):
+        await party.admit()
+
+
+async def test_an_observer_batch_stamped_in_the_future_is_refused_not_taken_as_fresh(
+        party, raises_code):
+    import time
+
+    _serve(party.registry.regid, party.issuance.chain, arrived=time.time() + 3600)
+    with raises_code(errors.OBSERVER_UNAVAILABLE) as caught:
+        await party.admit()
+    assert "future" in caught.value.detail
+    with raises_code(errors.OBSERVER_UNAVAILABLE):  # the online verb shares the comparison
+        await party.box.verify_current_acdc(acdc=party.issuance.acdc, source=party.source,
+                                            freshness=30, recency=60)

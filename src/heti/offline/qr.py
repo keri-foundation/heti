@@ -341,7 +341,14 @@ class Encoder:
         if not 1 <= fragment <= MAX_FRAGMENT:
             raise ValueError(f"A QR fragment must be between 1 and {MAX_FRAGMENT} bytes.")
         self._cbor = _cbor_bytes(message)
+        # Refuse here what this module's own Decoder would refuse, so nothing is ever shown that
+        # cannot be received (hostile pass on #40).
+        if len(self._cbor) > MESSAGE_LIMIT:
+            raise errors.QR_MESSAGE_OVERSIZE()
         self._fountain = _FountainEncoder(self._cbor, fragment)
+        if self._fountain.seq_len > SEQUENCE_LIMIT:
+            raise ValueError(f"{len(message)} bytes in fragments of {fragment} would need "
+                             f"{self._fountain.seq_len} parts; a Decoder takes {SEQUENCE_LIMIT}.")
 
     @property
     def parts_needed(self) -> int:

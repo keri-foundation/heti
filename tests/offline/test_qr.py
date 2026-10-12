@@ -384,3 +384,14 @@ def test_a_part_declaring_more_fragments_than_the_bound_is_refused_before_any_sh
     hostile = _part(count + 1, count, count, 0, b"\x00")
     with raises_code(qr.errors.QR_PART_MALFORMED):
         qr.Decoder().receive(_ur_part(hostile))
+
+
+def test_the_encoder_refuses_what_the_decoder_would_refuse(raises_code, monkeypatch):
+    """Nothing is shown that this module cannot receive (hostile pass, #40)."""
+    monkeypatch.setattr(qr, "MESSAGE_LIMIT", 64)
+    with raises_code(qr.errors.QR_MESSAGE_OVERSIZE):
+        qr.Encoder(bytes(64))
+    monkeypatch.setattr(qr, "MESSAGE_LIMIT", 1 << 20)
+    monkeypatch.setattr(qr, "SEQUENCE_LIMIT", 4)
+    with pytest.raises(ValueError, match="parts"):
+        qr.Encoder(bytes(100), fragment=10)

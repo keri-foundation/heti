@@ -222,3 +222,39 @@ def test_an_envelope_declaring_an_oversized_part_is_refused(
 
     with raises_code(errors.PRESENTATION_MALFORMED):
         engagement.unpack(plain)
+
+
+def test_an_engagement_opens_one_presentation_and_refuses_a_second(raises_code):
+    """One-time: a recorded answer replayed to the same verifier is refused (hostile pass, #40)."""
+    created = engagement.Engagement.create(verifier=AID)
+    sealed = engagement.seal(engagement.pack(grant=b"g", kel=b"k"), key=created.offer.key)
+    damaged = bytearray(sealed)
+    damaged[-1] ^= 0x01
+    with raises_code(errors.PRESENTATION_UNSEALED):
+        created.open(bytes(damaged))  # damage in transit does not spend it
+    assert created.open(sealed) == (b"g", b"k")
+    with raises_code(errors.ENGAGEMENT_SPENT):
+        created.open(sealed)
+
+
+def _text(**fields):
+    created = engagement.Engagement.create(verifier=AID)
+    document = {"v": 1, "i": AID, "n": created.challenge, "k": created.offer.key, "c": ["qr"]}
+    document.update(fields)
+    return engagement.SCHEME + json.dumps(document, separators=(",", ":"))
+
+
+@pytest.mark.parametrize("text", [
+    _text(v=1.0),
+    _text().replace('{"v":1,', '{"v":1,"v":1,'),
+    _text(i=AID + "AAAA"),
+    _text(n=engagement.Engagement.create(verifier=AID).challenge + "AAAA"),
+    _text(k=Matter(raw=bytes(32), code=MtrDex.X25519).qb64),
+    _text(k=engagement.Engagement.create(verifier=AID).offer.key + "AAAA"),
+    _text().replace('"v":1', '"v":NaN'),
+], ids=["float-version", "repeated-field", "aid-trailing", "challenge-trailing",
+        "low-order-key", "key-trailing", "nan-constant"])
+def test_an_engagement_that_only_normalizes_to_a_valid_one_is_refused(text, raises_code):
+    """Every wire text decodes to at most one offer, and every offer the holder can seal to."""
+    with raises_code(errors.ENGAGEMENT_MALFORMED):
+        engagement.Offer.decode(text)
