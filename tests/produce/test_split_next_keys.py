@@ -63,15 +63,15 @@ def leaked(box, aid: str) -> set[str]:
 
 # --- the oracle: the lockbox itself, after each act that commits a next key ---
 
-async def test_a_minted_identifier_leaves_its_next_key_outside_the_lockbox(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+async def test_a_minted_identifier_leaves_its_next_key_outside_the_lockbox(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         facet = await box.mint(**NONE)
         assert committed_next(box, facet.aid), "the fixture must commit to a next key"
         assert leaked(box, facet.aid) == set()
 
 
-async def test_a_rotation_leaves_its_new_next_key_outside_the_lockbox(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+async def test_a_rotation_leaves_its_new_next_key_outside_the_lockbox(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         facet = await box.mint(**NONE)
         await facet.rotate()
         assert leaked(box, facet.aid) == set()
@@ -79,40 +79,46 @@ async def test_a_rotation_leaves_its_new_next_key_outside_the_lockbox(home, pass
 
 # --- the backup: one artifact, restored and opened the way a thief with the passcode would ---
 
-async def test_a_backup_archive_cannot_produce_a_committed_next_key(home, passcode, tmp_path):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+async def test_a_backup_archive_cannot_produce_a_committed_next_key(home, passcode, recovery, tmp_path):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         aid = (await box.mint(**NONE)).aid
     archive = str(tmp_path / "lockbox.zip")
     produce.Lockbox.back_up(path=home, passcode=passcode, archive=archive)
 
     elsewhere = str(tmp_path / "thief")
     produce.Lockbox.restore(archive=archive, path=elsewhere, secret=passcode)
-    with produce.Lockbox.open(path=elsewhere, passcode=passcode) as stolen:
+    with produce.Lockbox.open(path=elsewhere, passcode=passcode, recovery=recovery) as stolen:
         assert leaked(stolen, aid) == set()
 
 
 # --- the probe itself, so a pass above means "nothing leaks" rather than "the probe is blind" ---
 
-async def test_the_probe_sees_a_committed_key_when_one_is_present(home, passcode):
-    """Guards the oracle: with salty keys and stored next keys, today's posture, it must fire.
+async def test_the_probe_sees_a_committed_key_when_one_is_present(home, passcode, recovery):
+    """Guards the oracle: a committed next key put back into the keystore in the clear is seen.
 
-    Marked as the expectation that flips: once next keys leave the lockbox this test is rewritten
-    to plant a next key deliberately, so the probe stays proven able to see one.
+    The plant is exactly what a rotation does for an instant before keripy signs, so a probe that
+    missed it would also miss a rotation that forgot to reseal.
     """
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    from heti.anchored.produce import sealing
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         facet = await box.mint(**NONE)
+        sealing.unseal_into_keystore(box, facet.aid, recovery=recovery)
         assert leaked(box, facet.aid) == committed_next(box, facet.aid)
 
 
-async def test_the_probe_sees_a_key_derivable_from_a_salt_with_no_key_stored(home, passcode):
+async def test_the_probe_sees_a_key_derivable_from_a_salt_with_no_key_stored(tmp_path, passcode):
     """Guards the oracle's second half: deleting every stored private key is not enough.
 
     Measured 2026-10-12. keripy's default (salty) algorithm keeps one salt per identifier and
     derives every key from it, so a lockbox emptied of stored keys still produces the committed
-    next key. A fix that only moved stored keys out would pass a probe blind to this.
+    next key. Run against a lockbox written before tick 34is, which is salty, because a probe
+    blind to this would pass a fix that only moved stored keys out.
     """
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
-        facet = await box.mint(**NONE)
+    from .test_recovery_code import LEGACY
+    home = str(tmp_path / "legacy")
+    produce.Lockbox.restore(archive=str(LEGACY), path=home, secret=passcode)
+    with produce.Lockbox.open(path=home, passcode=passcode) as box:
+        facet = box.facet(alias="old")
         mgr = box._hby.mgr
         for (pub,), _signer in list(mgr.ks.pris.getTopItemIter(decrypter=mgr.decrypter)):
             mgr.ks.pris.rem(pub)
