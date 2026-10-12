@@ -175,3 +175,13 @@ async def test_a_next_key_left_in_plain_text_is_not_split(tmp_path, recovery):
         signer = _signer_of(box, pub)
         box._hby.mgr.ks.pris.pin(pub, signer)  # no encrypter: plain text, as ingest writes it
         assert facet.split is False
+
+
+def test_a_record_that_is_neither_cipher_nor_seed_reads_as_nothing():
+    """Whatever keripy raises for a cipher under a key heti does not hold, the plain-text
+    fallback must not turn it into a crash."""
+    class Refusing:
+        def get(self, pub, decrypter=None):
+            raise ValueError("not a seed")
+
+    assert sealing._plain(Refusing(), "Dpub") is None

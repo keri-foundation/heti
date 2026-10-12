@@ -114,9 +114,18 @@ def passcode_opens(box, pub: str) -> bool:
     try:
         return pris.get(pub, decrypter=box._hby.mgr.decrypter) is not None
     except kering.InvalidCodeError:
-        return pris.get(pub) is not None
+        return _plain(pris, pub) is not None
     except Exception:  # noqa: BLE001 — libsodium refuses a cipher under another key
         return False
+
+
+def _plain(pris, pub: str):
+    """The record read as a plain-text seed, or None when it is not one (a cipher under a key
+    heti does not hold reads as neither)."""
+    try:
+        return pris.get(pub)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def committed_pubs(box, aid: str) -> tuple[str, ...]:
@@ -136,7 +145,7 @@ def _read(box, pub: str, pair: Transient):
             # encrypter (keeping.py, Manager.ingest), so a next key can sit in the store in plain
             # text. That is the worst case this module exists for, so it is sealed rather than
             # left behind by a repair that could not read it.
-            return pris.get(pub)
+            return _plain(pris, pub)
         except Exception:  # noqa: BLE001 — libsodium refuses a cipher under the other key
             continue
     return None
