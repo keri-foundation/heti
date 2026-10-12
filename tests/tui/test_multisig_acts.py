@@ -41,6 +41,8 @@ a leaver's own endorsement — a departure whose leaver has signed the copy in h
 `test_network_commands.py`, with two real lockboxes and real witnesses.
 """
 
+from .conftest import RECOVERY
+
 import asyncio
 import re
 
@@ -103,7 +105,7 @@ def _schema(*fields, **words) -> bytes:
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as opened:
         yield opened
 
 
@@ -562,7 +564,7 @@ def test_a_reader_the_rotation_does_not_name_is_told_there_is_nothing_here_to_si
     path = tmp_path / "rotation.cesr"
     assert run_line(f"multisig rotate 9-the-board {path}", session(marta)) == 0
 
-    with produce.Lockbox.create(path=str(tmp_path / "stranger"), passcode=passcode) as elsewhere:
+    with produce.Lockbox.create(recovery=RECOVERY, path=str(tmp_path / "stranger"), passcode=passcode) as elsewhere:
         theirs = asyncio.run(elsewhere.mint(alias="9-somebody-else", **NONE))
         outside = Session(console=session().console)
         outside.lockbox, outside.active = elsewhere, theirs
@@ -605,7 +607,7 @@ def test_a_lockbox_that_does_not_hold_the_group_says_it_cannot_say_who_is_new(
     path = tmp_path / "rotation.cesr"
     assert run_line(f"multisig rotate 9-the-board {path}", session(marta)) == 0
 
-    with produce.Lockbox.create(path=str(tmp_path / "stranger"), passcode=passcode) as elsewhere:
+    with produce.Lockbox.create(recovery=RECOVERY, path=str(tmp_path / "stranger"), passcode=passcode) as elsewhere:
         theirs = asyncio.run(elsewhere.mint(alias="9-somebody-else", **NONE))
         outside = Session(console=session().console)
         outside.lockbox, outside.active = elsewhere, theirs
@@ -748,7 +750,7 @@ def test_an_issuance_under_a_schema_this_lockbox_does_not_hold_says_so_loudly(
 ):
     """A member signing under a schema they cannot read cannot check the credential at all, so
     the screen says that rather than rendering a title it does not have."""
-    with produce.Lockbox.create(path=str(tmp_path / "unlearned"), passcode=passcode) as other:
+    with produce.Lockbox.create(recovery=RECOVERY, path=str(tmp_path / "unlearned"), passcode=passcode) as other:
         theirs = asyncio.run(other.mint(alias="9-somebody-else", **NONE))
         outside = Session(console=session().console)
         outside.lockbox, outside.active = other, theirs

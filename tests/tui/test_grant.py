@@ -16,6 +16,8 @@ satisfies no verifier is worse than a refusal because nothing about the bytes sa
 rather than inventing a command.
 """
 
+from .conftest import RECOVERY
+
 import asyncio
 
 import pytest
@@ -56,7 +58,7 @@ def _run(line, session):
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as opened:
         yield opened
 
 

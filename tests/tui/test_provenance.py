@@ -28,7 +28,10 @@ door needs no network: an identifier that carries its own key has nothing to fet
 The rows that prove `resolve` asks the same question live beside the other live-witness rows.
 """
 
+
 from __future__ import annotations
+
+from .conftest import RECOVERY
 
 import pytest
 from keri.core import signing
@@ -58,7 +61,7 @@ def _run(line, session):
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode, timeout=8.0) as opened:
         yield opened
 
 

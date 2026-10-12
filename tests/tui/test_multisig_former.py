@@ -4,6 +4,8 @@ A member that departed cooperatively assembles its own removal, so its lockbox k
 part and no longer does. Removal by the others is the half that waits on tick 6ftf.
 """
 
+from .conftest import RECOVERY
+
 import pytest
 from produce.test_grouping import assembled_trio, introduced, rekey
 from produce.witnesses import Pool
@@ -26,7 +28,7 @@ async def pool():
 
 @pytest.fixture
 def lockboxes(tmp_path):
-    opened = [produce.Lockbox.create(path=str(tmp_path / name), passcode=PASSCODE, timeout=8.0)
+    opened = [produce.Lockbox.create(recovery=RECOVERY, path=str(tmp_path / name), passcode=PASSCODE, timeout=8.0)
               for name in ("first", "second", "third")]
     try:
         yield opened

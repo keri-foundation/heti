@@ -7,6 +7,8 @@ builds an ``OtherFacet`` directly and gives it an alias, which puts the contact 
 same store the resolved path would use.
 """
 
+from .conftest import RECOVERY
+
 import io
 import os
 
@@ -95,6 +97,7 @@ def test_help_lists_every_command(console_factory, assert_plain_parity):
         "  help                                                     Show every command and what it does.\n"
         "  open <path>                                              Open the lockbox at <path>; I ask for its passcode.\n"
         "  create <path>                                            Create a new lockbox at <path>; I ask for a passcode.\n"
+        "  recovery                                                 Give an older lockbox a recovery code; I show it once.\n"
         "  use <alias>                                              Act as the identifier <alias> names from now on.\n"
         "  identifiers                                              List your own identifiers — the capacities you can act in.\n"
         "  contacts                                                 List your contacts — every identifier an OOBI resolution has established.\n"
@@ -194,7 +197,7 @@ def test_open_wants_exactly_one_path(console_factory):
 
 
 def test_open_asks_for_the_passcode_without_echo(home, passcode, console_factory):
-    produce.Lockbox.create(path=home, passcode=passcode).close()
+    produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode).close()
     prompts = []
     session = _session(console_factory, secrets=[passcode], prompts=prompts)
     status, out, _ = _run(f'open "{home}"', session)
@@ -213,7 +216,7 @@ def test_open_passes_the_library_s_missing_lockbox_refusal_through(home, passcod
 
 
 def test_open_passes_a_wrong_passcode_through_untranslated(home, passcode, console_factory):
-    produce.Lockbox.create(path=home, passcode=passcode).close()
+    produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode).close()
     session = _session(console_factory, secrets=[WRONG])
     status, _, err = _run(f'open "{home}"', session)
     assert status == 2 and session.lockbox is None
@@ -224,8 +227,8 @@ def test_opening_a_second_lockbox_closes_the_first_and_clears_the_capacity(
     tmp_path, passcode, console_factory,
 ):
     first, second = str(tmp_path / "first"), str(tmp_path / "second")
-    produce.Lockbox.create(path=first, passcode=passcode).close()
-    produce.Lockbox.create(path=second, passcode=passcode).close()
+    produce.Lockbox.create(recovery=RECOVERY, path=first, passcode=passcode).close()
+    produce.Lockbox.create(recovery=RECOVERY, path=second, passcode=passcode).close()
 
     session = _session(console_factory, secrets=[passcode, passcode])
     assert run_line(f'open "{first}"', session) == 0
@@ -251,7 +254,14 @@ def test_create_builds_a_lockbox_and_adopts_it(home, passcode, console_factory):
     session = _session(console_factory, secrets=[passcode])
     status, out, _ = _run(f'create "{home}"', session)
     assert status == 0
-    assert out == f"Created a new lockbox at {os.path.realpath(home)}.\n"
+    assert out == (
+        f"Your recovery code is {RECOVERY}.\n"
+        "Write it down and keep it apart from this lockbox and its backups. "
+        "You need it to mint, rotate, or abandon an identifier. "
+        "heti never stores it. If you lose it, none of this lockbox's identifiers "
+        "can ever rotate again.\n"
+        f"Created a new lockbox at {os.path.realpath(home)}.\n"
+    )
     assert session.lockbox is not None and not session.lockbox.closed
     session.lockbox.close()
 
@@ -289,7 +299,7 @@ def test_use_wants_an_alias(console_factory):
 
 
 async def test_use_sets_the_capacity_and_echoes_it(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         facet = await box.mint(alias="9-me-as-buyer", **NONE)
         session = _session(console_factory)
         session.lockbox = box
@@ -300,7 +310,7 @@ async def test_use_sets_the_capacity_and_echoes_it(home, passcode, console_facto
 
 
 async def test_use_normalizes_what_was_typed_the_way_coia_says(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="9-marta-as-founder-at-acme", **NONE)
         session = _session(console_factory)
         session.lockbox = box
@@ -312,7 +322,7 @@ async def test_use_normalizes_what_was_typed_the_way_coia_says(home, passcode, c
 async def test_use_of_an_alias_nobody_answers_to_is_the_library_s_own_refusal(
     home, passcode, console_factory,
 ):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="9-me-as-buyer", **NONE)
         session = _session(console_factory)
         session.lockbox = box
@@ -322,7 +332,7 @@ async def test_use_of_an_alias_nobody_answers_to_is_the_library_s_own_refusal(
 
 
 async def test_use_of_an_ambiguous_alias_refuses_to_guess(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="twin", **NONE)
         await box.mint(alias="twin", **NONE)
         session = _session(console_factory)
@@ -333,7 +343,7 @@ async def test_use_of_an_ambiguous_alias_refuses_to_guess(home, passcode, consol
 
 
 def test_use_of_somebody_else_s_facet_is_refused(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         OtherFacet(lockbox=box, aid=AN_AID).rename(alias="9-them-as-seller")
         session = _session(console_factory)
         session.lockbox = box
@@ -366,7 +376,7 @@ def test_the_listings_take_no_arguments(console_factory):
 
 
 def test_an_empty_lockbox_says_so_in_a_sentence_per_listing(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         expected = {
             "identifiers": "This lockbox holds none of your own identifiers.\n",
             "contacts": "This lockbox holds no contacts.\n",
@@ -381,7 +391,7 @@ def test_an_empty_lockbox_says_so_in_a_sentence_per_listing(home, passcode, cons
 
 async def test_identifiers_lists_only_your_own(home, passcode, console_factory,
                                                assert_plain_parity):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         mine = await box.mint(alias="9-me-as-buyer", **NONE)
         unaliased = await box.mint(**NONE)
         OtherFacet(lockbox=box, aid=AN_AID).rename(alias="9-them-as-seller")
@@ -413,7 +423,7 @@ async def test_contacts_lists_resolved_entries_marked_and_aligned(
     """Alias first; the kind column carries each other party's confirmed state. The
     witnessless own identifier has no resolvable OOBIs, so it is not a contact yet."""
     another = "E" + "N" * 43
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="9-me-as-buyer", **NONE)
         OtherFacet(lockbox=box, aid=AN_AID).rename(alias="9-them-as-seller")
         checked = OtherFacet(lockbox=box, aid=another)
@@ -440,7 +450,7 @@ async def test_a_colored_listing_carries_entvizs_own_painted_pill(home, passcode
     """The console decides whether this stream takes color; entviz decides what color a
     pill is. So a colored screen holds entviz's own 256-color rendering byte for byte, and
     heti's ``Style`` never touches it (docs/tui-design.md §4)."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         mine = await box.mint(alias="9-me-as-buyer", **NONE)
         session = _session(console_factory, color=True)
         session.lockbox = box
@@ -470,7 +480,7 @@ def test_a_listing_of_two_value_types_aligns_on_the_widest_pill(assert_plain_par
 
 async def test_an_unreachable_own_identifier_is_no_contact_at_all(home, passcode,
                                                                   console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="9-me-as-buyer", **NONE)
 
         session = _session(console_factory)

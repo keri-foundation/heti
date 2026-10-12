@@ -29,6 +29,7 @@ from heti.anchored import produce
 from heti.anchored.produce import errors as produce_errors
 from heti.anchored.produce import lockbox as boxing
 from heti.anchored.produce import grouping as produce_grouping
+from heti.anchored.produce import sealing
 from heti.anchored.produce import pending as produce_pending
 from heti import coia
 from heti.coia import matches_alias, normalize, normalize_query
@@ -50,6 +51,7 @@ _SURFACE: tuple[tuple[str, str], ...] = (
     ("help", "Show every command and what it does."),
     ("open <path>", "Open the lockbox at <path>; I ask for its passcode."),
     ("create <path>", "Create a new lockbox at <path>; I ask for a passcode."),
+    ("recovery", "Give an older lockbox a recovery code; I show it once."),
     ("use <alias>", "Act as the identifier <alias> names from now on."),
     ("identifiers", "List your own identifiers — the capacities you can act in."),
     ("contacts", "List your contacts — every identifier an OOBI resolution has established."),
@@ -243,8 +245,10 @@ def create_command(arguments: list[str], session: Session) -> int:
     path = _one_argument(arguments, "create <path>")
     standing = configuring.read(session.config)
     passcode = session.console.ask_secret("Passcode: ")
-    box = produce.Lockbox.create(path=path, passcode=passcode)
+    recovery = _new_confirmed_recovery(session.console)
+    box = produce.Lockbox.create(path=path, passcode=passcode, recovery=recovery)
     _adopt(session, box)
+    session.recovery = recovery
     console = session.console
     console.out.write(f"Created a new lockbox at {safe(box.path)}.\n")
     if standing is not None:
@@ -257,6 +261,49 @@ def create_command(arguments: list[str], session: Session) -> int:
               f"{safe(standing.source)} later changes what a new lockbox starts with and "
               f"never this one.\n"
         )
+    return 0
+
+
+def _new_confirmed_recovery(console, *, creating: bool = True) -> str:
+    """Show a newly generated code once and require its exact confirmation."""
+    code = produce.new_recovery_code()
+    console.out.write(
+        f"Your recovery code is {code}.\n"
+        "Write it down and keep it apart from this lockbox and its backups. "
+        "You need it to mint, rotate, or abandon an identifier. "
+        "heti never stores it. If you lose it, none of this lockbox's identifiers "
+        "can ever rotate again.\n"
+    )
+    for attempt in range(3):
+        try:
+            confirmed = console.ask("Type the recovery code back: ")
+        except EOFError:
+            confirmed = ""
+        try:
+            if sealing.canonical(confirmed) == code:
+                return code
+        except BakoboError:
+            pass
+        if attempt < 2:
+            console.out.write("That did not match. Type the code exactly as shown.\n")
+    if creating:
+        raise errors.RECOVERY_UNCONFIRMED()
+    raise errors.RECOVERY_NOT_SET()
+
+
+def recovery_command(arguments: list[str], session: Session) -> int:
+    """Give a pre-code lockbox its code, after the same confirmation as create."""
+    _no_arguments(arguments, "recovery")
+    box = _open_lockbox(session)
+    if box.has_recovery:
+        raise produce_errors.RECOVERY_EXISTS()
+    code = _new_confirmed_recovery(session.console, creating=False)
+    box.set_recovery(recovery=code)
+    session.recovery = code
+    session.console.out.write(
+        "This lockbox now has a recovery code. Each existing identifier is still "
+        "not split until you rotate it once with the code.\n"
+    )
     return 0
 
 
@@ -1797,12 +1844,14 @@ def mint_command(arguments: list[str], session: Session) -> int:
     # answers a question they did not expect and then changes their mind should not be left
     # with an identifier they never meant to make.
     parts = _parts_for_mint(flags, console)
+    recovery = _recovery_for_act(session)
     try:
         facet = _finish(box.mint(witnesses=designated, toad=threshold,
                                  alias=flags.get("alias"), delegator=delegator,
-                                 do_not_delegate=flags["do-not-delegate"]))
+                                 do_not_delegate=flags["do-not-delegate"], recovery=recovery))
     except TypeError as failure:
         raise errors.COMMAND_MALFORMED(cause=str(failure)) from failure
+    session.recovery = recovery
     if parts is not None:
         _name_from_parts(facet, session, **parts)
     # Asked of the witnesses the mint actually designated rather than of the identifier, because
@@ -1899,11 +1948,14 @@ def rotate_command(arguments: list[str], session: Session) -> int:
     facet = _mine(box, query, acting=session.active)
     _alone(facet, _name(facet), verb="rotating its keys",
            ceremony=f"multisig rotate {_name(facet)} <file>")
+    recovery = _recovery_for_act(session)
     state = _finish(facet.rotate(
         cuts=[_designated(box, given) for given in flags["cut"]],
         adds=[_designated(box, given) for given in flags["add"]],
         toad=stated,
+        recovery=recovery,
     ))
+    session.recovery = recovery
     asked = bool(flags["cut"] or flags["add"]) or stated is not None
     name = _name(facet)
     console = session.console
@@ -1963,7 +2015,9 @@ def abandon_command(arguments: list[str], session: Session) -> int:
         raise errors.ABANDON_DECLINED() from failure
     if word != "abandoned":
         raise errors.ABANDON_DECLINED()
-    ended = _finish(facet.abandon())
+    recovery = _recovery_for_act(session)
+    ended = _finish(facet.abandon(recovery=recovery))
+    session.recovery = recovery
     _observed(facet, session, coia.FLAG_RETIRED)
     console.out.write(
         f"Abandoned {name} at sequence number {ended.sn}.\n"
@@ -3520,13 +3574,14 @@ def backup_command(arguments: list[str], session: Session) -> int:
     chosen = console.ask_secret("A secret for the backup: ") if flags["secret"] else None
 
     acting = None if session.active is None else _capacity(session.active)
+    recovery = session.recovery
     session.lockbox, session.active = None, None
     box.close()
     try:
         report = produce.Lockbox.back_up(path=home, passcode=passcode, archive=words[0],
                                          secret=chosen, force=flags["force"])
     finally:
-        _reopen(session, home, passcode, acting)
+        _reopen(session, home, passcode, acting, recovery)
 
     console.out.write(
         f"Backed up to {safe(report.archive)}.\n"
@@ -3536,12 +3591,13 @@ def backup_command(arguments: list[str], session: Session) -> int:
            "Only this lockbox's passcode opens it, so keep the two of them apart.\n")
         + "I closed the lockbox while I copied it, so nothing could be caught half written; "
           "it is open again.\n"
+          "The archive does not contain the recovery code. Keep the archive and code apart.\n"
     )
     return 0
 
 
 def _reopen(session: Session, home: str, passcode: str,
-            acting: tuple[str, str | None] | None) -> None:
+            acting: tuple[str, str | None] | None, recovery: str | None = None) -> None:
     """Put the lockbox back, and the capacity with it, if that passcode still opens it.
 
     The one way this fails is a passcode that does not open the lockbox, which is also why the
@@ -3549,9 +3605,12 @@ def _reopen(session: Session, home: str, passcode: str,
     <path>`. Swallowing it here is what keeps the screen from reporting the same mistake twice.
     """
     try:
-        session.lockbox = produce.Lockbox.open(path=home, passcode=passcode)
+        session.lockbox = produce.Lockbox.open(path=home, passcode=passcode,
+                                               recovery=recovery)
     except BakoboError:
+        session.recovery = None
         return
+    session.recovery = recovery
     if acting is None:
         session.active = None
         return
@@ -3595,6 +3654,7 @@ def restore_command(arguments: list[str], session: Session) -> int:
         f"{report.files} files, out of a backup made {safe(report.created)}.\n"
         f"Open it with `open {safe(report.path)}` — the secret that opened the backup and "
         f"the passcode that opens the lockbox are only the same thing if you made them so.\n"
+        "The restored lockbox needs its recovery code to mint, rotate, or abandon.\n"
     )
     if session.lockbox is not None:
         console.out.write("This did not change the lockbox you have open.\n")
@@ -3819,6 +3879,7 @@ COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "exit": quit_command,
     "open": open_command,
     "create": create_command,
+    "recovery": recovery_command,
     "use": use_command,
     "identifiers": identifiers_command,
     "contacts": contacts_command,
@@ -4770,6 +4831,9 @@ def _whois_screen(facet, style: Style) -> str:
         lines.extend(where)
     else:
         lines.append("No OOBIs are on record for it.")
+    if isinstance(facet, produce.OwnFacet) and not facet.split:
+        lines.append("not split: its next key can still be derived from this lockbox; "
+                     "rotate it once to fix that.")
     lines.append(
         "An alias carries no security claim; compare the full value, never a piece of it."
     )
@@ -4789,5 +4853,12 @@ def _adopt(session: Session, box) -> None:
     cleared with it, because a facet of a closed lockbox is not a capacity anyone holds.
     """
     prior, session.lockbox, session.active = session.lockbox, box, None
+    session.recovery = None
     if prior is not None:
         prior.close()
+
+
+def _recovery_for_act(session: Session) -> str:
+    """Hold a code entered for this sitting, so a person types it once."""
+    return (session.recovery if session.recovery is not None else
+            session.console.ask_secret("Recovery code: "))

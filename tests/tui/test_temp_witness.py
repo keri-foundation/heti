@@ -15,6 +15,8 @@ The pool runs on a thread of its own, which is why nothing here goes through
 calling thread for its one coroutine, because the witnesses are not on it.
 """
 
+from .conftest import RECOVERY
+
 import asyncio
 import atexit
 import io
@@ -55,7 +57,7 @@ def standing():
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode, timeout=8.0) as opened:
         yield opened
 
 

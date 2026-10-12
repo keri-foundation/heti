@@ -15,6 +15,8 @@ The AID a credential needs is the **issuee**, and it is not an attribute field â
 answer is ever silently rewritten into an identifier because it happened to match an alias.
 """
 
+from .conftest import RECOVERY
+
 import asyncio
 
 import pytest
@@ -53,7 +55,7 @@ def _run(line, session):
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as opened:
         yield opened
 
 

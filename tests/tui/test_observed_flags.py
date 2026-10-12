@@ -23,7 +23,10 @@ None of these is written onto a label heti did not compose. A partless alias is 
 string, and heti reads flags off one without ever adding one.
 """
 
+
 from __future__ import annotations
+
+from .conftest import RECOVERY
 
 import asyncio
 
@@ -58,7 +61,7 @@ async def _typed(line, session):
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode, timeout=8.0) as opened:
         yield opened
 
 
@@ -176,7 +179,7 @@ async def _absorbed(box, where, passcode, *, who, role):
     from heti.anchored.produce.facets import OtherFacet
     from heti.anchored.produce.lockbox import _absorb_replies
 
-    with produce.Lockbox.create(path=str(where), passcode=passcode) as stranger:
+    with produce.Lockbox.create(recovery=RECOVERY, path=str(where), passcode=passcode) as stranger:
         theirs = await stranger.mint(**NONE)
         aid, stream = theirs.aid, theirs.kel()
     _absorb_replies(box._hby.db, stream)
