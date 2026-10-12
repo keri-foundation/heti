@@ -1,0 +1,240 @@
+"""An offline face-to-face presentation (why-acdc G18, tick 6u32; @8wvrnmd3, @4y3slxc2, @0d2clccd).
+
+Three real lockboxes behind real witnesses. While online, the issuer issues to the holder and the
+verifier syncs what it will need: the issuer's KEL, the schema, and its own Observer's view of the
+registry. Then the network goes off — every socket connect refused except the verifier's loopback
+Observer — and the presentation happens: the verifier shows an engagement, the holder answers with
+a sealed presentation, and the verifier admits it. These rows are the tick's acceptance: a valid
+presentation verifies with networking disabled, a tampered one is refused, and registry state
+older than the verifier's bound is reported as stale.
+"""
+
+import base64
+import contextlib
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from heti import offline
+from heti.anchored import produce
+from heti.anchored.produce import errors
+
+from produce.test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw
+from produce.test_verify_current import _serve, _source, observer  # noqa: F401 — a fixture
+from produce.witnesses import Pool
+
+NONE = dict(witnesses=(), toad=0)
+
+
+@pytest.fixture
+async def world(tmp_path, passcode, observer):  # noqa: F811
+    pool = await Pool(count=2).start()
+    try:
+        with contextlib.ExitStack() as stack:
+            def box(name):
+                return stack.enter_context(produce.Lockbox.create(
+                    path=str(tmp_path / name), passcode=passcode, timeout=8.0))
+
+            issuing, holding, verifying = box("issuing"), box("holding"), box("verifying")
+            issuer_witnesses = tuple([await issuing.learn_witness(oobi=pool.oobi(aid))
+                                      for aid in pool.aids])
+            issuer = await issuing.mint(witnesses=issuer_witnesses, toad=2)
+            holder_witnesses = tuple([await holding.learn_witness(oobi=pool.oobi(aid))
+                                      for aid in pool.aids])
+            holder = await holding.mint(witnesses=holder_witnesses, toad=2)
+            verifier = await verifying.mint(**NONE)
+
+            def witness_oobi(aid, witness):
+                return f"{pool.relays[witness].url}oobi/{aid}/witness/{witness}"
+
+            schema = issuing.learn_schema(raw=SCHEMA_RAW)
+            holding.learn_schema(raw=SCHEMA_RAW)
+            await holding.add_other(oobi=witness_oobi(issuer.aid, issuer_witnesses[0]))
+            registry = await issuer.create_registry(timeout=8.0)
+            issuance = await registry.issue(schema=schema, attributes=ATTRS,
+                                            issuee=holder.aid, timeout=8.0)
+            held = await holder.admit(grant=issuer.grant(issuance=issuance,
+                                                         recipient=holder.aid),
+                                      recency=60, timeout=8.0)
+
+            # The verifier's provisioning, done while it still had a network (@4y3slxc2): the
+            # issuer's KEL, the schema, and its own Observer holding the registry. It has never
+            # heard of the holder, which is the face-to-face case.
+            verifying.learn_schema(raw=SCHEMA_RAW)
+            await verifying.add_other(oobi=witness_oobi(issuer.aid, issuer_witnesses[0]))
+            _serve(registry.regid, issuance.chain)
+
+            yield SimpleNamespace(
+                pool=pool, issuing=issuing, holding=holding, verifying=verifying,
+                issuer=issuer, holder=holder, verifier=verifier, schema=schema,
+                registry=registry, issuance=issuance, held=held,
+                source=_source(observer), observer=observer,
+            )
+    finally:
+        await pool.stop()
+
+
+def _present(world, offer, **overrides):
+    return offline.present(world.holder, offer=offer, acdc=overrides.get("acdc", world.held.acdc),
+                           tel=overrides.get("tel", world.held.tel))
+
+
+async def _admit(world, engagement, presentation, *, freshness=30):
+    return await offline.admit(world.verifier, presentation=presentation, engagement=engagement,
+                               source=world.source, freshness=freshness, recency=600,
+                               timeout=2.0)
+
+
+def _engaged(world):
+    engagement = offline.Engagement.create(verifier=world.verifier.aid)
+    return engagement, offline.Offer.decode(engagement.encode())
+
+
+# --- acceptance: valid, tampered, stale ---
+
+
+async def test_a_valid_presentation_is_admitted_with_networking_disabled(world, go_offline):
+    network = go_offline()
+    network.allow(world.observer)
+    engagement, offer = _engaged(world)
+
+    presentation = _present(world, offer)
+    result = await _admit(world, engagement, presentation)
+
+    assert result.verdict.state == "issued"
+    assert result.verdict.said == _said(world.issuance)
+    assert result.presenter == world.holder.aid
+    assert result.presenter_key_state == "presented", "offline, nothing shows it is current"
+    assert 0 <= result.registry_age < 30
+    assert network.refused, "the issuer's KEL gather was attempted and refused"
+    assert all(address[1] != int(world.observer.rsplit(":", 1)[1])
+               for address in network.refused)
+
+
+@pytest.mark.parametrize("where", ["ciphertext", "credential", "kel"])
+async def test_a_tampered_presentation_is_refused(world, go_offline, raises_code, where):
+    go_offline().allow(world.observer)
+    engagement, offer = _engaged(world)
+    if where == "ciphertext":
+        sealed = bytearray(_present(world, offer))
+        sealed[len(sealed) // 2] ^= 0x01
+        with raises_code(offline_errors().PRESENTATION_UNSEALED):
+            await _admit(world, engagement, bytes(sealed))
+        return
+    grant = world.holder.grant(acdc=world.held.acdc, tel=world.held.tel,
+                               recipient=offer.verifier, challenge=offer.challenge)
+    kel = world.holder.kel()
+    if where == "credential":
+        # One character changed inside the nested credential, length kept: it no longer matches
+        # the SAID the grant signed.
+        body = _nested(grant, world.held.acdc[len(GENUS):])
+        start = grant.index(body) + len(body) // 2
+        grant = grant[:start] + bytes([grant[start] ^ 0x01]) + grant[start + 1:]
+        expected = errors.MALFORMED_GRANT
+    else:
+        # The holder's inception with one signature character changed.
+        index = kel.index(b"-K") + 10
+        kel = kel[:index] + bytes([kel[index] ^ 0x01]) + kel[index + 1:]
+        expected = errors.PRESENTER_KEL_UNVERIFIED
+    sealed = offline.seal(offline.pack(grant=grant, kel=kel), key=offer.key)
+    with raises_code(expected):
+        await _admit(world, engagement, sealed)
+
+
+async def test_registry_state_older_than_the_bound_is_reported_stale(world, go_offline,
+                                                                    raises_code):
+    go_offline().allow(world.observer)
+    _serve(world.registry.regid, world.issuance.chain, arrived=time.time() - 3600)
+    engagement, offer = _engaged(world)
+    with raises_code(errors.OBSERVER_STALE) as caught:
+        await _admit(world, engagement, _present(world, offer), freshness=600)
+    assert "600" in caught.value.detail
+    assert caught.value.retryable, "the next batch, once online, refreshes it"
+
+
+# --- what the design promises beyond the tick's three ---
+
+
+async def test_a_presentation_replayed_to_another_engagement_is_refused(world, go_offline,
+                                                                       raises_code):
+    go_offline().allow(world.observer)
+    first, offer = _engaged(world)
+    recorded = _present(world, offer)
+    second, _ = _engaged(world)
+    with raises_code(offline_errors().PRESENTATION_UNSEALED):
+        await _admit(world, second, recorded)
+
+
+async def test_a_grant_signed_over_another_challenge_is_refused(world, go_offline, raises_code):
+    go_offline().allow(world.observer)
+    engagement, offer = _engaged(world)
+    _, other = _engaged(world)
+    grant = world.holder.grant(acdc=world.held.acdc, tel=world.held.tel,
+                               recipient=offer.verifier, challenge=other.challenge)
+    sealed = offline.seal(offline.pack(grant=grant, kel=world.holder.kel()), key=offer.key)
+    with raises_code(errors.GRANT_CHALLENGE_MISMATCH):
+        await _admit(world, engagement, sealed)
+
+
+async def test_a_revocation_the_holder_withholds_is_refused_offline(world, go_offline,
+                                                                   raises_code):
+    revoked = await world.registry.revoke(said=_said(world.issuance), timeout=8.0)
+    # The verifier's last sync before going offline: its Observer took the revocation, and it
+    # re-gathered the issuer's KEL, which now anchors it.
+    _serve(world.registry.regid, revoked.chain)
+    await world.verifying.facet(aid=world.issuer.aid).refresh(timeout=8.0)
+    go_offline().allow(world.observer)
+    engagement, offer = _engaged(world)
+    with raises_code(errors.ACDC_REVOKED):
+        await _admit(world, engagement, _present(world, offer))  # issuance-era TEL
+
+
+async def test_an_observer_ahead_of_the_verifiers_issuer_kel_refuses_rather_than_accepts(
+        world, go_offline, raises_code):
+    """The Observer holds a revocation whose anchor the verifier's last KEL gather predates.
+    Offline nothing can close that gap, so it is a retryable refusal, never an acceptance on the
+    older state the KEL still supports."""
+    revoked = await world.registry.revoke(said=_said(world.issuance), timeout=8.0)
+    _serve(world.registry.regid, revoked.chain)
+    go_offline().allow(world.observer)
+    engagement, offer = _engaged(world)
+    with raises_code(errors.UNANCHORED) as caught:
+        await _admit(world, engagement, _present(world, offer))
+    assert caught.value.retryable
+
+
+async def test_an_issuer_the_verifier_never_synced_is_refused(world, go_offline, raises_code,
+                                                             tmp_path, passcode):
+    with produce.Lockbox.create(path=str(tmp_path / "unprovisioned"), passcode=passcode,
+                                timeout=8.0) as bare:
+        bare.learn_schema(raw=SCHEMA_RAW)
+        verifier = await bare.mint(**NONE)
+        go_offline().allow(world.observer)
+        engagement = offline.Engagement.create(verifier=verifier.aid)
+        offer = offline.Offer.decode(engagement.encode())
+        with raises_code(errors.MISSING_KEL):
+            await offline.admit(verifier, presentation=_present(world, offer),
+                                engagement=engagement, source=world.source, freshness=30,
+                                recency=600, timeout=2.0)
+
+
+def _said(issuance) -> str:
+    from keri.core import serdering
+
+    return serdering.SerderACDC(raw=_acdc_raw(issuance)).said
+
+
+def offline_errors():
+    from heti.offline import errors as offline_codes
+
+    return offline_codes
+
+
+def _nested(grant: bytes, raw: bytes) -> bytes:
+    """The credential as it rides in the grant: base64 of its bytes behind 0-2 lead bytes."""
+    for lead in range(3):
+        encoded = base64.urlsafe_b64encode(b"\x00" * lead + raw).rstrip(b"=")
+        if encoded in grant:
+            return encoded
+    raise AssertionError("the credential does not ride in the grant")

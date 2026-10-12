@@ -22,13 +22,14 @@ from .facets import Facet, OtherFacet, OwnFacet
 from .grouping import (GroupFacet, GroupGrant, GroupMember, GroupProposal,
                        GroupRotation, JointGrant, Membership)
 from .ipex import AdmitResult, HeldGrant
+from .offline import OfflineAdmitResult
 from .lockbox import Lockbox
 from .pending import Pending
 from .registries import DirectIssuance, Issuance, Registry, Revocation
 from .schemas import SchemaEntry, SchemaField
 from .verifying import AcdcVerdict, Observation, SignedAcdcVerdict, WardAuthorizationEvidence
 
-__all__ = ["AcdcVerdict", "AdmitResult", "Algorithm", "Backup", "CONTACT", "CREDENTIAL", "Courier",
+__all__ = ["AcdcVerdict", "AdmitResult", "OfflineAdmitResult", "Algorithm", "Backup", "CONTACT", "CREDENTIAL", "Courier",
            "CredentialEntry", "DELEGATE", "Delivery", "DirectIssuance", "Facet", "disclose",
            "GroupFacet", "GroupGrant", "GroupMember", "GroupProposal", "GroupRotation",
            "HELD", "HeldGrant", "ISSUED", "Inherited", "JointGrant",
