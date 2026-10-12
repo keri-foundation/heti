@@ -204,3 +204,17 @@ def test_a_kel_whose_later_event_does_not_verify_is_refused_not_truncated(holder
 
     assert caught.value.code == keri1.KEL_UNVERIFIED.code
     assert holder.aids() == ()
+
+
+def test_a_kel_cut_off_inside_a_later_event_is_refused_not_truncated(holder):
+    """A stream that ends partway through an event parses its earlier events and leaves the rest
+    unconsumed without raising; adopting then would take the AID at a stale key state."""
+    vector = OFFLINE[0]
+    kel = _rotated_kel(vector)
+    cut = kel[: kel.index(b'"t":"rot"') + 40]
+
+    with pytest.raises(BakoboError) as caught:
+        holder.adopt(bran=vector["bran"], sxlt=vector["sxlt"], kel=cut)
+
+    assert caught.value.code == keri1.KEL_UNVERIFIED.code
+    assert holder.aids() == ()

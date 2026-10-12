@@ -190,10 +190,15 @@ def _parse(kel: bytes, kevery) -> tuple[dict[str, int], dict[str, tuple[str, ...
         return process(serder, **kwa)
 
     kevery.processEvent = recording
+    faults: list = []
     parsing.Parser(version=kering.Vrsn_1_0).parse(
         ims=bytearray(kel), kvy=kevery, rvy=kevery.rvy,
-        local=False, version=kering.Vrsn_1_0,
+        local=False, version=kering.Vrsn_1_0, faults=faults,
     )
+    if faults:
+        # A stream cut off inside an event parses what came before it, records the fault, and
+        # returns without raising.
+        raise KEL_UNVERIFIED()
     settled = None
     while settled != (reached := {pre: kever.sner.num for pre, kever in kevery.kevers.items()}):
         settled = reached
