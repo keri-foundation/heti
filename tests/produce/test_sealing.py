@@ -162,3 +162,16 @@ async def test_a_sealed_seed_filed_under_another_key_is_refused(tmp_path, recove
         sealed.pin(pub_two, sealed.get(pub_one))
         with raises_code(errors.WRONG_RECOVERY):
             sealing.unseal_into_keystore(box, two.aid)
+
+
+async def test_a_next_key_left_in_plain_text_is_not_split(tmp_path, recovery):
+    """keripy's ingest can leave a seed unencrypted; the passcode is not even needed to read it,
+    so the identifier is reported as not split rather than the read failing."""
+    with produce.Lockbox.create(path=str(tmp_path / "home"), passcode="0123456789abcdefghijk",
+                                recovery=recovery) as box:
+        facet = await box.mint(witnesses=(), toad=0)
+        pub = box._hby.mgr.ks.sits.get(facet.aid).nxt.pubs[0]
+        sealing.unseal_into_keystore(box, facet.aid)
+        signer = _signer_of(box, pub)
+        box._hby.mgr.ks.pris.pin(pub, signer)  # no encrypter: plain text, as ingest writes it
+        assert facet.split is False

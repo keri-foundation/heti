@@ -324,8 +324,7 @@ class OwnFacet(Facet):
         params = mgr.ks.prms.get(self._aid)
         if params is not None and params.algo == keeping.Algos.salty and params.salt:
             return False
-        return all(mgr.ks.pris.get(pub, decrypter=mgr.decrypter) is None
-                   for pub in pubs)
+        return not any(sealing.passcode_opens(self._lockbox, pub) for pub in pubs)
 
     @property
     def approved(self) -> bool:

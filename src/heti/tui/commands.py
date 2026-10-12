@@ -4860,5 +4860,9 @@ def _adopt(session: Session, box) -> None:
 
 def _recovery_for_act(session: Session) -> str:
     """Hold a code entered for this sitting, so a person types it once."""
-    return (session.recovery if session.recovery is not None else
-            session.console.ask_secret("Recovery code: "))
+    if session.recovery is not None:
+        return session.recovery
+    try:
+        return session.console.ask_secret("Recovery code: ")
+    except EOFError as failure:
+        raise produce_errors.RECOVERY_REQUIRED() from failure

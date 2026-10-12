@@ -296,3 +296,29 @@ async def test_an_act_that_lands_and_then_raises_leaves_keys_where_they_belong(
         assert facet.key_state.sn == 1
         assert facet.sign(data=b"still signs")
         assert leaked(box, facet.aid) == set()
+
+
+async def test_split_answers_when_a_crash_left_a_key_under_the_transient_key(home, passcode,
+                                                                            recovery):
+    """Found by the hostile pass on #41: `split` must answer, not raise, when the passcode
+    cannot open a record a crash left behind. The passcode cannot produce it, so it is split."""
+    from heti.anchored.produce import sealing
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        facet = await box.mint(**NONE)
+        with sealing.transient(box, box._sealing_key) as pair:
+            sealing.unseal_into_keystore(box, facet.aid, encrypter=pair.encrypter)
+    with produce.Lockbox.open(path=home, passcode=passcode) as box:
+        assert box.facet(aid=facet.aid).split is True
+
+
+async def test_a_damaged_sealed_key_is_a_coded_refusal(home, passcode, recovery, raises_code):
+    """Found by the hostile pass on #41: a damaged sealed record stops the rotation with a code,
+    and the identifier is left exactly where it was."""
+    from heti.anchored.produce import sealing
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        facet = await box.mint(**NONE)
+        _, sealed = sealing._stores(box)
+        sealed.pin(box._hby.mgr.ks.sits.get(facet.aid).nxt.pubs[0], "not-hex")
+        with raises_code(errors.SEALED_KEY_UNREADABLE):
+            await facet.rotate()
+        assert facet.key_state.sn == 0

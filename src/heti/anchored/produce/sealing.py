@@ -106,6 +106,19 @@ def resolve(box, code: str | None = None) -> bytes:
     return key
 
 
+def passcode_opens(box, pub: str) -> bool:
+    """Whether the passcode alone yields the private key stored for ``pub``: present, and under
+    the passcode's encrypter or in plain text. A record under the transient key, left by a
+    crash, does not count, because the passcode cannot open it."""
+    pris = box._hby.mgr.ks.pris
+    try:
+        return pris.get(pub, decrypter=box._hby.mgr.decrypter) is not None
+    except kering.InvalidCodeError:
+        return pris.get(pub) is not None
+    except Exception:  # noqa: BLE001 — libsodium refuses a cipher under another key
+        return False
+
+
 def committed_pubs(box, aid: str) -> tuple[str, ...]:
     sit = box._hby.mgr.ks.sits.get(aid)
     return tuple(sit.nxt.pubs) if sit is not None else ()
@@ -265,10 +278,17 @@ def unseal_into_keystore(lockbox, aid: str, *, recovery: str | None = None,
         value = sealed.get(pub)
         if value is None:
             continue  # A pre-code salty identifier already holds its successor in the keystore.
-        data = bytes.fromhex(value)
-        seed = pysodium.crypto_secretbox_open(data[pysodium.crypto_secretbox_NONCEBYTES:],
-                                               data[:pysodium.crypto_secretbox_NONCEBYTES], key)
-        signer = signing.Signer(qb64b=seed)
+        try:
+            data = bytes.fromhex(value)
+            seed = pysodium.crypto_secretbox_open(data[pysodium.crypto_secretbox_NONCEBYTES:],
+                                                   data[:pysodium.crypto_secretbox_NONCEBYTES],
+                                                   key)
+            signer = signing.Signer(qb64b=seed)
+        except Exception as failure:  # noqa: BLE001 — every way a damaged record fails to open
+            # The key was already proved against the check value, so a record that will not open
+            # under it is damaged rather than opened with the wrong code.
+            raise errors.SEALED_KEY_UNREADABLE(pub=pub, cause=f"{type(failure).__name__}") \
+                from failure
         if signer.verfer.qb64 != pub:
             # The seal authenticates the bytes, not which entry they were filed under; a seed
             # filed under the wrong public key must not reach keripy as if it were that key.

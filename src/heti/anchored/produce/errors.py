@@ -98,6 +98,17 @@ RECOVERY_REQUIRED = ErrorCode(
     hint="Pass recovery= with the code kept on paper, or open the lockbox with it.",
 )
 
+SEALED_KEY_UNREADABLE = ErrorCode(
+    "e.self.corrupt.sealed-key.f",
+    "I can't read this identifier's sealed next key, so I stopped before rotating it.",
+    detail="The sealed record for {pub} is not one I can make sense of: {cause}. Rotating "
+           "without it is impossible, and guessing at it could commit the identifier to a key "
+           "nobody holds.",
+    args=("pub", "cause"),
+    hint="Restore the lockbox from a backup taken after this identifier's last rotation, and "
+         "rotate it from there with the recovery code.",
+)
+
 NO_RECOVERY_SET = ErrorCode(
     "e.state.missing.lockbox.recovery-code.f",
     "This lockbox has no recovery code yet.",

@@ -137,3 +137,12 @@ def test_recovery_ceremony_refusals_are_named_and_final(code, identity):
     assert refused.code == identity
     assert refused.retryable is False
     assert refused.hint
+
+
+def test_a_damaged_sealed_key_is_final_and_names_the_record():
+    from heti.anchored.produce import errors
+
+    refused = errors.SEALED_KEY_UNREADABLE(pub="Dpub", cause="ValueError")
+    assert refused.code == "e.self.corrupt.sealed-key.f"
+    assert refused.retryable is False
+    assert "Dpub" in str(refused) and refused.hint

@@ -1,5 +1,6 @@
 """Recovery code ceremonies and the session's one sitting of memory."""
 
+import dataclasses
 from pathlib import Path
 
 from heti.anchored import produce
@@ -179,4 +180,20 @@ def test_whois_names_an_identifier_that_is_not_split(tmp_path, passcode, console
     assert ("not split: its next key can still be derived from this lockbox; "
             "rotate it once to fix that.\n") in (
         session.console.out.getvalue())
+    session.close()
+
+
+def test_input_ending_at_the_recovery_prompt_is_a_coded_refusal(home, passcode, console_factory):
+    """Found by the hostile pass on #41: end of input where the code is asked for is the coded
+    refusal, not an EOFError escaping the command."""
+    produce.Lockbox.create(path=home, passcode=passcode, recovery=RECOVERY).close()
+
+    def no_more_input(prompt):
+        raise EOFError
+
+    session = Session(console=console_factory(answers=[], secrets=[passcode]))
+    assert run_line(f"open {home}", session) == 0
+    session.console = dataclasses.replace(session.console, ask_secret=no_more_input)
+    assert run_line("mint --no-witnesses", session) == 2
+    assert "e.state.missing.recovery-code.f" in session.console.err.getvalue()
     session.close()
