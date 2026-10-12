@@ -49,3 +49,30 @@ QR_MESSAGE_CORRUPT = ErrorCode(
     "e.proof.checksum.qr-message.f",
     "The assembled QR presentation does not match its checksum.",
 )
+
+BLE_CHUNK_MALFORMED = ErrorCode(
+    "e.input.format.ble-chunk.f",
+    "That is not a BLE presentation chunk I can read.",
+    detail="The BLE chunk is malformed: {cause}.", args=("cause",),
+)
+
+BLE_MESSAGE_OVERSIZE = ErrorCode(
+    "e.input.range.ble-message.f",
+    "That BLE presentation exceeds the message size limit.",
+)
+
+BLE_REPLY_MALFORMED = ErrorCode(
+    "e.input.format.ble-reply.f",
+    "That is not a BLE presentation reply I can read.",
+    detail="The BLE reply is malformed: {cause}.", args=("cause",),
+)
+
+BLE_VERIFIER_NOT_FOUND = ErrorCode(
+    "e.env.ble.absent.r",
+    "No verifier advertised this engagement's BLE service before the timeout.",
+)
+
+BLE_REPLY_TIMEOUT = ErrorCode(
+    "e.env.ble.timeout.r",
+    "The verifier did not reply to this BLE presentation before the timeout.",
+)

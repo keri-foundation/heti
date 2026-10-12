@@ -176,6 +176,34 @@ async def test_a_presentation_crosses_an_animated_qr_with_frames_missed(world, g
     assert result.verdict.state == "issued"
 
 
+async def test_a_presentation_crosses_ble_and_the_receipt_comes_back(world, go_offline):
+    """M4: the holder writes the sealed presentation to the verifier's GATT service and gets the
+    signed admit back (@0d2clccd). The radio is the in-memory GATT pair from test_ble.py, since no
+    CI machine has one; the real-radio run is manual (Daniel, 2026-10-12)."""
+    from heti.offline import ble
+
+    from .test_ble import FakeClient, FakeScanner, FakeServer
+
+    go_offline().allow(world.observer)
+    engagement = offline.Engagement.create(verifier=world.verifier.aid, channels=("qr", "ble"))
+    offer = offline.Offer.decode(engagement.encode())
+    server = FakeServer()
+    peripheral = ble.VerifierPeripheral(
+        offer=offer, server_factory=lambda: server,
+        judge=ble.judge_with(world.verifier, engagement=engagement, source=world.source,
+                             freshness=30, recency=600, timeout=2.0))
+    await peripheral.start()
+    try:
+        reply = await ble.present_over_ble(
+            world.holder, offer=offer, acdc=world.held.acdc, tel=world.held.tel, timeout=10.0,
+            client_factory=lambda device: FakeClient(device, server, mtu=185),
+            scanner=FakeScanner(service=offer.service))
+    finally:
+        await peripheral.stop()
+    assert reply.admitted, reply.code
+    assert reply.receipt.startswith(GENUS), "the signed admit receipt, genus-pinned"
+
+
 # --- what the design promises beyond the tick's three ---
 
 

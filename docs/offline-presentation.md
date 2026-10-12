@@ -72,4 +72,16 @@ The engagement fits one QR code. The presentation is too large for one, so it tr
 
 ## BLE transport
 
-Not yet written; this section will describe it when M4 lands.
+The verifier is the GATT server and advertises the service UUID from the engagement's `u`. The holder is the central: it finds the device advertising that service, connects, and writes. The service has three characteristics. They follow the shape ISO 18013-5 uses, but with heti's own UUIDs, so that an mDL stack never takes this for an mdoc session.
+
+| characteristic | UUID | use |
+|---|---|---|
+| state | `bf6ba102-f81f-47b1-b38e-4d5521a539d6` | written by the holder: `0x01` to start, `0x02` to end |
+| client to server | `e3831582-c884-48a5-a928-fb024dcff8fe` | written by the holder, with response: the presentation's chunks |
+| server to client | `32c3a52e-87d4-47ad-afde-889dffa875b5` | notified by the verifier: the reply's chunks |
+
+Each message travels as chunks of at most `MTU − 3` bytes. Each chunk begins with one flag byte, `0x01` when more chunks follow and `0x00` on the last, and an empty message is the single chunk `0x00`. A start (`0x01` on the state characteristic) discards any partial transfer. The verifier bounds the presentation it reassembles by the same limit it applies to a sealed presentation, and the holder bounds the reply at 64 KiB.
+
+The reply is `0x00` followed by the signed admit receipt, or `0x01` followed by the refusal's error code in ASCII, for example `e.state.pending.freshness.r`. A refusal carries only the code. Anyone in radio range may be listening, and the code says what kind of failure it was without saying what the verifier holds.
+
+`heti.offline.ble` implements both sides with bleak (central) and bless (GATT server), installed through the `heti[ble]` extra. CI exercises it against an in-memory GATT pair. A real radio run is a manual step, because no CI machine has a radio, and it has not been done yet. bless reaches BlueZ through `dbus_next`, which uses a `typing` decorator that Python 3.15 removes, so the BLE leg may need a different GATT-server library before then.
