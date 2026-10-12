@@ -3,6 +3,7 @@
 import pathlib
 
 import pytest
+from keri import kering
 from keri.core import signing
 
 from heti.anchored import produce
@@ -187,7 +188,10 @@ def test_a_record_that_is_neither_cipher_nor_seed_reads_as_nothing():
     assert sealing._plain(Refusing(), "Dpub") is None
 
 
-async def test_a_storage_failure_is_not_read_as_an_answer(tmp_path, recovery, monkeypatch):
+@pytest.mark.parametrize("failure", [OSError("the disk went away"),
+                                     kering.DatabaseError("the environment is closed")])
+async def test_a_storage_failure_is_not_read_as_an_answer(tmp_path, recovery, monkeypatch,
+                                                          failure):
     """Found by the hostile fix-pass on #41. A keystore read that fails for a reason other than
     the bytes (here an OSError) means the question was never answered: repair must not report
     success over a key it could not see, and split must not report a safety it never checked."""
@@ -197,10 +201,10 @@ async def test_a_storage_failure_is_not_read_as_an_answer(tmp_path, recovery, mo
         sealing.unseal_into_keystore(box, facet.aid)  # a next key in the clear, to be repaired
 
         def failing(*args, **kwargs):
-            raise OSError("the disk went away")
+            raise failure
 
         monkeypatch.setattr(box._hby.mgr.ks.pris, "get", failing)
-        with pytest.raises(OSError):
+        with pytest.raises(type(failure)):
             sealing.repair(box, facet.aid, box._sealing_key)
-        with pytest.raises(OSError):
+        with pytest.raises(type(failure)):
             facet.split  # noqa: B018 — the property is the act under test

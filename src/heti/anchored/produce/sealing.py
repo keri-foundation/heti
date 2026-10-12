@@ -22,13 +22,14 @@ from keri.core.coring import MtrDex
 
 from . import errors
 
-UNREADABLE = (ValueError, kering.KeriError)
+UNREADABLE = (ValueError, kering.MaterialError, kering.ExtractionError)
 """What decoding a record can raise when the bytes are not what was asked for: libsodium's
-refusal of a cipher under another key is a ValueError, and CESR parsing raises KeriError. Only
-these mean "this key cannot open it". A storage failure (an OSError, an LMDB error) means the
-question was never answered, so it propagates rather than being read as an answer: reading it
-as "absent" would let repair report success over an unsealed key, and reading it as "cannot
-open" would let split report a safety it never checked."""
+refusal of a cipher under another key is a ValueError, and CESR parsing raises keripy's material
+and extraction errors. Only these mean "this key cannot open it". Not KeriError as a whole,
+because keripy's DatabaseError is one too. A storage failure means the question was never
+answered, so it propagates rather than being read as an answer: reading it as "absent" would let
+repair report success over an unsealed key, and reading it as "cannot open" would let split
+report a safety it never checked."""
 
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 CHECK_KEY = "code"
