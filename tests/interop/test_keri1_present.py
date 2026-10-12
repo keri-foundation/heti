@@ -178,3 +178,16 @@ def test_a_credential_stream_carrying_a_2x_message_is_refused_not_trimmed(holder
 
     assert caught.value.code == keri1.CREDENTIAL_UNVERIFIED.code
     assert holder.credentials(aid=adopted) == ()
+
+
+def test_a_credential_stream_ending_in_a_cut_off_event_is_refused(holder, adopted):
+    """The credential itself verifies, but a trailing event the parser could only recover from,
+    which in a real stream could be a revocation, refuses the stream whole."""
+    start = CREDENTIAL.index(b'{"v":"KERI10JSON', CREDENTIAL.index(b'"t":"iss"') - 40)
+    cut_off = CREDENTIAL + CREDENTIAL[start:start + 60]
+
+    with pytest.raises(BakoboError) as caught:
+        holder.ingest(aid=adopted, credential=cut_off, schema=SCHEMA)
+
+    assert caught.value.code == keri1.CREDENTIAL_UNVERIFIED.code
+    assert holder.credentials(aid=adopted) == ()

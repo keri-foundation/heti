@@ -168,23 +168,21 @@ def _kevery(db):
     return kevery
 
 
-def _parse(kel: bytes, kevery) -> tuple[dict[str, int], dict[str, tuple[str, ...]]]:
-    """Parse ``kel`` as KERI 1.x and say what it claimed, not only what keripy accepted.
+def _parse(kel: bytes, kevery) -> dict[str, tuple[str, ...]]:
+    """Parse ``kel`` as KERI 1.x, refusing it whole if any part of it did not verify.
 
     keripy's 1.x parser drops a message it cannot read, a 2.0 event for instance, without
     raising and goes on, and Kevery drops an event whose signatures fail after logging it. What
     is left is a valid prefix of the KEL, and adopting it would take an AID at a key state its
-    controller may have rotated away from. So the caller compares what each AID's events
-    claimed, through the Kevery, with what was established, and a 2.0 version string anywhere in
-    a 1.x stream refuses outright, since it can only have been dropped (~6mrl)."""
+    controller may have rotated away from. So any fault the parser records refuses the stream,
+    and a 2.0 version string anywhere in a 1.x stream refuses outright, since it can only have
+    been dropped (~6mrl). Returns each AID's inception keys, as the stream stated them."""
     if _VERSION_2.search(kel):
         raise KEL_UNVERIFIED()
-    claimed: dict[str, int] = {}
     incepted: dict[str, tuple[str, ...]] = {}
     process = kevery.processEvent
 
     def recording(serder, **kwa):
-        claimed[serder.pre] = max(claimed.get(serder.pre, -1), serder.sn)
         if serder.sn == 0:
             incepted[serder.pre] = tuple(serder.ked.get("k", ()))
         return process(serder, **kwa)
@@ -203,7 +201,7 @@ def _parse(kel: bytes, kevery) -> tuple[dict[str, int], dict[str, tuple[str, ...
     while settled != (reached := {pre: kever.sner.num for pre, kever in kevery.kevers.items()}):
         settled = reached
         kevery.processEscrows()
-    return claimed, incepted
+    return incepted
 
 
 class Holder:
@@ -266,7 +264,7 @@ class Holder:
         with basing.openDB(name="signify-adopt", temp=True) as db:
             kevery = _kevery(db)
             try:
-                claimed, incepted = _parse(kel, kevery)
+                incepted = _parse(kel, kevery)
             except (ValueError, TypeError, kering.KeriError) as failure:
                 raise KEL_UNVERIFIED() from failure
             established = {
@@ -284,8 +282,6 @@ class Holder:
             if not matches:
                 raise KEYS_DO_NOT_CONTROL(prefixes=", ".join(sorted(established)))
             pre, kever = matches[0]
-            if claimed[pre] > kever.sn:
-                raise KEL_UNVERIFIED()
             if kever.sn > 0:
                 raise ROTATED_UNSUPPORTED()
             if pre in self._hby.habs:
@@ -343,8 +339,10 @@ class Holder:
             parser = parsing.Parser(version=kering.Vrsn_1_0)
             try:
                 remainder = bytearray(credential)
+                faults: list = []
                 parser.parse(ims=remainder, kvy=trial.kvy, tvy=verifier.tvy,
-                             vry=verifier, local=False, version=kering.Vrsn_1_0)
+                             vry=verifier, local=False, version=kering.Vrsn_1_0,
+                             faults=faults)
                 for _ in range(4):
                     trial.kvy.processEscrows()
                     verifier.tvy.processEscrows()
@@ -355,7 +353,9 @@ class Holder:
                 if candidate.schema != schemer.said:
                     raise SCHEMA_MISMATCH()
             saved = tuple(said for (said,), _ in pending.saved.getTopItemIter())
-            if remainder or len(saved) != 1:
+            # A fault is something keripy recovered from rather than verified, and it could have
+            # hidden a later TEL event, so the stream is refused whole (~6mrl).
+            if faults or remainder or len(saved) != 1:
                 raise CREDENTIAL_UNVERIFIED()
             said = saved[0]
             creder = pending.creds.get(keys=(said,))
