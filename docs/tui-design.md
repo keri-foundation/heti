@@ -33,7 +33,10 @@ never upstream — enforced by AST quarantine tests, the utina `@cldspl` pattern
 
 ## 3. Session model
 
-The REPL holds exactly two kinds of state, both UI-layer:
+The REPL holds the open lockbox, its recovery code when supplied during this sitting, and the
+active facet, all UI-layer state. The code is cleared when the lockbox closes or another opens.
+`open` asks only for the passcode; the first mint, rotation or abandonment asks once for a
+recovery code if this sitting does not hold it, then reuses it for later acts (`@7eg285mu`).
 
 - **The open lockbox** — one at a time, opened by passcode at startup or via `open <path>`.
 - **The active facet** — the capacity in which acts are performed. heti must never default
@@ -47,8 +50,8 @@ The REPL holds exactly two kinds of state, both UI-layer:
   lookup ranging over identifiers would itself be the cross-facet correlation retention is
   forbidden to perform.
 
-A session also **carries one composition-root argument**, which is likewise not a third piece of
-state: where this machine keeps heti's own configuration, the file that names a standing witness
+A session also **carries one composition-root argument**, which is not another piece of mutable
+session state: where this machine keeps heti's own configuration, the file that names a standing witness
 set (`this.i` @7trt3us8). It is on the session because `create` is the one command that reads it
 and a command receives nothing but a line and a session. Its default is `None`, meaning *there is
 no application configuration* rather than *look in the usual place*, and that default is
@@ -58,7 +61,7 @@ machine that has a config and failing in CI, which has none. `repl.loop` is the 
 path is filled in.
 
 A session may also **hold a resource whose lifetime is the sitting**, which is a different
-thing from state and does not widen the two above. Since 2026-08-22 there is one: the
+thing from that user-visible state. Since 2026-08-22 there is one: the
 throwaway witness `temp-witness` stands up (`this.i` @0xdmh6tv). No screen reads it except the
 one about the witness itself, and it is held on the session because the session is the only
 thing in the interface whose life matches the promise the command makes — that these witnesses
@@ -227,8 +230,9 @@ Nouns and verbs, resolved by prefix, aliases matched with query normalization
 | 8. admit | `admit <grant-file>` / `spurn <grant-file>` (transport stays caller-owned: files/paste) |
 | 9. revoke | `revoke <said>` |
 | 10. secrets | `secret set|get|ls|rm` (needs the core tier) |
-| 11. backup | `backup <archive> [--secret] [--force]` / `restore <archive> <path>` — one AES-256 zip; restore reports which addresses may have gone stale and names the command that refreshes each |
-| — | `mint [--witness … --toad … --no-witnesses] [--delegator …]`, `approve <request-file>`, `accept <approval-file>`, `rotate`, `abandon`, `rename`, `use`, `grant <said> --to <alias>`, `registry create`, `publish` |
+| 11. backup | `backup <archive> [--secret] [--force]` / `restore <archive> <path>` — one AES-256 zip; the archive does not contain the recovery code, and it is kept apart from that code. Restore reports which addresses may have gone stale and names the command that refreshes each; the restored lockbox needs the code to mint, rotate or abandon |
+| — | `create <path>` shows a newly generated recovery code once, asks the person to type it back, and keeps it for this sitting. `recovery` gives a legacy lockbox its first code, with the same confirmation, and explains that each existing identifier remains not split until its next rotation. Both refuse to replace an existing code (`@7eg285mu`) |
+| — | `mint [--witness … --toad … --no-witnesses] [--delegator …]`, `approve <request-file>`, `accept <approval-file>`, `rotate`, `abandon`, `rename`, `use`, `grant <said> --to <alias>`, `registry create`, `publish` — mint, rotate and abandon need the recovery code; if this sitting does not hold it, the screen asks for it once. Identifier listings and `whois` name an identifier that is not yet split and tell the person to rotate it once |
 | 14. a standing witness set | An application config at `~/.config/heti/config.toml` (XDG), TOML, read with stdlib `tomllib` and **never written**. `create` copies it into the new lockbox and says on screen that it took a copy; from then on **the lockbox's own copy is the only thing consulted** — no runtime precedence, no fallback, and an edit to the application file changes what the *next* lockbox starts with rather than what an existing one mints under (`@7trt3us8`). `mint` defaults from that copy: `--witness` names a set outright and wins, `--no-witnesses` designates none on purpose, and silence takes the standing set — or, in a lockbox that has no copy, designates nobody exactly as before. Witnesses are listed by **address**, and resolution is lazy at `mint`, so `create` stays offline. The set carries its `toad`, because a set without a threshold is not a default anybody could use; `--toad` overrides per command. A backup carries the copy, so a restored lockbox mints under the set it was created with. heti the library never learns any of this exists (`@0wrjurj0`), which `tests/test_config_quarantine.py` enforces structurally |
 | — | `temp-witness` — stand a real keripy witness up inside this session, for somebody who has none to point at (`@0xdmh6tv`). `mint` refuses a designated witness with no known endpoint, so without one a first identifier cannot exist at all. It is **not a deployment** and the screen says so on every printing: the witness dies when the session does, and designating it is permanent, so anything minted against it is bound for good to something that will not exist tomorrow. Typing it twice hands back the one already serving |
 | — | `flags [<alias>] [--set <n>\|--clear <n>]` — what the digits on a name mean, what would clear each one, and the three the person may change; bare, every entry carrying something with whose move it is (`@77q4tzd9`). A lockbox carries a copy of the language it composes aliases in, and of what it asks of an identifier's construction, in the same `config.toml` the standing witness set uses — `[alias] language`, and `[fitness] min_witnesses` (`@8t5uez4y`, `@4dyjv053`). Whether a witness count and a threshold admit duplicity detection is **not** a knob: that is arithmetic KERI fixes, computed by keripy's `ample`, and heti checks it whatever any file says |
