@@ -500,7 +500,7 @@ requires-dist = [
     { name = "fiki", git = "https://github.com/bakobo/fiki?subdirectory=py&rev=e3173da115bad1e3f45e08096c5991c89ccd0c7b" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "jsonschema", extras = ["format"], specifier = ">=4.26" },
-    { name = "keri", git = "https://github.com/bakobo/keripy?rev=6f95d31487874a3c426ea06d470c268bf5997561" },
+    { name = "keri", git = "https://github.com/bakobo/keripy?rev=910dcb350e63d3129c91345429c1fa10f2dae5e5" },
     { name = "prompt-toolkit", marker = "extra == 'tui'", specifier = ">=3" },
     { name = "pyzipper", specifier = ">=0.4" },
     { name = "rich", marker = "extra == 'tui'", specifier = ">=13" },
@@ -708,7 +708,7 @@ wheels = [
 [[package]]
 name = "keri"
 version = "2.1.0.dev1"
-source = { git = "https://github.com/bakobo/keripy?rev=6f95d31487874a3c426ea06d470c268bf5997561#6f95d31487874a3c426ea06d470c268bf5997561" }
+source = { git = "https://github.com/bakobo/keripy?rev=910dcb350e63d3129c91345429c1fa10f2dae5e5#910dcb350e63d3129c91345429c1fa10f2dae5e5" }
 dependencies = [
     { name = "apispec" },
     { name = "blake3" },

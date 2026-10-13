@@ -40,7 +40,7 @@ from keri.core.counting import Counter
 from keri.db import basing, dbing
 from keri.help import helping
 
-from heti.anchored.consume.resolve import establishes, genusify, read_key_state
+from heti.anchored.consume.resolve import establishes, forked_at, genusify, read_key_state
 
 from . import archive as archiving
 from . import (algorithms, credentials, declaring, designation, errors, escrow, grouping, pending,
@@ -628,7 +628,7 @@ class Lockbox:
         """
         if aid not in self._hby.kevers:
             raise errors.MISSING_KEL(aid=aid)
-        forked = [sn for (pre,), sn, _ in self._hby.db.ldes.getAllItemIter() if pre == aid]
+        forked = forked_at(db=self._hby.db, aid=aid)
         if forked:
             raise errors.DUPLICITY(aid=aid, sn=min(forked))
         return read_key_state(self._hby.kevers[aid].state())

@@ -270,6 +270,18 @@ def establishes(*, aid: str, stream: bytes) -> bool:
         return False
 
 
+def forked_at(*, db, aid) -> frozenset[int]:
+    """Sequence numbers with an escrowed event absent from the accepted KEL (@79mnwny6).
+
+    A recovery leaves the superseded event in ``kels`` at its original sequence number. If
+    keripy escrows another delivery of that same SAID, it is a copy rather than a fork.
+    """
+    return frozenset(
+        sn for _, sn, dig in db.ldes.getAllItemIter(keys=aid)
+        if dig not in db.kels.get(keys=aid, on=sn)
+    )
+
+
 def _forks(db, aid) -> frozenset[int]:
     """Sequence numbers where keripy held back a conflicting version of this identifier's event.
 
@@ -277,7 +289,7 @@ def _forks(db, aid) -> frozenset[int]:
     the duplicitous escrow, which is the record the spec treats as the evidence of a fork — a parse
     fault is explicitly not that (keripy's own ``Fault`` docstring).
     """
-    return frozenset(sn for (pre,), sn, _ in db.ldes.getAllItemIter() if pre == aid)
+    return forked_at(db=db, aid=aid)
 
 
 def _forks_reversed(evidence) -> dict:
@@ -290,12 +302,10 @@ def _forks_reversed(evidence) -> dict:
     """
     with scratch() as db:
         _accumulate(db, tuple(part.stream for part in reversed(evidence.parts)))
-        found = {}
-        for (pre,), sn, _ in db.ldes.getAllItemIter():
-            found.setdefault(pre, set()).add(sn)
+        aids = {pre for (pre,), _, _ in db.ldes.getAllItemIter()}
         # Keyed by AID, because the question is now asked of every link in a chain and a fork above
         # the subject invalidates it just as surely as one in its own KEL.
-        return {pre: frozenset(sns) for pre, sns in found.items()}
+        return {pre: found for pre in aids if (found := forked_at(db=db, aid=pre))}
 
 
 def _duplicity(aid, evidence, sn, threshold):

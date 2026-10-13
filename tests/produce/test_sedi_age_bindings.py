@@ -14,8 +14,8 @@ from .test_county_presentation import (AGE_RAW, CORE_RAW, CORE_VALUES, NONE, RES
 from .test_sam_credential_vectors import RULES, _attributes
 from .test_verify_chain import AGENCY_RAW
 
-SAM_AGE = "EH-ZOEzzWm5hw351zL3IBJiEMDnJiKrv17lQp2JFj8Sb"
-SAM_CORE = "ECxPtf9IpBUT1pRZK4eaLA8O2jlc1oXYioYjcHo09eUC"
+SAM_AGE = "EPqXrwPT6b0_KghrrMuIdmuD68Aytv1XK6jU86EumgJV"
+SAM_CORE = "EN0JtdzBmFuTUzyJG9CXZhtdu-bW0V6L95bsVBzi-cY-"
 
 
 def _age(**changes):
