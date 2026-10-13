@@ -117,17 +117,23 @@ def signify_keys(*, bran: str, sxlt: str) -> SignifyKeys:
     )
 
 
-def _paths(home: str) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+def _paths(home: str) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path, pathlib.Path]:
     root = pathlib.Path(home, "keri")
-    return root / "ks" / _NAME, root / "db" / _NAME, root / "cf"
+    return root / "ks" / _NAME, root / "db" / _NAME, root / "cf", root / "reg" / _NAME
+
+
+def _unlinked(paths) -> bool:
+    """Whether every path resolves to itself, ``home`` having been resolved already.
+
+    A path that resolves elsewhere passes through a symlink, and keripy would write the store
+    wherever it points."""
+    return all(os.path.realpath(path) == str(path) for path in paths)
 
 
 def _environment(home: str, passcode: str):
     """Prevent hio from relocating an unusable home outside the chosen path."""
-    ks, db, cf = _paths(home)
-    # ``home`` is already resolved, so a store path that resolves elsewhere passes through a
-    # symlink, and keripy would write the keystore wherever it points.
-    if any(os.path.realpath(path) != str(path) for path in (ks, db, cf)):
+    ks, db, cf, reg = _paths(home)
+    if not _unlinked((ks, db, cf, reg)):
         raise holder_errors.FILESYSTEM_REFUSED(
             path=home, cause="a holder store directory is a symbolic link",
         )
@@ -161,11 +167,12 @@ def _environment(home: str, passcode: str):
                 cls.AltHeadDirPath, cls.AltTailDirPath = head, tail
     expected = (ks, db, cf / f"{_NAME}.json")
     actual = tuple(pathlib.Path(path) for path in (hby.ks.path, hby.db.path, hby.cf.path))
-    if actual != expected:
+    # Checked again once open, since a directory can be swapped for a link after the first check.
+    if actual != expected or not _unlinked(expected):
         hby.close()
         shutil.rmtree(pathlib.Path(home, ".relocated"), ignore_errors=True)
         raise holder_errors.FILESYSTEM_REFUSED(
-            path=home, cause="keripy attempted to relocate the holder stores",
+            path=home, cause="a holder store was relocated or reached through a symbolic link",
         )
     return hby
 
@@ -224,6 +231,12 @@ class Holder:
         except Exception:
             hby.close()
             raise
+        if not _unlinked((pathlib.Path(self._reger.path),)):
+            self._reger.close()
+            hby.close()
+            raise holder_errors.FILESYSTEM_REFUSED(
+                path=home, cause="a holder store directory is a symbolic link",
+            )
         self._held = subing.CesrSuber(db=self._reger, subkey="heti-held.", klas=coring.Saider)
         self._closed = False
 
@@ -407,6 +420,8 @@ class Holder:
             framed=True, gvrsn=kering.Vrsn_1_0,
         )
         state = self._reger.tevers[creder.regid].vcState(said)
+        if state is None:
+            raise CREDENTIAL_UNVERIFIED()
         if state.et not in (kering.Ilks.iss, kering.Ilks.bis):
             # Holding is decided once, at ingest; the issuer's registry can move on after that.
             raise CREDENTIAL_REVOKED()

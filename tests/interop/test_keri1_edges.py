@@ -87,7 +87,7 @@ def test_unwritable_holder_path_fails_closed(tmp_path, passcode):
     assert caught.value.code == "e.env.filesystem.f"
 
 
-@pytest.mark.parametrize("link", ["keri", "keri/ks", "keri/db", "keri/cf"])
+@pytest.mark.parametrize("link", ["keri", "keri/ks", "keri/db", "keri/cf", "keri/reg"])
 def test_a_store_directory_that_is_a_symlink_is_refused(tmp_path, passcode, link):
     home = tmp_path / "holder"
     elsewhere = tmp_path / "elsewhere"
@@ -100,6 +100,28 @@ def test_a_store_directory_that_is_a_symlink_is_refused(tmp_path, passcode, link
 
     assert caught.value.code == "e.env.filesystem.f"
     assert list(elsewhere.iterdir()) == []
+
+
+@pytest.mark.parametrize("swapped", ["keri/db", "keri/reg"])
+def test_a_store_directory_swapped_for_a_symlink_while_opening_is_refused(
+        tmp_path, passcode, monkeypatch, swapped):
+    home = tmp_path / "holder"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    makedirs = keri1.os.makedirs
+
+    def makedirs_then_swap(path, *args, **kwargs):
+        makedirs(path, *args, **kwargs)
+        if Path(path).name == "cf" and not (home / swapped).is_symlink():
+            (home / swapped).mkdir(parents=True, exist_ok=True)
+            (home / swapped).rename(tmp_path / "moved")
+            (home / swapped).symlink_to(elsewhere, target_is_directory=True)
+
+    monkeypatch.setattr(keri1.os, "makedirs", makedirs_then_swap)
+    with pytest.raises(BakoboError) as caught:
+        keri1.Holder.create(path=home, passcode=passcode)
+
+    assert caught.value.code == "e.env.filesystem.f"
 
 
 @pytest.mark.parametrize("store", ["ks", "db", "cf"])

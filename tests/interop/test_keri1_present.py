@@ -133,6 +133,18 @@ def test_a_held_credential_its_issuer_revoked_is_not_granted(holder, adopted, mo
     assert caught.value.code == keri1.CREDENTIAL_REVOKED.code
 
 
+def test_a_held_credential_whose_registry_state_is_gone_is_not_granted(
+        holder, adopted, monkeypatch):
+    holder.ingest(aid=adopted, credential=CREDENTIAL, schema=SCHEMA)
+    tever = next(iter(holder._reger.tevers.values()))
+    monkeypatch.setattr(type(tever), "vcState", lambda self, vcid: None)
+
+    with pytest.raises(BakoboError) as caught:
+        holder.grant(aid=adopted, said=SAID, recipient=VERIFIER)
+
+    assert caught.value.code == keri1.CREDENTIAL_UNVERIFIED.code
+
+
 def _stock_exchanger_accepts(grant: bytes) -> serdering.SerderKERI:
     """Parse ``grant`` as a stock keripy 1.x verifier would, and return the exn it logged.
 
