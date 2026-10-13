@@ -158,8 +158,25 @@ async def test_it_learns_witnesses_and_issuers_it_is_told_about(tmp_path, monkey
     assert learned == [("witness", "http://w/oobi"), ("issuer", "http://i/oobi")]
 
 
-async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path):
+async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path, monkeypatch):
     """End to end over HTTP: the issuer's lockbox is the Observer's own, so no gathering."""
+    resync_waiting, release_resync, resync_checked = (asyncio.Event() for _ in range(3))
+    original_resync = Observer.resync
+    first_resync = True
+
+    async def controlled_resync(self):
+        nonlocal first_resync
+        if first_resync:
+            first_resync = False
+            return await original_resync(self)
+        # Let the timer fire, then hold the replacement nonce until batch 1 has landed.
+        resync_waiting.set()
+        await release_resync.wait()
+        outcome = await original_resync(self)
+        resync_checked.set()
+        return outcome
+
+    monkeypatch.setattr(Observer, "resync", controlled_resync)
     key, registrar, announced = fiki.Key.generate(), Registrar(), []
     args = _args(tmp_path, "--registrar-aid", key.aid)
     with produce.Lockbox.create(path=args.lockbox, passcode=PASSCODE, timeout=8.0) as box:
@@ -168,37 +185,42 @@ async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path):
         issuance = await registry.issue(schema=box.learn_schema(raw=SCHEMA_RAW),
                                         attributes=ATTRS, issuee=issuer.aid)
     stop, task = await _serving(args, registrar, announced)
-    shown = json.loads(announced[0])
-    nonce = json.loads(registrar.requests[1].content)["nonce"]
-    body = json.dumps({"registrar": key.aid, "subscription": nonce, "number": 1, "full": True,
-                       "window_end": "2026-11-17T10:00:00+00:00",
-                       "heads": [{"registry": registry.regid, "issuer": issuer.aid,
-                                  "digest": "d", "chain": base64.b64encode(issuance.chain)
-                                  .decode(), "kel": ""}]}).encode()
-    async with httpx.AsyncClient() as client:
-        stranger = fiki.sign_request(key=fiki.Key.generate(), method="POST",
-                                     url=shown["callback"], body=body)
-        assert (await client.post(shown["callback"], content=body,
-                                  headers=stranger)).status_code == 401
-        signed = fiki.sign_request(key=key, method="POST", url=shown["callback"], body=body)
-        assert (await client.post(shown["callback"], content=body,
-                                  headers=signed)).status_code == 204
-    source = RegistrySource(shown["url"], aid=shown["aid"])
-    for _ in range(100):
-        try:
-            observed = await source.read(registry.regid)
-            break
-        except BakoboError as failure:
-            assert failure.code == errors.OBSERVED_REGISTRY_UNKNOWN.code
-            await asyncio.sleep(0.02)
-    else:
-        raise AssertionError("the queued head was not judged")
-    assert (observed.chain, observed.gap) == (issuance.chain, False)
-    calls = len(registrar.requests)
-    await asyncio.sleep(0.3)  # several resync intervals with the gap closed
-    assert len(registrar.requests) == calls, "a closed gap asks the Registrar nothing"
-    stop.set()
-    await task
+    try:
+        await asyncio.wait_for(resync_waiting.wait(), 2.0)
+        shown = json.loads(announced[0])
+        nonce = json.loads(registrar.requests[1].content)["nonce"]
+        body = json.dumps({"registrar": key.aid, "subscription": nonce, "number": 1, "full": True,
+                           "window_end": "2026-11-17T10:00:00+00:00",
+                           "heads": [{"registry": registry.regid, "issuer": issuer.aid,
+                                      "digest": "d", "chain": base64.b64encode(issuance.chain)
+                                      .decode(), "kel": ""}]}).encode()
+        async with httpx.AsyncClient() as client:
+            stranger = fiki.sign_request(key=fiki.Key.generate(), method="POST",
+                                         url=shown["callback"], body=body)
+            assert (await client.post(shown["callback"], content=body,
+                                      headers=stranger)).status_code == 401
+            signed = fiki.sign_request(key=key, method="POST", url=shown["callback"], body=body)
+            assert (await client.post(shown["callback"], content=body,
+                                      headers=signed)).status_code == 204
+        source = RegistrySource(shown["url"], aid=shown["aid"])
+        for _ in range(100):
+            try:
+                observed = await source.read(registry.regid)
+                break
+            except BakoboError as failure:
+                assert failure.code == errors.OBSERVED_REGISTRY_UNKNOWN.code
+                await asyncio.sleep(0.02)
+        else:
+            raise AssertionError("the queued head was not judged")
+        assert (observed.chain, observed.gap) == (issuance.chain, False)
+        calls = len(registrar.requests)
+        release_resync.set()
+        await asyncio.wait_for(resync_checked.wait(), 2.0)
+        assert len(registrar.requests) == calls, "a closed gap asks the Registrar nothing"
+    finally:
+        release_resync.set()
+        stop.set()
+        await task
 
 
 def test_main_refuses_without_a_passcode(tmp_path, monkeypatch, capsys):
