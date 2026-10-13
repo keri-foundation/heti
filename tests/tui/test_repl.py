@@ -1,5 +1,7 @@
 """U7: the loop itself, driven through prompt_toolkit's own testing seams."""
 
+from .conftest import RECOVERY
+
 import asyncio
 from types import SimpleNamespace
 
@@ -51,7 +53,7 @@ def test_quit_stops_reading_whatever_is_still_queued(console_factory):
 def test_a_lockbox_still_open_at_the_end_is_closed(home, passcode, console_factory):
     console = console_factory()
     session = Session(console=console)
-    session.lockbox = produce.Lockbox.create(path=home, passcode=passcode)
+    session.lockbox = produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode)
     assert _loop_over("quit\n", console, session=session) == 0
     assert session.lockbox.closed is True
 
@@ -102,7 +104,7 @@ def test_the_loop_says_on_entry_what_is_in_flight(home, passcode, console_factor
     """
     console = console_factory()
     session = Session(console=console)
-    session.lockbox = produce.Lockbox.create(path=home, passcode=passcode)
+    session.lockbox = produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode)
     boss = asyncio.run(session.lockbox.mint(alias="9-boss", witnesses=(), toad=0))
     asyncio.run(session.lockbox.mint(alias="9-sub", delegator=boss.aid, witnesses=(),
                                      toad=0))
@@ -118,7 +120,7 @@ def test_the_loop_says_on_entry_what_is_in_flight(home, passcode, console_factor
 def test_the_loop_says_nothing_when_nothing_is_in_flight(home, passcode, console_factory):
     console = console_factory()
     session = Session(console=console)
-    session.lockbox = produce.Lockbox.create(path=home, passcode=passcode)
+    session.lockbox = produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode)
     assert _loop_over("quit\n", console, session=session) == 0
     assert console.out.getvalue() == ""
 
@@ -166,7 +168,7 @@ def test_a_piped_session_also_leaves_the_lockbox_closed(
     _pipe_stdin(monkeypatch, "quit\n")
     console = console_factory()
     session = Session(console=console)
-    session.lockbox = produce.Lockbox.create(path=home, passcode=passcode)
+    session.lockbox = produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode)
     assert loop(console, session=session) == 0
     assert session.lockbox.closed is True
 

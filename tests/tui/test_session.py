@@ -60,6 +60,7 @@ def test_the_lockbox_is_closed_even_when_the_witness_will_not_stop(console_facto
     """A witness that cannot be taken down must not keep the keys open behind it."""
     taken = []
     session = _holding(console_factory(), taken)
+    session.recovery = "paper code"
 
     def refusing():
         taken.append("witness")
@@ -69,3 +70,4 @@ def test_the_lockbox_is_closed_even_when_the_witness_will_not_stop(console_facto
     with pytest.raises(RuntimeError):
         session.close()
     assert taken == ["witness", "lockbox"]
+    assert session.recovery is None

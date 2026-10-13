@@ -46,6 +46,8 @@ __all__ = [
     "NO_LOCKBOX_OPEN",
     "NO_REGISTRY",
     "NO_SUCH_REGISTRY",
+    "RECOVERY_UNCONFIRMED",
+    "RECOVERY_NOT_SET",
     "THROWAWAY_WITNESS_UNAVAILABLE",
     "TUI_MISSING",
     "UNCHARACTERIZED",
@@ -344,6 +346,18 @@ AMBIGUOUS_CREDENTIAL = ErrorCode(
 )
 
 # --- the ceremonies' own obstacles ---
+
+RECOVERY_UNCONFIRMED = ErrorCode(
+    "e.input.missing.confirmation.recovery-code.f",
+    "The recovery code was not confirmed, so the lockbox was not created.",
+    hint="Run `create <path>` or `recovery` again, and copy the code exactly as shown.",
+)
+
+RECOVERY_NOT_SET = ErrorCode(
+    "e.input.missing.confirmation.recovery-code.legacy.f",
+    "The recovery code was not confirmed, so it was not set on this lockbox.",
+    hint="Run `recovery` again and copy the code exactly as shown.",
+)
 
 CONFIRM_DECLINED = ErrorCode(
     "e.input.missing.confirmation.f",

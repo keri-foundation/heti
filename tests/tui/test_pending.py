@@ -14,6 +14,8 @@ otherwise need live witnesses — the pattern ``test_untrusted.py`` uses for
 ``_reresolution_screen`` — and through ``run_line`` over a real lockbox for the rest.
 """
 
+from .conftest import RECOVERY
+
 import pytest
 from entviz.terminal import pill as entviz_pill
 
@@ -50,7 +52,7 @@ def _run(line, session):
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as opened:
         yield opened
 
 
@@ -268,7 +270,7 @@ def test_the_count_line_is_silent_when_nothing_waits(box, console_factory):
 
 async def test_opening_a_lockbox_says_what_is_waiting_in_it(home, passcode,
                                                             console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as opened:
         boss = await opened.mint(alias="9-boss", **NONE)
         await opened.mint(alias="9-sub", delegator=boss.aid, **NONE)
     session = _session(console_factory, secrets=(passcode,))
@@ -286,7 +288,7 @@ async def test_opening_a_lockbox_says_what_is_waiting_in_it(home, passcode,
 
 def test_opening_an_empty_lockbox_says_nothing_about_a_queue(home, passcode,
                                                              console_factory):
-    produce.Lockbox.create(path=home, passcode=passcode).close()
+    produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode).close()
     session = _session(console_factory, secrets=(passcode,))
 
     status, out, _ = _run(f"open {home}", session)

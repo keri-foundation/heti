@@ -31,8 +31,8 @@ A_DIGEST = "EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z"
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -403,10 +403,10 @@ async def test_r6_recheck_wants_a_recency_bound_and_a_said_it_kept(issuer, issua
 # --- R7, R8: where retention lives, and what a closed lockbox answers ---
 
 
-async def test_r7_retention_survives_the_lockbox_closing_and_reopening(home, passcode):
+async def test_r7_retention_survives_the_lockbox_closing_and_reopening(home, passcode, recovery):
     """R7. It lives on disk inside the lockbox's own home, like every other store heti keeps
     (@3qsuwul8) — never in an object heti handed out."""
-    box = produce.Lockbox.create(path=home, passcode=passcode)
+    box = produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
     issuer = await box.mint(**NONE)
     learned = box.learn_schema(raw=SCHEMA_RAW)
     registry = await issuer.create_registry()
@@ -422,8 +422,8 @@ async def test_r7_retention_survives_the_lockbox_closing_and_reopening(home, pas
         assert verdict.state == "issued"
 
 
-async def test_r8_the_retention_verbs_on_a_closed_lockbox_raise(home, passcode, raises_code):
-    box = produce.Lockbox.create(path=home, passcode=passcode)
+async def test_r8_the_retention_verbs_on_a_closed_lockbox_raise(home, passcode, raises_code, recovery):
+    box = produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
     issuer = await box.mint(**NONE)
     box.close()
 

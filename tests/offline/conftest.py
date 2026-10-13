@@ -22,6 +22,13 @@ def passcode():
     return "0123456789abcdefghijk"
 
 
+@pytest.fixture
+def recovery():
+    """A fresh recovery code, as heti generates one for a new lockbox (`this.i` @7eg285mu)."""
+    from heti.anchored import produce
+    return produce.new_recovery_code()
+
+
 class NetworkOff:
     """Every connection refused except to ``allowed``; every refusal recorded."""
 

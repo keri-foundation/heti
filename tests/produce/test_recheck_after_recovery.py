@@ -21,7 +21,7 @@ from keri.help import nowIso8601
 from keri.kering import Kinds
 
 from heti.anchored import produce
-from heti.anchored.produce import errors
+from heti.anchored.produce import errors, sealing
 from heti.testing import Baseline
 
 from .test_registries import ATTRS, SCHEMA_RAW
@@ -30,15 +30,16 @@ from .witnesses import CANNED, Pool
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0,
+                                recovery=recovery) as opened:
         yield opened
 
 
 @pytest.fixture
-def verifier(tmp_path, passcode):
+def verifier(tmp_path, passcode, recovery):
     with produce.Lockbox.create(path=str(tmp_path / "verifier"), passcode=passcode,
-                                timeout=8.0) as opened:
+                                timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -53,6 +54,9 @@ async def _recover(box, facet, *, at: int) -> None:
     kever = hab.kever
     assert kever.lastEst.s < at <= kever.sn, "a recovery supersedes interactions only"
     prior = hab.db.kels.getLast(keys=hab.pre, on=at - 1)
+    # The committed next keys are sealed under the recovery code (tick 34is), so do by hand what a
+    # rotation through heti does: unseal them, rotate, and seal the new ones.
+    sealing.unseal_into_keystore(box, facet.aid)
     try:
         verfers, digers = hab.mgr.replay(pre=hab.pre, erase=False)
     except IndexError:  # no replayable salt path: the next keys are a fresh set, as Hab.rotate does
@@ -64,6 +68,7 @@ async def _recover(box, facet, *, at: int) -> None:
                              toad=kever.toader.num, wits=kever.wits, kind=Kinds.json)
     sigers = hab.sign(ser=serder.raw, verfers=verfers, rotated=True)
     hab.kvy.processEvent(serder=serder, sigers=sigers)
+    sealing.repair(box, facet.aid, box._sealing_key)
     assert (hab.kever.sn, hab.kever.serder.said) == (at, serder.said), "the recovery took"
     assert await box._witness(facet.aid, timeout=8.0) >= kever.toader.num
 

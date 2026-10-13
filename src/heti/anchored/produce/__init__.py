@@ -27,6 +27,7 @@ from .lockbox import Lockbox
 from .pending import Pending
 from .registries import DirectIssuance, Issuance, Registry, Revocation
 from .schemas import SchemaEntry, SchemaField
+from .sealing import new_recovery_code
 from .verifying import (AT_ACT, CURRENT, HEAD, AcdcVerdict, LinkStanding, Observation,
                         SignedAcdcVerdict, WardAuthorizationEvidence)
 
@@ -38,4 +39,5 @@ __all__ = ["AT_ACT", "CURRENT", "HEAD", "LinkStanding",
            "HELD", "HeldGrant", "ISSUED", "Inherited", "JointGrant",
            "Issuance", "Lockbox", "MULTISIG", "Membership", "Observation", "OtherFacet", "OwnFacet", "Pending",
            "Registry", "Reresolution", "Restoration", "Revocation", "SchemaEntry", "SchemaField",
-           "TESTNET", "WITNESS", "SignedAcdcVerdict", "WardAuthorizationEvidence"]
+           "TESTNET", "WITNESS", "SignedAcdcVerdict", "WardAuthorizationEvidence",
+           "new_recovery_code"]

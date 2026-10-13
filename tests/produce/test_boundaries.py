@@ -353,14 +353,14 @@ def _parts_of(label, value):
 
 
 @pytest.fixture
-async def party(home, passcode):
+async def party(home, passcode, recovery):
     """One lockbox holding three facets, one of which has rotated twice.
 
     Three rather than two, because a leak that names "the other facet" and a leak that names all of
     them are different bugs, and rotations because history is where a sibling's key material would
     end up if it ended up anywhere.
     """
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         facets = [await box.mint(alias=name, **NONE) for name in ("work", "clinic", "market")]
         await facets[0].rotate()
         await facets[0].rotate()
@@ -456,14 +456,14 @@ async def test_an_exported_kel_names_no_other_facet_of_the_same_party(party):
         assert leaked == [], f"{facet.alias}'s KEL names another facet (@3v6pr7st): {leaked}"
 
 
-async def test_a_rotated_away_key_never_appears_in_a_siblings_kel(home, passcode):
+async def test_a_rotated_away_key_never_appears_in_a_siblings_kel(home, passcode, recovery):
     """X3's history arm: the keys a facet has *finished* with are still a correlation handle.
 
     Rotation retires a key from use and not from the record, so a sibling's KEL that carried one
     would link the two faces for as long as either KEL exists — and would verify cleanly while
     doing it.
     """
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         first = await box.mint(alias="first", **NONE)
         second = await box.mint(alias="second", **NONE)
         retired = set(first.key_state.keys)

@@ -17,6 +17,8 @@ because the command bridge runs ``asyncio.run`` on the calling thread and a test
 already holds a loop could never call it directly.
 """
 
+from .conftest import RECOVERY
+
 import contextlib
 import io
 
@@ -66,7 +68,7 @@ def test_witness_translates_a_url_the_library_calls_a_contract_breach(home, pass
     """The same door ``resolve`` uses: the library refuses a non-OOBI URL with a
     ``TypeError``, because its contract is with a programmer, and this dispatcher's
     contract is with a person typing."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run("witness not-a-url", _session(console_factory, box))
         assert status == 2
         assert "e.input.format.command.f" in err
@@ -82,7 +84,7 @@ def test_mint_without_a_lockbox_is_refused(console_factory):
 
 
 def test_mint_takes_flags_and_nothing_else(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run("mint stray", _session(console_factory, box))
         assert status == 2
         assert "e.input.format.command.f" in err
@@ -90,21 +92,21 @@ def test_mint_takes_flags_and_nothing_else(home, passcode, console_factory):
 
 
 def test_mint_refuses_a_flag_it_does_not_have(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run("mint --witnesses x", _session(console_factory, box))
         assert status == 2
         assert "--witnesses" in err
 
 
 def test_mint_refuses_a_flag_with_nothing_after_it(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run("mint --alias", _session(console_factory, box))
         assert status == 2
         assert "e.input.format.command.f" in err
 
 
 def test_mint_refuses_the_same_single_flag_twice(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run("mint --alias one --alias two", _session(console_factory, box))
         assert status == 2
         assert "twice" in err
@@ -114,7 +116,7 @@ def test_mint_refuses_a_threshold_that_is_not_a_whole_number(home, passcode,
                                                              console_factory):
     """Refused at this door, so the library's own contract door — a ``TypeError`` meant
     for a programmer — is never reached by a person typing."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         for typed in ("--toad two", "--toad -1", "--toad 1.5"):
             status, _, err = _run(f"mint {typed}", _session(console_factory, box))
             assert status == 2, typed
@@ -125,7 +127,7 @@ def test_mint_translates_the_librarys_demand_for_a_threshold(home, passcode,
                                                              console_factory):
     """heti computes no threshold on a caller's behalf, and says so through a
     ``TypeError``. A person gets the same refusal through the person-facing door."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run(f"mint --witness {A_WITNESS}", _session(console_factory, box))
         assert status == 2
         assert "e.input.format.command.f" in err
@@ -133,7 +135,7 @@ def test_mint_translates_the_librarys_demand_for_a_threshold(home, passcode,
 
 
 def test_mint_refuses_a_witness_named_by_its_address(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run("mint --witness http://witness.example/oobi/B/controller "
                               "--toad 1", _session(console_factory, box))
         assert status == 2
@@ -146,7 +148,7 @@ def test_mint_names_a_witness_the_way_everything_else_is_named(home, passcode,
     """The shared resolver: an alias this lockbox holds resolves to the identifier behind
     it, and the refusal that follows names that identifier — which is what proves the
     resolution happened before the library was asked anything."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         OtherFacet(lockbox=box, aid=A_WITNESS).rename(alias="the-witness")
         status, _, err = _run("mint --witness the-witness --toad 1",
                               _session(console_factory, box))
@@ -157,7 +159,7 @@ def test_mint_names_a_witness_the_way_everything_else_is_named(home, passcode,
 
 def test_mint_passes_an_unknown_witness_through_to_the_librarys_own_judgment(home, passcode,
                                                                              console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run("mint --witness nonsense --toad 1",
                               _session(console_factory, box))
         assert status == 2
@@ -166,7 +168,7 @@ def test_mint_passes_an_unknown_witness_through_to_the_librarys_own_judgment(hom
 
 def test_mint_refuses_a_threshold_no_witness_set_could_meet(home, passcode,
                                                             console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run("mint --toad 2", _session(console_factory, box))
         assert status == 2
         assert "e.input.range.toad.f" in err
@@ -184,7 +186,7 @@ def test_mint_shows_the_whole_entry_it_created(home, passcode, console_factory,
 
     The normalization runs after the escapes are stripped, because a painted whois line
     breaks the value into spans and no substitution could find it there."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         minted = []
 
         def render(color):
@@ -216,7 +218,7 @@ def test_mint_shows_the_whole_entry_it_created(home, passcode, console_factory,
 
 def test_mint_without_an_alias_names_the_identifier_by_itself(home, passcode,
                                                               console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, out, err = _run("mint", _session(console_factory, box))
         assert (status, err) == (0, "")
         made = box.facets()[0]
@@ -225,7 +227,7 @@ def test_mint_without_an_alias_names_the_identifier_by_itself(home, passcode,
 
 
 def test_mint_takes_an_alias_with_spaces_in_it(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, out, _ = _run('mint --alias "Marta at Acme"', _session(console_factory, box))
         assert status == 0
         assert out.startswith("Marta at Acme — your own identifier.\n")
@@ -233,7 +235,7 @@ def test_mint_takes_an_alias_with_spaces_in_it(home, passcode, console_factory):
 
 
 def test_mint_can_forbid_delegating_for_good(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run("mint --alias 9-root --do-not-delegate",
                               _session(console_factory, box))
         assert (status, err) == (0, "")
@@ -242,7 +244,7 @@ def test_mint_can_forbid_delegating_for_good(home, passcode, console_factory):
 
 def test_mint_against_a_delegator_says_what_it_is_waiting_for(home, passcode,
                                                               console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         top = _mine(box, "boss")
         status, out, err = _run("mint --alias 9-sub --delegator boss",
                                 _session(console_factory, box))
@@ -259,7 +261,7 @@ def test_mint_against_a_delegator_says_what_it_is_waiting_for(home, passcode,
 
 
 def test_mint_names_a_delegator_by_alias_or_by_prefix(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         top = _mine(box, "boss")
         status, _, err = _run(f"mint --alias 9-sub --delegator {top.aid[:8]}",
                               _session(console_factory, box))
@@ -272,7 +274,7 @@ def test_mint_refuses_a_delegator_this_lockbox_has_never_heard_of(home, passcode
     """A delegator must be somebody this lockbox holds an entry for. keripy answers a
     delegator that is not an AID with a ``ValidationError`` rather than a refusal heti
     could render, so the resolution happens here and fails closed."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run("mint --delegator nobody", _session(console_factory, box))
         assert status == 2
         assert "e.state.missing.facet.f" in err
@@ -294,7 +296,7 @@ def test_publish_wants_an_alias(console_factory):
 
 
 def test_publish_of_somebody_elses_identifier_is_refused(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         OtherFacet(lockbox=box, aid=A_WITNESS).rename(alias="9-them-as-seller")
         status, _, err = _run("publish 9-them-as-seller", _session(console_factory, box))
         assert status == 2
@@ -302,7 +304,7 @@ def test_publish_of_somebody_elses_identifier_is_refused(home, passcode, console
 
 
 def test_publish_of_nobody_is_the_librarys_own_refusal(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run("publish gone", _session(console_factory, box))
         assert status == 2
         assert "e.state.missing.facet.f" in err
@@ -315,7 +317,7 @@ def test_publish_reports_what_the_event_needs_and_what_it_reached(home, passcode
     report as a satisfied witnessed one — the count is the answer either way. Each
     rendering gets its own lockbox, so the two are over identical state."""
     def render(color):
-        with produce.Lockbox.create(path=f"{home}-{color}", passcode=passcode) as box:
+        with produce.Lockbox.create(recovery=RECOVERY, path=f"{home}-{color}", passcode=passcode) as box:
             _mine(box, "9-me-as-buyer")
             session = _session(console_factory, box, color=color)
             assert run_line("publish 9-me-as-buyer", session) == 0
@@ -342,7 +344,7 @@ def test_rotate_wants_an_alias(console_factory):
 
 
 def test_rotate_of_somebody_elses_identifier_is_refused(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         OtherFacet(lockbox=box, aid=A_WITNESS).rename(alias="9-them-as-seller")
         status, _, err = _run("rotate 9-them-as-seller", _session(console_factory, box))
         assert status == 2
@@ -353,7 +355,7 @@ def test_rotate_carries_the_witnesses_forward_and_echoes_the_capacity(home, pass
                                                                       console_factory,
                                                                       assert_plain_parity):
     def render(color):
-        with produce.Lockbox.create(path=f"{home}-{color}", passcode=passcode) as box:
+        with produce.Lockbox.create(recovery=RECOVERY, path=f"{home}-{color}", passcode=passcode) as box:
             _mine(box, "9-me-as-buyer")
             session = _session(console_factory, box, color=color)
             assert run_line("rotate 9-me-as-buyer", session) == 0
@@ -369,7 +371,7 @@ def test_rotate_carries_the_witnesses_forward_and_echoes_the_capacity(home, pass
 
 def test_rotate_says_when_the_witness_posture_was_asked_for(home, passcode,
                                                             console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         _mine(box, "9-me-as-buyer")
         status, out, err = _run("rotate 9-me-as-buyer --toad 0",
                                 _session(console_factory, box))
@@ -378,7 +380,7 @@ def test_rotate_says_when_the_witness_posture_was_asked_for(home, passcode,
 
 
 def test_rotate_refuses_a_witness_named_by_its_address(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         _mine(box, "9-me-as-buyer")
         status, _, err = _run("rotate 9-me-as-buyer --add http://w.example/oobi/B/controller",
                               _session(console_factory, box))
@@ -388,7 +390,7 @@ def test_rotate_refuses_a_witness_named_by_its_address(home, passcode, console_f
 
 def test_rotate_refuses_cutting_a_witness_that_was_never_designated(home, passcode,
                                                                     console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         _mine(box, "9-me-as-buyer")
         status, _, err = _run(f"rotate 9-me-as-buyer --cut {A_WITNESS}",
                               _session(console_factory, box))
@@ -398,7 +400,7 @@ def test_rotate_refuses_cutting_a_witness_that_was_never_designated(home, passco
 
 def test_rotate_refuses_a_threshold_that_is_not_a_whole_number(home, passcode,
                                                                console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         _mine(box, "9-me-as-buyer")
         status, _, err = _run("rotate 9-me-as-buyer --toad half",
                               _session(console_factory, box))
@@ -407,7 +409,7 @@ def test_rotate_refuses_a_threshold_that_is_not_a_whole_number(home, passcode,
 
 
 def test_rotate_refuses_a_flag_it_does_not_have(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         _mine(box, "9-me-as-buyer")
         status, _, err = _run("rotate 9-me-as-buyer --keys 3", _session(console_factory, box))
         assert status == 2
@@ -418,7 +420,7 @@ def test_rotate_of_an_abandoned_identifier_is_the_librarys_own_refusal(home, pas
                                                                        console_factory):
     import asyncio
 
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         asyncio.run(_mine(box, "done").abandon())
         status, _, err = _run("rotate done", _session(console_factory, box))
         assert status == 2
@@ -430,8 +432,8 @@ def test_rotate_of_a_delegated_identifier_says_it_needs_approving_again(home, tm
                                                                         console_factory):
     """Every delegated establishment event is sealed, not just the first (produce's K7), so
     the screen says what the rotation is now waiting for and who has it."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box, \
-            produce.Lockbox.create(path=str(tmp_path / "boss"), passcode=passcode) as boss:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box, \
+            produce.Lockbox.create(recovery=RECOVERY, path=str(tmp_path / "boss"), passcode=passcode) as boss:
         _approved_delegatee(box, boss, "9-sub")
         status, out, err = _run("rotate 9-sub", _session(console_factory, box))
         assert (status, err) == (0, "")
@@ -459,7 +461,7 @@ def test_abandon_wants_an_alias(console_factory):
 
 
 def test_abandon_of_somebody_elses_identifier_is_refused(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         OtherFacet(lockbox=box, aid=A_WITNESS).rename(alias="9-them-as-seller")
         status, _, err = _run("abandon 9-them-as-seller", _session(console_factory, box))
         assert status == 2
@@ -472,7 +474,7 @@ def test_abandon_walks_the_ceremony_and_gives_the_identifier_up(home, passcode,
     prompts = []
 
     def render(color):
-        with produce.Lockbox.create(path=f"{home}-{color}", passcode=passcode) as box:
+        with produce.Lockbox.create(recovery=RECOVERY, path=f"{home}-{color}", passcode=passcode) as box:
             _mine(box, "9-me-as-buyer")
             session = _session(console_factory, box, color=color,
                                answers=["abandoned"], prompts=prompts)
@@ -490,11 +492,12 @@ def test_abandon_walks_the_ceremony_and_gives_the_identifier_up(home, passcode,
         "It can still sign, and every verifier now sees an identifier whose history ended "
         "there.\n"
     )
-    assert prompts == ["Type the word abandoned to go through with it: "] * 2
+    assert prompts == ["Type the word abandoned to go through with it: ",
+                       "Recovery code: "] * 2
 
 
 def test_abandon_requires_the_exact_word(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         _mine(box, "9-me-as-buyer")
         for typed in ("Abandoned", " abandoned ", "abandon", "y", ""):
             session = _session(console_factory, box, answers=[typed])
@@ -505,7 +508,7 @@ def test_abandon_requires_the_exact_word(home, passcode, console_factory):
 
 
 def test_abandon_treats_the_end_of_input_as_declining(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         _mine(box, "9-me-as-buyer")
 
         def gone(prompt):
@@ -526,7 +529,7 @@ def test_abandon_of_an_identifier_already_given_up_asks_nothing(home, passcode,
     here so no ceremony is walked for nothing."""
     import asyncio
 
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         asyncio.run(_mine(box, "done").abandon())
         prompts = []
         session = _session(console_factory, box, answers=["abandoned"], prompts=prompts)
@@ -564,7 +567,7 @@ def test_delegation_request_without_a_lockbox_is_refused(tmp_path, console_facto
 def test_delegation_request_of_somebody_elses_identifier_is_refused(home, tmp_path,
                                                                     passcode,
                                                                     console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         OtherFacet(lockbox=box, aid=A_WITNESS).rename(alias="9-them-as-seller")
         status, _, err = _run(f"delegation request 9-them-as-seller {tmp_path / 'r'}",
                               _session(console_factory, box))
@@ -575,7 +578,7 @@ def test_delegation_request_of_somebody_elses_identifier_is_refused(home, tmp_pa
 def test_delegation_request_of_an_identifier_with_no_delegator_is_refused(home, tmp_path,
                                                                           passcode,
                                                                           console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         _mine(box, "9-root")
         target = tmp_path / "request.cesr"
         status, _, err = _run(f"delegation request 9-root {target}",
@@ -743,7 +746,7 @@ def test_delegation_accept_wants_an_alias_and_a_file(console_factory):
 def test_delegation_accept_of_an_identifier_with_no_delegator_is_refused(home, tmp_path,
                                                                          passcode,
                                                                          console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         _mine(box, "9-root")
         source = tmp_path / "approval.cesr"
         source.write_bytes(b"-_AAABAA")
@@ -792,8 +795,8 @@ def test_the_whole_ceremony_runs_over_two_lockboxes_and_two_files(tmp_path, pass
     approval carried back, and an identifier that can sign at the end of it. Both parties
     are real lockboxes; heti carries nothing between them, which is the point (@8vhr5458).
     """
-    with produce.Lockbox.create(path=str(tmp_path / "mine"), passcode=passcode) as box, \
-            produce.Lockbox.create(path=str(tmp_path / "boss"), passcode=passcode) as boss:
+    with produce.Lockbox.create(recovery=RECOVERY, path=str(tmp_path / "mine"), passcode=passcode) as box, \
+            produce.Lockbox.create(recovery=RECOVERY, path=str(tmp_path / "boss"), passcode=passcode) as boss:
         top = _mine(boss, "boss")
         theirs = _session(console_factory, boss)
         theirs.active = top
@@ -827,8 +830,8 @@ def _ceremony(where, passcode):
     than escrowing it as delegable, and the delegable escrow is where `approve` looks.
     """
     where.mkdir(parents=True, exist_ok=True)  # heti never creates a parent for itself
-    with produce.Lockbox.create(path=str(where / "mine"), passcode=passcode) as box, \
-            produce.Lockbox.create(path=str(where / "boss"), passcode=passcode) as boss:
+    with produce.Lockbox.create(recovery=RECOVERY, path=str(where / "mine"), passcode=passcode) as box, \
+            produce.Lockbox.create(recovery=RECOVERY, path=str(where / "boss"), passcode=passcode) as boss:
         top = _mine(boss, "boss")
         import asyncio
 

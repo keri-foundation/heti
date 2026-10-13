@@ -157,8 +157,8 @@ def _withheld_absent(home, *values):
 
 
 async def test_holder_issues_county_presentation_and_grant_carries_all_sources(home,
-                                                                               passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+                                                                               passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid)
         assert verifying._acdc(graph.presentation.acdc).sad["rd"] == \
@@ -178,8 +178,8 @@ async def test_holder_issues_county_presentation_and_grant_carries_all_sources(h
 @pytest.mark.parametrize("source,rd", (("core", None), ("core", "other"),
                                        ("residence", None), ("residence", "other")))
 async def test_county_requires_each_identity_source_to_name_the_presentation_registry(
-        home, passcode, raises_code, source, rd):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        home, passcode, raises_code, source, rd, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         supplied = Noncer().qb64 if rd == "other" else None
         graph = await _graph(box, verifier.aid, **{f"{source}_rd": supplied})
@@ -190,8 +190,8 @@ async def test_county_requires_each_identity_source_to_name_the_presentation_reg
 
 
 async def test_county_refuses_a_core_whose_registry_name_is_withheld(
-        home, passcode, raises_code):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        home, passcode, raises_code, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid)
         compact_core = produce.disclose(acdc=graph.core.acdc, conceal=("a",))
@@ -204,8 +204,8 @@ async def test_county_refuses_a_core_whose_registry_name_is_withheld(
         assert graph.core.said in caught.value.detail
 
 
-async def test_county_still_names_a_missing_core_far_node(home, passcode, raises_code):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+async def test_county_still_names_a_missing_core_far_node(home, passcode, raises_code, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid)
         far = ((graph.residence_county, graph.residence.chain),
@@ -215,8 +215,8 @@ async def test_county_still_names_a_missing_core_far_node(home, passcode, raises
                                   tel=graph.presentation.chain, far=far, recency=60)
 
 
-async def test_county_still_names_a_withheld_edge_section(home, passcode, raises_code):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+async def test_county_still_names_a_withheld_edge_section(home, passcode, raises_code, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid)
         full = verifying._acdc(graph.presentation.acdc)
@@ -229,8 +229,8 @@ async def test_county_still_names_a_withheld_edge_section(home, passcode, raises
 
 
 async def test_county_refuses_a_claim_different_from_disclosed_residence(
-        home, passcode, raises_code):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        home, passcode, raises_code, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid, presentation_county="Garfield")
         grant = graph.holder.grant(issuance=graph.presentation,
@@ -243,8 +243,8 @@ async def test_county_refuses_a_claim_different_from_disclosed_residence(
 
 
 async def test_county_refuses_a_claim_without_disclosed_residence_county(
-        home, passcode, raises_code):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        home, passcode, raises_code, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid)
         compact = produce.disclose(
@@ -260,8 +260,8 @@ async def test_county_refuses_a_claim_without_disclosed_residence_county(
 
 
 async def test_county_refuses_to_assert_a_wholly_withheld_presentation_claim(
-        home, passcode, raises_code):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        home, passcode, raises_code, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid)
         hidden = produce.disclose(acdc=graph.presentation.acdc, conceal=("a",))
@@ -275,8 +275,8 @@ async def test_county_refuses_to_assert_a_wholly_withheld_presentation_claim(
 @pytest.mark.parametrize("core_rd", (_SAME, None, "other"),
                          ids=("matching-core", "missing-core-rd", "different-core-rd"))
 async def test_age_portrait_binds_core_registry_but_not_the_age_far_node(
-        home, passcode, raises_code, core_rd):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        home, passcode, raises_code, core_rd, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         bound = Noncer().qb64 if core_rd == "other" else core_rd
         graph = await _graph(box, verifier.aid, core_rd=bound)
@@ -294,8 +294,8 @@ async def test_age_portrait_binds_core_registry_but_not_the_age_far_node(
 
 
 async def test_age_portrait_refuses_a_claim_different_from_disclosed_age(
-        home, passcode, raises_code):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        home, passcode, raises_code, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid)
         portrait = await _portrait(box, graph, verifier.aid, age_over21=False)
@@ -310,8 +310,8 @@ async def test_age_portrait_refuses_a_claim_different_from_disclosed_age(
 
 
 async def test_age_portrait_refuses_a_claim_without_disclosed_age_block(
-        home, passcode, raises_code):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        home, passcode, raises_code, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid)
         portrait = await _portrait(box, graph, verifier.aid)
@@ -335,11 +335,11 @@ async def pool():
 
 
 async def test_verifier_lmdb_holds_no_withheld_values_after_each_disclosure(
-        home, tmp_path, passcode, pool):
+        home, tmp_path, passcode, pool, recovery):
     verifier_home = tmp_path / "verifier"
-    with (produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as issuer_box,
+    with (produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as issuer_box,
           produce.Lockbox.create(path=str(verifier_home), passcode=passcode,
-                                 timeout=8.0) as verifier_box):
+                                 timeout=8.0, recovery=recovery) as verifier_box):
         witness = await issuer_box.learn_witness(oobi=pool.oobi(pool.aids[0]))
         await verifier_box.learn_witness(oobi=pool.oobi(pool.aids[0]))
         verifier = await verifier_box.mint(**NONE)

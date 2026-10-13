@@ -20,8 +20,8 @@ NONE = dict(witnesses=(), toad=0)
 
 
 @pytest.fixture
-async def party(home, passcode, observer):  # noqa: F811
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+async def party(home, passcode, recovery, observer):  # noqa: F811
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         issuer, holder, verifier = [await box.mint(**NONE) for _ in range(3)]
         schema = box.learn_schema(raw=SCHEMA_RAW)
         registry = await issuer.create_registry()

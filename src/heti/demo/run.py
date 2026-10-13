@@ -22,6 +22,7 @@ like: the REPL thread and a witness are different schedulers there too.
 from __future__ import annotations
 
 import asyncio
+import re
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -141,9 +142,17 @@ def _console(stream, party_answers: deque, party_secrets: deque, *,
     """
     return Console(
         out=stream, err=stream, color=color,
-        ask=lambda prompt: _answered(stream, prompt, party_answers),
+        ask=lambda prompt: _demo_answer(stream, prompt, party_answers),
         ask_secret=lambda prompt: _answered(stream, prompt, party_secrets, secret=True),
     )
+
+
+def _demo_answer(stream, prompt: str, answers: deque) -> str:
+    """Copy a newly shown recovery code back in the scripted create ceremony."""
+    if prompt == "Type the recovery code back: ":
+        found = re.findall(r"Your recovery code is ([0-9A-Z-]{39})\.", stream.getvalue())
+        answers.append(found[-1])
+    return _answered(stream, prompt, answers)
 
 
 def _answered(stream, prompt: str, queue: deque, *, secret: bool = False) -> str:
@@ -253,13 +262,15 @@ class _Demo:
         self.act("Three people, three lockboxes")
         self.says(
             "A lockbox is storage and never an interface. Each of these people is at their\n"
-            "own terminal, driving their own lockbox, and heti moves nothing between them."
+            "own terminal, driving their own lockbox, and heti moves nothing between them. "
+            "A real lockbox shows its recovery code once, so write it down."
         )
         for who in ("alice", "bob", "carol"):
             self.joins(who)
             path = self.home / who
             self.scrub.name(str(path), f"{who}'s lockbox")
             await self.typed(who, f"create {path}", secrets=(PASSCODE,))
+            self.scrub.name(self.parties[who].session.recovery, f"{who}'s recovery code")
 
     async def learn_witnesses(self) -> None:
         self.act("Learning where two witnesses live")

@@ -158,7 +158,7 @@ async def test_it_learns_witnesses_and_issuers_it_is_told_about(tmp_path, monkey
     assert learned == [("witness", "http://w/oobi"), ("issuer", "http://i/oobi")]
 
 
-async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path, monkeypatch):
+async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path, monkeypatch, recovery):
     """End to end over HTTP: the issuer's lockbox is the Observer's own, so no gathering."""
     resync_waiting, release_resync, resync_checked = (asyncio.Event() for _ in range(3))
     original_resync = Observer.resync
@@ -179,7 +179,7 @@ async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path, monkeypatch):
     monkeypatch.setattr(Observer, "resync", controlled_resync)
     key, registrar, announced = fiki.Key.generate(), Registrar(), []
     args = _args(tmp_path, "--registrar-aid", key.aid)
-    with produce.Lockbox.create(path=args.lockbox, passcode=PASSCODE, timeout=8.0) as box:
+    with produce.Lockbox.create(path=args.lockbox, passcode=PASSCODE, timeout=8.0, recovery=recovery) as box:
         issuer = await box.mint(**NONE)
         registry = await issuer.create_registry()
         issuance = await registry.issue(schema=box.learn_schema(raw=SCHEMA_RAW),
@@ -250,9 +250,9 @@ def test_main_runs_until_told_to_stop(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out == "up\n"
 
 
-async def test_a_lockbox_that_will_not_open_is_not_replaced(tmp_path):
+async def test_a_lockbox_that_will_not_open_is_not_replaced(tmp_path, recovery):
     args = _args(tmp_path)
-    with produce.Lockbox.create(path=args.lockbox, passcode=PASSCODE) as box:
+    with produce.Lockbox.create(path=args.lockbox, passcode=PASSCODE, recovery=recovery) as box:
         await box.mint(**NONE)  # an empty box cannot tell one passcode from another
     with pytest.raises(BakoboError) as caught:
         await entry.serve(args, passcode=PASSCODE[::-1], stop=asyncio.Event(),

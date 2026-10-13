@@ -4,18 +4,27 @@
 ════════════════════════════════════════════════════════════════════════
 
 A lockbox is storage and never an interface. Each of these people is at their
-own terminal, driving their own lockbox, and heti moves nothing between them.
+own terminal, driving their own lockbox, and heti moves nothing between them. A real lockbox shows its recovery code once, so write it down.
 
 [alice] heti> create «alice's lockbox»
 Passcode: •••••••••••••••••••••
+Your recovery code is «alice's recovery code».
+Write it down and keep it apart from this lockbox and its backups. You need it to mint, rotate, or abandon an identifier. heti never stores it. If you lose it, none of this lockbox's identifiers can ever rotate again.
+Type the recovery code back: «alice's recovery code»
 Created a new lockbox at «alice's lockbox».
 
 [bob] heti> create «bob's lockbox»
 Passcode: •••••••••••••••••••••
+Your recovery code is «bob's recovery code».
+Write it down and keep it apart from this lockbox and its backups. You need it to mint, rotate, or abandon an identifier. heti never stores it. If you lose it, none of this lockbox's identifiers can ever rotate again.
+Type the recovery code back: «bob's recovery code»
 Created a new lockbox at «bob's lockbox».
 
 [carol] heti> create «carol's lockbox»
 Passcode: •••••••••••••••••••••
+Your recovery code is «carol's recovery code».
+Write it down and keep it apart from this lockbox and its backups. You need it to mint, rotate, or abandon an identifier. heti never stores it. If you lose it, none of this lockbox's identifiers can ever rotate again.
+Type the recovery code back: «carol's recovery code»
 Created a new lockbox at «carol's lockbox».
 
 ════════════════════════════════════════════════════════════════════════

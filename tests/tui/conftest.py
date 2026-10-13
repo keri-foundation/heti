@@ -20,6 +20,16 @@ import re
 
 import pytest
 
+from heti.anchored import produce
+
+RECOVERY = produce.new_recovery_code()
+
+
+@pytest.fixture(autouse=True)
+def fixed_recovery_code(monkeypatch):
+    """Keep confirmation scripts and screen expectations deterministic."""
+    monkeypatch.setattr(produce, "new_recovery_code", lambda: RECOVERY)
+
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 _CONSENT = re.compile(r"\b(departed|resigned|agreed|consent(?:ed|s|ing)?)\b", re.IGNORECASE)
@@ -160,17 +170,23 @@ def console_factory(rendered):
     """Consoles over StringIO, with scripted answers for the two kinds of prompt."""
     from heti.tui.console import Console
 
-    def _make(color=False, answers=(), secrets=(), prompts=None):
+    def _make(color=False, answers=(), secrets=(), prompts=None, recovery_answers=None,
+              recovery_secret=None):
         answer_feed, secret_feed = iter(answers), iter(secrets)
+        recovery_feed = iter(recovery_answers) if recovery_answers is not None else None
 
         def ask(prompt):
             if prompts is not None:
                 prompts.append(prompt)
+            if prompt == "Type the recovery code back: ":
+                return RECOVERY if recovery_feed is None else _next(recovery_feed)
             return _next(answer_feed)
 
         def ask_secret(prompt):
             if prompts is not None:
                 prompts.append(prompt)
+            if prompt == "Recovery code: ":
+                return RECOVERY if recovery_secret is None else recovery_secret
             return _next(secret_feed)
 
         console = Console(

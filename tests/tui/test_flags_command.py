@@ -23,7 +23,10 @@ refused by name, pointing at the act that really decides it. What is left is the
 observe, which are the person's to record.
 """
 
+
 from __future__ import annotations
+
+from .conftest import RECOVERY
 
 import pytest
 from keri.core import signing
@@ -52,7 +55,7 @@ def _run(line, session):
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode, timeout=8.0) as opened:
         yield opened
 
 

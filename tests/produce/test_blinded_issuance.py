@@ -19,8 +19,8 @@ NONE = dict(witnesses=(), toad=0)
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as opened:
         yield opened
 
 

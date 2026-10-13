@@ -70,8 +70,13 @@ address for — so a first session has nothing to point at unless you are alread
 heti> temp-witness
 heti> witness <the address it printed>
 heti> create ./my-lockbox
+Your recovery code is <eight groups of four characters, printed once>.
+Type the recovery code back: <the code just printed>
 heti> mint --alias mine --witness <the identifier that printed> --toad 1
 ```
+
+Write that code down and keep it apart from the lockbox and its backups; mint, rotate and abandon
+need it. See [Your lockbox, its backup, and its recovery code](docs/guide.md#your-lockbox-its-backup-and-its-recovery-code).
 
 The witnesses are keripy's own — real HTTP, real receipts, real escrow — and **they die when
 the session ends**. It is not a deployment, and designating a witness is permanent: an

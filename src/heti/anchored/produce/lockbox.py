@@ -44,7 +44,7 @@ from heti.anchored.consume.resolve import establishes, forked_at, genusify, read
 
 from . import archive as archiving
 from . import (algorithms, credentials, declaring, designation, errors, escrow, grouping, pending,
-               schemas, witnessing)
+               schemas, sealing, witnessing)
 from .algorithms import Algorithm
 from .bridge import Bridge
 from .facets import OtherFacet, OwnFacet
@@ -125,6 +125,7 @@ class Lockbox:
         """Private. Use :meth:`create` or :meth:`open`, which is what owns the lifetime."""
         self._path = path
         self._hby = hby
+        sealing.install_switches(self)
         self._retention = retention
         """Seconds a grant short of its threshold is held (@029hw48g). The application-level
         default every operation inherits; ``admit`` takes a per-call override."""
@@ -143,6 +144,7 @@ class Lockbox:
         self._registries = None
         self._retained = None
         self._closed = False
+        self._sealing_key: bytes | None = None
         self._observed: dict[str, float] = {}
         """When this process last completed a corroborated gather of each contact's KEL, on
         this lockbox's own clock — the instants recency is measured against (@3t2th0fp,
@@ -153,7 +155,7 @@ class Lockbox:
         nothing — the omission caveat a verdict carries (@oiuds2)."""
 
     @classmethod
-    def create(cls, *, path, passcode: str, now=time.monotonic,
+    def create(cls, *, path, passcode: str, recovery: str, now=time.monotonic,
                timeout: float = witnessing.DEFAULT_TIMEOUT,
                retention: float = escrow.RETENTION) -> Lockbox:
         """Build a lockbox at ``path``, refusing anything already there.
@@ -165,6 +167,7 @@ class Lockbox:
         _check_passcode(passcode)
         if len(passcode) < PASSCODE_FLOOR:
             raise errors.SHORT_PASSCODE(floor=PASSCODE_FLOOR, length=len(passcode))
+        sealing._key(recovery)
 
         home = _resolve(path)
         parent = pathlib.Path(home).parent
@@ -176,11 +179,17 @@ class Lockbox:
 
         claim = Claim(home)
         with claim:
-            return cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
-                       bridge=Bridge(now=now), timeout=timeout, now=now, retention=retention)
+            box = cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
+                      bridge=Bridge(now=now), timeout=timeout, now=now, retention=retention)
+            try:
+                sealing.install(box, recovery)
+            except BaseException:
+                box._shut()
+                raise
+            return box
 
     @classmethod
-    def open(cls, *, path, passcode: str, now=time.monotonic,
+    def open(cls, *, path, passcode: str, recovery: str | None = None, now=time.monotonic,
              timeout: float = witnessing.DEFAULT_TIMEOUT,
              retention: float = escrow.RETENTION) -> Lockbox:
         """Open the lockbox at ``path``, refusing if there is none or the passcode does not fit."""
@@ -192,8 +201,30 @@ class Lockbox:
 
         claim = Claim(home)
         with claim:
-            return cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
-                       bridge=Bridge(now=now), timeout=timeout, now=now, retention=retention)
+            box = cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
+                      bridge=Bridge(now=now), timeout=timeout, now=now, retention=retention)
+            try:
+                if recovery is not None:
+                    box._sealing_key = sealing.resolve(box, recovery)
+                    # Nothing else can be running yet, so this is where a seal interrupted by
+                    # a crash mid-rotation is repaired for every identifier at once.
+                    sealing.sweep(box, box._sealing_key)
+            except BaseException:
+                box._shut()
+                raise
+            return box
+
+    @property
+    def has_recovery(self) -> bool:
+        self._open_or_raise()
+        return sealing.has_recovery(self)
+
+    def set_recovery(self, *, recovery: str) -> None:
+        """Give a lockbox from before recovery codes its one permanent code."""
+        self._open_or_raise()
+        if sealing.has_recovery(self):
+            raise errors.RECOVERY_EXISTS()
+        sealing.install(self, recovery)
 
     # --- moving one: an archive out, and a lockbox back (@0sp4ygs0) ---
 
@@ -306,6 +337,7 @@ class Lockbox:
         handle would get in, and that is the window a coherent copy cannot have.
         """
         self._closed = True
+        self._sealing_key = None
         self._bridge.close()
         if self._registries is not None:
             self._registries.close(clear=False)
@@ -755,7 +787,7 @@ class Lockbox:
     async def mint(self, *, witnesses, toad: int | None = None, alias: str | None = None,
                    establishment_only: bool = False, do_not_delegate: bool = False,
                    delegator: str | None = None, algorithm=None,
-                   timeout: float | None = None):
+                   timeout: float | None = None, recovery: str | None = None):
         """Create a facet: a new transferable AID, witnessed as the caller says and no other way.
 
         ``witnesses`` has no default, because incepting without any is supported and is not a good
@@ -786,6 +818,7 @@ class Lockbox:
         actor to does not agree EdDSA at all.
         """
         self._open_or_raise()
+        key = sealing.resolve(self, recovery)
         if alias is not None and not isinstance(alias, str):
             raise TypeError(f"alias must be a str, not {type(alias).__name__}")
         chosen = Algorithm.ED25519 if algorithm is None else algorithms.named(algorithm)
@@ -794,7 +827,9 @@ class Lockbox:
             if not _endpoints(self._hby.db, witness_aid):
                 raise errors.NO_ENDPOINT(aid=witness_aid)
 
-        with self._locks.environment:
+        # Inside the transient span, so neither key keripy creates here is ever written under
+        # the passcode before heti decides where it lives (@7eg285mu).
+        with self._locks.environment, sealing.transient(self, key):
             hab = self._hby.makeHab(
                 name=secrets.token_urlsafe(9),  # keripy insists this be unique; an alias need not be
                 transferable=True,
@@ -803,11 +838,13 @@ class Lockbox:
                 estOnly=bool(establishment_only),
                 DnD=bool(do_not_delegate),
                 delpre=delegator,
+                algo=keeping.Algos.randy,
                 # Only icode is passed: the fork defaults the next-key commitment to the same
                 # algorithm, and every later rotation recovers it from the current key. Naming
                 # ncode here too would state twice what must never disagree.
                 icode=chosen.seed_code,
             )
+            sealing.repair(self, hab.pre, key)
         if alias is not None:
             self._contacts.set(pre=hab.pre, field=ALIAS_FIELD, val=alias)
 
@@ -1419,7 +1456,9 @@ def _environment(home: str, passcode: str):
     with _OPENING:
         redirected = [basing.Baser, keeping.Keeper, configing.Configer]
         restore = [(klas, klas.AltHeadDirPath, klas.AltTailDirPath) for klas in redirected]
+        old_max_dbs = keeping.Keeper.MaxNamedDBs
         try:
+            keeping.Keeper.MaxNamedDBs = max(old_max_dbs, 256)
             for klas in redirected:
                 klas.AltHeadDirPath = home
                 klas.AltTailDirPath = str(pathlib.PurePath(_FALLBACK, klas.TailDirPath))
@@ -1430,6 +1469,7 @@ def _environment(home: str, passcode: str):
             # build cannot read. Both are "this passcode does not open this box" from outside.
             raise errors.BAD_PASSCODE() from failure
         finally:
+            keeping.Keeper.MaxNamedDBs = old_max_dbs
             for klas, head, tail in restore:
                 klas.AltHeadDirPath, klas.AltTailDirPath = head, tail
 

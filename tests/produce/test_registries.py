@@ -88,8 +88,8 @@ async def pool():
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -350,10 +350,10 @@ async def test_y4_settling_somebody_elses_prior_act_refuses_by_name(box, pool, s
 # --- Y5: the registry outlives the lockbox handle ---
 
 
-async def test_y5_a_registry_survives_the_lockbox_closing_and_reopening(home, passcode):
+async def test_y5_a_registry_survives_the_lockbox_closing_and_reopening(home, passcode, recovery):
     """Y5. The registry, its chain, and its settle state live in the lockbox's environment —
     RegBaser on disk, tels/heads the settle state — not in any object heti handed out."""
-    box = produce.Lockbox.create(path=home, passcode=passcode)
+    box = produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
     facet = await box.mint(**NONE)
     schema = box.learn_schema(raw=SCHEMA_RAW)
     registry = await facet.create_registry(alias="ledger")
@@ -588,8 +588,8 @@ async def test_a_registry_alias_is_local_and_never_an_address_book_entry(box, fa
 # --- the refusals every mutator shares ---
 
 
-async def test_registry_verbs_on_a_closed_lockbox_raise(home, passcode, raises_code):
-    box = produce.Lockbox.create(path=home, passcode=passcode)
+async def test_registry_verbs_on_a_closed_lockbox_raise(home, passcode, raises_code, recovery):
+    box = produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
     facet = await box.mint(**NONE)
     schema = box.learn_schema(raw=SCHEMA_RAW)
     registry = await facet.create_registry()

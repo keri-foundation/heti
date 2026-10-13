@@ -19,6 +19,8 @@ serve the Pool while the command waits on it. That is the production shape too �
 thread and a witness are different schedulers.
 """
 
+from .conftest import RECOVERY
+
 import asyncio
 
 import pytest
@@ -42,7 +44,7 @@ async def pool():
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode, timeout=8.0) as opened:
         yield opened
 
 
@@ -50,7 +52,7 @@ def box(home, passcode):
 def impatient(tmp_path, passcode):
     """A lockbox that gives up on a silent witness sooner, for the one test that waits on
     one — the produce suite's own 4 seconds, and the TUI has no timeout knob to pass."""
-    with produce.Lockbox.create(path=str(tmp_path / "impatient"), passcode=passcode,
+    with produce.Lockbox.create(recovery=RECOVERY, path=str(tmp_path / "impatient"), passcode=passcode,
                                 timeout=4.0) as opened:
         yield opened
 
@@ -58,7 +60,7 @@ def impatient(tmp_path, passcode):
 @pytest.fixture
 def stranger(tmp_path, passcode):
     """A second party, with its own lockbox — somebody else, not a mock of one."""
-    with produce.Lockbox.create(path=str(tmp_path / "stranger"), passcode=passcode,
+    with produce.Lockbox.create(recovery=RECOVERY, path=str(tmp_path / "stranger"), passcode=passcode,
                                 timeout=8.0) as opened:
         yield opened
 

@@ -31,8 +31,8 @@ async def pool():
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -287,9 +287,9 @@ async def test_a_digest_mismatch_names_the_digest_and_not_the_threshold(box, fac
 
 # --- R18, R19: where rotation is not available ---
 
-async def test_rotating_on_a_closed_lockbox_raises(home, passcode, raises_code):
+async def test_rotating_on_a_closed_lockbox_raises(home, passcode, raises_code, recovery):
     """R18."""
-    box = produce.Lockbox.create(path=home, passcode=passcode)
+    box = produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
     facet = await box.mint(**NONE)
     box.close()
     with raises_code(errors.LOCKBOX_CLOSED):

@@ -57,10 +57,10 @@ def _batch(observer, number, heads=(), *, full=False, nonce=None):
 
 
 @pytest.fixture
-async def world(home, passcode, tmp_path):
+async def world(home, passcode, tmp_path, recovery):
     """One lockbox plays issuer and Observer, so the issuer's KEL needs no gathering here. The
     Observer has subscribed once, as it does at every start."""
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         issuer = await box.mint(**NONE)
         schema = box.learn_schema(raw=SCHEMA_RAW)
         registry = await issuer.create_registry()
@@ -112,7 +112,7 @@ async def test_a_twenty_head_full_batch_gathers_one_kel_per_issuer(world, monkey
 
 
 async def test_a_failed_kel_gather_is_also_reused_across_a_twenty_head_batch(
-        world, passcode, tmp_path, monkeypatch):
+        world, passcode, tmp_path, monkeypatch, recovery):
     box, issuer, _, _, store, _, observer = world
     registries = [await issuer.create_registry() for _ in range(20)]
     gathered = []
@@ -124,7 +124,7 @@ async def test_a_failed_kel_gather_is_also_reused_across_a_twenty_head_batch(
 
     monkeypatch.setattr(verifying, "_observe", counted)
     with produce.Lockbox.create(path=str(tmp_path / "twenty-lagging"), passcode=passcode,
-                                timeout=8.0) as lagging:
+                                timeout=8.0, recovery=recovery) as lagging:
         observer.lockbox = lagging
         report = await observer.receive(_batch(observer, 1, [
             _head(registry.regid, issuer.aid, registry.chain()) for registry in registries],
@@ -253,10 +253,10 @@ async def test_a_chain_that_does_not_verify_is_refused_and_nothing_is_kept(world
     assert store.held(registry.regid) is None
 
 
-async def test_a_head_whose_issuer_kel_is_unknown_is_refused(world, passcode, tmp_path):
+async def test_a_head_whose_issuer_kel_is_unknown_is_refused(world, passcode, tmp_path, recovery):
     box, issuer, registry, issuance, store, registrar, observer = world
     with produce.Lockbox.create(path=str(tmp_path / "stranger"), passcode=passcode,
-                                timeout=8.0) as stranger_box:
+                                timeout=8.0, recovery=recovery) as stranger_box:
         observer.lockbox = stranger_box
         report = await observer.receive(_batch(observer, 1, [_head(
             registry.regid, issuer.aid, issuance.chain)], full=True), now=100.0)
@@ -264,10 +264,10 @@ async def test_a_head_whose_issuer_kel_is_unknown_is_refused(world, passcode, tm
 
 
 async def test_retryable_head_verifies_after_kel_catches_up_without_another_batch(
-        world, passcode, tmp_path):
+        world, passcode, tmp_path, recovery):
     box, issuer, registry, issuance, store, _, observer = world
     with produce.Lockbox.create(path=str(tmp_path / "stranger-retry"), passcode=passcode,
-                                timeout=8.0) as stranger_box:
+                                timeout=8.0, recovery=recovery) as stranger_box:
         observer.lockbox = stranger_box
         report = await observer.receive(_batch(observer, 1, [_head(
             registry.regid, issuer.aid, issuance.chain)], full=True), now=100.0)
@@ -302,10 +302,10 @@ async def test_permanent_refusal_is_not_retried_on_later_ticks(world, monkeypatc
 
 
 async def test_a_later_publication_supersedes_a_retryable_head(world, passcode, tmp_path,
-                                                                monkeypatch):
+                                                                monkeypatch, recovery):
     box, issuer, registry, issuance, store, _, observer = world
     with produce.Lockbox.create(path=str(tmp_path / "stranger-supersede"), passcode=passcode,
-                                timeout=8.0) as stranger_box:
+                                timeout=8.0, recovery=recovery) as stranger_box:
         observer.lockbox = stranger_box
         await observer.receive(_batch(observer, 1, [_head(
             registry.regid, issuer.aid, issuance.chain)], full=True), now=100.0)
@@ -321,7 +321,7 @@ async def test_a_later_publication_supersedes_a_retryable_head(world, passcode, 
     await observer.retry(now=1000.0)
 
 
-async def _lagging_heads(world, passcode, tmp_path, *, count=1):
+async def _lagging_heads(world, passcode, tmp_path, *, count=1, recovery):
     box, issuer, registry, issuance, store, _, observer = world
     heads = [(registry.regid, issuance.chain)]
     if count == 2:
@@ -330,7 +330,7 @@ async def _lagging_heads(world, passcode, tmp_path, *, count=1):
                                              attributes=ATTRS, issuee=issuer.aid)
         heads.append((second.regid, second_issuance.chain))
     with produce.Lockbox.create(path=str(tmp_path / "retry-lagging"), passcode=passcode,
-                                timeout=8.0) as lagging:
+                                timeout=8.0, recovery=recovery) as lagging:
         observer.lockbox = lagging
         await observer.receive(_batch(observer, 1, [
             _head(regid, issuer.aid, chain) for regid, chain in heads], full=True), now=100.0)
@@ -339,9 +339,9 @@ async def _lagging_heads(world, passcode, tmp_path, *, count=1):
 
 
 async def test_a_retry_tick_judges_multiple_due_heads_but_only_its_work_limit(
-        world, passcode, tmp_path, monkeypatch):
+        world, passcode, tmp_path, monkeypatch, recovery):
     *_, store, _, observer = world
-    heads = await _lagging_heads(world, passcode, tmp_path, count=2)
+    heads = await _lagging_heads(world, passcode, tmp_path, count=2, recovery=recovery)
     monkeypatch.setattr(observing, "RETRY_TICK_LIMIT", 1)
     await observer.retry(now=101.0)
     assert store.snapshot(heads[0][0])[2] is False
@@ -352,35 +352,35 @@ async def test_a_retry_tick_judges_multiple_due_heads_but_only_its_work_limit(
 
 
 async def test_one_retry_tick_can_clear_two_independent_registry_gaps(
-        world, passcode, tmp_path):
+        world, passcode, tmp_path, recovery):
     *_, store, _, observer = world
-    heads = await _lagging_heads(world, passcode, tmp_path, count=2)
+    heads = await _lagging_heads(world, passcode, tmp_path, count=2, recovery=recovery)
     await observer.retry(now=101.0)
     assert all(store.snapshot(regid)[2] is False for regid, _ in heads)
 
 
-async def test_retry_queue_has_a_head_count_cap(world, passcode, tmp_path, monkeypatch):
+async def test_retry_queue_has_a_head_count_cap(world, passcode, tmp_path, monkeypatch, recovery):
     *_, store, _, observer = world
     monkeypatch.setattr(observing, "MAX_PENDING_HEADS", 1)
-    heads = await _lagging_heads(world, passcode, tmp_path, count=2)
+    heads = await _lagging_heads(world, passcode, tmp_path, count=2, recovery=recovery)
     assert len(observer._pending) == 1
     await observer.retry(now=101.0)
     assert store.snapshot(heads[0][0])[2] is False
     assert store.snapshot(heads[1][0]) is None
 
 
-async def test_retry_queue_has_a_byte_cap(world, passcode, tmp_path, monkeypatch):
+async def test_retry_queue_has_a_byte_cap(world, passcode, tmp_path, monkeypatch, recovery):
     *_, store, _, observer = world
     monkeypatch.setattr(observing, "MAX_PENDING_BYTES", 1)
-    (head,) = await _lagging_heads(world, passcode, tmp_path)
+    (head,) = await _lagging_heads(world, passcode, tmp_path, recovery=recovery)
     assert observer._pending == {}
     assert store.snapshot(head[0]) is None
 
 
 async def test_a_retry_that_turns_permanent_stays_gapped(world, passcode, tmp_path,
-                                                         monkeypatch):
+                                                         monkeypatch, recovery):
     *_, store, _, observer = world
-    (head,) = await _lagging_heads(world, passcode, tmp_path)
+    (head,) = await _lagging_heads(world, passcode, tmp_path, recovery=recovery)
 
     async def permanent(chain):
         raise errors.BATCH_MALFORMED()
@@ -392,10 +392,10 @@ async def test_a_retry_that_turns_permanent_stays_gapped(world, passcode, tmp_pa
 
 
 async def test_a_retry_that_reveals_a_wrong_registry_name_stays_gapped(
-        world, passcode, tmp_path):
+        world, passcode, tmp_path, recovery):
     box, issuer, registry, issuance, store, _, observer = world
     with produce.Lockbox.create(path=str(tmp_path / "wrong-name-lagging"), passcode=passcode,
-                                timeout=8.0) as lagging:
+                                timeout=8.0, recovery=recovery) as lagging:
         observer.lockbox = lagging
         await observer.receive(_batch(observer, 1, [_head(
             "EOther", issuer.aid, issuance.chain)], full=True), now=100.0)
@@ -407,9 +407,9 @@ async def test_a_retry_that_reveals_a_wrong_registry_name_stays_gapped(
 
 @pytest.mark.parametrize("refused", [False, True])
 async def test_a_retry_in_flight_cannot_restore_a_head_superseded_by_a_new_batch(
-        world, passcode, tmp_path, monkeypatch, refused):
+        world, passcode, tmp_path, monkeypatch, refused, recovery):
     box, issuer, registry, issuance, store, _, observer = world
-    await _lagging_heads(world, passcode, tmp_path)
+    await _lagging_heads(world, passcode, tmp_path, recovery=recovery)
     started, release = asyncio.Event(), asyncio.Event()
     calls = 0
 
@@ -435,9 +435,9 @@ async def test_a_retry_in_flight_cannot_restore_a_head_superseded_by_a_new_batch
 
 
 async def test_a_queued_head_prevents_a_retry_even_if_a_pending_entry_survived(
-        world, passcode, tmp_path, monkeypatch):
+        world, passcode, tmp_path, monkeypatch, recovery):
     box, issuer, registry, issuance, store, _, observer = world
-    await _lagging_heads(world, passcode, tmp_path)
+    await _lagging_heads(world, passcode, tmp_path, recovery=recovery)
     pending = observer._pending[registry.regid]
     monkeypatch.setattr(observer, "_start_drain", lambda: None)
     await observer.enqueue(_batch(observer, 2, [_head(
@@ -453,9 +453,9 @@ async def test_a_queued_head_prevents_a_retry_even_if_a_pending_entry_survived(
 
 
 async def test_retry_commit_aborts_if_the_subscription_gaps_during_judgment(
-        world, passcode, tmp_path, monkeypatch):
+        world, passcode, tmp_path, monkeypatch, recovery):
     box, issuer, registry, issuance, store, _, observer = world
-    await _lagging_heads(world, passcode, tmp_path)
+    await _lagging_heads(world, passcode, tmp_path, recovery=recovery)
     started, release = asyncio.Event(), asyncio.Event()
     judge = observer.judge
 
@@ -489,7 +489,7 @@ async def test_a_chain_sent_under_another_registrys_name_is_refused(world):
 
 @pytest.mark.parametrize("failure", ["unknown KEL", "unanchored chain"])
 async def test_a_revocation_head_that_fails_verification_never_leaves_the_issuance_current(
-        world, served, passcode, tmp_path, raises_code, failure):
+        world, served, passcode, tmp_path, raises_code, failure, recovery):
     """The batch still arrives in order and on time; what it says about this registry could not
     be verified, so the issuance it would have replaced is not reported as current."""
     box, issuer, registry, issuance, store, _, observer = world
@@ -498,7 +498,7 @@ async def test_a_revocation_head_that_fails_verification_never_leaves_the_issuan
     revoked = await registry.revoke(said=issuance.said)
     if failure == "unknown KEL":
         stranger = produce.Lockbox.create(path=str(tmp_path / "stranger"), passcode=passcode,
-                                          timeout=8.0)
+                                          timeout=8.0, recovery=recovery)
         observer.lockbox, chain = stranger, revoked.chain
     else:
         other = await issuer.create_registry()
@@ -668,10 +668,10 @@ async def test_a_batch_overtaken_by_its_successor_mid_judgment_is_discarded(worl
     assert store.sequence() == (2, 106.0, False)
 
 
-async def test_the_observer_with_no_subscription_takes_no_batch(tmp_path, home, passcode):
+async def test_the_observer_with_no_subscription_takes_no_batch(tmp_path, home, passcode, recovery):
     store = ObserverStore(tmp_path / "fresh.sqlite3")
     try:
-        with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+        with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
             observer = Observer(store=store, lockbox=box, registrar=FakeRegistrar(), recency=60)
             batch = _batch(observer, 1, full=True, nonce="guessed-nonce-0000")
             assert await observer.receive(batch, now=1.0) == {"ignored": "foreign"}
@@ -787,10 +787,10 @@ async def test_an_acknowledged_but_unjudged_head_cannot_make_an_old_head_fresh(
 
 
 async def test_an_older_retry_cannot_ungap_a_newer_queued_head(
-        served, passcode, tmp_path, monkeypatch):
+        served, passcode, tmp_path, monkeypatch, recovery):
     server, key, (box, issuer, registry, issuance, store, _, observer) = served
     await _lagging_heads((box, issuer, registry, issuance, store, None, observer),
-                         passcode, tmp_path)
+                         passcode, tmp_path, recovery=recovery)
     started, release = asyncio.Event(), asyncio.Event()
     judge = observer.judge
     calls = 0
@@ -845,11 +845,11 @@ async def test_an_older_refusal_is_not_requeued_after_a_newer_head_was_accepted(
 
 
 async def test_an_in_flight_retry_cannot_clear_a_newer_revocation_gap(
-        served, passcode, tmp_path, monkeypatch, raises_code):
+        served, passcode, tmp_path, monkeypatch, raises_code, recovery):
     server, key, (box, issuer, registry, issuance, store, _, observer) = served
     await _issued((box, issuer, registry, issuance, store, None, observer))
     with produce.Lockbox.create(path=str(tmp_path / "retry-race-lagging"), passcode=passcode,
-                                timeout=8.0) as lagging:
+                                timeout=8.0, recovery=recovery) as lagging:
         observer.lockbox = lagging
         await observer.receive(_batch(observer, 2, [_head(
             registry.regid, issuer.aid, issuance.chain)]), now=101.0)

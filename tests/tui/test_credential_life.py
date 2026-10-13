@@ -19,6 +19,8 @@ assemble that folds in only the proposer's signature. Incomplete is the right su
 refusal fires on the capacity long before anything reads key state.
 """
 
+from .conftest import RECOVERY
+
 import asyncio
 
 import pytest
@@ -55,7 +57,7 @@ def _run(line, session):
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as opened:
         yield opened
 
 

@@ -16,7 +16,10 @@ day one starts deciding an outcome is the day a nickname has become an input to 
 So the rows below check both halves of that: the warning appears, and the act still happens.
 """
 
+
 from __future__ import annotations
+
+from .conftest import RECOVERY
 
 import pytest
 from keri.core import signing
@@ -45,7 +48,7 @@ def _run(line, session):
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode, timeout=8.0) as opened:
         yield opened
 
 
@@ -54,7 +57,7 @@ def box(home, passcode):
 
 def test_opening_a_lockbox_says_how_many_entries_carry_something(home, passcode,
                                                                   console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode, timeout=8.0) as box:
         _run(f"remember {own_key_aid()} --who Wanda --role witness",
              _session(console_factory, box))
         _run(f"remember {own_key_aid(b'a second aid----')} --who Bo --role buyer",
@@ -70,7 +73,7 @@ def test_opening_a_lockbox_says_how_many_entries_carry_something(home, passcode,
 
 def test_a_lockbox_with_nothing_flagged_says_nothing_extra(home, passcode, console_factory):
     """Silence is the whole of the empty case, exactly as the in-flight line has it."""
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode, timeout=8.0) as box:
         _run("mint --no-witnesses --role treasurer", _session(console_factory, box))
 
     session = _session(console_factory, secrets=(passcode,))
@@ -81,7 +84,7 @@ def test_a_lockbox_with_nothing_flagged_says_nothing_extra(home, passcode, conso
 
 
 def test_one_entry_is_said_in_the_singular(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode, timeout=8.0) as box:
         _run(f"remember {own_key_aid()} --who Wanda --role witness",
              _session(console_factory, box))
 

@@ -12,6 +12,8 @@ exists to withhold — so that is a positive test for a negative clause, supplyi
 untargeted case and asserting nothing is named.
 """
 
+from .conftest import RECOVERY
+
 import asyncio
 
 import pytest
@@ -49,7 +51,7 @@ def _run(line, session):
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as opened:
         yield opened
 
 

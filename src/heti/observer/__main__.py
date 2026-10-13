@@ -63,7 +63,10 @@ def _lockbox(path: str, passcode: str):
     except BakoboError as refused:
         if refused.code != errors.NO_LOCKBOX.code:
             raise
-    return produce.Lockbox.create(path=path, passcode=passcode)
+    # This service only observes other identifiers; it never mints one of its own. Its required
+    # recovery code is deliberately not retained because there is no next key to unseal.
+    return produce.Lockbox.create(path=path, passcode=passcode,
+                                  recovery=produce.new_recovery_code())
 
 
 async def serve(args, *, passcode: str, stop: asyncio.Event, announce=print,
