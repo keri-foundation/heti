@@ -81,6 +81,10 @@ _SEALED_LIMIT = 64
 """The most sealed copies of a salt one grant may carry: one per issuee key, and no KEL heti has
 seen comes near it. Bounded because each is a decryption attempt before anything is verified."""
 
+_CHALLENGE_LIMIT = 128
+"""The longest verifier challenge a grant signs. An engagement's is 24 qb64 characters; the bound
+keeps a caller-chosen field from growing the signed body without limit."""
+
 _GRANT_BYTES_LIMIT = boxing.FETCH_CAP
 """An envelope bound before Parser sees nests: the largest single answer any heti fetch door
 accepts, so a grant at the ceiling is one a caller could have received (@rhiwlxp4, tick 44qa)."""
@@ -155,7 +159,8 @@ class AdmitResult:
     ``None`` when the signed grant carries no text message, which is never the same as ``""``."""
 
 
-def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=None) -> bytes:
+def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=None,
+          challenge=None) -> bytes:
     """The body of :meth:`OwnFacet.grant`: build and sign the grant exn, return the bytes."""
     lockbox = facet._lockbox
     lockbox._open_or_raise()
@@ -180,6 +185,10 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=
                         "be the empty string.")
     if not isinstance(message, str):
         raise TypeError(f"message must be a str, not {type(message).__name__}")
+    if challenge is not None and (not isinstance(challenge, str) or not challenge or
+                                  len(challenge) > _CHALLENGE_LIMIT):
+        raise TypeError("a challenge is the verifier's nonce as a non-empty str of at most "
+                        f"{_CHALLENGE_LIMIT} characters, or None.")
     if len(message) > _GRANT_BYTES_LIMIT:
         raise errors.GRANT_OVERSIZE(size=len(message), limit=_GRANT_BYTES_LIMIT)
     message_size = len(message.encode("utf-8"))
@@ -208,6 +217,10 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=
     # ipexing.grant's own recipe, with the chain nested the way grouping nests it (@2ezf0mns):
     # #1643's builder refuses a registry event as an artifact, so it cannot carry heti's chain.
     attributes = {"m": message, "o": [serder.said]}
+    if challenge is not None:
+        # The verifier's nonce, signed with the rest, so a recorded presentation cannot be
+        # replayed to another verifier or later (@8wvrnmd3).
+        attributes["challenge"] = challenge
     if events:
         attributes["tel"] = [event.said for event in events]
     if disclosed:

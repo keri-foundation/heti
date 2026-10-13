@@ -22,6 +22,7 @@ from .facets import Facet, OtherFacet, OwnFacet
 from .grouping import (GroupFacet, GroupGrant, GroupMember, GroupProposal,
                        GroupRotation, JointGrant, Membership)
 from .ipex import AdmitResult, HeldGrant
+from .offline import OfflineAdmitResult
 from .lockbox import Lockbox
 from .pending import Pending
 from .registries import DirectIssuance, Issuance, Registry, Revocation
@@ -30,7 +31,8 @@ from .verifying import (AT_ACT, CURRENT, HEAD, AcdcVerdict, LinkStanding, Observ
                         SignedAcdcVerdict, WardAuthorizationEvidence)
 
 __all__ = ["AT_ACT", "CURRENT", "HEAD", "LinkStanding",
-           "AcdcVerdict", "AdmitResult", "Algorithm", "Backup", "CONTACT", "CREDENTIAL", "Courier",
+           "AcdcVerdict", "AdmitResult", "OfflineAdmitResult", "Algorithm", "Backup", "CONTACT",
+           "CREDENTIAL", "Courier",
            "CredentialEntry", "DELEGATE", "Delivery", "DirectIssuance", "Facet", "disclose",
            "GroupFacet", "GroupGrant", "GroupMember", "GroupProposal", "GroupRotation",
            "HELD", "HeldGrant", "ISSUED", "Inherited", "JointGrant",

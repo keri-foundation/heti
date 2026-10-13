@@ -1041,9 +1041,9 @@ class Lockbox:
         observed = await source.read(regid)
         if observed.gap:
             raise errors.OBSERVER_GAP()
-        age = now() - observed.arrived
-        if age > freshness:
-            raise errors.OBSERVER_STALE(age=round(age, 3), freshness=freshness)
+        from .observed import current_age
+
+        current_age(observed, freshness=freshness, now=now(), url=source.url)
         # ~6h4x — far nodes keep the TEL evidence the presenter supplied; only the presented
         # credential's own registry is Observer-sourced in this round (@347crmn4).
         return await verifying.verify(lockbox=self, acdc=acdc, tel=observed.chain,

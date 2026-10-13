@@ -70,6 +70,7 @@ _MINTED_HERE = {
     "REGISTRY_CONFLICT", "MALFORMED_REGISTRY", "UNVERIFIED_BLIND", "MISSING_BLINDER",
     "BLINDER_OVERSIZE",
     "NOT_A_CURRENT_MEMBER", "MALFORMED_GRANT", "GRANT_OVERSIZE", "GRANT_BODY_OVERSIZE", "NEGOTIATION_DEFERRED", "STRANGER_PRESENTER", "GRANT_SIG_MISMATCH", "GRANT_MISADDRESSED",
+    "GRANT_CHALLENGE_MISMATCH", "GRANT_SHORT_OFFLINE", "PRESENTER_KEL_UNVERIFIED",
     "GRANT_TOO_OLD",
     "SHORT_SECRET", "BAD_SECRET", "ARCHIVE_EXISTS", "MALFORMED_ARCHIVE", "FOREIGN_ARCHIVE",
     "UNSUPPORTED_BACKUP",
@@ -269,6 +270,10 @@ RAISED_BY = {
     "STRANGER_PRESENTER": "test_ipex.py",
     "GRANT_SIG_MISMATCH": "test_ipex.py",
     "GRANT_MISADDRESSED": "test_ipex.py",
+    # The offline admit's own refusals (G18, @8wvrnmd3), pinned beside the verb they guard.
+    "GRANT_CHALLENGE_MISMATCH": "../offline/test_admit_offline.py",
+    "GRANT_SHORT_OFFLINE": "../offline/test_admit_offline.py",
+    "PRESENTER_KEL_UNVERIFIED": "../offline/test_admit_offline.py",
     "SHORT_SECRET": "test_archive.py",
     "BAD_SECRET": "test_archive.py",
     "ARCHIVE_EXISTS": "test_archive.py",
