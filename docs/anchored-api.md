@@ -490,11 +490,10 @@ class Observation:
 
 @dataclass(frozen=True)
 class WardAuthorizationEvidence:
-    guardian: str                    # verified Guardian credential SAID
-    ward_core: str                   # verified Ward Core credential SAID
+    guardian: str                    # verified guardianship credential SAID
+    ward_core: str                   # verified ward's Core credential SAID
     ward: str                        # the ward AID both credentials name
-    scope: tuple[str, ...]           # Guardian's statutory categories
-    powers: tuple[str, ...]          # Guardian's delegable capabilities
+    role: str                        # the guardianship's a.role (Sam Smith's vectors: parent)
     routes: tuple[tuple[str, tuple[str, ...]], ...]  # AuthZ route and capability grants
 
 @dataclass(frozen=True)
@@ -649,8 +648,8 @@ Six things worth reading twice, each of which cost a design argument:
   means revoking a Guardian invalidates any AuthZ resting on it. The Core is refused when its group
   is `AND`; under `OR` it still verifies while another member guardianship is valid, and otherwise
   is refused, or undecided when a member's far node was not presented.
-  Profile behavior is pinned to Guardian 3.0.0 and Ward AuthZ 1.0.0 schema SAIDs; Bakobo's
-  retired Ward Core label refuses. County 2.0.0 and age-portrait 4.0.0 are pinned the same way. A different SAID
+  Profile behavior is pinned to Sam Smith's Guardian 0.1.0 (keripy `927c0cb8`) and Ward AuthZ 1.0.0
+  schema SAIDs; Bakobo's retired Ward Core and Guardian 3.0.0 labels refuse. County 2.0.0 and age-portrait 4.0.0 are pinned the same way. A different SAID
   declaring one of those `credentialType` labels refuses under
   `e.feature.unsupported.sedi-profile.f` before profile attributes are read; future
   revisions require a reviewed allowlist update.
