@@ -75,6 +75,10 @@ CREDENTIAL_NOT_HELD = ErrorCode(
     "e.state.missing.adopted-credential.f",
     "I cannot grant a credential this AID does not hold.",
 )
+CREDENTIAL_REVOKED = ErrorCode(
+    "e.state.conflict.adopted-credential.revoked.f",
+    "I cannot grant a credential its issuer has revoked.",
+)
 
 
 @dataclass(frozen=True)
@@ -121,6 +125,12 @@ def _paths(home: str) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
 def _environment(home: str, passcode: str):
     """Prevent hio from relocating an unusable home outside the chosen path."""
     ks, db, cf = _paths(home)
+    # ``home`` is already resolved, so a store path that resolves elsewhere passes through a
+    # symlink, and keripy would write the keystore wherever it points.
+    if any(os.path.realpath(path) != str(path) for path in (ks, db, cf)):
+        raise holder_errors.FILESYSTEM_REFUSED(
+            path=home, cause="a holder store directory is a symbolic link",
+        )
     try:
         for path in (ks, db, cf):
             os.makedirs(path, exist_ok=True)
@@ -397,6 +407,9 @@ class Holder:
             framed=True, gvrsn=kering.Vrsn_1_0,
         )
         state = self._reger.tevers[creder.regid].vcState(said)
+        if state.et not in (kering.Ilks.iss, kering.Ilks.bis):
+            # Holding is decided once, at ingest; the issuer's registry can move on after that.
+            raise CREDENTIAL_REVOKED()
         issue = serdering.SerderKERI(
             raw=self._reger.cloneTvtAt(pre=said, sn=0, gvrsn=kering.Vrsn_1_0),
         )

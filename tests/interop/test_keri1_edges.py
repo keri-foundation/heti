@@ -87,6 +87,21 @@ def test_unwritable_holder_path_fails_closed(tmp_path, passcode):
     assert caught.value.code == "e.env.filesystem.f"
 
 
+@pytest.mark.parametrize("link", ["keri", "keri/ks", "keri/db", "keri/cf"])
+def test_a_store_directory_that_is_a_symlink_is_refused(tmp_path, passcode, link):
+    home = tmp_path / "holder"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (home / link).parent.mkdir(parents=True, exist_ok=True)
+    (home / link).symlink_to(elsewhere, target_is_directory=True)
+
+    with pytest.raises(BakoboError) as caught:
+        keri1.Holder.create(path=home, passcode=passcode)
+
+    assert caught.value.code == "e.env.filesystem.f"
+    assert list(elsewhere.iterdir()) == []
+
+
 @pytest.mark.parametrize("store", ["ks", "db", "cf"])
 def test_relocated_store_is_closed_and_rejected(tmp_path, passcode, monkeypatch, store):
     closed = []

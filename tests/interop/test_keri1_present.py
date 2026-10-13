@@ -14,6 +14,7 @@ admitting heti's grant, is the G17 harness's M3 in keri-conformance-suite.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 
@@ -117,6 +118,19 @@ def test_granting_a_credential_not_held_is_refused(holder, adopted):
         holder.grant(aid=adopted, said=SAID, recipient=VERIFIER)
 
     assert caught.value.code == keri1.CREDENTIAL_NOT_HELD.code
+
+
+def test_a_held_credential_its_issuer_revoked_is_not_granted(holder, adopted, monkeypatch):
+    holder.ingest(aid=adopted, credential=CREDENTIAL, schema=SCHEMA)
+    tever = next(iter(holder._reger.tevers.values()))
+    issued = tever.vcState(SAID)
+    monkeypatch.setattr(type(tever), "vcState",
+                        lambda self, vcid: dataclasses.replace(issued, et="rev"))
+
+    with pytest.raises(BakoboError) as caught:
+        holder.grant(aid=adopted, said=SAID, recipient=VERIFIER)
+
+    assert caught.value.code == keri1.CREDENTIAL_REVOKED.code
 
 
 def _stock_exchanger_accepts(grant: bytes) -> serdering.SerderKERI:
