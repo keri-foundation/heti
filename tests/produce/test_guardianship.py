@@ -584,7 +584,9 @@ async def test_a_guardianship_withholding_its_dates_refuses(box, raises_code, wi
 
 @pytest.mark.parametrize("field,value", [
     ("issuedDate", ""), ("issuedDate", "tomorrow"), ("expirationDate", "never"),
-    ("issuedDate", "2015-08-22T00:00:00")])
+    ("issuedDate", "2015-08-22T00:00:00"), ("issuedDate", "2015-08-22\x0000:00:00+00:00"),
+    ("expirationDate", "2033-08-22T00:00:00+00:00:30"), ("issuedDate", "2015-02-30T00:00:00Z"),
+    ("issuedDate", "2015-08-22")])
 async def test_a_guardianship_with_unreadable_dates_refuses(box, raises_code, field, value):
     """Hostile pass on #43: a date no caller could judge is no window, so it refuses as withheld
     dates do; a date-time must carry its offset."""

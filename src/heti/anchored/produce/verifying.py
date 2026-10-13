@@ -1036,13 +1036,19 @@ def _block_value(block) -> str | None:
     not an RFC 3339 date-time with an offset: a window no caller could judge is no window
     (hostile pass on #43)."""
     value = block.get("value") if isinstance(block, Mapping) else None
-    if not isinstance(value, str):
+    if not isinstance(value, str) or not _RFC3339.fullmatch(value):
         return None
     try:
-        moment = datetime.fromisoformat(value)
+        datetime.fromisoformat(value)  # the shape is RFC 3339; the calendar must be real too
     except ValueError:
         return None
-    return value if moment.tzinfo is not None else None
+    return value
+
+
+_RFC3339 = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})",
+                      re.ASCII)
+"""RFC 3339's date-time, offset required. ``fromisoformat`` alone is wider: it takes any
+separator character in place of ``T`` and offsets with seconds (hostile pass on #43)."""
 
 
 def _presentation_registry(lockbox, serder, table) -> None:
