@@ -934,9 +934,10 @@ WARD_AUTHORITY_MISMATCH = ErrorCode(
 
 WARD_GUARDIANSHIP_UNDATED = ErrorCode(
     "e.proof.binding.ward-dates.f",
-    "The guardianship a ward authorization rests on does not disclose its dates, so I cannot "
-    "hand back when it holds, and I refuse the graph.",
-    detail="Guardianship {guardian} withholds {missing}. Sam Smith's guardianship is in force "
+    "The guardianship a ward authorization rests on does not disclose readable dates, so I "
+    "cannot hand back when it holds, and I refuse the graph.",
+    detail="Guardianship {guardian} withholds {missing}, or gives it as something other than an "
+           "RFC 3339 date-time with an offset. Sam Smith's guardianship is in force "
            "only between its issuedDate and its expirationDate, and the caller must be able to "
            "judge an act against them.",
     args=("guardian", "missing"),

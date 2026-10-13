@@ -1032,9 +1032,17 @@ def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence
 
 
 def _block_value(block) -> str | None:
-    """A disclosed Sam Smith date block's value; None when it is withheld as its SAID."""
+    """A disclosed Sam Smith date block's value, or None when it is withheld as its SAID or is
+    not an RFC 3339 date-time with an offset: a window no caller could judge is no window
+    (hostile pass on #43)."""
     value = block.get("value") if isinstance(block, Mapping) else None
-    return value if isinstance(value, str) else None
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return value if moment.tzinfo is not None else None
 
 
 def _presentation_registry(lockbox, serder, table) -> None:

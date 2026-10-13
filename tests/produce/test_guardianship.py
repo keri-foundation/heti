@@ -580,3 +580,24 @@ async def test_a_guardianship_withholding_its_dates_refuses(box, raises_code, wi
         await box.verify_acdc(acdc=graph.authz.acdc, tel=graph.authz.chain, far=far,
                               recency=60)
     assert missing in caught.value.detail
+
+
+@pytest.mark.parametrize("field,value", [
+    ("issuedDate", ""), ("issuedDate", "tomorrow"), ("expirationDate", "never"),
+    ("issuedDate", "2015-08-22T00:00:00")])
+async def test_a_guardianship_with_unreadable_dates_refuses(box, raises_code, field, value):
+    """Hostile pass on #43: a date no caller could judge is no window, so it refuses as withheld
+    dates do; a date-time must carry its offset."""
+    graph = await _graph(box)
+    attrs = _guardian_attrs(graph.gal.aid, graph.wyn.aid)
+    attrs[field]["value"] = value
+    odd = await (await graph.sue.create_registry()).issue(
+        schema=graph.guardian_schema, attributes=attrs, issuee=graph.gal.aid,
+        edge={"utahAgent": {"n": graph.agent.said, "s": graph.agency_schema, "o": "DI2I"}},
+        rules=RULES["d"])
+    core = await _ward_core(graph, _guardians(odd.said, graph.guardian_schema))
+    authz = await _authz(graph, odd, core)
+    with raises_code(errors.WARD_GUARDIANSHIP_UNDATED) as caught:
+        await box.verify_acdc(acdc=authz.acdc, tel=authz.chain, recency=60,
+                              far=(_pair(core), _pair(odd), _pair(graph.agent)))
+    assert field in caught.value.detail
