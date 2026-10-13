@@ -161,8 +161,11 @@ async def verify_nonce_seal(*, lockbox, aid, nonce, recency, timeout=None) -> Ob
     except Exception as failure:
         raise errors.MALFORMED_NONCE_SEAL_REQUEST() from failure
     observed = await _observe(lockbox, aid, recency, timeout)
+    head = lockbox._hby.kevers[aid].sn
     for event in lockbox._hby.db.getEvtLastPreIter(pre=aid):
-        if {"nd": nonce} in (event.sad.get("a") or ()):
+        # keripy leaves a superseded run's later interactions above the recovered head, and a
+        # challenge answered there was answered with a stolen key (@79mnwny6).
+        if event.sn <= head and {"nd": nonce} in (event.sad.get("a") or ()):
             return observed
     raise errors.MISSING_NONCE_SEAL()
 
@@ -653,7 +656,7 @@ def _positioned(said, near, chain, entries, rule, *, bound=True):
     raise TypeError("a rule position must be HEAD, a sequence number, or an event SAID")
 
 
-def _link(acdc, record, chain, *, database):
+def _link(acdc, record, chain, *, database, fresh=False):
     """Report the vetted position and every presented event later in that TEL.
 
     The later events are reported only once the whole presented chain has vetted, so a
@@ -675,7 +678,8 @@ def _link(acdc, record, chain, *, database):
         try:
             regeventing.vet(rip, updates, db=database)
         except (kering.ValidationError, kering.InvalidValueError) as failure:
-            raise _translated(failure, acdc) from failure
+            raise _translated(failure, acdc, database=database, events=(rip, *updates),
+                              fresh=fresh) from failure
     public = Ilks.upd
     subsequent = tuple((_sn(event), event.said,
                         event.sad.get("td") if event.ilk == public else None,
@@ -723,7 +727,8 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=Non
             raise errors.UNVERIFIED_BLIND(
                 cause="a direct credential has no blinded registry head")
         if couple is None:
-            raise errors.UNANCHORED(said=serder.said)
+            raise _unanchored(database, issuer, serder, [serder.said],
+                              fresh=observation.age == 0.0)
         walked, observed, ward, links = await _walked(lockbox, serder, prepared, observation,
                                                       recency=recency, timeout=timeout,
                                                       entries=entries, rule=chosen)
@@ -740,7 +745,8 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=Non
         raise errors.DIRECT_REGISTRY_CONFLICT(said=serder.said, regid=rip.said)
     judged = _positioned(serder.said, True, chain, entries, chosen,
                          bound=_names_registry(serder))
-    record = _vetted(rip, judged, database=database, acdc=serder, blinders=blinders)
+    record = _vetted(rip, judged, database=database, acdc=serder,
+                     fresh=observation.age == 0.0, blinders=blinders)
     if record.state == REVOKED:  # a state neither issued nor revoked still passes: ~2lbg
         raise errors.ACDC_REVOKED(said=serder.said, regid=record.regid)
     walked, observed, ward, far_links = await _walked(lockbox, serder, prepared, observation,
@@ -752,7 +758,8 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=Non
         binding=record.binding, observed=observed, rules=rules,
         unwalked_edges=edges, walked=walked, ward_authorization=ward,
         claims=_verified_claims(serder, schemer),
-        links=(_link(serder, record, chain, database=database), *far_links), rule=chosen,
+        links=(_link(serder, record, chain, database=database,
+                     fresh=observation.age == 0.0), *far_links), rule=chosen,
     )
 
 
@@ -921,7 +928,9 @@ async def _walked(lockbox, serder, prepared, observation, *, recency, timeout,
         aid = far.sad["i"]
         if aid not in {seen.aid for seen in observed}:
             observed.append(await _observe(lockbox, aid, recency, timeout))
-        standing, link = _standing(database, far, evidence, entries=entries, rule=rule)
+        fresh = next(seen for seen in observed if seen.aid == aid).age == 0.0
+        standing, link = _standing(database, far, evidence, entries=entries, rule=rule,
+                                   fresh=fresh)
         standings[said] = standing
         if link is not None:
             links.append(link)
@@ -1072,7 +1081,7 @@ def _presentation_claims(lockbox, serder, table) -> None:
             cause=f"a.{field} disagrees with the disclosed value in source {source.said}")
 
 
-def _standing(database, far, evidence, *, entries, rule):
+def _standing(database, far, evidence, *, entries, rule, fresh):
     """A far node's own standing, as the fork's lattice reads it: a direct seal, or its registry.
 
     A far node heti cannot verify at all refuses here, with the code the near credential would
@@ -1084,7 +1093,7 @@ def _standing(database, far, evidence, *, entries, rule):
     couple = _direct_couple(database, far, issuer, presented=evidence is not None)
     if evidence is None:
         if couple is None:
-            raise errors.UNANCHORED(said=far.said)
+            raise _unanchored(database, issuer, far, [far.said], fresh=fresh)
         return chaining.valid(f"{far.said} is sealed directly in its issuer's KEL"), None
     chain = _chain(evidence)
     rip, updates = chain
@@ -1094,7 +1103,8 @@ def _standing(database, far, evidence, *, entries, rule):
     verdict = edging.registryStanding(far, rip, judged, db=database, terminal=(REVOKED,))
     for cause in verdict.causes:
         if isinstance(cause, Exception):
-            raise _translated(cause, far) from cause
+            raise _translated(cause, far, database=database, events=(rip, *updates),
+                              fresh=fresh) from cause
     if verdict.verdict == chaining.Verdicts.unknown:
         # A verified position that states nothing, or a state neither issued nor revoked. Not a
         # truth value an OR may outvote: the far node has not verified, so it refuses here.
@@ -1102,7 +1112,7 @@ def _standing(database, far, evidence, *, entries, rule):
         raise errors.FAR_NODE_INDETERMINATE(far=far.said, regid=record.regid,
                                             cause=verdict.reason)
     record, = verdict.causes
-    return verdict, _link(far, record, chain, database=database)
+    return verdict, _link(far, record, chain, database=database, fresh=fresh)
 
 
 def _judged(serder, verdict) -> None:
@@ -1455,7 +1465,7 @@ def _disclosures(value):
         raise errors.UNVERIFIED_BLIND(cause=f"a disclosure does not parse: {failure}") from None
 
 
-def _vetted(rip, updates, *, database, acdc, blinders=None):
+def _vetted(rip, updates, *, database, acdc, fresh, blinders=None):
     """The registry judgment, which is the fork's and only the fork's (@6sky0f0s, @7wd9j4m4).
 
     The translation preserves the standard's line between establishing nothing retryably and
@@ -1489,17 +1499,65 @@ def _vetted(rip, updates, *, database, acdc, blinders=None):
             raise errors.MISSING_BLINDER() from failure
         raise errors.UNVERIFIED_BLIND(cause=str(failure)) from failure
     except (kering.ValidationError, kering.InvalidValueError) as failure:
-        raise _translated(failure, acdc) from failure
+        raise _translated(failure, acdc, database=database, events=(rip, *updates),
+                          fresh=fresh) from failure
 
 
-def _translated(failure, acdc):
+def _seals(database, issuer):
+    """Every seal digest in the issuer's key history, split by whether its event still stands.
+
+    One walk of the stored KEL, whatever a presenter supplied, so a refusal costs one pass rather
+    than one per presented event (hostile pass on @79mnwny6). An entry stands when it is the last
+    at its sequence number and that number is not beyond the current head; every other entry was
+    superseded, including a superseded run's later interactions, which keripy leaves in the index
+    above the recovered head. The first superseded event carrying a digest is the one reported.
+    """
+    try:
+        # Read through keripy's kever cache as the fork does; ``get`` would skip the store.
+        kever = database.kevers[issuer]
+    except KeyError:
+        return frozenset(), {}
+    standing, superseded = set(), {}
+    for _, sn, dig in database.kels.getAllItemIter(keys=issuer):
+        event = database.evts.get(keys=(issuer, dig))
+        if event is None:
+            continue
+        digests = regeventing.sealDigests(event)
+        if sn <= kever.sn and dig == database.kels.getLast(keys=issuer, on=sn):
+            standing.update(digests)
+        else:
+            for digest in digests:
+                superseded.setdefault(digest, (sn, event.said))
+    return frozenset(standing), superseded
+
+
+def _unanchored(database, issuer, acdc, saids, *, fresh):
+    """The refusal for a missing anchor: superseded and permanent, or pending and retryable.
+
+    Permanent only when no standing event seals one of ``saids`` and a superseded one does, and
+    only on a fresh gather: from stored evidence the issuer may since have anchored the same
+    event again in its current history, which another gather would find (hostile pass on
+    @79mnwny6), so a stale view says only what it always said.
+    """
+    if fresh:
+        standing, superseded = _seals(database, issuer)
+        for said in saids:
+            if said not in standing and said in superseded:
+                sn, kel = superseded[said]
+                return errors.ANCHOR_SUPERSEDED(said=acdc.said, event=said, sn=sn, kel=kel)
+    return errors.UNANCHORED(said=acdc.said)
+
+
+def _translated(failure, acdc, *, database=None, events=(), fresh=False):
     """The heti leaf for one refusal from the fork's registry core, about ``acdc``."""
     if isinstance(failure, kering.MisbindingError):
         return errors.MISBOUND(cause=str(failure))
     if isinstance(failure, kering.MisanchorError):
         return errors.MISANCHORED(cause=str(failure))
     if isinstance(failure, kering.MissingAnchorError):
-        return errors.UNANCHORED(said=acdc.said)
+        # The issuer is read only on a fresh gather; the Observer passes no events at all.
+        return _unanchored(database, events[0].sad["i"] if fresh else None, acdc,
+                           [event.said for event in events], fresh=fresh)
     if isinstance(failure, (kering.DuplicitousRegistryError,
                             kering.ConflictingRegistriesError)):
         return errors.REGISTRY_CONFLICT(cause=str(failure))

@@ -953,6 +953,16 @@ UNANCHORED = ErrorCode(
          "once the anchor has actually been written.",
 )
 
+ANCHOR_SUPERSEDED = ErrorCode(
+    "e.state.conflict.anchor.superseded.f",
+    "The issuer's recovery superseded the key event that anchored that artifact.",
+    detail="The seal for {said} on event {event} appears in the issuer's superseded key "
+           "event {kel} at sequence number {sn}, but not in its current key history.",
+    args=("said", "event", "sn", "kel"),
+    hint="KERI never reinstates a superseded key event, so retrying cannot help. Only the "
+         "issuer anchoring the same event again in its current key history could restore it.",
+)
+
 STALE_OBSERVATION = ErrorCode(
     "e.state.pending.observation.r",
     "My view of a key history is older than the bound you set, so I won't conclude from it.",
