@@ -1442,6 +1442,39 @@ GRANT_SIG_MISMATCH = ErrorCode(
          "ask the presenter to grant again under its current keys.",
 )
 
+GRANT_CHALLENGE_MISMATCH = ErrorCode(
+    "e.proof.grant.challenge.f",
+    "That grant does not answer the challenge I showed, so I won't admit it.",
+    hint="An offline presentation signs the verifier's challenge into the grant (@8wvrnmd3). A "
+         "grant with another challenge, or none, was made for some other engagement, and "
+         "admitting it would let a recorded presentation be replayed. Show a fresh engagement "
+         "and ask the holder to present again.",
+)
+
+GRANT_SHORT_OFFLINE = ErrorCode(
+    "e.proof.grant.threshold.f",
+    "That grant does not carry enough of its sender's signatures, and offline I cannot wait "
+    "for the rest.",
+    detail="The grant from {aid} is signed, but not by enough of {aid}'s current keys to meet "
+           "its threshold.",
+    args=("aid",),
+    hint="Online, a short grant is held while the rest of a group's endorsements arrive "
+         "(@029hw48g). A face-to-face presentation has no later delivery, so it must arrive "
+         "fully signed.",
+)
+
+PRESENTER_KEL_UNVERIFIED = ErrorCode(
+    "e.proof.kel.presenter.f",
+    "The key history that came with the presentation does not establish the presenter, so I "
+    "cannot check who signed it.",
+    detail="The key history presented for {aid} was not accepted: {cause}.",
+    args=("aid", "cause"),
+    hint="An offline presentation carries the holder's own KEL, because the verifier has usually "
+         "never seen the holder (@8wvrnmd3). It must be the sender's complete, validly signed and "
+         "witnessed history, naming no other identifier; a delegated holder is not supported "
+         "offline yet.",
+)
+
 # --- the same ceremony over a TEL: registry inception, issuance and revocation (design §7.3) ---
 #
 # A v2 TEL event is never signed — `Rever` calls them "unsigned, anchor-authenticated events"

@@ -778,7 +778,7 @@ class OwnFacet(Facet):
     # --- the IPEX ceremony: signed acts, so they belong to the facet (@8ht325vx) ---
 
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
-              far=None, message: str = "", blinders=None) -> bytes:
+              far=None, message: str = "", blinders=None, challenge: str | None = None) -> bytes:
         """Grant a credential: build and sign the IPEX grant exn, and hand back the bytes.
 
         Pass ``issuance=`` from registry or direct issue, or ``acdc=`` and ``tel=``
@@ -793,6 +793,9 @@ class OwnFacet(Facet):
         credential's issuee also carries the salt, sealed to the issuee's current keys, which
         the issuee opens on admit.
 
+        ``challenge`` is a verifier's nonce, signed into the grant as ``a.challenge``, which is
+        what an offline presentation answers an engagement with (@8wvrnmd3).
+
         Synchronous, because granting is building and signing: heti carries no transport, so
         conveying the returned bytes — and bringing back the admit or spurn they earn — is the
         caller's, exactly as the delegation ceremony left it (@8vhr5458).
@@ -800,7 +803,8 @@ class OwnFacet(Facet):
         from . import ipex
 
         return ipex.grant(facet=self, recipient=recipient, issuance=issuance, acdc=acdc,
-                          tel=tel, far=far, message=message, blinders=blinders)
+                          tel=tel, far=far, message=message, blinders=blinders,
+                          challenge=challenge)
 
     async def issue_direct(self, *, schema: str, attributes, issuee: str | None = None,
                            edge=None, rules=None, compact_rules: bool = False,
@@ -856,6 +860,28 @@ class OwnFacet(Facet):
 
         return await ipex.admit(facet=self, grant=grant, recency=recency, timeout=timeout,
                                 message=message, retention=retention, blinders=blinders)
+
+    async def admit_offline(self, *, grant, kel, challenge, source, freshness, recency,
+                            timeout: float | None = None, message: str = ""):
+        """Admit a grant presented face to face, with no network (@8wvrnmd3, @4y3slxc2).
+
+        ``grant`` must answer ``challenge``, the nonce this verifier's engagement showed, and
+        ``kel`` is the presenter's own key history, replayed here because a face-to-face
+        verifier has usually never seen the holder. The credential's registry state comes from
+        ``source``, this verifier's own Observer, under ``freshness`` exactly as in
+        :meth:`Lockbox.verify_current_acdc`; the issuer's KEL is this lockbox's last gather
+        within ``recency``. Both bounds are required with no default.
+
+        Returns an :class:`~heti.anchored.produce.offline.OfflineAdmitResult`, whose
+        ``presenter_key_state`` says the presenter's keys were taken from the presentation:
+        offline, nothing shows they are current. A grant short of its sender's threshold is
+        refused rather than held, because face to face there is no later delivery.
+        """
+        from . import offline
+
+        return await offline.admit_offline(facet=self, grant=grant, kel=kel, challenge=challenge,
+                                           source=source, freshness=freshness, recency=recency,
+                                           timeout=timeout, message=message)
 
     def spurn(self, *, grant, message: str = "") -> bytes:
         """Refuse a received grant: a signed refusal that asserts nothing about its validity.

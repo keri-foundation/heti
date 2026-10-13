@@ -26,7 +26,7 @@ times a person rather than a process needs to do this work. See [Using it](#usin
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.14+.
 
 ```sh
-uv sync          # create the venv and install deps (dev, and the `tui` extra the suite needs)
+uv sync          # create the venv and install deps (dev, and the extras the suite needs)
 uv run pytest    # run the suite with the 100% branch-coverage gate
 ```
 
@@ -142,6 +142,10 @@ It leaves the three lockboxes behind on purpose, so you can open one and look:
 The transcript it prints ships too, at
 [`docs/demo-transcript.txt`](docs/demo-transcript.txt) — worth reading before installing
 anything, and compared against a live run on every CI build so it cannot quietly go stale.
+
+### Face to face, with no network
+
+A holder can present a credential in person to a verifier that has no network. The verifier shows an engagement QR, and the holder answers with a sealed presentation, carried as an animated QR or over Bluetooth LE. The verifier decides from state it synced before going offline. `heti.offline` is the transport half, and `OwnFacet.admit_offline` is the admit. Drawing QR codes needs the `offline` extra and the BLE leg needs the `ble` extra (`uv pip install 'heti[offline,ble]'`). **→ [`docs/offline-presentation.md`](docs/offline-presentation.md)** gives the wire formats and what the verifier must hold before it goes offline.
 
 ## Design
 
