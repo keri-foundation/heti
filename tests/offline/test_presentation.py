@@ -28,13 +28,13 @@ NONE = dict(witnesses=(), toad=0)
 
 
 @pytest.fixture
-async def world(tmp_path, passcode, observer):  # noqa: F811
+async def world(tmp_path, passcode, recovery, observer):  # noqa: F811
     pool = await Pool(count=2).start()
     try:
         with contextlib.ExitStack() as stack:
             def box(name):
                 return stack.enter_context(produce.Lockbox.create(
-                    path=str(tmp_path / name), passcode=passcode, timeout=8.0))
+                    path=str(tmp_path / name), passcode=passcode, timeout=8.0, recovery=recovery))
 
             issuing, holding, verifying = box("issuing"), box("holding"), box("verifying")
             issuer_witnesses = tuple([await issuing.learn_witness(oobi=pool.oobi(aid))
@@ -276,9 +276,9 @@ async def test_an_observer_ahead_of_the_verifiers_issuer_kel_refuses_rather_than
 
 
 async def test_an_issuer_the_verifier_never_synced_is_refused(world, go_offline, raises_code,
-                                                             tmp_path, passcode):
+                                                             tmp_path, passcode, recovery):
     with produce.Lockbox.create(path=str(tmp_path / "unprovisioned"), passcode=passcode,
-                                timeout=8.0) as bare:
+                                timeout=8.0, recovery=recovery) as bare:
         bare.learn_schema(raw=SCHEMA_RAW)
         verifier = await bare.mint(**NONE)
         go_offline().allow(world.observer)
