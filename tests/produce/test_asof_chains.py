@@ -1,7 +1,7 @@
 """A chain judged as it stood when an act was accepted, not as it stands now (@5lt7thzh).
 
 The acceptance case is guardianship (why-acdc G15, tick 5knv): a guardian acts for a ward, the
-ward later comes of age and the court revokes the guardianship. The act still stands as of its
+ward later comes of age and the State revokes the guardianship. The act still stands as of its
 recorded positions; a new act by the same guardian does not. Positions decide; the issuers'
 asserted ``dt`` values are reported, never used to decide.
 """
@@ -53,7 +53,7 @@ async def test_a_verdict_records_the_position_of_every_registry_backed_link(box)
 
     linked = {link.acdc for link in verdict.links}
     assert linked == {graph.authz.said, graph.ward_core.said, graph.guardian.said,
-                      graph.gal_core.said, graph.instrument.said, graph.agent.said}
+                      graph.agent.said}
     near, = (link for link in verdict.links if link.acdc == graph.authz.said)
     assert (near.registry, near.sn, near.said) == (verdict.registry, verdict.head_sn,
                                                    verdict.head_said)
@@ -68,8 +68,7 @@ async def test_a_verdict_records_the_position_of_every_registry_backed_link(box)
 
 def _saids(graph):
     """Each credential's SAID beside its registry evidence."""
-    issuances = (graph.authz, graph.ward_core, graph.guardian, graph.gal_core,
-                 graph.instrument, graph.agent)
+    issuances = (graph.authz, graph.ward_core, graph.guardian, graph.agent)
     return [(issuance.said, issuance.chain) for issuance in issuances]
 
 
@@ -165,7 +164,7 @@ async def test_issuer_rotations_after_the_act_do_not_disturb_it(box):
     """SEDI-KMS-04 and Utah 63A-12-117(2)(b): an archived act stays authentic across rotation."""
     graph = await _graph(box)
     accepted = await _accepted(box, graph)
-    for facet in (graph.gal, graph.utah, graph.sue, graph.court):
+    for facet in (graph.gal, graph.utah, graph.sue):
         await facet.rotate()
     for as_of in (None, accepted.as_of):
         verdict = await box.verify_acdc(acdc=graph.authz.acdc, tel=graph.authz.chain,
@@ -323,13 +322,11 @@ async def test_a_tail_past_the_position_is_reported_only_once_it_vets(box, raise
     """A presenter cannot append, past the judged position, an event the issuer never anchored."""
     graph = await _graph(box)
     accepted = await _accepted(box, graph)
-    registry = await graph.utah.create_registry()
+    registry = await graph.sue.create_registry()
     elsewhere = await registry.issue(
-        schema=graph.guardian_schema, attributes=_guardian_attrs(graph.wyn.aid),
+        schema=graph.guardian_schema, attributes=_guardian_attrs(graph.gal.aid, graph.wyn.aid),
         issuee=graph.gal.aid,
-        edge={"citizen": {"n": graph.gal_core.said, "s": graph.core_schema, "o": "E1E"},
-              "authorization": {"n": graph.instrument.said, "s": graph.agency_schema,
-                                "o": "I2I"}},
+        edge={"utahAgent": {"n": graph.agent.said, "s": graph.agency_schema, "o": "DI2I"}},
         rules=RULES["d"])
     _, updates = verifying._chain((await registry.revoke(said=elsewhere.said)).chain)
     appended = graph.guardian.chain + updates[-1].raw

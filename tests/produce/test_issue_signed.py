@@ -16,15 +16,16 @@ def _attributes(guy):
     vector = VECTORS[0]
     return {
         "d": "", "i": guy.aid, "givenName": vector[0], "middleName": vector[1],
-        "familyName": "Brown", "nameSuffix": "", "birthDate": vector[2], "facialImageProof": "",
+        "familyName": "Brown", "nameSuffix": vector[2], "birthDate": vector[3],
+        "facialImageProof": vector[4],
         "legalPresenceStatus": "citizen", "residence": dict(RESIDENCE),
-        "proofingDatetime": vector[3], "sediURL": "https://example.com/sedi/here",
+        "proofingDatetime": vector[5], "sediURL": "https://example.com/sedi/here",
     }
 
 
 async def test_issue_signed_round_trips_and_does_not_anchor(box, parties):
     pat, guy, schema = parties
-    nonce = signing.Salter(raw=VECTORS[0][4]).qb64
+    nonce = signing.Salter(raw=VECTORS[0][6]).qb64
     before = pat._kever().sn
     attributes = _attributes(guy)
     wire = pat.issue_signed(schema=schema, issuee=guy.aid,
@@ -61,7 +62,7 @@ async def test_issue_signed_refuses_missing_or_offsetless_time(box, parties, sta
         attributes["proofingDatetime"] = stamp
     with pytest.raises(errors.BakoboError) as failure:
         pat.issue_signed(schema=schema, issuee=guy.aid, attributes=attributes,
-                         nonce=signing.Salter(raw=VECTORS[0][4]).qb64)
+                         nonce=signing.Salter(raw=VECTORS[0][6]).qb64)
     assert failure.value.code == errors.SIGNED_ACDC_PROOFING_TIME.code
 
 
@@ -71,7 +72,7 @@ async def test_issue_signed_refuses_invalid_nested_said(box, parties):
     attributes["residence"]["d"] = "bad"
     with pytest.raises(errors.BakoboError) as failure:
         pat.issue_signed(schema=schema, issuee=guy.aid, attributes=attributes,
-                         nonce=signing.Salter(raw=VECTORS[0][4]).qb64)
+                         nonce=signing.Salter(raw=VECTORS[0][6]).qb64)
     assert failure.value.code == errors.UNDECLARED_ATTRIBUTE_SAID.code
 
 
@@ -108,7 +109,7 @@ async def test_issue_signed_refuses_abandoned_facet(box):
     assert pat.key_state.abandoned
     with pytest.raises(errors.BakoboError) as failure:
         pat.issue_signed(schema=schema, issuee=guy.aid, attributes=_attributes(guy),
-                         nonce=signing.Salter(raw=VECTORS[0][4]).qb64)
+                         nonce=signing.Salter(raw=VECTORS[0][6]).qb64)
     assert failure.value.code == errors.ABANDONED.code
     assert pat.credentials(role="issued") == ()
 
@@ -120,7 +121,7 @@ async def test_issue_signed_refuses_a_stream_its_verifier_would_find_oversized(b
     before = pat.key_state.sn
     with pytest.raises(errors.BakoboError) as failure:
         pat.issue_signed(schema=schema, issuee=guy.aid, attributes=attributes,
-                         nonce=signing.Salter(raw=VECTORS[0][4]).qb64)
+                         nonce=signing.Salter(raw=VECTORS[0][6]).qb64)
     assert failure.value.code == facets.SIGNED_ACDC_TOO_LARGE.code
     assert pat.key_state.sn == before
     assert pat.credentials(role="issued") == ()

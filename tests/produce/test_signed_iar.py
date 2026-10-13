@@ -72,12 +72,13 @@ def _signed(box, pat, acdc, *, signer=None, reference=None, group_owner=None):
 def iar(box, pat, guy, schema, *, kind=Kinds.json, proofed=None, signer=None,
         reference=None, missing_time=False, group_owner=None):
     vector = VECTORS[0]
-    challenge = signing.Salter(raw=vector[4]).qb64
+    challenge = signing.Salter(raw=vector[6]).qb64
     attributes = {
         "d": "", "i": guy.aid, "givenName": vector[0], "middleName": vector[1],
-        "familyName": "Brown", "nameSuffix": "", "birthDate": vector[2], "facialImageProof": "",
+        "familyName": "Brown", "nameSuffix": vector[2], "birthDate": vector[3],
+        "facialImageProof": vector[4],
         "legalPresenceStatus": "citizen", "residence": RESIDENCE,
-        "proofingDatetime": vector[3] if proofed is None else proofed,
+        "proofingDatetime": vector[5] if proofed is None else proofed,
         "sediURL": "https://example.com/sedi/here",
     }
     if missing_time:
@@ -101,12 +102,12 @@ async def test_signed_iar_proves_sams_live_shape_in_every_kind(box, parties, kin
     verdict = await box.verify_signed_acdc(acdc=wire, recency=60)
     assert (verdict.said, verdict.schema, verdict.issuer, verdict.issuee, verdict.u,
             verdict.proof) == (acdc.said, schema, pat.aid, guy.aid, nonce, "signature")
-    assert verdict.proofing_datetime == datetime.fromisoformat(VECTORS[0][3])
+    assert verdict.proofing_datetime == datetime.fromisoformat(VECTORS[0][5])
     assert verdict.proofing_datetime.utcoffset() is not None
     assert verdict.observed[0].aid == pat.aid
     assert "d" not in verdict.claims
     assert verdict.claims["givenName"] == VECTORS[0][0]
-    assert verdict.claims["birthDate"] == VECTORS[0][2]
+    assert verdict.claims["birthDate"] == VECTORS[0][3]
     assert verdict.claims["residence"] == RESIDENCE
     assert verdict.claims["familyName"] == "Brown"
     with pytest.raises(TypeError):

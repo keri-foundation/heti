@@ -285,6 +285,27 @@ def test_a_recovery_is_not_a_fork_whichever_source_answered_first(trunk):
     assert forwards.key_state.sn == 2
 
 
+def test_a_recovery_served_whole_by_two_sources_is_not_a_fork(trunk):
+    """Two witnesses each serve the whole recovered history, superseded interaction included, and
+    the second re-delivers an event keripy already holds under the recovery. Both orders do, so the
+    re-ask cannot reconcile it; it is a copy, not a second future (@79mnwny6)."""
+    recovered = trunk.interact().forked_with(trunk.rotate())
+    evidence = Evidence(parts=(recovered.segment(source_aid="BOne"),
+                               recovered.segment(source_aid="BTwo")))
+    verdict = resolve_key_state(aid=trunk.aid, evidence=evidence)
+    assert (verdict.key_state.sn, verdict.key_state.latest_ilk) == (2, "rot")
+
+
+def test_a_fork_served_whole_by_two_sources_is_still_refused(trunk):
+    # The converse: the copy rule covers an event keripy holds in the log, never a second branch.
+    forked = trunk.rotate().forked_with(trunk.rotate(data=[{"fork": "elsewhere"}]))
+    evidence = Evidence(parts=(forked.segment(source_aid="BOne"),
+                               forked.segment(source_aid="BTwo")))
+    with pytest.raises(Exception) as caught:
+        resolve_key_state(aid=trunk.aid, evidence=evidence)
+    assert caught.value.code == errors.DUPLICITY.code
+
+
 def test_a_fork_is_refused_whichever_source_answered_first(trunk):
     # The converse, and the one that keeps the reversal from becoming a way to launder a fork.
     one = trunk.rotate().segment(source_aid="BOne")
