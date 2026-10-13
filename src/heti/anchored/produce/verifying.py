@@ -1522,7 +1522,10 @@ def _seals(database, issuer):
         event = database.evts.get(keys=(issuer, dig))
         if event is None:
             continue
-        digests = regeventing.sealDigests(event)
+        # A seal's ``d`` is the issuer's to write and KERI does not type it; only a string can
+        # name an event (hostile pass on bakobo/heti#44).
+        digests = [digest for digest in regeventing.sealDigests(event)
+                   if isinstance(digest, str)]
         if sn <= kever.sn and dig == database.kels.getLast(keys=issuer, on=sn):
             standing.update(digests)
         else:

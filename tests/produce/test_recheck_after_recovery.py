@@ -351,3 +351,17 @@ def test_a_superseded_entry_whose_event_is_gone_carries_no_seal():
                    kels=[(("EIssuer",), 0, "EHead"), (("EIssuer",), 1, "EStale")],
                    evts=SimpleNamespace(get=lambda keys: None))
     assert verifying._seals(store, "EIssuer") == (frozenset(), {})
+
+
+def test_a_seal_whose_digest_is_not_a_string_names_nothing():
+    """KERI accepts a seal with a list for its ``d``; it names no event and must not crash the
+    scan that a refusal runs (hostile pass on bakobo/heti#44)."""
+    from types import SimpleNamespace
+
+    from heti.anchored.produce import verifying
+
+    stale = SimpleNamespace(said="EStale", sad={"a": [{"d": []}, {"d": "ESaid"}]})
+    store = _Store(kevers={"EIssuer": SimpleNamespace(sn=0)},
+                   kels=[(("EIssuer",), 0, "EHead"), (("EIssuer",), 1, "EStale")],
+                   evts=SimpleNamespace(get=lambda keys: stale if keys[1] == "EStale" else None))
+    assert verifying._seals(store, "EIssuer") == (frozenset(), {"ESaid": (1, "EStale")})
