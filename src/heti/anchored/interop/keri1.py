@@ -231,11 +231,12 @@ class Holder:
         except Exception:
             hby.close()
             raise
-        if not _unlinked((pathlib.Path(self._reger.path),)):
+        registry = _paths(home)[3]
+        if pathlib.Path(self._reger.path) != registry or not _unlinked((registry,)):
             self._reger.close()
             hby.close()
             raise holder_errors.FILESYSTEM_REFUSED(
-                path=home, cause="a holder store directory is a symbolic link",
+                path=home, cause="a holder store was relocated or reached through a symbolic link",
             )
         self._held = subing.CesrSuber(db=self._reger, subkey="heti-held.", klas=coring.Saider)
         self._closed = False
@@ -419,7 +420,11 @@ class Holder:
             creder, bonds=[eventing.SealEvent(i=prefixer, s=number, d=saider)],
             framed=True, gvrsn=kering.Vrsn_1_0,
         )
-        state = self._reger.tevers[creder.regid].vcState(said)
+        try:
+            # Indexed, not .get: the cache loads a registry from the store only on indexing.
+            state = self._reger.tevers[creder.regid].vcState(said)
+        except KeyError:
+            state = None
         if state is None:
             raise CREDENTIAL_UNVERIFIED()
         if state.et not in (kering.Ilks.iss, kering.Ilks.bis):

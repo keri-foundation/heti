@@ -124,6 +124,25 @@ def test_a_store_directory_swapped_for_a_symlink_while_opening_is_refused(
     assert caught.value.code == "e.env.filesystem.f"
 
 
+def test_a_registry_store_keripy_relocated_is_refused(tmp_path, passcode, monkeypatch):
+    closed = []
+
+    class Relocated:
+        path = str(tmp_path / "unrelated" / ".keri" / "reg" / "holder")
+
+        def __init__(self, **_):
+            pass
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(keri1.vdr_eventing, "Reger", Relocated)
+    with pytest.raises(BakoboError) as caught:
+        keri1.Holder.create(path=tmp_path / "holder", passcode=passcode)
+    assert caught.value.code == "e.env.filesystem.f"
+    assert closed == [True]
+
+
 @pytest.mark.parametrize("store", ["ks", "db", "cf"])
 def test_relocated_store_is_closed_and_rejected(tmp_path, passcode, monkeypatch, store):
     closed = []
