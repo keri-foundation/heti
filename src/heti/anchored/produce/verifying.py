@@ -211,20 +211,22 @@ Nothing in :func:`verify` reads the attribute section, so admitting ``acg`` is t
 up with the spec rather than a second verification path. What the aggregate form does add is one
 check keripy does not make, in :func:`_aggregated`."""
 
-_GUARDIAN_SAID = "ECY9m207KdsKfiu3uYUyb02VYmpOP9vDgwKDFPMjoCVp"
-_WARD_AUTHZ_SAID = "EJjrclOqob8req1mLuuhg5Q8Ap2qZ2gUL5sk_gb-B8FN"
-_COUNTY_SAID = "EE6o5cfqMmRAcTu0WfMMOTd9xniPbWVqoL85FlivvOix"
-_AGE_PORTRAIT_SAID = "EGQpseOOtheu3i-_UCik0QkPT_UZt6W3pE6p-Fdv51mJ"
+_GUARDIAN_SAID = "EDJzXg34opr6-odFix6lpiccfHF7ksITHuIES_MQRH4b"
+"""Sam Smith's Guardian at keripy 927c0cb8: a.ward the ward's AID, a.role (@9js7t84x)."""
+_WARD_AUTHZ_SAID = "EEDcDtWJYUy5tCjobSl2SSb65qIvsIsAKF1NPecepNIF"
+_COUNTY_SAID = "EHRFZBO-cwFJ68sAlW8WqanWDiWpAp0QQTQsQ6zlRkZy"
+_AGE_PORTRAIT_SAID = "EPfW52_f_WIMEA9Qhb1WQcPnMXiRe-1FnIFlxqEqp_Bj"
 
 _SEDI_PROFILE_PINS = {
-    (_GUARDIAN_SAID, "3.0.0"): "SEDI_Guardian",
+    (_GUARDIAN_SAID, "0.1.0"): "SEDI_Guardian_ACDC_acm_message",
     (_WARD_AUTHZ_SAID, "1.0.0"): "SEDI_Ward_AuthZ",
     (_COUNTY_SAID, "2.0.0"): "SEDI_CountyPresentation",
     (_AGE_PORTRAIT_SAID, "4.0.0"): "SEDI_AgePortraitPresentation",
 }
-_RETIRED_SEDI_PROFILE_TYPES = frozenset({"SEDI_Ward_Core_ACDC_acm_message"})
+_RETIRED_SEDI_PROFILE_TYPES = frozenset({"SEDI_Ward_Core_ACDC_acm_message", "SEDI_Guardian"})
 """Profiles no longer reviewed: Bakobo's Ward Core gave way to Sam Smith's Core with its guardians
-group (@4xtrpk5s), so a credential claiming it refuses rather than verifying unchecked."""
+group (@4xtrpk5s), and Bakobo's Guardian 3.0.0 to Sam's own Guardian (@9js7t84x), so a credential
+claiming either refuses rather than verifying unchecked."""
 _SEDI_PROFILE_TYPES = frozenset(_SEDI_PROFILE_PINS.values()) | _RETIRED_SEDI_PROFILE_TYPES
 """Reviewed schema identities; a credentialType label alone cannot select a profile."""
 
@@ -241,21 +243,22 @@ _PRESENTATION_CLAIMS = {
 """The holder's summary claim and the source edge that must disclose its counterpart."""
 
 
-_SAM_AGE_SAID = "EH-ZOEzzWm5hw351zL3IBJiEMDnJiKrv17lQp2JFj8Sb"
-_SAM_CORE_SAID = "ECxPtf9IpBUT1pRZK4eaLA8O2jlc1oXYioYjcHo09eUC"
-"""Sam Smith's Core at keripy 80f77b73, with its optional guardians edge group (@4xtrpk5s)."""
+_SAM_AGE_SAID = "EPqXrwPT6b0_KghrrMuIdmuD68Aytv1XK6jU86EumgJV"
+_SAM_CORE_SAID = "EN0JtdzBmFuTUzyJG9CXZhtdu-bW0V6L95bsVBzi-cY-"
+"""Sam Smith's Core at keripy 927c0cb8, with its optional guardians edge group (@4xtrpk5s,
+@9js7t84x)."""
 _SAM_AGE_OPERATORS = frozenset(("E1E", "NI2I"))
 """The operators Sam's own Age vector carries; anything else could weaken or invert E1E."""
 _GUARDIAN_MEMBERS = ("first", "second", "third", "fourth")
 """The guardian edges Sam's Core guardians group may hold."""
-_SAM_RESIDENCE_SAID = "EH7ayivQLHwfBKwFhg7mcpOzHEWcvvJ24EO0OyzvPVKQ"
+_SAM_RESIDENCE_SAID = "EH5hn7CbtDFxhS3IKioC8P-e4YyZoxqzhRpr4X_e32BD"
 _SAME_SCHEMA_EDGES = {
     _SAM_CORE_SAID: ("utahAgent", "guardians"),
-    _SAM_RESIDENCE_SAID: ("coreIdentity",),
-    _SAM_AGE_SAID: ("coreIdentity",),
+    _SAM_RESIDENCE_SAID: ("coreIdentity", "utahAgent"),
+    _SAM_AGE_SAID: ("coreIdentity", "utahAgent"),
     _COUNTY_SAID: ("identity", "residence"),
     _AGE_PORTRAIT_SAID: ("identity", "age"),
-    _GUARDIAN_SAID: ("citizen", "authorization", "constraints"),
+    _GUARDIAN_SAID: ("utahAgent",),
     _WARD_AUTHZ_SAID: ("authority", "subject"),
 }
 """Reviewed SEDI profile edges whose pin names the far node's own schema, not a constraint. A
@@ -401,8 +404,9 @@ class WardAuthorizationEvidence:
     guardian: str
     ward_core: str
     ward: str
-    scope: tuple[str, ...]
-    powers: tuple[str, ...]
+    role: str
+    """The guardianship's a.role, as Sam Smith's Guardian discloses it (his vectors: parent).
+    What a role may do is the caller's policy, never heti's (@9js7t84x)."""
     routes: tuple[tuple[str, tuple[str, ...]], ...]
 
 
@@ -966,8 +970,7 @@ def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence
             if guardian is None:
                 continue  # the fork names a missing far node
             attributes = guardian.sad.get("a")
-            ward = attributes.get("ward") if isinstance(attributes, Mapping) else None
-            found = ward.get("i") if isinstance(ward, Mapping) else None
+            found = attributes.get("ward") if isinstance(attributes, Mapping) else None
             core_attrs = node.sad.get("a")
             expected = core_attrs.get("i") if isinstance(core_attrs, Mapping) else None
             if not isinstance(found, str) or not found or found != expected:
@@ -1006,8 +1009,8 @@ def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence
         if not isinstance(guardian_attrs, Mapping) or not isinstance(authz_attrs, Mapping):
             continue  # the graph may verify, but no action facts were disclosed
         projection = WardAuthorizationEvidence(
-            guardian=guardian.said, ward_core=core.said, ward=core.sad["a"]["i"],
-            scope=tuple(guardian_attrs["scope"]), powers=tuple(guardian_attrs["powers"]),
+            guardian=guardian.said, ward_core=core.said,
+            ward=core.sad["a"]["i"], role=guardian_attrs["role"],
             routes=tuple((row["route"], tuple(row["caps"]))
                          for row in authz_attrs["authz"]["rc"]),
         )

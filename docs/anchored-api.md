@@ -639,13 +639,13 @@ Six things worth reading twice, each of which cost a design argument:
   source names refuse under `e.proof.binding.presentation-registry.f`. The age credential on
   an age-portrait's `age` edge does not carry this identity-source requirement.
 - **Ward graphs bind the named ward to its guardianships** (`@7fmmstlv`, `@4xtrpk5s`). The
-  ward's identity is Sam Smith's Core (keripy `80f77b73`) with a `guardians` edge group of up to
+  ward's identity is Sam Smith's Core (keripy `80f77b73`, re-pinned to `927c0cb8`) with a `guardians` edge group of up to
   four guardianship edges by `NI2I` under `AND` or `OR`. The Core's issuee must equal each reached
-  Guardian's disclosed `a.ward.i`; a Ward AuthZ must name one of the Guardians that group names on
+  guardianship's disclosed `a.ward`, the ward's AID in Sam Smith's Guardian (keripy `927c0cb8`, `@9js7t84x`); a Ward AuthZ must name one of the Guardians that group names on
   its authority edge, and a Core with no group authorizes no one. Missing, withheld, or different bindings refuse by name. For a verified
-  Ward AuthZ, `ward_authorization` exposes the Guardian's `scope` and `powers` and the AuthZ
+  Ward AuthZ, `ward_authorization` exposes the guardianship's `role` (his vectors: `parent`) and the AuthZ
   route/capability rows as immutable facts. The caller decides whether its requested action is
-  authorized; heti does not map an application route to statutory scope. Standard edge validity
+  authorized; heti does not map a role or an application route to what the law allows. Standard edge validity
   means revoking a Guardian invalidates any AuthZ resting on it. The Core is refused when its group
   is `AND`; under `OR` it still verifies while another member guardianship is valid, and otherwise
   is refused, or undecided when a member's far node was not presented.
@@ -767,7 +767,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.proof.binding.presentation-registry.f` | A holder-issued presentation's `rd` differs from an identity source's `a.rd`, or that source withheld or omitted `a.rd`. |
 | `e.proof.binding.sedi-age-identity.f` | A credential naming Sam Smith's Age schema is not an `acg`, withholds its edge section, or has no `coreIdentity` edge naming Sam's Core with `E1E` (`@3njsju7c`). |
 | `e.proof.binding.sedi-guardians.f` | A Core's `guardians` group has an operator other than `AND` or `OR`, or a member other than `first` to `fourth`, withheld, not naming the guardianship schema, or not `NI2I` (`@4xtrpk5s`). |
-| `e.proof.binding.ward-issuee.f` | A guardianship a Core's `guardians` group reaches has a missing, withheld, or different `a.ward.i` than the Core's issuee. |
+| `e.proof.binding.ward-issuee.f` | A guardianship a Core's `guardians` group reaches has a missing, withheld, or different `a.ward` than the Core's issuee. |
 | `e.proof.binding.ward-authority.f` | Ward AuthZ rests on a guardianship its ward's Core does not name in its `guardians` group, or the Core has no group (`@4xtrpk5s`). |
 | `e.feature.unsupported.sedi-profile.f` | A schema claims a SEDI profile label without a reviewed SAID and version pin. |
 | `e.proof.blind.f` | A blinded registry head has no verifiable disclosed state, or the presented blinder does not match it. |
