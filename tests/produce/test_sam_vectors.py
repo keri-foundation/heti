@@ -1,4 +1,4 @@
-"""Sam Smith's SEDI identifiers, pinned to 80f77b73:tests/sedi/test_sedi.py (test_sedi_acdcs)."""
+"""Sam Smith's SEDI identifiers, pinned to 927c0cb8:tests/sedi/test_sedi.py (test_sedi_acdcs), unchanged since 80f77b73."""
 
 import pytest
 from keri.acdc import messaging
@@ -36,7 +36,7 @@ def _sue_registry_nonce():
 
 
 def test_sam_source_vectors_are_stable_and_expose_the_next_key_mismatch():
-    """80f77b73's test_sedi_acdcs constructs these SAIDs, but its `n` is a public key."""
+    """927c0cb8's test_sedi_acdcs constructs these SAIDs, but its `n` is a public key."""
     events = [eventing.incept(
         keys=[SIGNERS[2 * i].verfer.qb64],
         ndigs=[SIGNERS[2 * i + 1].verfer.qb64],
