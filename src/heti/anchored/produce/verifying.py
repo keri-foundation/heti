@@ -407,6 +407,13 @@ class WardAuthorizationEvidence:
     role: str
     """The guardianship's a.role, as Sam Smith's Guardian discloses it (his vectors: parent).
     What a role may do is the caller's policy, never heti's (@9js7t84x)."""
+    issued: str
+    """The guardianship's issuedDate value: it holds from then (@9js7t84x)."""
+    expires: str | None
+    """Its expirationDate value, or None when it has none. heti compares neither date with any
+    clock: whether an act falls inside them is the caller's policy, judged at the act's own time,
+    so an archived act stays valid as of its positions (@5lt7thzh). A guardianship that withholds
+    either date refuses instead (``e.proof.binding.ward-dates.f``, hostile pass on #43)."""
     routes: tuple[tuple[str, tuple[str, ...]], ...]
 
 
@@ -1008,13 +1015,26 @@ def _ward_bindings(lockbox, serder, reached, table) -> WardAuthorizationEvidence
         authz_attrs = node.sad.get("a")
         if not isinstance(guardian_attrs, Mapping) or not isinstance(authz_attrs, Mapping):
             continue  # the graph may verify, but no action facts were disclosed
+        issued = _block_value(guardian_attrs.get("issuedDate"))
+        dated = "expirationDate" not in guardian_attrs
+        expires = None if dated else _block_value(guardian_attrs["expirationDate"])
+        if issued is None or (not dated and expires is None):
+            raise errors.WARD_GUARDIANSHIP_UNDATED(
+                guardian=guardian.said,
+                missing="its issuedDate" if issued is None else "its expirationDate")
         projection = WardAuthorizationEvidence(
             guardian=guardian.said, ward_core=core.said,
-            ward=core.sad["a"]["i"], role=guardian_attrs["role"],
+            ward=core.sad["a"]["i"], role=guardian_attrs["role"], issued=issued, expires=expires,
             routes=tuple((row["route"], tuple(row["caps"]))
                          for row in authz_attrs["authz"]["rc"]),
         )
     return projection
+
+
+def _block_value(block) -> str | None:
+    """A disclosed Sam Smith date block's value; None when it is withheld as its SAID."""
+    value = block.get("value") if isinstance(block, Mapping) else None
+    return value if isinstance(value, str) else None
 
 
 def _presentation_registry(lockbox, serder, table) -> None:

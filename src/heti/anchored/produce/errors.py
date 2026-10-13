@@ -932,6 +932,18 @@ WARD_AUTHORITY_MISMATCH = ErrorCode(
     hint="Issue the authorization against the live guardianship named by the ward's Core.",
 )
 
+WARD_GUARDIANSHIP_UNDATED = ErrorCode(
+    "e.proof.binding.ward-dates.f",
+    "The guardianship a ward authorization rests on does not disclose its dates, so I cannot "
+    "hand back when it holds, and I refuse the graph.",
+    detail="Guardianship {guardian} withholds {missing}. Sam Smith's guardianship is in force "
+           "only between its issuedDate and its expirationDate, and the caller must be able to "
+           "judge an act against them.",
+    args=("guardian", "missing"),
+    hint="Present the guardianship with its issuedDate block, and its expirationDate block if it "
+         "has one, disclosed.",
+)
+
 MISANCHORED = ErrorCode(
     "e.proof.anchor.f",
     "The only seal for that artifact sits in somebody else's key history, and an endorsement "

@@ -227,6 +227,8 @@ async def test_official_ward_graph_verifies_with_real_issuers_and_registries(box
     assert facts.ward_core == graph.ward_core.said
     assert facts.ward == graph.wyn.aid
     assert facts.role == "parent"
+    assert (facts.issued, facts.expires) == ("2015-08-22T00:00:00.000000+00:00",
+                                             "2033-08-22T00:00:00.000000+00:00")
     assert facts.routes == (("health/records", ("read", "message")),)
 
     assert _action_allowed(facts, route="health/records", capability="read")
@@ -530,3 +532,51 @@ async def test_a_groups_inline_schema_pin_is_kept_as_given(box):
                         None, {})
     assert block["s"] == pin
     assert set(block["first"]) == {"d", "u", "n", "o"}
+
+
+async def test_ward_evidence_carries_the_guardianships_dates_and_never_judges_them(box):
+    """Hostile pass on #43 (@9js7t84x): an expired guardianship still verifies, because heti
+    judges no clock (an archived act stands as of its positions, @5lt7thzh), but its dates are
+    handed back so the caller's policy can refuse an act outside them."""
+    graph = await _graph(box)
+    expired = await graph.sue.create_registry()
+    attrs = _guardian_attrs(graph.gal.aid, graph.wyn.aid)
+    attrs["expirationDate"]["value"] = "2020-01-01T00:00:00.000000+00:00"
+    lapsed = await expired.issue(
+        schema=graph.guardian_schema, attributes=attrs, issuee=graph.gal.aid,
+        edge={"utahAgent": {"n": graph.agent.said, "s": graph.agency_schema, "o": "DI2I"}},
+        rules=RULES["d"])
+    core = await _ward_core(graph, _guardians(lapsed.said, graph.guardian_schema))
+    authz = await _authz(graph, lapsed, core)
+    verdict = await box.verify_acdc(acdc=authz.acdc, tel=authz.chain, recency=60,
+                                    far=(_pair(core), _pair(lapsed), _pair(graph.agent)))
+    assert verdict.ward_authorization.expires == "2020-01-01T00:00:00.000000+00:00"
+
+
+async def test_a_guardianship_without_an_expiry_hands_back_none(box):
+    graph = await _graph(box)
+    attrs = _guardian_attrs(graph.gal.aid, graph.wyn.aid)
+    del attrs["expirationDate"]
+    open_ended = await (await graph.sue.create_registry()).issue(
+        schema=graph.guardian_schema, attributes=attrs, issuee=graph.gal.aid,
+        edge={"utahAgent": {"n": graph.agent.said, "s": graph.agency_schema, "o": "DI2I"}},
+        rules=RULES["d"])
+    core = await _ward_core(graph, _guardians(open_ended.said, graph.guardian_schema))
+    authz = await _authz(graph, open_ended, core)
+    verdict = await box.verify_acdc(acdc=authz.acdc, tel=authz.chain, recency=60,
+                                    far=(_pair(core), _pair(open_ended), _pair(graph.agent)))
+    assert verdict.ward_authorization.expires is None
+
+
+@pytest.mark.parametrize("withheld,missing", [
+    ("a/issuedDate", "issuedDate"), ("a/expirationDate", "expirationDate")])
+async def test_a_guardianship_withholding_its_dates_refuses(box, raises_code, withheld, missing):
+    """Fail closed: a date the caller cannot see is an authority window it cannot judge."""
+    graph = await _graph(box)
+    hidden = produce.disclose(acdc=graph.guardian.acdc, conceal=(withheld,))
+    far = tuple((hidden, chain) if raw == graph.guardian.acdc else (raw, chain)
+                for raw, chain in graph.far)
+    with raises_code(errors.WARD_GUARDIANSHIP_UNDATED) as caught:
+        await box.verify_acdc(acdc=graph.authz.acdc, tel=graph.authz.chain, far=far,
+                              recency=60)
+    assert missing in caught.value.detail
