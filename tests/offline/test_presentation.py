@@ -155,7 +155,12 @@ async def test_registry_state_older_than_the_bound_is_reported_stale(world, go_o
 
 async def test_a_presentation_crosses_an_animated_qr_with_frames_missed(world, go_offline):
     """M3: the engagement and the answer both cross as QR, the answer as fountain-coded parts of
-    which a third are never seen and the rest arrive out of order (@0d2clccd)."""
+    which a third are never seen and the rest arrive out of order (@0d2clccd).
+
+    The camera misses every third frame and keeps watching until it has the message, as a reader
+    does. A fixed sample of frames would make this a coin toss: the presentation is fresh each
+    run, so which mixed parts the fountain picks differs too, and a fixed two thirds of 3n parts
+    failed to decode about one run in 150."""
     import random
 
     from heti.offline import qr
@@ -165,13 +170,16 @@ async def test_a_presentation_crosses_an_animated_qr_with_frames_missed(world, g
     offer = offline.Offer.decode(engagement.encode())
     encoder = qr.Encoder(_present(world, offer))
     assert not encoder.single, "a real presentation needs an animated QR"
-    shown = [encoder.next_part() for _ in range(3 * encoder.parts_needed)]
-    seen = random.Random(18).sample(shown, k=2 * len(shown) // 3)
     decoder = qr.Decoder()
-    received = None
-    for part in seen:
-        received = decoder.receive(part) or received
-    assert received is not None, "two thirds of three times the parts needed is enough"
+    received, shown = None, 0
+    while received is None and shown < 10 * encoder.parts_needed:
+        frames = [encoder.next_part() for _ in range(3)]
+        shown += 3
+        seen = frames[:2]
+        random.Random(shown).shuffle(seen)
+        for part in seen:
+            received = decoder.receive(part) or received
+    assert received is not None, "ten times the parts needed, a third missed, is enough"
     result = await _admit(world, engagement, received)
     assert result.verdict.state == "issued"
 
