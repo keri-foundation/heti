@@ -741,6 +741,28 @@ def _at_mode(name: str, mode: int):
     return info
 
 
+def test_a_restore_refuses_where_permission_bits_do_not_decide_who_may_read(
+        tmp_path, elsewhere, passcode, raises_code, monkeypatch):
+    """On Windows os.chmod keeps only the read-only bit, so the promise above would be broken.
+
+    Refused before the archive is even opened, so nothing is unpacked anywhere (@6u09gqsv).
+    """
+    where = _forged(tmp_path / "fine.zip", secret=passcode, manifest=_manifest(),
+                    entries=_SHAPED)
+    monkeypatch.setattr(archiving, "_modes_decide_access", lambda: False)
+    with raises_code(errors.UNENFORCEABLE_PERMISSIONS):
+        produce.Lockbox.restore(archive=where, path=elsewhere, secret=passcode)
+    assert not pathlib.Path(elsewhere).exists()
+    assert [path.name for path in tmp_path.iterdir()
+            if path.name.startswith(".heti-restore-")] == []
+
+
+def test_permission_bits_decide_access_exactly_where_the_platform_is_posix(monkeypatch):
+    assert archiving._modes_decide_access() is (os.name == "posix")
+    monkeypatch.setattr(archiving.os, "name", "nt")
+    assert archiving._modes_decide_access() is False
+
+
 def test_a_restore_that_fails_part_way_leaves_the_destination_alone(tmp_path, elsewhere, passcode,
                                                                      monkeypatch):
     """Unpacked beside the destination and moved onto it, so a failure has nothing to clean up."""

@@ -234,6 +234,18 @@ FILESYSTEM_REFUSED = ErrorCode(
     hint="I didn't decide this one, so the cause above is the operating system's own words.",
 )
 
+UNENFORCEABLE_PERMISSIONS = ErrorCode(
+    # `feature`, not `env`: nothing failed to deliver. This platform does not offer the one thing
+    # a restore promises, a file only its owner can read, through the call heti makes (@6u09gqsv).
+    "e.feature.unsupported.permissions.f",
+    "I can't keep a restored lockbox private to you on this platform, so I won't restore one here.",
+    detail="Permission bits do not decide who may read a file on this platform ({platform}), so a "
+           "restored keystore would be readable by everyone on the machine. Nothing was unpacked.",
+    args=("platform",),
+    hint="Restore on Linux or macOS, where a restored file keeps the permissions it was archived "
+         "with.",
+)
+
 # Children of the leaf above: a filesystem that would take the bytes and still cannot be trusted
 # with a memory-mapped store, and one heti could not ask about at all (@50ccwdj4).
 

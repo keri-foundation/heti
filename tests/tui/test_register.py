@@ -33,6 +33,8 @@ from heti.tui import register
 #     `schema` and `learn` reach the schema tier, and V3's `credential` re-verifies a retained
 #     credential — which runs the whole `verify_acdc` judgment, so what it can refuse with is
 #     a revocation and whatever gathering an issuer's key history needs;
+#   * `UNENFORCEABLE_PERMISSIONS`, which only a platform whose permission bits do not decide
+#     access can raise — and heti does not import on any such platform (@6u09gqsv, @43hnyugr);
 #   * `LOCKBOX_CLOSED`, which the session model makes unreachable: `_adopt` closes the previous
 #     lockbox only after the new one is open, and clears the active identifier with it, so no
 #     command ever holds a closed one.
