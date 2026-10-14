@@ -1886,7 +1886,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                 KERI-dialect verify refuses a signature that does not cover method, path, resource and timestamp = decision:
                   nid: 6he8xqk8
                   why: >
-                    Panel finding SEC-F2 (2026-09-15, ~77le): verify rebuilt the signature base from
+                    Panel finding SEC-F2 (2026-09-15, tick 77le): verify rebuilt the signature base from
                     whatever covered-component list the wire supplied and checked exactly that, so a
                     signature over trivial components, or the empty list, verified, and could be
                     replayed to any method and path unless the caller read the surfaced covered tuple,
