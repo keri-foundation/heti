@@ -861,7 +861,9 @@ class OwnFacet(Facet):
         Each artifact rides as a nested substream keyed by SAID, so the recipient
         can verify from the bytes plus KELs it gathers itself.
         For a credential with edges, pass ``far=[(acdc, tel), ...]`` with every node the
-        chain reaches. A direct far credential uses ``tel=None``.
+        chain reaches. A direct far credential uses ``tel=None``. A far node on a blinded
+        registry travels with its own disclosures, as ``(acdc, tel, blinders)`` or derived from
+        the salt this facet holds when it issued that credential (@2esspycr).
         A blinded registry's state travels in the grant (tick 7vhf). The disclosures a recipient
         needs are derived from the salt this facet holds for the registry, as issuer or issuee,
         or taken from ``blinders=`` when it holds none. A grant from the issuer to the

@@ -1017,7 +1017,8 @@ class Lockbox:
 
         ``far`` is the chain the credential rests on: a list of ``(acdc, tel)`` byte pairs, one per
         far node its edges reach (directly or through another far node), ``tel`` being ``None``
-        for a direct far node. When given, heti verifies each far node as a credential in its own
+        for a direct far node. A far node on a blinded registry is an ``(acdc, tel, blinders)``
+        triple instead, its disclosures in any form ``blinders`` takes (@2esspycr). When given, heti verifies each far node as a credential in its own
         right, gathers each far issuer's KEL within the same ``recency``, and judges every edge
         through the fork's ``keri.acdc.edging``; the verdict's ``walked`` names what it walked.
         When omitted, an edge-bearing credential is handled as before: ``E1E`` surfaced unwalked,

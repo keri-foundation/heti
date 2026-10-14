@@ -854,28 +854,35 @@ def _demand_near_bounded(acdc, tel) -> None:
 
 
 def _presented(far):
-    """The far nodes as ``(acdc, tel)`` byte pairs, bounded before any of them is read."""
+    """The far nodes as ``(acdc, tel, blinders)`` triples, bounded before any of them is read.
+
+    Each arrives as an ``(acdc, tel)`` pair or an ``(acdc, tel, blinders)`` triple: a far node on
+    a blinded registry needs its own disclosures, just as the near credential does (@2esspycr).
+    The disclosures come back parsed, or ``None`` where none were given.
+    """
     if far is None:
         return None
     if not isinstance(far, (list, tuple)):
-        raise TypeError(f"far must be a list or tuple of (acdc, tel) pairs, not "
-                        f"{type(far).__name__}")
+        raise TypeError(f"far must be a list or tuple of (acdc, tel) pairs or (acdc, tel, "
+                        f"blinders) triples, not {type(far).__name__}")
     if len(far) > FAR_LIMIT:
         raise errors.TOO_MANY_FAR_NODES(count=len(far), limit=FAR_LIMIT)
-    for pair in far:
-        if (not isinstance(pair, (list, tuple)) or len(pair) != 2
-                or not isinstance(pair[0], (bytes, bytearray))
-                or not (pair[1] is None or isinstance(pair[1], (bytes, bytearray)))):
-            raise TypeError("each far node is an (acdc, tel) pair: the credential's bytes, "
-                            "and its registry evidence as bytes or None for a direct one")
-    for index, (raw, evidence) in enumerate(far):
+    for node in far:
+        if (not isinstance(node, (list, tuple)) or len(node) not in (2, 3)
+                or not isinstance(node[0], (bytes, bytearray))
+                or not (node[1] is None or isinstance(node[1], (bytes, bytearray)))):
+            raise TypeError("each far node is an (acdc, tel) pair or an (acdc, tel, blinders) "
+                            "triple: the credential's bytes, its registry evidence as bytes or "
+                            "None for a direct one, and optionally its disclosures")
+    for index, (raw, evidence, *_) in enumerate(far):
         for part, value, limit in (("credential", raw, FAR_BYTES_LIMIT),
                                    ("registry evidence", evidence, TEL_BYTES_LIMIT)):
             if value is not None and len(value) > limit:
                 raise errors.FAR_NODE_OVERSIZE(index=index, part=part, size=len(value),
                                                limit=limit)
-    return [(bytes(raw), None if evidence is None else bytes(evidence))
-            for raw, evidence in far]
+    return [(bytes(raw), None if evidence is None else bytes(evidence),
+             _disclosures(rest[0]) if rest else None)
+            for raw, evidence, *rest in far]
 
 
 def _prepare_walk(lockbox, serder, presented):
@@ -883,7 +890,7 @@ def _prepare_walk(lockbox, serder, presented):
     if presented is None:
         return None
     nodes = {}
-    for raw, evidence in presented:
+    for raw, evidence, blinders in presented:
         far = _acdc(raw)
         far_schema = far.sad["s"]
         schemer = lockbox._schema(far_schema)
@@ -894,8 +901,8 @@ def _prepare_walk(lockbox, serder, presented):
         if far.said in nodes or far.said == serder.said:
             raise errors.FAR_NODE_UNNEEDED(said=serder.said, far=far.said,
                                            cause="it was presented twice")
-        nodes[far.said] = (far, evidence)
-    table = {said: far for said, (far, _) in nodes.items()}
+        nodes[far.said] = (far, evidence, blinders)
+    table = {said: far for said, (far, _, _) in nodes.items()}
     try:
         reached = edging.reach(serder, table)
     except edging.EdgeShapeError as failure:
@@ -932,13 +939,13 @@ async def _walked(lockbox, serder, prepared, observation, *, recency, timeout,
     database = lockbox._hby.db
     observed, standings, links = [observation], {}, []
     for said in reached:
-        far, evidence = nodes[said]
+        far, evidence, blinders = nodes[said]
         aid = far.sad["i"]
         if aid not in {seen.aid for seen in observed}:
             observed.append(await _observe(lockbox, aid, recency, timeout))
         fresh = next(seen for seen in observed if seen.aid == aid).age == 0.0
-        standing, link = _standing(database, far, evidence, entries=entries, rule=rule,
-                                   fresh=fresh)
+        standing, link = _standing(database, far, evidence, blinders, entries=entries,
+                                   rule=rule, fresh=fresh)
         standings[said] = standing
         if link is not None:
             links.append(link)
@@ -1115,13 +1122,15 @@ def _presentation_claims(lockbox, serder, table) -> None:
             cause=f"a.{field} disagrees with the disclosed value in source {source.said}")
 
 
-def _standing(database, far, evidence, *, entries, rule, fresh):
+def _standing(database, far, evidence, blinders, *, entries, rule, fresh):
     """A far node's own standing, as the fork's lattice reads it: a direct seal, or its registry.
 
     A far node heti cannot verify at all refuses here, with the code the near credential would
     raise, and so does one whose registry verifies but establishes no standing. Only issued
     and revoked enter the lattice, so an ``OR`` over a revoked and an issued far node is still
-    carried by the issued one, and nothing unverified is ever outvoted (@7x58x34w).
+    carried by the issued one, and nothing unverified is ever outvoted (@7x58x34w). The registry
+    is judged exactly as the near credential's is, through its own disclosures, so a blinded far
+    node reads its state through any churn (@2esspycr).
     """
     issuer = far.sad["i"]
     couple = _direct_couple(database, far, issuer, presented=evidence is not None)
@@ -1134,18 +1143,20 @@ def _standing(database, far, evidence, *, entries, rule, fresh):
     if couple is not None:
         raise errors.DIRECT_REGISTRY_CONFLICT(said=far.said, regid=rip.said)
     judged = _positioned(far.said, False, chain, entries, rule, bound=_names_registry(far))
-    verdict = edging.registryStanding(far, rip, judged, db=database, terminal=(REVOKED,))
-    for cause in verdict.causes:
-        if isinstance(cause, Exception):
-            raise _translated(cause, far, database=database, events=(rip, *updates),
-                              fresh=fresh) from cause
-    if verdict.verdict == chaining.Verdicts.unknown:
-        # A verified position that states nothing, or a state neither issued nor revoked. Not a
-        # truth value an OR may outvote: the far node has not verified, so it refuses here.
-        record, = verdict.causes
-        raise errors.FAR_NODE_INDETERMINATE(far=far.said, regid=record.regid,
-                                            cause=verdict.reason)
-    record, = verdict.causes
+    record = _vetted(rip, judged, database=database, acdc=far, fresh=fresh, blinders=blinders)
+    if record.state == REVOKED:
+        verdict = chaining.invalid(f"registry {record.regid} says {far.said} is revoked",
+                                   cause=record)
+    elif record.state in edging.AcceptedStates:
+        verdict = chaining.valid(f"registry {record.regid} says {far.said} is "
+                                 f"{record.state!r}", cause=record)
+    else:
+        # A state neither issued nor revoked is not a truth value an OR may outvote: the far
+        # node has not verified, so it refuses here.
+        raise errors.FAR_NODE_INDETERMINATE(
+            far=far.said, regid=record.regid,
+            cause=f"its registry says {record.state!r}, which is neither good standing nor "
+                  f"revoked")
     return verdict, _link(far, record, chain, database=database, fresh=fresh)
 
 

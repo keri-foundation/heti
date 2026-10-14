@@ -911,6 +911,11 @@ def _reconcile(lockbox, aid: str) -> bool:
         return False
     lockbox._drain()
     kept = credentials.retained(lockbox=lockbox, aid=aid, role=credentials.ISSUED, said=said)
+    if kept is None:
+        # Forgotten while in flight. The kept copy was the only record of the update, so there
+        # is nothing to ingest or record; the marker goes, or every later act would trip on it.
+        blinding.finish(lockbox=lockbox, aid=aid)
+        return False
     tel = lockbox._kept.tels.get(keys=(aid, credentials.ISSUED, said))
     rip, updates = verifying._chain(tel)
     if credentials._read(kept).sad["rd"] != rip.said:
