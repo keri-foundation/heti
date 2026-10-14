@@ -3635,7 +3635,11 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         no consumer in the estate verifies a KERI-dialect response; fiki already implements the
         req-bound binding of an answer to the request it answers. A verifier resolves the AID to
         its current key through fiki's resolver hook, since a transferable prefix embeds only its
-        inception key. Keep @7cfnvqme's refusals, for its reasons: a jointly controlled AID, an
+        inception key. BY DEFAULT IT ALSO BINDS THE REQUEST'S OWN SIGNATURE when the request carried
+        one, which fiki's default leaves out: without it an answer verifies against an identical
+        request from any other signer, so a response could be replayed across requester identities
+        (codex hostile pass on heti#48). A caller that names its own covered set gets exactly that
+        set. Keep @7cfnvqme's refusals, for its reasons: a jointly controlled AID, an
         abandoned facet and an unapproved one. Ed25519 only, because fiki signs and verifies
         nothing else; a P-256 facet refuses by name rather than producing a signature no fiki
         verifier accepts. Rejected having imbu decode the indexed CESR signature: that puts
