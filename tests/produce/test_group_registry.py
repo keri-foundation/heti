@@ -490,6 +490,8 @@ async def test_a_public_own_facet_alias_cannot_sign_alone_for_a_group(
     with raises_code(facets.GROUP_SINGLE_SIGNATURE):
         alias.sign_request(method="GET", url="/group")
     with raises_code(facets.GROUP_SINGLE_SIGNATURE):
+        alias.sign_response(status=200)
+    with raises_code(facets.GROUP_SINGLE_SIGNATURE):
         alias.issue_signed(schema="unused", issuee="unused", attributes={}, nonce="unused")
 
 

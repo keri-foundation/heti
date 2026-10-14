@@ -58,6 +58,12 @@ UNSUPPORTED_REQUEST_ALGORITHM = errors.ErrorCode(
     "This facet's key algorithm cannot be named in the KERI HTTP signature dialect.",
 )
 
+UNSUPPORTED_RESPONSE_ALGORITHM = errors.ErrorCode(
+    "e.feature.unsupported.response-algorithm.f",
+    "This facet's key algorithm cannot sign an RFC 9421 response that fiki would verify.",
+    hint="Sign responses with an Ed25519 facet; fiki signs and verifies nothing else.",
+)
+
 SIGNED_ACDC_TOO_LARGE = errors.ErrorCode(
     "e.input.range.signed-acdc.f",
     "This signed ACDC would be too large for its verifier to accept.",
@@ -426,6 +432,31 @@ class OwnFacet(Facet):
         hdrs.update({name.lower(): value for name, value in siginput.items()})
         hdrs.update({name.lower(): value for name, value in ending.signature([signage]).items()})
         return hdrs
+
+    def sign_response(self, *, status: int, request=None, headers: Mapping | None = None,
+                      body: bytes | None = None, covered=None) -> dict[str, str]:
+        """Sign an RFC 9421 response with the current transferable key, through fiki (@43y5stmw).
+
+        Returns the headers ``fiki.sign_response`` produces — ``Signature-Input``, ``Signature``
+        and, for a body, ``Content-Digest`` — with ``keyid`` set to this facet's AID. ``request``
+        is the ``fiki.Request`` being answered; ``covered`` overrides fiki's default components and
+        is still floored at ``fiki.RESPONSE_MINIMUM``. A verifier resolves the AID to its current
+        key, since a transferable prefix embeds only its inception key.
+        """
+        import fiki
+        from .grouping import GroupFacet, own_facet
+
+        if isinstance(own_facet(lockbox=self._lockbox, aid=self._aid), GroupFacet):
+            raise GROUP_SINGLE_SIGNATURE(aid=self._aid)
+        _demand_live(self.key_state)
+        self._demand_approved()
+        if self.algorithm is not algorithms.Algorithm.ED25519:
+            raise UNSUPPORTED_RESPONSE_ALGORITHM()
+        return fiki.sign_response(
+            key=_RawSigner(self._lockbox._hab(self._aid)), status=status, request=request,
+            headers=headers, body=body, covered=covered, keyid=self._aid,
+            minimum=fiki.RESPONSE_MINIMUM if request is not None else None,
+        )
 
     def issue_signed(self, *, schema: str, issuee: str, attributes: Mapping,
                      nonce: str) -> bytes:
@@ -937,6 +968,20 @@ class OwnFacet(Facet):
         toad = hab.kever.toader.num
         if await self._lockbox._witness(self._aid, timeout=timeout) < toad:
             raise errors.PENDING_WITNESS(aid=self._aid)
+
+
+class _RawSigner:
+    """The one thing fiki asks of a key: raw signature bytes over a signature base.
+
+    Non-indexed, because fiki's ``Signature`` is the bare Ed25519 signature and names its signer
+    by ``keyid`` rather than by key index. keripy's ``Cigar`` stays inside, as ``sign`` does.
+    """
+
+    def __init__(self, hab):
+        self._hab = hab
+
+    def sign(self, data: bytes) -> bytes:
+        return self._hab.sign(ser=data, indexed=False)[0].raw
 
 
 def _demand_live(state: KeyState) -> None:
