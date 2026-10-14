@@ -1883,6 +1883,41 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
                             Second tradeoff: heti gains a dependency it must bump to use a new first
                             descriptor, which is friction the closed set is supposed to have.
 
+                KERI-dialect verify refuses a signature that does not cover method, path, resource and timestamp = decision:
+                  nid: 6he8xqk8
+                  why: >
+                    Panel finding SEC-F2 (2026-09-15, ~77le): verify rebuilt the signature base from
+                    whatever covered-component list the wire supplied and checked exactly that, so a
+                    signature over trivial components, or the empty list, verified, and could be
+                    replayed to any method and path unless the caller read the surfaced covered tuple,
+                    which no caller does. Both the ephemeral dialect and the anchored verify_request
+                    rebuild through one function (@wklziv), so the floor is enforced there once and
+                    binds both: the covered set must include @method, @path, signify-resource and
+                    signify-timestamp, and a signature missing any of them is refused as
+                    e.rule.coverage.f, the code the vanilla dialect already maps fiki's
+                    InsufficientCoverage to, because it is a policy refusal of a signature that may
+                    verify, not a forgery. Signing refuses a fields list below the same floor
+                    (e.rule.coverage.sign.f), so heti cannot emit a request its own verifier rejects.
+                    Chose exactly these four because they are the KERI dialect's whole reachable
+                    binding: keripy's ending handles only @method and @path among derived components
+                    (@h4s6tz), and signify-ts, keria, heti's ephemeral sign, OwnFacet.sign_request and
+                    the test baseline all cover these four, so the floor refuses no known interop
+                    signer. signify-resource is in the floor because the anchored path chooses whose KEL
+                    to replay from it, and a key shared by two AIDs would otherwise let one signature be
+                    attributed to either; signify-timestamp is in because any caller-side freshness
+                    check reads that header, and it must be a signed value to mean anything. Rejected a
+                    caller-tunable minimum: the dialect cannot cover @query, @authority or the body, so
+                    there is nothing to tighten to beyond a header the caller can already see in
+                    covered, and an opt-out below the floor is the hole itself. FRESHNESS IS
+                    DELIBERATELY NOT ADDED: @p3w5kq keeps verification free of a clock and makes
+                    freshness the anchored volatile tier, and bakobo/fiki@67shl6c5 recorded that heti's
+                    vanilla dialect passes max_age=None as heti's standing position, so reversing it
+                    here would be a cross-repo decision taken inside a hygiene fix. The covered
+                    timestamp is what makes a caller's own window enforceable. Tradeoff: cross-path and
+                    cross-method replay is closed, but replay of the identical request within the
+                    caller's window, and swaps of query, host and body, remain open as @2krzh3ww and
+                    ~6ge4 already record.
+
             The ephemeral dialect seam is realized as a Dialect protocol plus a second verify-only dialect = decision:
               id: s4v6kd
               why: >
