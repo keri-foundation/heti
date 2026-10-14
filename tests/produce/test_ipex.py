@@ -41,6 +41,7 @@ from heti.anchored.produce import errors
 from .test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw, _events, _witnessed, pool
 from .test_verify_acdc import _aggregate_schema, _ael, _manual_issue
 from .test_verify_chain import AGENCY, Sedi, _pair
+from . import issuing
 from .witnesses import Pool
 
 NONE = dict(witnesses=(), toad=0)
@@ -75,8 +76,7 @@ def schema(box):
 @pytest.fixture
 async def issuance(box, issuer, holder, schema):
     """A credential targeted at the holder: the presenter-binding rows all start here."""
-    registry = await issuer.create_registry()
-    return await registry.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    return await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
 
 
 def _said(issuance) -> str:
@@ -291,6 +291,7 @@ def _crafted(hab, *, recipient, attrs, artifacts=()):
 # --- I1: issuer grants, issuee admits, and the admit verifies end to end ---
 
 
+# BLOCKED on src: far nodes take no disclosure (verifying.py:1137), so a blinded one refuses.
 async def test_a_core_grant_carries_and_verifies_its_far_evidence(box):
     sedi = await Sedi.issue(box)
     pair = _pair(sedi.agent)
@@ -518,7 +519,8 @@ async def test_i2_the_holder_regrants_and_presenter_binding_holds_against_curren
         box, issuer, holder, verifier, issuance):
     """I2. The issuee re-grants to a third party; the grant's signature verifies against the
     current key state of `a.i`, and the verdict reports that KEL's own as-of (@8sgnrd8g)."""
-    wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=verifier.aid)
+    wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=verifier.aid,
+                        blinders=issuance.blinder)
 
     result = await verifier.admit(grant=wire, recency=60)
 
@@ -534,7 +536,8 @@ async def test_i3_a_grant_signed_before_rotation_is_refused_against_current_keys
     """I3. The holder rotates, then presents the grant signed with the old keys: refused by
     name — the superseded-key window (upstream-ledger `5lnt`) closed. keripy's Exchanger verifies
     against the establishment event the signer *names*, which would have passed this."""
-    wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=verifier.aid)
+    wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=verifier.aid,
+                        blinders=issuance.blinder)
     first = await verifier.admit(grant=wire, recency=60)
     assert first.presenter == holder.aid, "the same grant was admittable before the rotation"
 
@@ -558,9 +561,8 @@ async def test_i4_a_grant_of_a_revoked_credential_refuses_and_signs_nothing(
     length the fork's three-slot grant builder cannot carry (the wire-shape note above)."""
     from heti.anchored.produce import ipex
 
-    registry = await issuer.create_registry()
-    issuance = await registry.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
-    revocation = await registry.revoke(said=_said(issuance))
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    revocation = await issuer.revoke(said=_said(issuance))
     assert len(_events(revocation.chain)) == 3
     wire = issuer.grant(acdc=issuance.acdc, tel=revocation.chain, recipient=holder.aid)
 
@@ -580,7 +582,8 @@ async def test_i5_a_stranger_presenting_a_targeted_acdc_is_refused(
     """I5. A targeted credential confers on its issuee; a grant signed by a party that is
     neither the issuee nor the issuer is the substitution presenter case, refused by name."""
     stranger = await box.mint(**NONE)
-    wire = stranger.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=verifier.aid)
+    wire = stranger.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=verifier.aid,
+                        blinders=issuance.blinder)
 
     with raises_code(errors.STRANGER_PRESENTER) as caught:
         await verifier.admit(grant=wire, recency=60)
@@ -594,8 +597,7 @@ async def test_i6_an_untargeted_grant_admits_with_no_presenter_claim(
     so by its shape — `presenter` is None and the verdict carries no presenter field at all
     (@8wgrc4ld through the ceremony). The bare, unpinned wire is accepted too, because the
     presenter chooses the wire form."""
-    registry = await issuer.create_registry()
-    issuance = await registry.issue(schema=schema, attributes=ATTRS)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS)
     assert "i" not in serdering.SerderACDC(raw=_acdc_raw(issuance)).sad["a"]
     wire = issuer.grant(issuance=issuance, recipient=holder.aid)
 
@@ -616,21 +618,24 @@ def aggregate_schema(box):
     return box.learn_schema(raw=_aggregate_schema())
 
 
-async def _aggregate_issuance(box, facet, registry, schema, *, elements):
+async def _aggregate_issuance(box, facet, schema, *, elements):
     """A registry-issued `acg` built from a caller's aggregate element list.
 
-    Deliberately still hand-built after `Registry.issue` grew an aggregate path (@4trv8p9d),
+    Deliberately still hand-built after `OwnFacet.issue` grew an aggregate path (@4trv8p9d),
     because that verb issues an `acm` carrying an `A` section and this covers the `acg` form
-    heti verifies and does not mint. Built with keripy's own `acdcagg` + `Aggor` and anchored
-    through the same manual update `test_verify_acdc` uses for every credential the public verb
-    cannot build; `tests/produce/test_aggregates.py` covers the form it can. Returns the two
-    artifacts a grant conveys, in the shape it conveys them.
+    heti verifies and does not mint. Built with keripy's own `acdcagg` + `Aggor` on a registry
+    of its own and anchored through the same blinded update `test_verify_acdc` uses for every
+    credential the public verb cannot build; `tests/produce/test_aggregates.py` covers the form
+    it can. Returns the two artifacts a grant conveys, in the shape it conveys them, and the
+    disclosure that reads the blinded state — nobody holds a salt for a hand-built registry, so
+    every grant of it conveys the disclosure as ``blinders=``.
     """
+    rip = await issuing.raw_registry(facet)
     aggor = Aggor(ael=elements, makify=True, kind=Kinds.json)
-    acdc = acdcagg(israid=facet.aid, regid=registry.regid, schema=schema,
+    acdc = acdcagg(israid=facet.aid, regid=rip.said, schema=schema,
                    aggregate=aggor.ael, kind=Kinds.json)
-    upd = await _manual_issue(box, facet, registry, acdc)
-    return GENUS + acdc.raw, registry.chain() + upd.raw
+    bup, blinder = await _manual_issue(facet, rip, acdc)
+    return GENUS + acdc.raw, GENUS + rip.raw + bup.raw, blinder.qb64
 
 
 async def test_i12_a_stranger_presenting_a_targeted_aggregate_is_refused(
@@ -646,11 +651,10 @@ async def test_i12_a_stranger_presenting_a_targeted_aggregate_is_refused(
     a stranger present somebody else's credential. `SerderACDC.iseaid` resolves both forms and
     is what heti asks.
     """
-    registry = await issuer.create_registry()
-    acdc, tel = await _aggregate_issuance(box, issuer, registry, aggregate_schema,
-                                          elements=_ael(holder.aid))
+    acdc, tel, blinder = await _aggregate_issuance(box, issuer, aggregate_schema,
+                                                   elements=_ael(holder.aid))
     stranger = await box.mint(**NONE)
-    wire = stranger.grant(acdc=acdc, tel=tel, recipient=verifier.aid)
+    wire = stranger.grant(acdc=acdc, tel=tel, recipient=verifier.aid, blinders=blinder)
 
     with raises_code(errors.STRANGER_PRESENTER) as caught:
         await verifier.admit(grant=wire, recency=60)
@@ -665,11 +669,10 @@ async def test_i12_the_issuee_of_an_aggregate_is_bound_as_presenter_and_retains_
     holding is being the issuee (@368skmjs) — so a blind check costs the holder its own
     credential as surely as it admits a stranger's presentation.
     """
-    registry = await issuer.create_registry()
-    acdc, tel = await _aggregate_issuance(box, issuer, registry, aggregate_schema,
-                                          elements=_ael(holder.aid))
+    acdc, tel, blinder = await _aggregate_issuance(box, issuer, aggregate_schema,
+                                                   elements=_ael(holder.aid))
     said = serdering.SerderACDC(raw=acdc[len(GENUS):]).said
-    wire = issuer.grant(acdc=acdc, tel=tel, recipient=holder.aid)
+    wire = issuer.grant(acdc=acdc, tel=tel, recipient=holder.aid, blinders=blinder)
 
     result = await holder.admit(grant=wire, recency=60, message="thanks")
 
@@ -677,7 +680,11 @@ async def test_i12_the_issuee_of_an_aggregate_is_bound_as_presenter_and_retains_
     assert result.presenter == issuer.aid, "the issuer conveyed it, and may"
     assert [entry.said for entry in holder.credentials(role="held")] == [said]
 
-    regranted = holder.grant(acdc=result.acdc, tel=result.tel, recipient=issuer.aid)
+    # Nobody holds a salt for this hand-built registry, so the holder re-presents with the
+    # disclosures it kept when it admitted — the ones the issuer's grant carried and admit verified.
+    (held,) = holder.credentials(role="held")
+    regranted = holder.grant(acdc=result.acdc, tel=result.tel, recipient=issuer.aid,
+                             blinders=held.blinders)
     presented = await issuer.admit(grant=regranted, recency=60)
     assert presented.presenter == holder.aid, "the issuee presents its own aggregate"
 
@@ -689,13 +696,12 @@ async def test_i12_an_aggregate_naming_no_issuee_is_still_an_affidavit(
     convey it and `presenter` is None (@8wgrc4ld). Without this row, a fix could satisfy the
     two above by binding every aggregate to somebody.
     """
-    registry = await issuer.create_registry()
     unnamed = ["", dict(d="", u=Noncer().qb64, over21=True),
                dict(d="", u=Noncer().qb64, over18=True)]
-    acdc, tel = await _aggregate_issuance(box, issuer, registry, aggregate_schema,
-                                          elements=unnamed)
+    acdc, tel, blinder = await _aggregate_issuance(box, issuer, aggregate_schema,
+                                                   elements=unnamed)
     stranger = await box.mint(**NONE)
-    wire = stranger.grant(acdc=acdc, tel=tel, recipient=verifier.aid)
+    wire = stranger.grant(acdc=acdc, tel=tel, recipient=verifier.aid, blinders=blinder)
 
     result = await verifier.admit(grant=wire, recency=60)
 
@@ -773,11 +779,11 @@ async def test_i9_substream_said_mismatch_refuses_before_any_gathering(
     """I9. A grant whose nested substreams do not match its a section is refused as
     malformed. The admitting lockbox below holds no schema and no contacts, so anything
     past the integrity check would refuse differently — the proof it comes first."""
-    rip, upd = _events(issuance.chain)
-    other = await (await issuer.create_registry()).issue(schema=schema, attributes=ATTRS)
+    rip, bup = _events(issuance.chain)
+    other = await issuer.issue(schema=schema, attributes=ATTRS)
     _, alien = _events(other.chain)
     said = _said(issuance)
-    chain = [serdering.SerderACDC(raw=raw).said for raw in (rip, upd)]
+    chain = [serdering.SerderACDC(raw=raw).said for raw in (rip, bup)]
     wire = _crafted(box._hab(issuer.aid), recipient=holder.aid,
                     attrs=dict(m="", o=[said], tel=chain),
                     artifacts=[_acdc_raw(issuance), rip, alien])
@@ -812,12 +818,15 @@ async def test_i10_the_full_loop_over_real_witnesses(tmp_path, passcode, recover
             verifier = await verifying.mint(**NONE)
 
             schema = issuing.learn_schema(raw=SCHEMA_RAW)
-            registry = await issuer.create_registry(timeout=8.0)
-            issuance = await registry.issue(schema=schema, attributes=ATTRS,
-                                            issuee=holder.aid, timeout=8.0)
+            issuance = await issuer.issue(schema=schema, attributes=ATTRS,
+                                          issuee=holder.aid, timeout=8.0)
 
             def witness_oobi(aid, witness):
                 return f"{pool.relays[witness].url}oobi/{aid}/witness/{witness}"
+
+            # The issuer's grant seals the registry's salt to the holder's current keys
+            # (@0ky6uwqz), so the issuer gathers the holder's KEL before granting.
+            await issuing.add_other(oobi=witness_oobi(holder.aid, holder_witnesses[0]))
 
             holding.learn_schema(raw=SCHEMA_RAW)
             await holding.add_other(oobi=witness_oobi(issuer.aid, issuer_witnesses[0]))
@@ -860,8 +869,9 @@ async def test_i11_a_stock_ipex_handler_refuses_a_heti_grant_on_two_grounds(
 
     1. the chain nests are registry events, and a #1643 grant carries disclosed ACDC nodes only;
     2. with the chain stripped, the rd-bearing credential still has no blinded-state proof on its
-       nest, because heti's registries record state with `upd` — and a stock handler with no
-       local Regery cannot vet it anyway.
+       nest, because heti conveys a blinded registry's disclosures in the signed `a.blinders`
+       rather than as attachments on the node (@0ky6uwqz) — and a stock handler with no local
+       Regery cannot vet it anyway.
     """
     wire = issuer.grant(issuance=issuance, recipient=holder.aid, message="here you go")
     dom = _parsed(wire)
@@ -875,7 +885,7 @@ async def test_i11_a_stock_ipex_handler_refuses_a_heti_grant_on_two_grounds(
     origin = dom.nests[:1]
     assert handler._validNodeNest(origin=dom.serder.ked["a"]["o"][0], nests=origin) is not None
     node = origin[0]
-    assert not node.bsqs and not node.bsss, "ground 2: an upd registry has no proof to attach"
+    assert not node.bsqs and not node.bsss, "ground 2: the disclosures ride in a.blinders, not on the node"
     assert handler.verify(serder=dom.serder, attachments=dom.tsgs, nests=origin) is False
 
 
@@ -974,21 +984,21 @@ async def test_crafted_grants_with_broken_a_sections_are_refused(
     #1643's one-item list of one SAID (@2ezf0mns) are each refused as malformed. The last is the check a stock receiver makes too — heti runs it as one arm of the
     same loop that covers the whole chain, rather than as a separate rule (@9su7b26h)."""
     hab = box._hab(issuer.aid)
-    rip, upd = _events(issuance.chain)
+    rip, bup = _events(issuance.chain)
     said = _said(issuance)
-    chain = [serdering.SerderACDC(raw=raw).said for raw in (rip, upd)]
+    chain = [serdering.SerderACDC(raw=raw).said for raw in (rip, bup)]
 
     shapes = (
         ("notamapping", [_acdc_raw(issuance)]),
-        (dict(m="", tel=chain), [_acdc_raw(issuance), rip, upd]),
+        (dict(m="", tel=chain), [_acdc_raw(issuance), rip, bup]),
         (dict(m="", o=[said], tel=[]), [_acdc_raw(issuance)]),
         (dict(m="", o=[said], tel=chain), [_acdc_raw(issuance), rip]),
-        (dict(m="", o=[chain[0]], tel=chain), [_acdc_raw(issuance), rip, upd]),
+        (dict(m="", o=[chain[0]], tel=chain), [_acdc_raw(issuance), rip, bup]),
         # the pre-#1643 bare string, and lists that are not #1643's single-DAG shape
-        (dict(m="", o=said, tel=chain), [_acdc_raw(issuance), rip, upd]),
-        (dict(m="", o=[], tel=chain), [_acdc_raw(issuance), rip, upd]),
-        (dict(m="", o=[said, said], tel=chain), [_acdc_raw(issuance), rip, upd]),
-        (dict(m="", o=[42], tel=chain), [_acdc_raw(issuance), rip, upd]),
+        (dict(m="", o=said, tel=chain), [_acdc_raw(issuance), rip, bup]),
+        (dict(m="", o=[], tel=chain), [_acdc_raw(issuance), rip, bup]),
+        (dict(m="", o=[said, said], tel=chain), [_acdc_raw(issuance), rip, bup]),
+        (dict(m="", o=[42], tel=chain), [_acdc_raw(issuance), rip, bup]),
     )
     for attrs, artifacts in shapes:
         wire = _crafted(hab, recipient=holder.aid, attrs=attrs, artifacts=artifacts)
@@ -1064,8 +1074,7 @@ async def test_the_verbs_demand_an_open_lockbox(home, passcode, raises_code, rec
     issuer = await box.mint(**NONE)
     holder = await box.mint(**NONE)
     schema = box.learn_schema(raw=SCHEMA_RAW)
-    registry = await issuer.create_registry()
-    issuance = await registry.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     wire = issuer.grant(issuance=issuance, recipient=holder.aid)
     box.close()
 
@@ -1082,7 +1091,8 @@ async def test_admit_names_the_grant_it_admitted_from_the_verified_exn(
     """@2lkvruwz. The grant's SAID, receiver and message come from the serder admit verified,
     so a verifier binding a presentation to its own challenge reads them without re-parsing."""
     wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=verifier.aid,
-                        message='{"request":"Ereq","nonce":"0Anonce"}')
+                        message='{"request":"Ereq","nonce":"0Anonce"}',
+                        blinders=issuance.blinder)
     dom = _parsed(wire)
 
     result = await verifier.admit(grant=wire, recency=60)
@@ -1098,7 +1108,8 @@ async def test_a_grant_addressed_to_someone_else_is_refused_by_name_before_any_g
     """@2lkvruwz: a relayed grant is refused early and named, not by keripy's late ValueError."""
     from heti.anchored.produce import verifying
 
-    wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=issuer.aid)
+    wire = holder.grant(acdc=issuance.acdc, tel=issuance.chain, recipient=issuer.aid,
+                        blinders=issuance.blinder)
     gathered = []
     monkeypatch.setattr(verifying, "_observe", lambda *a, **k: gathered.append(a))
 

@@ -14,6 +14,7 @@ from heti.anchored.produce import errors
 
 from .test_grouping import (assembled_trio, first, introduced, members, pool,  # noqa: F401
                             rekey, second, third)
+from .test_registries import ATTRS, SCHEMA_RAW
 
 
 async def _pair(lockbox):
@@ -25,6 +26,13 @@ async def _pair(lockbox):
                                         signatures=[bob.join_group(proposal=proposal)],
                                         alias="pair")
     return alice, bob, joined
+
+
+def _act(lockbox, membership) -> bytes:
+    """Some act of the group's for a member to be asked to join: a joint issuance, the cheapest
+    proposal there is now that no registry is proposed on its own (@8phxpyt7)."""
+    schema = lockbox.learn_schema(raw=SCHEMA_RAW)
+    return membership.propose_issuance(schema=schema, attributes=ATTRS)
 
 
 # --- where a group is listed ---
@@ -48,8 +56,9 @@ async def test_a_group_facet_cannot_act_by_type(first):
     """No mutators on the group itself: every act goes through a membership, so a verb a group
     cannot perform alone is absent rather than present and refusing (@9ezdh7cn)."""
     _, _, membership = await _pair(first)
-    for verb in ("sign", "rotate", "anchor", "abandon", "create_registry", "admit", "spurn",
-                 "propose_rotation", "propose_registry", "propose_grant", "issue_direct"):
+    for verb in ("sign", "rotate", "anchor", "abandon", "issue", "revoke", "churn", "admit",
+                 "spurn", "propose_rotation", "propose_issuance", "propose_revocation",
+                 "propose_grant", "issue_direct"):
         assert not hasattr(membership.group, verb), verb
 
 
@@ -157,7 +166,7 @@ async def test_a_removed_member_cannot_join_the_groups_next_act(
     rotation = ma.propose_rotation(members=[alice.aid, bob.aid], isith=2, nsith=2)
     await ma.assemble(proposal=rotation, signatures=[mb.join(proposal=rotation)])
     await mc.group.refresh()
-    proposal = ma.propose_registry()
+    proposal = _act(first, ma)
     with raises_code(errors.NOT_A_CURRENT_MEMBER):
         carol.join_group(proposal=proposal)
 
@@ -195,9 +204,9 @@ async def test_a_departed_members_spans_close_at_the_rotation_it_signed(
     assert (history.signing, history.rotating, history.current) == (False, False, False)
     assert (history.since, history.until) == (0, 1)
     with raises_code(errors.NOT_A_CURRENT_MEMBER):
-        history.propose_registry()
+        _act(third, history)
     with raises_code(errors.NOT_A_CURRENT_MEMBER):
-        carol.join_group(proposal=ours.propose_registry())
+        carol.join_group(proposal=_act(first, ours))
 
 
 async def test_a_member_resolves_its_groups_oobi_and_gets_the_group_facet(
@@ -232,19 +241,17 @@ async def test_a_next_key_listed_at_weight_zero_carries_no_rotation_authority(fi
 # --- the hostile pass on #34 ---
 
 
-async def test_a_registry_assembled_by_the_second_member_proposes_as_that_member(first):
-    """Finding 1: the handle assembling yields must remember who assembled it, or a proposal
-    through it contributes as whichever member keripy's cached hab carries."""
-    from .test_registries import ATTRS, SCHEMA_RAW
-
+async def test_a_credential_assembled_by_the_second_member_is_revoked_as_that_member(first):
+    """Finding 1, on the shape that survived the registry handle: the act the second member
+    proposes next must contribute as that member, not as whichever member keripy's cached hab
+    carries. Both members live in one lockbox here, which is what makes the cached hab a trap."""
     alice, bob, membership = await _pair(first)
     (bobs,) = bob.memberships()
-    schema = first.learn_schema(raw=SCHEMA_RAW)
-    proposal = membership.propose_registry()
-    registry = await bobs.assemble(proposal=proposal,
+    proposal = _act(first, membership)
+    issuance = await bobs.assemble(proposal=proposal,
                                    signatures=[proposal, bobs.join(proposal=proposal)])
-    issuance = registry.propose_issuance(schema=schema, attributes=ATTRS)
-    assert bobs.review(proposal=issuance).proposer == bob.aid
+    revocation = bobs.propose_revocation(said=issuance.said)
+    assert bobs.review(proposal=revocation).proposer == bob.aid
 
 
 def test_a_zero_weight_inside_a_nested_threshold_counts_for_nothing():
@@ -285,29 +292,12 @@ async def test_a_membership_refuses_another_groups_artifact(first, raises_code):
     other = alice.propose_group(members=[alice.aid, carol.aid], isith=2, witnesses=(), toad=0)
     elsewhere = await alice.assemble_group(proposal=other,
                                            signatures=[carol.join_group(proposal=other)])
-    foreign = elsewhere.propose_registry()
+    foreign = _act(first, elsewhere)
     for verb in ("review", "join"):
         with raises_code(errors.WRONG_GROUP):
             getattr(membership, verb)(proposal=foreign)
     with raises_code(errors.WRONG_GROUP):
         await membership.assemble(proposal=foreign, signatures=[])
-
-
-async def test_a_group_registry_handle_without_a_member_refuses_to_propose(first):
-    """A group's registry contributes through a member; a handle built without one would sign
-    as whichever member keripy cached, so it is refused rather than guessed."""
-    from heti.anchored.produce import grouping
-
-    from .test_registries import ATTRS, SCHEMA_RAW
-
-    alice, _, membership = await _pair(first)
-    schema = first.learn_schema(raw=SCHEMA_RAW)
-    proposal = membership.propose_registry()
-    registry = await grouping.assemble(facet=alice, proposal=proposal, signatures=[proposal])
-    assert registry._member is not None and registry._member.aid == alice.aid
-    bare = produce.Registry(lockbox=first, aid=membership.group.aid, regid=registry.regid)
-    with pytest.raises(TypeError, match="Membership"):
-        bare.propose_issuance(schema=schema, attributes=ATTRS)
 
 
 async def test_a_proposal_that_changes_between_reads_cannot_cross_groups(first, raises_code):
@@ -319,7 +309,7 @@ async def test_a_proposal_that_changes_between_reads_cannot_cross_groups(first, 
     other = alice.propose_group(members=[alice.aid, carol.aid], isith=2, witnesses=(), toad=0)
     elsewhere = await alice.assemble_group(proposal=other,
                                            signatures=[carol.join_group(proposal=other)])
-    ours, foreign = membership.propose_registry(), elsewhere.propose_registry()
+    ours, foreign = _act(first, membership), _act(first, elsewhere)
 
     class Shifting(bytearray):
         reads = 0
@@ -341,7 +331,7 @@ async def test_a_bytes_subclass_cannot_change_groups_between_reads(first, raises
     other = alice.propose_group(members=[alice.aid, carol.aid], isith=2, witnesses=(), toad=0)
     elsewhere = await alice.assemble_group(proposal=other,
                                            signatures=[carol.join_group(proposal=other)])
-    ours, foreign = membership.propose_registry(), elsewhere.propose_registry()
+    ours, foreign = _act(first, membership), _act(first, elsewhere)
 
     class Lying(bytes):
         reads = 0

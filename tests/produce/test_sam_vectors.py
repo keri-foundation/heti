@@ -6,7 +6,6 @@ from keri.core import MtrDex, Noncer, Salter, eventing
 from keri.kering import InvalidCodeError, Kinds, Vrsn_2_0
 
 from heti.anchored import produce
-from heti.anchored.produce import registries
 
 from .witnesses import Pool
 
@@ -58,8 +57,13 @@ def test_sam_source_vectors_are_stable_and_expose_the_next_key_mismatch():
 
 
 @pytest.mark.asyncio
-async def test_seeded_heti_mint_and_registry_use_the_sam_inputs(home, passcode, monkeypatch, recovery):
-    """Seeded real paths differ only because a valid KEL commits to next-key digests."""
+async def test_seeded_heti_mint_uses_the_sam_inputs(home, passcode, monkeypatch, recovery):
+    """Seeded real paths differ only because a valid KEL commits to next-key digests.
+
+    Sam's registry inceptions stay pinned above as source vectors, but heti no longer incepts a
+    registry with a caller's nonce: every registry is one credential's own, incepted by ``issue``
+    with a fresh one, so there is no heti path left to seed with Sue's or Guy's registry salt.
+    """
     pool = await Pool(count=5, seeds=tuple(s.qb64 for s in WITNESSES)).start()
     try:
         with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
@@ -87,20 +91,5 @@ async def test_seeded_heti_mint_and_registry_use_the_sam_inputs(home, passcode, 
                 assert event.sad["b"] == [WITNESSES[i].verfer.qb64]
                 assert event.sad["n"] != [SIGNERS[2 * i + 1].verfer.qb64]
                 assert len(event.ndigers) == 1
-
-            monkeypatch.setattr(registries, "nowIso8601", lambda: STAMP)
-            sue = facets[0]
-            nonce = _sue_registry_nonce()
-            assert (await sue.create_registry(nonce=nonce)).regid == messaging.regcept(
-                israid=sue.aid, uuid=nonce, stamp=STAMP).said
-
-            guy = facets[2]
-            salter = Salter(raw=b"guypresntregsalt")
-            nonces = [Noncer(raw=salter.stretch(size=16, path=f"{i:x}", temp=True)).qb64
-                      for i in range(2)]
-            assert tuple([(await guy.create_registry(nonce=nonce)).regid
-                          for nonce in nonces]) == tuple(
-                messaging.regcept(israid=guy.aid, uuid=nonce, stamp=STAMP).said
-                for nonce in nonces)
     finally:
         await pool.stop()

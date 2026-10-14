@@ -3,7 +3,7 @@
 The whole credential life over the real GCD schema: three real lockboxes — issuer, holder,
 verifier — the first two behind real witnesses, every artifact conveyed as bytes by the test
 itself, recency required at every verifying hop. These rows invent no machinery: they compose the
-T3 registry verbs, the T4 verify_acdc wrap, and the T5 IPEX ceremony exactly as shipped, and a Z
+T3 issuing verbs, the T4 verify_acdc wrap, and the T5 IPEX ceremony exactly as shipped, and a Z
 row that cannot pass that way is a composition defect, not a missing feature.
 
 The schema is the real GCD 3.0.0 (bakobo/schema ``gcd/gcd.schema.json``,
@@ -69,11 +69,11 @@ async def life(tmp_path, passcode, recovery):
     """The whole life, run once per row on the shipped verbs and nothing else.
 
     An issuing and a holding lockbox behind real witnesses, a verifying lockbox that gathers
-    both KELs for itself; the issuer mints a facet and a registry, learns the GCD
-    schema, and issues to the holder; grant→admit to the holder; the holder re-grants; the
-    verifier admits under recency. Every artifact between parties is bytes this fixture
-    conveys. The rows assert on the journey and continue it — revoking (Z2), reopening (Z3),
-    reading the verdicts' rules (Z4).
+    both KELs for itself; the issuer mints a facet, learns the GCD schema, and issues to the
+    holder into a registry of the credential's own; grant→admit to the holder; the holder
+    re-grants; the verifier admits under recency. Every artifact between parties is bytes this
+    fixture conveys. The rows assert on the journey and continue it — revoking (Z2), reopening
+    (Z3), reading the verdicts' rules (Z4).
     """
     pool = await Pool(count=2).start()
     try:
@@ -100,12 +100,14 @@ async def life(tmp_path, passcode, recovery):
             holding.learn_schema(raw=GCD_RAW)
             verifying.learn_schema(raw=GCD_RAW)
             await holding.add_other(oobi=witness_oobi(issuer.aid, issuer_witnesses[0]))
+            # The issuer resolves its issuee so that the grant can seal the registry's salt to
+            # the issuee's current keys; without them the grant hands over disclosures only.
+            await issuing.add_other(oobi=witness_oobi(holder.aid, holder_witnesses[0]))
             await verifying.add_other(oobi=witness_oobi(issuer.aid, issuer_witnesses[0]))
             await verifying.add_other(oobi=witness_oobi(holder.aid, holder_witnesses[0]))
 
-            registry = await issuer.create_registry(timeout=8.0)
-            issuance = await registry.issue(schema=schema, attributes=ATTRS,
-                                            issuee=holder.aid, rules=RULES, timeout=8.0)
+            issuance = await issuer.issue(schema=schema, attributes=ATTRS,
+                                          issuee=holder.aid, rules=RULES, timeout=8.0)
 
             granted = issuer.grant(issuance=issuance, recipient=holder.aid)
             received = await holder.admit(grant=granted, recency=60, timeout=8.0)
@@ -117,7 +119,7 @@ async def life(tmp_path, passcode, recovery):
             yield SimpleNamespace(
                 pool=pool, issuing=issuing, holding=holding, verifying=verifying,
                 issuer=issuer, holder=holder, verifier=verifier, schema=schema,
-                registry=registry, issuance=issuance, granted=granted, received=received,
+                issuance=issuance, granted=granted, received=received,
                 regranted=regranted, presented=presented,
             )
     finally:
@@ -128,16 +130,16 @@ async def life(tmp_path, passcode, recovery):
 
 
 async def test_z1_the_whole_life_issues_grants_and_verifies_end_to_end(life):
-    """Z1. Issuer mints facet + registry, learns the schema, issues; grant→admit to the
-    holder; holder re-grants; verifier admits under recency — three real lockboxes, real
-    witnesses, every byte test-conveyed."""
+    """Z1. Issuer mints a facet, learns the schema, issues into the credential's own registry;
+    grant→admit to the holder; holder re-grants; verifier admits under recency — three real
+    lockboxes, real witnesses, every byte test-conveyed."""
     for part in (life.issuance.acdc, life.issuance.chain, life.issuance.kel,
                  life.granted, life.received.admit, life.regranted, life.presented.admit):
         assert isinstance(part, bytes) and part.startswith(GENUS)
 
     acdc = serdering.SerderACDC(raw=_acdc_raw(life.issuance))
     assert acdc.sad["s"] == life.schema
-    assert acdc.sad["rd"] == life.registry.regid
+    assert acdc.sad["rd"] == life.issuance.regid
     assert acdc.sad["a"]["i"] == life.holder.aid, "targeted: the issuee in a.i"
     for field, value in ATTRS.items():
         assert acdc.sad["a"][field] == value
@@ -173,7 +175,7 @@ async def test_z2_revocation_reaches_the_verifier_and_the_represented_grant_refu
     admit refuses by name — the revocation reached a party the issuer never spoke to,
     because the grant carries the whole chain (@6kennwp9) and the grown chain rode the
     same issuer→holder→verifier rails as the issuance."""
-    revocation = await life.registry.revoke(said=_said(life.issuance), timeout=8.0)
+    revocation = await life.issuer.revoke(said=_said(life.issuance), timeout=8.0)
     assert len(_events(revocation.chain)) == 3, "rip, issue, revoke"
 
     # the test conveys the revocation to the holder — the party the issuer does speak to
@@ -183,7 +185,7 @@ async def test_z2_revocation_reaches_the_verifier_and_the_represented_grant_refu
     with raises_code(errors.ACDC_REVOKED) as caught:
         await life.verifier.admit(grant=represented, recency=60, timeout=8.0)
     assert caught.value.retryable is False
-    assert life.registry.regid in caught.value.detail
+    assert life.issuance.regid in caught.value.detail
 
 
 # --- Z3: nothing rides stale session state ---
@@ -227,7 +229,7 @@ async def test_z4_the_rules_text_is_surfaced_at_every_hop_and_interpreted_at_non
     assert RULES["noConstraintOutsideConstraints"] in committed
 
     own = await life.issuing.verify_acdc(acdc=life.issuance.acdc, tel=life.issuance.chain,
-                                         recency=60)
+                                         recency=60, blinders=life.issuance.blinder)
     assert own.rules == committed, "the issuer's own bytes-path check surfaces it"
     assert life.received.verdict.rules == committed, "the holder's admit surfaces it"
     assert life.presented.verdict.rules == committed, "the verifier's admit surfaces it"
@@ -243,9 +245,10 @@ async def test_z4_the_rules_text_is_surfaced_at_every_hop_and_interpreted_at_non
 async def test_z5_each_party_keeps_what_is_its_own_affair_and_the_verifier_keeps_nothing(
         life, raises_code):
     """Z5. The same journey, read for what each party is left holding (@368skmjs). The issuer
-    keeps the bytes it issued, because the TEL carries only the SAID; the holder keeps what it
-    admitted, because it is the issuee; and the verifier — a party the credential was merely
-    presented to — keeps nothing at all, which is the deferral rather than an oversight.
+    keeps the bytes it issued, because the blinded TEL carries none of the credential; the
+    holder keeps what it admitted, because it is the issuee; and the verifier — a party the
+    credential was merely presented to — keeps nothing at all, which is the deferral rather than
+    an oversight.
 
     Then the revocation, read the same way. The issuer's own act grows the evidence it holds,
     so its re-check refuses by name; the holder was handed no grown chain and its re-check says
@@ -264,7 +267,7 @@ async def test_z5_each_party_keeps_what_is_its_own_affair_and_the_verifier_keeps
 
     assert (await life.holder.recheck(said=said, recency=60, timeout=8.0)).state == "issued"
 
-    await life.registry.revoke(said=said, timeout=8.0)
+    await life.issuer.revoke(said=said, timeout=8.0)
 
     with raises_code(errors.ACDC_REVOKED):
         await life.issuer.recheck(said=said, recency=60, timeout=8.0)

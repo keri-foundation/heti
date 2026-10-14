@@ -41,14 +41,13 @@ def test_date_time_format_backend_is_installed():
 @pytest.mark.parametrize("direct", (False, True))
 async def test_offsetless_date_time_issues_nothing(box, facet, raises_code, direct):
     schema = box.learn_schema(raw=_schema())
-    registry = None if direct else await facet.create_registry()
     before = box._hab(facet.aid).kever.sner.num
 
     with raises_code(errors.SCHEMA_MISMATCH):
         if direct:
             await facet.issue_direct(schema=schema, attributes={"validFrom": OFFSETLESS})
         else:
-            await registry.issue(schema=schema, attributes={"validFrom": OFFSETLESS})
+            await facet.issue(schema=schema, attributes={"validFrom": OFFSETLESS})
 
     assert box._hab(facet.aid).kever.sner.num == before
     assert facet.credentials(role="issued") == ()
@@ -56,10 +55,10 @@ async def test_offsetless_date_time_issues_nothing(box, facet, raises_code, dire
 
 async def test_offset_date_time_is_issued_and_verified(box, facet):
     schema = box.learn_schema(raw=_schema())
-    registry = await facet.create_registry()
-    issued = await registry.issue(schema=schema, attributes={"validFrom": OFFSET})
+    issued = await facet.issue(schema=schema, attributes={"validFrom": OFFSET})
 
-    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60)
+    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60,
+                                    blinders=issued.blinder)
     assert verdict.state == "issued"
 
 

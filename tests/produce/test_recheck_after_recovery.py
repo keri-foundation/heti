@@ -16,7 +16,7 @@ calling the issuer duplicitous, and refused the honest credentials with the same
 
 import pytest
 from keri.acdc import messaging
-from keri.core import eventing, serdering
+from keri.core import Blinder, Salter, eventing, serdering
 from keri.help import nowIso8601
 from keri.kering import Kinds
 
@@ -24,6 +24,7 @@ from heti.anchored import produce
 from heti.anchored.produce import errors, sealing
 from heti.testing import Baseline
 
+from . import issuing
 from .test_registries import ATTRS, SCHEMA_RAW
 from .test_verify_acdc import _events, _issuing_party, _said, _witness_oobi, pool  # noqa: F401
 from .witnesses import CANNED, Pool
@@ -76,10 +77,9 @@ async def _recover(box, facet, *, at: int) -> None:
 class _Scene:
     """An issuer with one credential from before the theft, and the verifier that met it."""
 
-    def __init__(self, facet, schema, registry, honest, compromised_at):
+    def __init__(self, facet, schema, honest, compromised_at):
         self.facet = facet
         self.schema = schema
-        self.registry = registry
         self.honest = honest
         self.compromised_at = compromised_at
 
@@ -87,17 +87,15 @@ class _Scene:
 async def _scene(box, verifier, pool):
     facet, witnesses = await _issuing_party(box, pool)
     schema = box.learn_schema(raw=SCHEMA_RAW)
-    registry = await facet.create_registry(timeout=8.0)
-    honest = await registry.issue(schema=schema, attributes=ATTRS, timeout=8.0)
+    honest = await facet.issue(schema=schema, attributes=ATTRS, timeout=8.0)
     verifier.learn_schema(raw=SCHEMA_RAW)
     await verifier.add_other(oobi=_witness_oobi(pool, facet.aid, witnesses[0]))
-    return _Scene(facet, schema, registry, honest, facet.key_state.sn + 1)
+    return _Scene(facet, schema, honest, facet.key_state.sn + 1)
 
 
 async def _stolen(scene):
-    """What the thief anchors with the stolen key: a registry of its own and one credential."""
-    return await (await scene.facet.create_registry(timeout=8.0)).issue(
-        schema=scene.schema, attributes=ATTRS, timeout=8.0)
+    """What the thief anchors with the stolen key: one credential, in a registry of its own."""
+    return await scene.facet.issue(schema=scene.schema, attributes=ATTRS, timeout=8.0)
 
 
 # --- the acceptance pair: the stolen credential refuses by name, the honest one still stands ---
@@ -106,13 +104,15 @@ async def test_a_credential_accepted_before_the_recovery_refuses_by_name_after_i
         box, verifier, pool, raises_code):
     scene = await _scene(box, verifier, pool)
     stolen = await _stolen(scene)
-    accepted = await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60)
+    accepted = await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60,
+                                          blinders=stolen.blinder)
     assert accepted.state == "issued", "before the recovery the theft is indistinguishable"
 
     await _recover(box, scene.facet, at=scene.compromised_at)
 
     with raises_code(errors.ANCHOR_SUPERSEDED) as caught:
-        await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60)
+        await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60,
+                                   blinders=stolen.blinder)
     assert caught.value.retryable is False, "KERI never reinstates a superseded event"
     assert stolen.said in str(caught.value)
 
@@ -123,12 +123,14 @@ async def test_the_recorded_positions_do_not_shelter_a_stolen_credential(
     because the act was never the issuer's (@79mnwny6, against @5lt7thzh)."""
     scene = await _scene(box, verifier, pool)
     stolen = await _stolen(scene)
-    accepted = await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60)
+    accepted = await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60,
+                                          blinders=stolen.blinder)
 
     await _recover(box, scene.facet, at=scene.compromised_at)
 
     with raises_code(errors.ANCHOR_SUPERSEDED):
         await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60,
+                                   blinders=stolen.blinder,
                                    as_of=accepted.as_of)
 
 
@@ -136,18 +138,20 @@ async def test_a_credential_anchored_before_the_compromise_still_verifies_after_
         box, verifier, pool):
     scene = await _scene(box, verifier, pool)
     before = await verifier.verify_acdc(acdc=scene.honest.acdc, tel=scene.honest.chain,
-                                        recency=60)
+                                        recency=60, blinders=scene.honest.blinder)
     stolen = await _stolen(scene)
-    await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60)
+    await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60,
+                               blinders=stolen.blinder)
 
     await _recover(box, scene.facet, at=scene.compromised_at)
 
     after = await verifier.verify_acdc(acdc=scene.honest.acdc, tel=scene.honest.chain,
-                                       recency=60)
+                                       recency=60, blinders=scene.honest.blinder)
     assert after.state == "issued"
     assert after.anchored_at == before.anchored_at, "the recovery chains from this anchor"
     again = await verifier.verify_acdc(acdc=scene.honest.acdc, tel=scene.honest.chain,
-                                       recency=60, as_of=before.as_of)
+                                       recency=60, blinders=scene.honest.blinder,
+                                       as_of=before.as_of)
     assert again.state == "issued"
 
 
@@ -155,11 +159,13 @@ async def test_the_recovered_issuer_issues_and_is_verified_again(box, verifier, 
     """The recovery is the controller's, so what it anchors next is as good as before."""
     scene = await _scene(box, verifier, pool)
     stolen = await _stolen(scene)
-    await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60)
+    await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60,
+                               blinders=stolen.blinder)
     await _recover(box, scene.facet, at=scene.compromised_at)
 
-    fresh = await scene.registry.issue(schema=scene.schema, attributes=ATTRS, timeout=8.0)
-    verdict = await verifier.verify_acdc(acdc=fresh.acdc, tel=fresh.chain, recency=60)
+    fresh = await scene.facet.issue(schema=scene.schema, attributes=ATTRS, timeout=8.0)
+    verdict = await verifier.verify_acdc(acdc=fresh.acdc, tel=fresh.chain, recency=60,
+                                         blinders=fresh.blinder)
     assert verdict.state == "issued"
     assert verdict.anchored_at[0] > scene.compromised_at
 
@@ -179,19 +185,19 @@ async def test_a_direct_credential_the_thief_sealed_refuses_by_name(
 
 async def test_a_theft_in_an_honest_registry_spoils_its_later_history_not_its_earlier(
         box, verifier, pool, raises_code):
-    """The thief appends to the honest registry. A holder's chain as it stood at issuance still
-    verifies; the chain carrying the thief's event refuses permanently (tick 6r44)."""
+    """The thief appends to the honest credential's own registry, revoking it with the stolen
+    key. A holder's chain as it stood at issuance still verifies; the chain carrying the thief's
+    update refuses permanently (tick 6r44), whatever the disclosure says it revoked."""
     scene = await _scene(box, verifier, pool)
-    stolen = await scene.registry.issue(schema=scene.schema, attributes=ATTRS, timeout=8.0)
+    stolen = await scene.facet.revoke(said=scene.honest.said, timeout=8.0)
     await _recover(box, scene.facet, at=scene.compromised_at)
 
     held = await verifier.verify_acdc(acdc=scene.honest.acdc, tel=scene.honest.chain,
-                                      recency=60)
+                                      recency=60, blinders=scene.honest.blinder)
     assert held.state == "issued"
     with raises_code(errors.ANCHOR_SUPERSEDED):
-        await verifier.verify_acdc(acdc=scene.honest.acdc, tel=stolen.chain, recency=60)
-    with raises_code(errors.ANCHOR_SUPERSEDED):
-        await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60)
+        await verifier.verify_acdc(acdc=scene.honest.acdc, tel=stolen.chain, recency=60,
+                                   blinders=issuing.disclosures(scene.facet, scene.honest.said))
 
 
 async def test_an_anchor_that_was_never_written_is_still_only_pending(
@@ -202,12 +208,13 @@ async def test_an_anchor_that_was_never_written_is_still_only_pending(
     await _stolen(scene)
     await _recover(box, scene.facet, at=scene.compromised_at)
     head = serdering.SerderACDC(raw=_events(scene.honest.chain)[1])
-    unanchored = messaging.update(regid=scene.registry.regid, prior=head.said,
-                                  acdc=_said(scene.honest), state="revoked", sn=2,
-                                  stamp=nowIso8601())
+    blinder = Blinder.blind(salt=Salter().qb64, sn=2, acdc=_said(scene.honest), state="revoked")
+    unanchored = messaging.blindate(regid=scene.honest.regid, prior=head.said,
+                                    blid=blinder.said, sn=2, stamp=nowIso8601())
     with raises_code(errors.UNANCHORED) as caught:
         await verifier.verify_acdc(acdc=scene.honest.acdc,
-                                   tel=scene.honest.chain + unanchored.raw, recency=60)
+                                   tel=scene.honest.chain + unanchored.raw, recency=60,
+                                   blinders=[scene.honest.blinder, blinder.qb64])
     assert caught.value.retryable is True
 
 
@@ -227,11 +234,13 @@ async def test_the_issuer_anchoring_the_stolen_events_again_restores_them(
 
     await scene.facet.anchor(seals=(_seal(rip),), timeout=8.0)
     with raises_code(errors.ANCHOR_SUPERSEDED) as caught:
-        await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60)
+        await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60,
+                                   blinders=stolen.blinder)
     assert serdering.SerderACDC(raw=issued).said in str(caught.value), "the one still missing"
 
     await scene.facet.anchor(seals=(_seal(issued),), timeout=8.0)
-    verdict = await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60)
+    verdict = await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60,
+                                         blinders=stolen.blinder)
     assert verdict.state == "issued"
     assert verdict.anchored_at[0] > scene.compromised_at
 
@@ -264,15 +273,18 @@ async def test_a_stale_view_of_the_recovery_refuses_only_retryably(
 
     scene = await _scene(box, verifier, pool)
     stolen = await _stolen(scene)
-    await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60)
+    await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60,
+                               blinders=stolen.blinder)
     await _recover(box, scene.facet, at=scene.compromised_at)
     with raises_code(errors.ANCHOR_SUPERSEDED):
-        await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60)
+        await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60,
+                                   blinders=stolen.blinder)
 
     for witness in pool.aids:
         pool.set(witness, DROP)
     with raises_code(errors.UNANCHORED) as caught:
         await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=3600,
+                                   blinders=stolen.blinder,
                                    timeout=2.0)
     assert caught.value.retryable is True
 

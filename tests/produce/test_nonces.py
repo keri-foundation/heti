@@ -1,11 +1,12 @@
 """Nonce minting at issuance: the schema says where one goes, heti fills every slot (@8znj834r).
 
-The node this suite proves separates two privacy properties `registries.py:127` had conflated.
-@895yr58n deferred *registry state* blinding and still does, on tick ``7vhf``; what is decided
-here is the credential's own nonce, and the public-registry ruling is what makes it load-bearing
-rather than decorative — a public ``upd`` publishes the ACDC's SAID as ``td``, so an observer who
-knows issuer, registry, schema and issuee confirms a guessed attribute by recomputing that SAID.
-`test_a_public_td_no_longer_confirms_a_guessed_attribute` is that attack, kept as a row rather
+The node this suite proves separates two privacy properties `registries.py:127` had conflated:
+the blinding of *registry state*, which tick ``7vhf`` has since delivered (a ``bup`` commits the
+state without naming the credential), and the credential's own nonce, decided here. Blinding the
+registry does not make the nonce decorative. The credential's SAID still travels wherever the
+credential or a compacted disclosure of it does, and an observer who knows issuer, registry,
+schema and issuee and sees that SAID confirms a guessed attribute by recomputing it.
+`test_a_seen_said_no_longer_confirms_a_guessed_attribute` is that attack, kept as a row rather
 than as a session's throwaway probe.
 
 The rule is schema-directed and so is non-breaking by construction: a schema declaring no ``u``
@@ -83,11 +84,6 @@ async def facet(box):
     return await box.mint(**NONE)
 
 
-@pytest.fixture
-async def registry(facet):
-    return await facet.create_registry()
-
-
 def _sad(issuance):
     from keri.core import Counter
     from keri.kering import Version
@@ -98,22 +94,22 @@ def _sad(issuance):
 # --- the slots the schema offers, and only those ---
 
 
-async def test_a_schema_that_declares_a_top_level_u_gets_one(box, registry):
+async def test_a_schema_that_declares_a_top_level_u_gets_one(box, facet):
     """The top-level nonce: minted because the schema said there is a place for it."""
     schema = box.learn_schema(raw=_raw(top_u=True, block_u=None))
 
-    issuance = await registry.issue(schema=schema, attributes=ATTRS)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS)
 
     sad = _sad(issuance)
     assert Noncer(qb64=sad["u"]).qb64 == sad["u"], "a real qb64 nonce, not a filler string"
     assert issuance.nonced == ("u",), "the Issuance names the slot it filled"
 
 
-async def test_a_schema_that_declares_an_attribute_block_u_gets_one(box, registry):
+async def test_a_schema_that_declares_an_attribute_block_u_gets_one(box, facet):
     """The attribute-block nonce, found through the same ``oneOf`` walk the TUI uses (@29fgxphv)."""
     schema = box.learn_schema(raw=_raw(top_u=False, block_u="declared"))
 
-    issuance = await registry.issue(schema=schema, attributes=ATTRS)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS)
 
     sad = _sad(issuance)
     assert "u" not in sad, "the top level offered no slot"
@@ -121,39 +117,39 @@ async def test_a_schema_that_declares_an_attribute_block_u_gets_one(box, registr
     assert issuance.nonced == ("a.u",)
 
 
-async def test_a_schema_that_offers_no_slot_gets_no_nonce(box, registry):
+async def test_a_schema_that_offers_no_slot_gets_no_nonce(box, facet):
     """Non-breaking by construction: this is the shape the rest of the produce suite issues."""
     schema = box.learn_schema(raw=_raw(top_u=False, block_u=None))
 
-    issuance = await registry.issue(schema=schema, attributes=ATTRS)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS)
 
     sad = _sad(issuance)
     assert "u" not in sad and "u" not in sad["a"]
     assert issuance.nonced == (), "an empty tuple is heti saying it minted nothing"
 
 
-async def test_a_schema_that_requires_an_attribute_u_becomes_issuable(box, registry):
+async def test_a_schema_that_requires_an_attribute_u_becomes_issuable(box, facet):
     """The row that makes this node worth building rather than merely right.
 
     `face-to-face`, `proof-of-control-1.1.0`, `sedi-guardian`, `sedi-id` and
     `sedi-present-age-portrait` all put ``u`` in their attribute block's ``required`` list, and
-    ``Registry.issue`` had no parameter that could put one there — so heti refused its own
+    ``issue`` had no parameter that could put one there — so heti refused its own
     corpus at `registries.py:146`, before anything anchored. The nonce is the missing parameter,
     not a privacy nicety.
     """
     schema = box.learn_schema(raw=_raw(top_u=False, block_u="required"))
 
-    issuance = await registry.issue(schema=schema, attributes=ATTRS)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS)
 
     assert Noncer(qb64=_sad(issuance)["a"]["u"])
 
 
-async def test_two_issuances_do_not_share_a_nonce(box, registry):
+async def test_two_issuances_do_not_share_a_nonce(box, facet):
     """Entropy is real. A constant would satisfy every other row in this file."""
     schema = box.learn_schema(raw=_raw(top_u=True, block_u="declared"))
 
-    first = _sad(await registry.issue(schema=schema, attributes=ATTRS))
-    second = _sad(await registry.issue(schema=schema, attributes=ATTRS))
+    first = _sad(await facet.issue(schema=schema, attributes=ATTRS))
+    second = _sad(await facet.issue(schema=schema, attributes=ATTRS))
 
     assert first["u"] != second["u"] and first["a"]["u"] != second["a"]["u"]
 
@@ -161,33 +157,33 @@ async def test_two_issuances_do_not_share_a_nonce(box, registry):
 # --- the caller's overrides ---
 
 
-async def test_a_caller_supplied_attribute_nonce_is_honoured(box, registry):
+async def test_a_caller_supplied_attribute_nonce_is_honoured(box, facet):
     """The caller's own blinding rides the mapping it already passes, and heti does not overwrite
     it — a holder-negotiated nonce is the caller's to choose."""
     schema = box.learn_schema(raw=_raw(top_u=False, block_u="declared"))
     mine = Noncer().qb64
 
-    issuance = await registry.issue(schema=schema, attributes=dict(ATTRS, u=mine))
+    issuance = await facet.issue(schema=schema, attributes=dict(ATTRS, u=mine))
 
     assert _sad(issuance)["a"]["u"] == mine
     assert issuance.nonced == (), "heti filled no slot; the caller did"
 
 
-async def test_nonce_pins_the_top_level_value(box, registry):
-    """``nonce=`` names the top-level value, exactly as ``create_registry(nonce=)`` does."""
+async def test_nonce_pins_the_top_level_value(box, facet):
+    """``nonce=`` names the credential's top-level ``u`` value outright."""
     schema = box.learn_schema(raw=_raw(top_u=True, block_u=None))
     mine = Noncer().qb64
 
-    issuance = await registry.issue(schema=schema, attributes=ATTRS, nonce=mine)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS, nonce=mine)
 
     assert _sad(issuance)["u"] == mine
 
 
-async def test_nonce_false_suppresses_every_slot(box, registry):
+async def test_nonce_false_suppresses_every_slot(box, facet):
     """The override @8znj834r promises: a caller who wants no nonces says so once."""
     schema = box.learn_schema(raw=_raw(top_u=True, block_u="declared"))
 
-    issuance = await registry.issue(schema=schema, attributes=ATTRS, nonce=False)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS, nonce=False)
 
     sad = _sad(issuance)
     assert "u" not in sad and "u" not in sad["a"]
@@ -195,16 +191,16 @@ async def test_nonce_false_suppresses_every_slot(box, registry):
 
 
 async def test_nonce_false_against_a_schema_that_demands_one_still_refuses_by_name(
-        box, registry, raises_code):
+        box, facet, raises_code):
     """Suppression does not smuggle an invalid credential past validation: the schema still
     judges, and the refusal is the one Y7 already names rather than a new failure mode."""
     schema = box.learn_schema(raw=_raw(top_u=False, block_u="required"))
 
     with raises_code(errors.SCHEMA_MISMATCH):
-        await registry.issue(schema=schema, attributes=ATTRS, nonce=False)
+        await facet.issue(schema=schema, attributes=ATTRS, nonce=False)
 
 
-async def test_nonce_must_be_a_string_or_false(box, registry):
+async def test_nonce_must_be_a_string_or_false(box, facet):
     """``True`` is refused alongside the nonsense, deliberately: minting where the schema offers a
     slot is what saying nothing already means, and two spellings for one behaviour is how a knob
     starts meaning something different to each caller."""
@@ -212,16 +208,17 @@ async def test_nonce_must_be_a_string_or_false(box, registry):
 
     for bad in (42, True, b"nonce"):
         with pytest.raises(TypeError):
-            await registry.issue(schema=schema, attributes=ATTRS, nonce=bad)
+            await facet.issue(schema=schema, attributes=ATTRS, nonce=bad)
 
 
 # --- what the nonce actually buys, as an attack rather than as a claim ---
 
 
-async def test_a_public_td_no_longer_confirms_a_guessed_attribute(box, facet, registry):
-    """@895yr58n makes registry state public, so the ``upd`` publishes this credential's SAID in
-    the clear. Without a nonce that SAID is a confirmation oracle: an observer who knows issuer,
-    registry, schema and issuee reconstructs a candidate ACDC from a guess and compares.
+async def test_a_seen_said_no_longer_confirms_a_guessed_attribute(box, facet):
+    """A blinded registry no longer publishes this credential's SAID, but the SAID still travels
+    with every presentation and every compacted disclosure of it. Without a nonce that SAID is a
+    confirmation oracle: an observer who knows issuer, registry, schema and issuee reconstructs a
+    candidate ACDC from a guess and compares.
 
     Measured 2026-09-13 and kept here because a probe run in a session and thrown away leaves the
     next change unprotected. The unnonced half is asserted too — the attack has to be real for the
@@ -231,7 +228,7 @@ async def test_a_public_td_no_longer_confirms_a_guessed_attribute(box, facet, re
     bare = box.learn_schema(raw=_raw(top_u=False, block_u=None))
     salted = box.learn_schema(raw=_raw(top_u=True, block_u=None))
 
-    def guess(schema_said, said):
+    def guess(schema_said, sad):
         # Built through `_minted`, exactly as heti builds it, because the attacker is assumed to
         # have read heti's source and an under-powered probe would make the row pass for the
         # wrong reason. This matters since @9qlhzd30: heti now fills the block's `d`, and a probe
@@ -241,83 +238,70 @@ async def test_a_public_td_no_longer_confirms_a_guessed_attribute(box, facet, re
         # claiming otherwise would be claiming a privacy property heti does not deliver.
         schemer = box._schema(schema_said)
         _, attrs, _ = registries._minted(schemer, dict(ATTRS), None, None, holder.aid)
-        probe = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema_said,
+        probe = messaging.acdcmap(israid=facet.aid, regid=sad["rd"], schema=schema_said,
                                   attribute=attrs, iseaid=holder.aid)
-        return probe.said == said
+        return probe.said == sad["d"]
 
-    unnonced = await registry.issue(schema=bare, attributes=ATTRS, issuee=holder.aid)
-    assert guess(bare, _sad(unnonced)["d"]), "the attack works, which is why the nonce is needed"
+    unnonced = await facet.issue(schema=bare, attributes=ATTRS, issuee=holder.aid)
+    assert guess(bare, _sad(unnonced)), "the attack works, which is why the nonce is needed"
 
-    nonced = await registry.issue(schema=salted, attributes=ATTRS, issuee=holder.aid)
-    assert not guess(salted, _sad(nonced)["d"]), "and the nonce breaks it"
-
-
-# --- the resume path, which the nonce is in a position to break ---
+    nonced = await facet.issue(schema=salted, attributes=ATTRS, issuee=holder.aid)
+    assert not guess(salted, _sad(nonced)), "and the nonce breaks it"
 
 
-async def test_a_nonced_issuance_short_of_toad_is_still_resumed_by_the_retry(box, pool):
+# --- the interrupted issue, which the nonce is in a position to break ---
+
+
+async def test_a_nonced_issuance_short_of_toad_is_recorded_with_its_nonces(
+        box, pool, raises_code):
     """Y4's row, with a schema that offers a nonce slot.
 
-    The settle-then-stop contract (@0jqunqv7) recognises a resume by rebuilding the ACDC and
-    comparing its SAID with the ``td`` the settled ``upd`` committed to. That comparison was
-    sound only while the ACDC was a pure function of the caller's arguments — a freshly minted
-    nonce makes the retry's SAID differ from the one already anchored, so the resume would be
-    read as somebody else's work and refused with PRIOR_SETTLED.
+    An issue that falls short of toad is never resumed, because every issue incepts a registry of
+    its own and a rebuilt retry would incept a second one for the same credential. The retry
+    settles the earlier act and refuses with ``PRIOR_SETTLED``, and the credential the caller
+    then finds in ``credentials(role="issued")`` is the copy kept before anchoring — nonces and
+    all. A retry that minted fresh nonces and recorded those would report a credential nobody
+    anchored, and asking for different content on the retry changes nothing about what is kept.
     """
     facet, witnesses = await _witnessed(box, pool)
-    registry = await facet.create_registry(timeout=8.0)
     schema = box.learn_schema(raw=_raw(top_u=True, block_u="declared"))
     pool.set(witnesses[1], DROP)
 
     with pytest.raises(errors.BakoboError) as caught:
-        await registry.issue(schema=schema, attributes=ATTRS, timeout=4.0)
+        await facet.issue(schema=schema, attributes=ATTRS, timeout=4.0)
     assert caught.value.code == errors.PENDING_WITNESS.code
     written = box._hab(facet.aid).kever.sner.num
-
-    pool.set(witnesses[1], PASS)
-    issuance = await registry.issue(schema=schema, attributes=ATTRS, timeout=8.0)
-
-    assert box._hab(facet.aid).kever.sner.num == written, "the retry wrote no second event"
-    assert Noncer(qb64=_sad(issuance)["u"]), "and it came back with the credential, not a refusal"
-
-
-async def test_a_retry_asking_for_different_content_still_refuses_by_name(
-        box, pool, raises_code):
-    """The other half of the resume fix, and the reason it lifts only the NONCES off the prior
-    credential rather than returning the prior credential itself. Everything else comes from this
-    call's own arguments, so a retry that asks for something different builds something different
-    and is refused exactly as it was before nonces existed.
-    """
-    facet, witnesses = await _witnessed(box, pool)
-    registry = await facet.create_registry(timeout=8.0)
-    schema = box.learn_schema(raw=_raw(top_u=True, block_u="declared"))
-    pool.set(witnesses[1], DROP)
-
-    with pytest.raises(errors.BakoboError):
-        await registry.issue(schema=schema, attributes={"name": "Zork"}, timeout=4.0)
+    (before,) = facet.credentials(role="issued")
 
     pool.set(witnesses[1], PASS)
     with raises_code(errors.PRIOR_SETTLED):
-        await registry.issue(schema=schema, attributes={"name": "Grue"}, timeout=8.0)
+        await facet.issue(schema=schema, attributes={"name": "Grue"}, timeout=8.0)
+
+    assert box._hab(facet.aid).kever.sner.num == written, "the retry wrote no second event"
+    (kept,) = facet.credentials(role="issued")
+    assert kept.said == before.said, "the credential recorded is the one that was anchored"
+    sad = _sad(kept)
+    assert Noncer(qb64=sad["u"]) and Noncer(qb64=sad["a"]["u"])
+    assert sad["a"]["name"] == "Zork"
 
 
-async def test_a_resume_whose_kept_copy_is_gone_refuses_rather_than_guessing(
+async def test_an_interrupted_issue_whose_kept_copy_is_gone_refuses_rather_than_guessing(
         box, pool, raises_code):
     """The nonces live in the issuer's own retained copy, so a facet that forgot the credential
-    between the timeout and the retry cannot rebuild it. Refusing by name is the honest answer —
+    between the timeout and the retry cannot record it. Refusing by name is the honest answer —
     the alternative is minting fresh nonces and reporting a credential nobody ever anchored.
     """
     facet, witnesses = await _witnessed(box, pool)
-    registry = await facet.create_registry(timeout=8.0)
     schema = box.learn_schema(raw=_raw(top_u=True, block_u="declared"))
     pool.set(witnesses[1], DROP)
 
     with pytest.raises(errors.BakoboError):
-        await registry.issue(schema=schema, attributes=ATTRS, timeout=4.0)
+        await facet.issue(schema=schema, attributes=ATTRS, timeout=4.0)
     kept = facet.credentials()
     assert len(kept) == 1, "the issuer kept its copy before it anchored, which is the point"
     facet.forget(said=kept[0].said)
 
     pool.set(witnesses[1], PASS)
     with raises_code(errors.PRIOR_SETTLED):
-        await registry.issue(schema=schema, attributes=ATTRS, timeout=8.0)
+        await facet.issue(schema=schema, attributes=ATTRS, timeout=8.0)
+    assert facet.credentials() == (), "and nothing was recorded in its place"

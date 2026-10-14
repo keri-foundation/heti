@@ -3,7 +3,7 @@
 heti's ``schemas._ENVELOPE`` has promised since it was written that heti fills the attribute
 block's own SAID; ``_minted`` filled only the nonce. The consequence is wider than a credential
 that cannot compact: a schema that *requires* ``a.d`` refuses the credential at the validation
-:meth:`Registry.issue` runs before anything anchors, and most of `bakobo/schema`'s published
+:meth:`OwnFacet.issue` runs before anything anchors, and most of `bakobo/schema`'s published
 corpus requires it. These rows close that, and then close the other end — a holder reducing an
 attribute section it already holds.
 
@@ -83,11 +83,6 @@ async def holder(box):
     return await box.mint(**NONE)
 
 
-@pytest.fixture
-async def registry(issuer):
-    return await issuer.create_registry()
-
-
 def _sad(acdc: bytes):
     return serdering.SerderACDC(raw=acdc[len(GENUS):]).sad
 
@@ -102,42 +97,42 @@ def _derives(block: dict) -> bool:
 # --- the slot: schema-directed, exactly as the nonce is ---
 
 
-async def test_a_schema_that_declares_an_attribute_d_gets_one(box, registry):
+async def test_a_schema_that_declares_an_attribute_d_gets_one(box, issuer):
     """The core of it. Before this, `_minted` filled `u` and left `d` to the caller, who had no
     supported way to compute it — so the slot arrived empty or not at all."""
     schema = box.learn_schema(raw=_raw())
 
-    issuance = await registry.issue(schema=schema, attributes=dict(BODY))
+    issuance = await issuer.issue(schema=schema, attributes=dict(BODY))
 
     block = _sad(issuance.acdc)["a"]
     assert block["d"], "the slot may not travel empty"
     assert _derives(block), "and it is the SAID of the block as it stands"
 
 
-async def test_a_schema_that_offers_no_d_slot_gets_none(box, registry):
+async def test_a_schema_that_offers_no_d_slot_gets_none(box, issuer):
     """The non-breaking half, and the reason this is schema-directed rather than unconditional:
     a schema closing `additionalProperties` without declaring `d` refuses a credential carrying
     one, at the validation issue() runs before anchoring. Behaviour here is byte-identical to
     what it was before @9qlhzd30."""
     schema = box.learn_schema(raw=_raw(slot=False))
 
-    issuance = await registry.issue(schema=schema, attributes=dict(BODY))
+    issuance = await issuer.issue(schema=schema, attributes=dict(BODY))
 
     assert "d" not in _sad(issuance.acdc)["a"]
 
 
-async def test_a_schema_that_requires_an_attribute_d_becomes_issuable(box, registry):
+async def test_a_schema_that_requires_an_attribute_d_becomes_issuable(box, issuer):
     """@8znj834r's finding in a fourth field. There, five live schemas put `u` in the attribute
-    block's required list and `Registry.issue` could not issue them at all; here it is `d`, and
+    block's required list and `issue` could not issue them at all; here it is `d`, and
     most of the published corpus requires it."""
     schema = box.learn_schema(raw=_raw(demand=True))
 
-    issuance = await registry.issue(schema=schema, attributes=dict(BODY))
+    issuance = await issuer.issue(schema=schema, attributes=dict(BODY))
 
     assert _sad(issuance.acdc)["a"]["d"]
 
 
-async def test_the_filled_credential_compacts_to_the_same_said(box, registry):
+async def test_the_filled_credential_compacts_to_the_same_said(box, issuer):
     """Disclosure invariance, which is the whole point of the slot: the compacted form carries
     the SAID the expanded form carried, so one issuer signature and one TEL entry stand behind
     both. A `d`-less section is fully expanded during most-compact computation and can never be
@@ -145,7 +140,7 @@ async def test_the_filled_credential_compacts_to_the_same_said(box, registry):
     from keri.acdc import messaging
 
     schema = box.learn_schema(raw=_raw())
-    issuance = await registry.issue(schema=schema, attributes=dict(BODY))
+    issuance = await issuer.issue(schema=schema, attributes=dict(BODY))
     sad = _sad(issuance.acdc)
 
     compact = messaging.acdcmap(israid=sad["i"], regid=sad["rd"], schema=sad["s"],
@@ -156,13 +151,13 @@ async def test_the_filled_credential_compacts_to_the_same_said(box, registry):
     assert compact.sad["a"] == sad["a"]["d"], "and the section collapses to the slot heti filled"
 
 
-async def test_nonce_false_still_fills_the_slot(box, registry):
+async def test_nonce_false_still_fills_the_slot(box, issuer):
     """`d` is structure, not privacy. `nonce=False` suppresses what heti mints to defend against
     correlation; the block's own SAID is what makes the section addressable at all, and a caller
     who suppressed nonces has not asked for a credential nobody can compact."""
     schema = box.learn_schema(raw=_raw())
 
-    issuance = await registry.issue(schema=schema, attributes=dict(BODY), nonce=False)
+    issuance = await issuer.issue(schema=schema, attributes=dict(BODY), nonce=False)
 
     block = _sad(issuance.acdc)["a"]
     assert "u" not in block, "the nonce is suppressed"
@@ -172,19 +167,19 @@ async def test_nonce_false_still_fills_the_slot(box, registry):
 # --- nesting: where the most-compact rule becomes observable ---
 
 
-async def test_a_nested_block_gets_its_own_said(box, registry):
+async def test_a_nested_block_gets_its_own_said(box, issuer):
     """The award and `sedi-id` pattern: a sub-block that is itself a `oneOf` of its SAID and its
     contents, so a holder can withhold it alone."""
     schema = box.learn_schema(raw=_raw(nested=True))
 
-    issuance = await registry.issue(schema=schema,
-                                    attributes=dict(BODY, details=dict(DETAILS)))
+    issuance = await issuer.issue(schema=schema,
+                                  attributes=dict(BODY, details=dict(DETAILS)))
 
     details = _sad(issuance.acdc)["a"]["details"]
     assert details["d"] and _derives(details), "the inner block addresses itself"
 
 
-async def test_a_declared_sub_block_the_caller_omits_changes_nothing(box, registry):
+async def test_a_declared_sub_block_the_caller_omits_changes_nothing(box, issuer):
     """A compactable sub-block is usually OPTIONAL — `award` does not put `details` in its
     `required` list — so the ordinary case is a schema that declares one and a caller who has
     nothing to put in it. The section still gets its own SAID; the absent block contributes
@@ -195,22 +190,22 @@ async def test_a_declared_sub_block_the_caller_omits_changes_nothing(box, regist
     """
     schema = box.learn_schema(raw=_raw(nested=True))
 
-    issuance = await registry.issue(schema=schema, attributes=dict(BODY))
+    issuance = await issuer.issue(schema=schema, attributes=dict(BODY))
 
     block = _sad(issuance.acdc)["a"]
     assert "details" not in block, "heti does not invent a block nobody supplied"
     assert block["d"] and _derives(block), "and with nothing nested, the two forms coincide"
 
 
-async def test_the_attribute_sections_said_commits_to_its_compact_form(box, registry):
+async def test_the_attribute_sections_said_commits_to_its_compact_form(box, issuer):
     """The rule that makes the section disclosable, pinned so a later refactor cannot quietly
     re-derive it over the expanded form. Measured 2026-09-15: a flat `Saider.saidify` over a
     nested block derives a DIFFERENT value than most-compact computation uses, so the flat call
     is right only by coincidence and wrong exactly where it matters."""
     schema = box.learn_schema(raw=_raw(nested=True))
 
-    issuance = await registry.issue(schema=schema,
-                                    attributes=dict(BODY, details=dict(DETAILS)))
+    issuance = await issuer.issue(schema=schema,
+                                  attributes=dict(BODY, details=dict(DETAILS)))
 
     block = _sad(issuance.acdc)["a"]
     compact = {name: (value["d"] if name == "details" else value)
@@ -223,46 +218,46 @@ async def test_the_attribute_sections_said_commits_to_its_compact_form(box, regi
 # --- a caller who supplies the slot is held to it ---
 
 
-async def test_a_caller_supplied_attribute_said_that_disagrees_is_refused(box, registry,
+async def test_a_caller_supplied_attribute_said_that_disagrees_is_refused(box, issuer,
                                                                           raises_code):
     """keripy's `Saider` would overwrite it without a word, which would issue a credential
     against a belief nobody checked. Same posture @6lqnrpkh took for the rules block."""
     schema = box.learn_schema(raw=_raw())
 
     with raises_code(errors.MISSAIDED_ATTRIBUTES):
-        await registry.issue(schema=schema,
-                             attributes=dict(BODY, d="E" + "A" * 43))
+        await issuer.issue(schema=schema,
+                           attributes=dict(BODY, d="E" + "A" * 43))
 
 
-async def test_a_caller_supplied_attribute_said_that_agrees_is_honoured(box, registry):
+async def test_a_caller_supplied_attribute_said_that_agrees_is_honoured(box, issuer):
     """The other half: a caller who derived it correctly is not refused for having done heti's
     work. What they hold and what heti builds are the same block."""
     schema = box.learn_schema(raw=_raw())
-    first = await registry.issue(schema=schema, attributes=dict(BODY), nonce=False)
+    first = await issuer.issue(schema=schema, attributes=dict(BODY), nonce=False)
     said = _sad(first.acdc)["a"]["d"]
 
-    second = await registry.issue(schema=schema, attributes=dict(BODY, d=said), nonce=False)
+    second = await issuer.issue(schema=schema, attributes=dict(BODY, d=said), nonce=False)
 
     assert _sad(second.acdc)["a"]["d"] == said
 
 
-async def test_a_non_string_attribute_said_is_a_type_error(box, registry):
+async def test_a_non_string_attribute_said_is_a_type_error(box, issuer):
     """`d` is a str when it is there at all; heti does not decide what a malformed one meant."""
     schema = box.learn_schema(raw=_raw())
 
     with pytest.raises(TypeError, match="`d`"):
-        await registry.issue(schema=schema, attributes=dict(BODY, d=object()))
+        await issuer.issue(schema=schema, attributes=dict(BODY, d=object()))
 
 
 # --- the holder's act: concealing part of a section it already holds ---
 
 
-async def test_conceal_reduces_a_named_sub_block_to_its_said(box, registry, holder):
+async def test_conceal_reduces_a_named_sub_block_to_its_said(box, issuer, holder):
     """The award schema's middle layer, which its own index.md describes as "a design intent the
     schema is shaped for, not a form you can present". It is presentable."""
     schema = box.learn_schema(raw=_raw(nested=True))
-    issuance = await registry.issue(schema=schema, issuee=holder.aid,
-                                    attributes=dict(BODY, details=dict(DETAILS)))
+    issuance = await issuer.issue(schema=schema, issuee=holder.aid,
+                                  attributes=dict(BODY, details=dict(DETAILS)))
     full = _sad(issuance.acdc)
 
     reduced = produce.disclose(acdc=issuance.acdc, conceal=("a/details",))
@@ -273,12 +268,12 @@ async def test_conceal_reduces_a_named_sub_block_to_its_said(box, registry, hold
     assert sad["d"] == full["d"], "the credential keeps its identity"
 
 
-async def test_conceal_reduces_the_whole_section(box, registry, holder):
+async def test_conceal_reduces_the_whole_section(box, issuer, holder):
     """The compact layer, named by the section's own path. Concealing the parent subsumes any
     child, so naming both is not an error."""
     schema = box.learn_schema(raw=_raw(nested=True))
-    issuance = await registry.issue(schema=schema, issuee=holder.aid,
-                                    attributes=dict(BODY, details=dict(DETAILS)))
+    issuance = await issuer.issue(schema=schema, issuee=holder.aid,
+                                  attributes=dict(BODY, details=dict(DETAILS)))
     full = _sad(issuance.acdc)
 
     reduced = produce.disclose(acdc=issuance.acdc, conceal=("a", "a/details"))
@@ -288,19 +283,21 @@ async def test_conceal_reduces_the_whole_section(box, registry, holder):
     assert sad["d"] == full["d"], "and the credential keeps its identity"
 
 
-async def test_a_concealed_credential_still_verifies(box, registry, holder, issuer):
+async def test_a_concealed_credential_still_verifies(box, issuer, holder):
     """The far side needs nothing built — a tampered expanded section fails the ACDC's own
     most-compact SAID check — but the property is asserted rather than assumed."""
     schema = box.learn_schema(raw=_raw(nested=True))
-    issuance = await registry.issue(schema=schema, issuee=holder.aid,
-                                    attributes=dict(BODY, details=dict(DETAILS)))
-    expanded = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60.0)
+    issuance = await issuer.issue(schema=schema, issuee=holder.aid,
+                                  attributes=dict(BODY, details=dict(DETAILS)))
+    expanded = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60.0,
+                                     blinders=issuance.blinder)
     assert expanded.claims["details"]["recipientName"] == "Ada Lovelace"
     assert "d" not in expanded.claims["details"]
 
     reduced = produce.disclose(acdc=issuance.acdc, conceal=("a/details",))
 
-    verdict = await box.verify_acdc(acdc=reduced, tel=issuance.chain, recency=60.0)
+    verdict = await box.verify_acdc(acdc=reduced, tel=issuance.chain, recency=60.0,
+                                     blinders=issuance.blinder)
 
     assert verdict.said == _sad(issuance.acdc)["d"], "one identity behind every layer"
     assert "details" not in verdict.claims
@@ -310,16 +307,16 @@ async def test_a_concealed_credential_still_verifies(box, registry, holder, issu
 
     wholly_hidden = produce.disclose(acdc=issuance.acdc, conceal=("a",))
     hidden_verdict = await box.verify_acdc(acdc=wholly_hidden, tel=issuance.chain,
-                                           recency=60.0)
+                                           recency=60.0, blinders=issuance.blinder)
     assert hidden_verdict.claims == {}
     assert len(hidden_verdict.claims) == 0
 
 
 @pytest.mark.parametrize("path", (("a", "d"), ("a", "details", "d")))
-async def test_a_credential_refuses_a_false_disclosed_block_said(box, registry, holder, path):
+async def test_a_credential_refuses_a_false_disclosed_block_said(box, issuer, holder, path):
     schema = box.learn_schema(raw=_raw(nested=True))
-    issuance = await registry.issue(schema=schema, issuee=holder.aid,
-                                    attributes=dict(BODY, details=dict(DETAILS)))
+    issuance = await issuer.issue(schema=schema, issuee=holder.aid,
+                                  attributes=dict(BODY, details=dict(DETAILS)))
     sad = _sad(issuance.acdc)
     target = sad
     for key in path[:-1]:
@@ -332,13 +329,13 @@ async def test_a_credential_refuses_a_false_disclosed_block_said(box, registry, 
     assert failure.value.code == errors.MISSAIDED_ATTRIBUTES.code
 
 
-async def test_concealing_what_the_section_does_not_carry_is_refused(box, registry, holder,
+async def test_concealing_what_the_section_does_not_carry_is_refused(box, issuer, holder,
                                                                      raises_code):
     """A holder who names a block that is not there has mistaken which credential they hold, and
     returning the bytes unchanged would tell them nothing."""
     schema = box.learn_schema(raw=_raw(nested=True))
-    issuance = await registry.issue(schema=schema, issuee=holder.aid,
-                                    attributes=dict(BODY, details=dict(DETAILS)))
+    issuance = await issuer.issue(schema=schema, issuee=holder.aid,
+                                  attributes=dict(BODY, details=dict(DETAILS)))
 
     with raises_code(errors.NOTHING_TO_CONCEAL):
         produce.disclose(acdc=issuance.acdc, conceal=("a/missing",))
@@ -352,13 +349,13 @@ async def test_concealing_what_the_section_does_not_carry_is_refused(box, regist
             produce.disclose(acdc=issuance.acdc, conceal=(astray,))
 
 
-async def test_conceal_and_reveal_are_not_mixed(box, registry, holder):
+async def test_conceal_and_reveal_are_not_mixed(box, issuer, holder):
     """Two sections, two polarities, one verb. An aggregate withholds unless a block is revealed;
     an attribute section travels whole unless something is concealed. A call naming both is
     asking for two different credentials."""
     schema = box.learn_schema(raw=_raw(nested=True))
-    issuance = await registry.issue(schema=schema, issuee=holder.aid,
-                                    attributes=dict(BODY, details=dict(DETAILS)))
+    issuance = await issuer.issue(schema=schema, issuee=holder.aid,
+                                  attributes=dict(BODY, details=dict(DETAILS)))
 
     with pytest.raises(TypeError, match="reveal"):
         produce.disclose(acdc=issuance.acdc, conceal=("a",), reveal=(2,))
@@ -369,19 +366,18 @@ async def test_conceal_refuses_a_credential_with_no_attribute_section(box, issue
     rather than silently doing nothing."""
     from .test_aggregates import BLOCKS, _raw as _aggregate_raw
 
-    registry = await issuer.create_registry()
     schema = box.learn_schema(raw=_aggregate_raw())
-    issuance = await registry.issue(schema=schema, aggregate=BLOCKS)
+    issuance = await issuer.issue(schema=schema, aggregate=BLOCKS)
 
     with raises_code(errors.NOTHING_TO_CONCEAL):
         produce.disclose(acdc=issuance.acdc, conceal=("a",))
 
 
-async def test_conceal_is_a_sequence_of_paths(box, registry, holder):
+async def test_conceal_is_a_sequence_of_paths(box, issuer, holder):
     """The programmer errors, refused as TypeErrors before anything is parsed."""
     schema = box.learn_schema(raw=_raw(nested=True))
-    issuance = await registry.issue(schema=schema, issuee=holder.aid,
-                                    attributes=dict(BODY, details=dict(DETAILS)))
+    issuance = await issuer.issue(schema=schema, issuee=holder.aid,
+                                  attributes=dict(BODY, details=dict(DETAILS)))
 
     for bad in ("a", b"a", 3, {"a": 1}):
         with pytest.raises(TypeError, match="conceal"):
@@ -393,13 +389,14 @@ async def test_conceal_is_a_sequence_of_paths(box, registry, holder):
 # --- what the envelope reports, and what both issue paths share ---
 
 
-async def test_the_block_said_is_not_reported_as_a_nonce(box, registry):
+async def test_the_block_said_is_not_reported_as_a_nonce(box, issuer):
     """``Issuance.nonced`` says which NONCE slots heti minted into, and the block SAID is not one.
 
     The distinction is the field's whole value. A missing nonce is invisible on the wire and
-    leaves the credential's public `td` confirmable by guesswork, which is why a caller has to be
-    told; a block SAID sits in `a.d` where anyone can read it and recompute it. Widening the
-    tuple to "things heti filled in" would make a published field promise something else.
+    leaves the credential's SAID confirmable by guesswork wherever it is seen, which is why a
+    caller has to be told; a block SAID sits in `a.d` where anyone can read it and recompute it.
+    Widening the tuple to "things heti filled in" would make a published field promise something
+    else.
 
     Asserted at the function rather than through a verb because this is the seam BOTH issue
     paths now share — the group ceremony's own row is in ``test_group_registry.py``, against the
@@ -422,7 +419,7 @@ async def test_the_block_said_is_not_reported_as_a_nonce(box, registry):
 # --- what PR #11's review found: three ways the slot could commit to the wrong block ---
 
 
-async def test_an_issuee_that_contradicts_the_block_is_refused(box, registry, holder):
+async def test_an_issuee_that_contradicts_the_block_is_refused(box, issuer, holder):
     """A caller passing BOTH `issuee=` and an `i` in `attributes` was building two credentials.
 
     `_minted` left the caller's `i` in place and derived the block SAID over it; `acdcmap` then
@@ -434,24 +431,24 @@ async def test_an_issuee_that_contradicts_the_block_is_refused(box, registry, ho
     schema = box.learn_schema(raw=_raw())
 
     with pytest.raises(TypeError, match="issuee"):
-        await registry.issue(schema=schema, issuee=holder.aid,
-                             attributes=dict(BODY, i="E" + "A" * 43))
+        await issuer.issue(schema=schema, issuee=holder.aid,
+                           attributes=dict(BODY, i="E" + "A" * 43))
 
 
-async def test_an_issuee_matching_the_block_is_not_a_conflict(box, registry, holder):
+async def test_an_issuee_matching_the_block_is_not_a_conflict(box, issuer, holder):
     """Only a DISAGREEMENT is refused. A caller who names the same party twice has said one
     thing twice, and heti does not make them choose which spelling to drop."""
     schema = box.learn_schema(raw=_raw())
 
-    issuance = await registry.issue(schema=schema, issuee=holder.aid,
-                                    attributes=dict(BODY, i=holder.aid))
+    issuance = await issuer.issue(schema=schema, issuee=holder.aid,
+                                  attributes=dict(BODY, i=holder.aid))
 
     block = _sad(issuance.acdc)["a"]
     assert block["i"] == holder.aid
     assert block["d"] and _derives(block), "and the slot commits to the block as it ships"
 
 
-async def test_a_schema_with_no_d_gets_no_nested_nonce_either(box, registry):
+async def test_a_schema_with_no_d_gets_no_nested_nonce_either(box, issuer):
     """The byte-for-byte promise, which the nested nonce was quietly breaking.
 
     A nested block's nonce exists to protect it once WITHHELD, and a section that cannot compact
@@ -465,8 +462,8 @@ async def test_a_schema_with_no_d_gets_no_nested_nonce_either(box, registry):
     """
     schema = box.learn_schema(raw=_raw(slot=False, nested=True, inner_demand=False))
 
-    issuance = await registry.issue(schema=schema,
-                                    attributes=dict(BODY, details=dict(DETAILS)))
+    issuance = await issuer.issue(schema=schema,
+                                  attributes=dict(BODY, details=dict(DETAILS)))
 
     block = _sad(issuance.acdc)["a"]
     assert "d" not in block, "the section declares no slot and gets none"
@@ -474,7 +471,7 @@ async def test_a_schema_with_no_d_gets_no_nested_nonce_either(box, registry):
     assert "d" not in block["details"], "and certainly no half-filled envelope"
 
 
-async def test_a_plain_nested_object_is_not_treated_as_a_disclosure_block(box, registry):
+async def test_a_plain_nested_object_is_not_treated_as_a_disclosure_block(box, issuer):
     """`_inner` accepted any object whose properties mention `d`, which is not what makes a block
     compactable — the two ARMS are. A schema with an ordinary nested object that happens to carry
     an application field called `d` would have had that value overwritten with a SAID, and
@@ -505,23 +502,23 @@ async def test_a_plain_nested_object_is_not_treated_as_a_disclosure_block(box, r
 
 @pytest.mark.parametrize("claimed", ["application data", ""])
 async def test_a_plain_nested_d_is_refused_because_keripy_treats_it_as_a_said(
-        box, registry, raises_code, claimed):
+        box, issuer, raises_code, claimed):
     """The wire compactor treats every nested d as a SAID, even for an object-only schema."""
     raw = json.loads(_raw(demand=True))
     arm = raw["properties"]["a"]["oneOf"][1]
     arm["properties"]["plain"] = {"type": "object", "properties": {
         "d": {"type": "string"}, "note": {"type": "string"}}}
     schema = box.learn_schema(raw=scheming.Schemer(sed={**raw, "$id": ""}).raw)
-    before = registry._lockbox._hab(registry._aid).kever.sner.num
+    before = issuer._lockbox._hab(issuer.aid).kever.sner.num
     with raises_code(errors.UNDECLARED_ATTRIBUTE_SAID) as caught:
-        await registry.issue(schema=schema, attributes={"awardName": "prize",
+        await issuer.issue(schema=schema, attributes={"awardName": "prize",
                                                         "plain": {"d": claimed,
                                                                   "note": "hello"}})
     assert "a/plain" in caught.value.detail
-    assert registry._lockbox._hab(registry._aid).kever.sner.num == before
+    assert issuer._lockbox._hab(issuer.aid).kever.sner.num == before
 
 
-async def test_a_deeper_plain_d_is_refused_before_the_wire_compactor(box, registry,
+async def test_a_deeper_plain_d_is_refused_before_the_wire_compactor(box, issuer,
                                                                     raises_code):
     raw = json.loads(_raw(demand=True))
     arm = raw["properties"]["a"]["oneOf"][1]
@@ -530,7 +527,7 @@ async def test_a_deeper_plain_d_is_refused_before_the_wire_compactor(box, regist
     schema = box.learn_schema(raw=scheming.Schemer(sed={**raw, "$id": ""}).raw)
 
     with raises_code(errors.UNDECLARED_ATTRIBUTE_SAID) as caught:
-        await registry.issue(schema=schema, attributes={"awardName": "prize",
+        await issuer.issue(schema=schema, attributes={"awardName": "prize",
                                                         "plain": {"nested": {"d": ""}}})
     assert "a/plain/nested" in caught.value.detail
 
@@ -541,22 +538,22 @@ async def test_a_deeper_plain_d_is_refused_before_the_wire_compactor(box, regist
     ({"items": [{"d": "application-id"}]}, "a/plain/items/0"),
 ))
 async def test_a_section_without_d_refuses_an_unverified_nested_d_before_anchor(
-        box, registry, raises_code, plain, path):
+        box, issuer, raises_code, plain, path):
     raw = json.loads(_raw(slot=False))
     raw["properties"]["a"]["oneOf"][1]["properties"]["plain"] = {"type": "object"}
     schema = box.learn_schema(raw=scheming.Schemer(sed={**raw, "$id": ""}).raw)
-    before_kel = registry._lockbox._hab(registry._aid).kever.sner.num
-    before_chain = registry.chain()
+    before_kel = issuer._lockbox._hab(issuer.aid).kever.sner.num
+    before_chain = issuer.registries()
 
     with raises_code(errors.MISSAIDED_ATTRIBUTES) as caught:
-        await registry.issue(schema=schema, attributes={"awardName": "prize", "plain": plain})
+        await issuer.issue(schema=schema, attributes={"awardName": "prize", "plain": plain})
 
     assert path in caught.value.detail
-    assert registry._lockbox._hab(registry._aid).kever.sner.num == before_kel
-    assert registry.chain() == before_chain
+    assert issuer._lockbox._hab(issuer.aid).kever.sner.num == before_kel
+    assert issuer.registries() == before_chain
 
 
-async def test_a_section_without_d_preserves_a_correct_nested_said(box, registry):
+async def test_a_section_without_d_preserves_a_correct_nested_said(box, issuer):
     from keri.core.mapping import Compactor
 
     raw = json.loads(_raw(slot=False))
@@ -567,32 +564,33 @@ async def test_a_section_without_d_preserves_a_correct_nested_said(box, registry
     computed.compact()
     plain["d"] = computed.said
 
-    issuance = await registry.issue(schema=schema, attributes={"awardName": "prize",
+    issuance = await issuer.issue(schema=schema, attributes={"awardName": "prize",
                                                                "plain": plain})
-    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=issuance.blinder)
     assert "d" not in _sad(issuance.acdc)["a"]
     assert verdict.claims["plain"] == {"note": "hello"}
 
 
 async def test_a_section_with_d_checks_mappings_inside_lists_before_anchor(
-        box, registry, raises_code):
+        box, issuer, raises_code):
     raw = json.loads(_raw(demand=True))
     raw["properties"]["a"]["oneOf"][1]["properties"]["plain"] = {"type": "object"}
     schema = box.learn_schema(raw=scheming.Schemer(sed={**raw, "$id": ""}).raw)
-    before_kel = registry._lockbox._hab(registry._aid).kever.sner.num
-    before_chain = registry.chain()
+    before_kel = issuer._lockbox._hab(issuer.aid).kever.sner.num
+    before_chain = issuer.registries()
 
     with raises_code(errors.MISSAIDED_ATTRIBUTES) as caught:
-        await registry.issue(schema=schema,
-                             attributes={"awardName": "prize",
-                                         "plain": {"items": [{"d": "application-id"}]}})
+        await issuer.issue(schema=schema,
+                           attributes={"awardName": "prize",
+                                       "plain": {"items": [{"d": "application-id"}]}})
 
     assert "a/plain/items/0" in caught.value.detail
-    assert registry._lockbox._hab(registry._aid).kever.sner.num == before_kel
-    assert registry.chain() == before_chain
+    assert issuer._lockbox._hab(issuer.aid).kever.sner.num == before_kel
+    assert issuer.registries() == before_chain
 
 
-async def test_a_nested_said_that_disagrees_is_refused_like_the_sections_own(box, registry,
+async def test_a_nested_said_that_disagrees_is_refused_like_the_sections_own(box, issuer,
                                                                             raises_code):
     """`_saidified` reset every nested `d` to empty and re-derived it, so a caller's stale or
     wrong sub-block SAID was silently replaced and the credential issued for data other than what
@@ -602,37 +600,37 @@ async def test_a_nested_said_that_disagrees_is_refused_like_the_sections_own(box
     schema = box.learn_schema(raw=_raw(nested=True))
 
     with raises_code(errors.MISSAIDED_ATTRIBUTES) as caught:
-        await registry.issue(schema=schema,
-                             attributes=dict(BODY, details=dict(DETAILS, d="E" + "A" * 43)))
+        await issuer.issue(schema=schema,
+                           attributes=dict(BODY, details=dict(DETAILS, d="E" + "A" * 43)))
     assert "a/details" in caught.value.detail, "and it names which block disagreed"
 
 
-async def test_a_nested_said_that_agrees_is_honoured(box, registry):
+async def test_a_nested_said_that_agrees_is_honoured(box, issuer):
     """The other half, as for the section: a caller who derived it correctly is not refused for
     having done heti's work."""
     schema = box.learn_schema(raw=_raw(nested=True))
-    first = await registry.issue(schema=schema, attributes=dict(BODY, details=dict(DETAILS)))
+    first = await issuer.issue(schema=schema, attributes=dict(BODY, details=dict(DETAILS)))
     inner = _sad(first.acdc)["a"]["details"]
 
     # The whole block back, nonce and all — which is what a holder re-issuing from a credential
     # it already has actually holds. Its `u` is the caller's now, so heti mints none over it, and
     # the `d` it carries is exactly what these contents derive.
-    second = await registry.issue(schema=schema,
-                                  attributes=dict(BODY, details=dict(inner)))
+    second = await issuer.issue(schema=schema,
+                                attributes=dict(BODY, details=dict(inner)))
 
     assert _sad(second.acdc)["a"]["details"]["d"] == inner["d"]
 
 
-async def test_a_non_string_nested_said_is_a_type_error(box, registry):
+async def test_a_non_string_nested_said_is_a_type_error(box, issuer):
     """Same posture as the section's: heti does not decide what a malformed `d` meant."""
     schema = box.learn_schema(raw=_raw(nested=True))
 
     with pytest.raises(TypeError, match="a/details"):
-        await registry.issue(schema=schema,
-                             attributes=dict(BODY, details=dict(DETAILS, d=7)))
+        await issuer.issue(schema=schema,
+                           attributes=dict(BODY, details=dict(DETAILS, d=7)))
 
 
-async def test_disclosing_an_attribute_credential_naming_nothing_is_refused(box, registry,
+async def test_disclosing_an_attribute_credential_naming_nothing_is_refused(box, issuer,
                                                                             holder):
     """A call that asks for nothing is refused by name, and the refusal says which verb applies.
 
@@ -642,8 +640,8 @@ async def test_disclosing_an_attribute_credential_naming_nothing_is_refused(box,
     because a caller who asked for a disclosure and got everything back cannot tell.
     """
     schema = box.learn_schema(raw=_raw(nested=True))
-    issuance = await registry.issue(schema=schema, issuee=holder.aid,
-                                    attributes=dict(BODY, details=dict(DETAILS)))
+    issuance = await issuer.issue(schema=schema, issuee=holder.aid,
+                                  attributes=dict(BODY, details=dict(DETAILS)))
 
     with pytest.raises(TypeError, match="conceal"):
         produce.disclose(acdc=issuance.acdc)
