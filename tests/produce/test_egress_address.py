@@ -320,3 +320,72 @@ async def test_a_refresh_passes_over_a_candidate_refused_at_connect_time(
 
         monkeypatch.setattr(lockboxing, "_fetch", first_witness_rebinds)
         assert (await contact.refresh()).sn == theirs.key_state.sn
+
+
+def test_the_pinned_transport_keeps_no_connection_for_a_second_name():
+    """The pool is keyed by the rewritten address, so a kept connection would carry one name's
+    TLS session to another name on the same address (codex review, 2026-10-14)."""
+    assert egressing._Guarded(Egress())._inner._pool._max_keepalive_connections == 0
+
+
+# --- the courier: a send and a fetch connect where the policy checked, too ---
+
+from heti.anchored.produce.courier import MULTISIG, Courier  # noqa: E402
+
+from .test_egress import members  # noqa: E402
+
+
+def _counting(monkeypatch):
+    through = []
+    real = egressing._Guarded.handle_async_request
+
+    async def counted(self, request):
+        through.append(str(request.url))
+        return await real(self, request)
+
+    monkeypatch.setattr(egressing._Guarded, "handle_async_request", counted)
+    return through
+
+
+async def test_a_courier_send_and_fetch_go_through_the_pinned_transport(guarded, stranger, pool,
+                                                                        monkeypatch):
+    with guarded(Egress(allow=LOOPBACK)) as box:
+        alice, bob, witnesses = await members(box, stranger, pool)
+        proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2",
+                                       witnesses=witnesses, toad=2)
+        through = _counting(monkeypatch)
+        took = await Courier(lockbox=box).send(facet=alice, recipient=bob.aid, artifact=proposal)
+        assert set(took) == set(witnesses)
+        assert len(through) == len(witnesses)
+        await Courier(lockbox=box).fetch(facet=alice, topic=MULTISIG, bound=0.5)
+        assert len(through) == len(witnesses) + 1
+
+
+async def test_a_courier_send_passes_over_a_mailbox_refused_at_connect_time(
+        guarded, stranger, pool, monkeypatch):
+    with guarded(Egress(allow=LOOPBACK)) as box:
+        alice, bob, witnesses = await members(box, stranger, pool)
+        proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2",
+                                       witnesses=witnesses, toad=2)
+        refused = pool.relays[witnesses[0]].port
+        real = egressing._Guarded.handle_async_request
+
+        async def first_rebinds(self, request):
+            if request.url.port == refused:
+                raise errors.EGRESS_ADDRESS(url=str(request.url), address="10.0.0.1")
+            return await real(self, request)
+
+        monkeypatch.setattr(egressing._Guarded, "handle_async_request", first_rebinds)
+        for relay in pool.relays.values():
+            relay.served = 0
+        took = await Courier(lockbox=box).send(facet=alice, recipient=bob.aid, artifact=proposal)
+        assert took == (witnesses[1],)
+        assert pool.relays[witnesses[0]].served == 0
+
+        # Now every mailbox refuses at connect time, so the refusal itself surfaces.
+        monkeypatch.setattr(egressing._Guarded, "handle_async_request",
+                            lambda self, request: (_ for _ in ()).throw(
+                                errors.EGRESS_ADDRESS(url=str(request.url), address="10.0.0.1")))
+        with pytest.raises(errors.BakoboError) as raised:
+            await Courier(lockbox=box).send(facet=alice, recipient=bob.aid, artifact=proposal)
+        assert raised.value.code == errors.EGRESS_ADDRESS.code

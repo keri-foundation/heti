@@ -143,7 +143,11 @@ class _Guarded(httpx.AsyncBaseTransport):
                  inner: httpx.AsyncBaseTransport | None = None) -> None:
         self._egress = egress
         self._resolve = resolve
-        self._inner = inner if inner is not None else httpx.AsyncHTTPTransport()
+        # No keep-alive: the pool is keyed by the rewritten address, so a connection kept open for
+        # one name would be reused for another name on the same address without its certificate
+        # being checked against the second name (codex review, 2026-10-14).
+        self._inner = inner if inner is not None else httpx.AsyncHTTPTransport(
+            limits=httpx.Limits(max_keepalive_connections=0))
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         url = request.url

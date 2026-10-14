@@ -1863,6 +1863,17 @@ class Lockbox:
             return await _fetch(url, timeout, transport=self._egress.transport())
         return await _fetch(url, timeout)
 
+    def _pinned(self) -> dict:
+        """httpx client options that pin each connection to the address heti's policy checked.
+
+        Empty unless the policy is heti's own :class:`Egress`, since a predicate over a URL has no
+        address to pin to (@2pzupjyw). Environment proxies are ignored with it, because a proxy
+        resolves the name itself and would carry the request past the check.
+        """
+        if isinstance(self._egress, Egress):
+            return {"transport": self._egress.transport(), "trust_env": False}
+        return {}
+
     def _reachable_at(self, aid: str) -> tuple[str, ...]:
         """The addresses this lockbox holds for one AID, whether or not it is a facet.
 
