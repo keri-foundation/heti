@@ -326,7 +326,10 @@ class Lockbox:
     def open(cls, *, path, passcode, recovery=None, now=..., timeout=...,
              retention=..., egress=None) -> Lockbox: ...
     # egress: url -> bool, asked before heti reaches any address somebody else chose (OOBIs,
-    # schemas, the courier, receipting); only True permits, None permits all (`@7kp370s5`)
+    # schemas, the courier, receipting); only True permits, None permits all (`@7kp370s5`).
+    # egress=Egress(allow=["10.0.0.0/8", ...]) is heti's own policy for a stranger's URLs: True
+    # only when every address the host resolves to is public or in a named range, and on OOBI
+    # and schema GETs it also connects to the address it checked (`@2pzupjyw`)
     def set_recovery(self, *, recovery) -> None: ...  # legacy lockboxes only
     def close(self) -> None: ...                  # idempotent; also a context manager
     @property
