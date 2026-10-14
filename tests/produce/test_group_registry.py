@@ -965,6 +965,30 @@ async def test_resuming_a_revocation_that_names_another_credential_is_refused(
     assert (await gb.recheck(said=sibling.said, recency=60)).state == "issued"
 
 
+async def test_resuming_a_revocation_whose_update_follows_no_event_of_this_registry_is_refused(
+        first, second, pool, raises_code, monkeypatch):
+    """B27's other edge (codex on #56). On resume the blinded update is checked against its own
+    prior, so that prior has to be an accepted event of this registry: one from a sibling's
+    chain, or one this lockbox never saw, refuses by name rather than vouching for the update or
+    crashing. Honest members never anchor such an update, so the landed state is stood in for
+    and the guard is asked directly."""
+    ga, gb, _ = await grouped(pool, first, second)
+    issuance = await issued_jointly(ga, gb, first, second)
+    sibling = await issued_jointly(ga, gb, first, second)
+    described = gb.review(proposal=gb.propose_revocation(said=issuance.said))
+    salt = blinding.salt(lockbox=second, aid=gb.group.aid, regid=described.regid)
+    sibling_head = _events(sibling.chain)[-1]
+    monkeypatch.setattr(grouping, "_resuming", lambda lockbox, described: True)
+    monkeypatch.setattr(grouping, "_demand_sealed", lambda described, carried: None)
+
+    for prior, sn in ((sibling_head.said, 2), (A_DIGEST, 2)):
+        bup = _bup(described.regid, prior, sn=sn, salt=salt, acdc=issuance.said,
+                   state="revoked")
+        forged = dataclasses.replace(described, events=[bup], bup=bup.said)
+        with raises_code(errors.MISBLINDED_PROPOSAL):
+            grouping._demand_revocation(gb.member, forged, None)
+
+
 # --- B28 to B31: revocation, from both ends ---
 
 

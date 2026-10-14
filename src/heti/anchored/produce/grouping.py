@@ -2244,9 +2244,10 @@ def _demand_revocation(facet, described: GroupRevocation, body) -> None:
         # (@7eqlgph8). Which credential it revoked still does: the payload names that credential
         # and the update does not, so a replay naming another would report it revoked and renew
         # its retained chain with this one (codex on #56). The prior is the update's own, since
-        # the head has moved onto the update itself.
-        prior = lockbox._reger.evts.get(keys=bup.sad["p"])
-        _demand_blinded(described, bup, salt=salt, prior=prior, state=REVOKED)
+        # the head has moved onto the update itself, and it has to be an accepted event of this
+        # registry: an update following another chain, or nothing here, commits to nothing.
+        _demand_blinded(described, bup, salt=salt,
+                        prior=_accepted_prior(lockbox, described.regid, bup), state=REVOKED)
         return
     _demand_revocable(lockbox, described.gid, described.regid, described.said_acdc)
     _demand_blinded(described, bup, salt=salt, prior=_head_of(lockbox, described.regid),
@@ -2282,11 +2283,22 @@ def _demand_blinded(described, bup, *, salt: str, prior, state: str) -> None:
     """
     from . import blinding
 
+    if prior is None:
+        raise errors.MISBLINDED_PROPOSAL(bup=bup.said, said=described.said_acdc, state=state)
     sn = _after(prior)
     expected = blinding.blind(salt=salt, sn=sn, acdc=described.said_acdc, state=state).said
     if (bup.sad.get("p") != prior.said or Number(numh=bup.sad["n"]).num != sn
             or bup.sad.get("b") != expected):
         raise errors.MISBLINDED_PROPOSAL(bup=bup.said, said=described.said_acdc, state=state)
+
+
+def _accepted_prior(lockbox, regid: str, update):
+    """The event ``update`` follows, if it is the one ``regid``'s settled chain holds at that
+    sequence number; ``None`` for a prior this lockbox never saw or one from another chain."""
+    reger = lockbox._reger
+    prior = reger.evts.get(keys=update.sad["p"])
+    accepted = None if prior is None else reger.tels.get(keys=regid, on=_after(prior) - 1)
+    return prior if accepted is not None and accepted.qb64 == prior.said else None
 
 
 def _demand_issuers_registry(lockbox, described) -> None:
