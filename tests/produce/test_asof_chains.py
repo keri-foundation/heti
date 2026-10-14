@@ -386,11 +386,15 @@ async def test_a_tail_past_the_position_is_reported_only_once_it_vets(box, raise
 # --- events past the judged position, in a credential's own blinded registry ---
 
 
-async def test_later_events_past_the_judged_position_are_reported_without_target_or_state(
+async def test_a_siblings_later_events_neither_overturn_nor_impersonate_the_judged_link(
         box, facet, schema, raises_code):
-    """The credential is issued, churned and revoked. Judged as of its issuance it stands, and
-    the two later events are reported by position and the issuer's own ``dt`` alone: what they
-    commit to is blinded, and the disclosure shown covers only the judged event."""
+    """Later events neither overturn the judged link nor speak for it. The name is kept from the
+    shared-registry form of this row, which the gaps paper cites for G15; a registry now carries
+    one credential (@7dcltme4), so the later events are this credential's own rather than a
+    sibling's, and the property that survives is the same one. The credential is issued, churned
+    and revoked. Judged as of its issuance it stands, though the head says revoked, and the two
+    later events are reported by position and the issuer's own ``dt`` alone: what they commit to
+    is blinded, so no later event is read as stating anything about the judged credential."""
     issuance = await facet.issue(schema=schema, attributes=ATTRS)
     await facet.churn(said=issuance.said)
     chain = (await facet.revoke(said=issuance.said)).chain
