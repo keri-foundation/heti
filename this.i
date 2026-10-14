@@ -3952,10 +3952,11 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
       status: open
       revisit-when: >-
         somebody asks to run heti on Windows, or the flock becomes the last POSIX dependency
-        standing. Ticks ~2aqj (the flock has no Windows equivalent), ~2h34 (os.chmod is near-inert
-        there, and the promise it makes is not kept) and ~74fj (the scratch environment's
-        RAM-backed premise fails) are the three concrete gaps; closing all three would turn this
-        into a decision rather than an accumulation.
+        standing. Ticks ~2aqj (the flock has no Windows equivalent) and ~74fj (the scratch
+        environment's RAM-backed premise fails) are two of the three concrete gaps. The third,
+        os.chmod being near-inert there, is closed by @6u09gqsv, which makes a restore refuse
+        rather than break its promise; closing the other two would turn this into a decision
+        rather than an accumulation.
     A transferable facet signs the KERI HTTP dialect over the request it sends = decision:
       nid: 7cfnvqme
       why: >-
