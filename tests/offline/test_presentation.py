@@ -152,6 +152,12 @@ async def test_admit_and_reverify_never_query_issuer_for_credential_state(
                           urlsplit(world.pool.relays[aid].url).port)
                          for aid in world.pool.aids}
     assert set(network.refused) <= witness_addresses, network.refused
+    # Every refused connect must be one of the recorded witness OOBI GETs. Content is checked only
+    # for httpx requests, so a non-httpx query to a witness (a TEL query over TCP, as KERIA's
+    # Admitter sends) would otherwise pass as an innocent refused address.
+    attempts = sorted((urlsplit(url).hostname, urlsplit(url).port) for _, url in requests
+                      if url in witness_reads)
+    assert sorted(network.refused) == attempts, (network.refused, attempts)
 
 
 @pytest.mark.parametrize("where", ["ciphertext", "credential", "kel"])
