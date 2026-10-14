@@ -13,7 +13,6 @@ import base64
 import contextlib
 import time
 from types import SimpleNamespace
-from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -111,9 +110,7 @@ async def test_a_valid_presentation_is_admitted_with_networking_disabled(world, 
     assert result.presenter == world.holder.aid
     assert result.presenter_key_state == "presented", "offline, nothing shows it is current"
     assert 0 <= result.registry_age < 30
-    assert network.refused, "the issuer's KEL gather was attempted and refused"
-    assert all(address[1] != int(world.observer.rsplit(":", 1)[1])
-               for address in network.refused)
+    assert network.refused == [], "the offline admit tried the network (@58m9nwx0)"
 
 
 async def test_admit_and_reverify_never_query_issuer_for_credential_state(
@@ -138,29 +135,12 @@ async def test_admit_and_reverify_never_query_issuer_for_credential_state(
     assert reverdict.state == "issued"
 
     observer_read = f"{world.observer}/v1/observer/registry/{world.issuance.regid}"
-    # Issuer KEL gathers are deliberate (@5j6lwe52); their timing leak is tracked by tick 5dja.
-    witness_reads = {
-        f"{world.pool.relays[aid].url}oobi/{world.issuer.aid}/witness/{aid}"
-        for aid in world.pool.aids
-    }
+    # No verify gathers the issuer's KEL (@58m9nwx0, tick 5dja): the Observer is the only host
+    # either call reaches, and nothing at all is refused, over httpx or any other socket.
     assert sum(url.split("?", 1)[0] == observer_read for _, url in requests) == 2
-    assert any(url in witness_reads for _, url in requests), requests
-    assert all(_said(world.issuance) not in url for _, url in requests), requests
-    assert all(world.issuance.regid not in url for _, url in requests
-               if url.split("?", 1)[0] != observer_read), requests
-    assert all(method == "GET" and (url.split("?", 1)[0] == observer_read or
-                                     url in witness_reads)
+    assert all(method == "GET" and url.split("?", 1)[0] == observer_read
                for method, url in requests), requests
-    witness_addresses = {(urlsplit(world.pool.relays[aid].url).hostname,
-                          urlsplit(world.pool.relays[aid].url).port)
-                         for aid in world.pool.aids}
-    assert set(network.refused) <= witness_addresses, network.refused
-    # Every refused connect must be one of the recorded witness OOBI GETs. Content is checked only
-    # for httpx requests, so a non-httpx query to a witness (a TEL query over TCP, as KERIA's
-    # Admitter sends) would otherwise pass as an innocent refused address.
-    attempts = sorted((urlsplit(url).hostname, urlsplit(url).port) for _, url in requests
-                      if url in witness_reads)
-    assert sorted(network.refused) == attempts, (network.refused, attempts)
+    assert network.refused == [], network.refused
 
 
 @pytest.mark.parametrize("where", ["ciphertext", "credential", "kel"])
