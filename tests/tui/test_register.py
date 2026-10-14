@@ -47,6 +47,9 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
     produce_errors.LOCKBOX_OPEN: "open/create: that path is already open in this session",
     produce_errors.LOCKBOX_HELD: "open/create/backup: another program on this machine has it",
     produce_errors.FILESYSTEM_REFUSED: "open/create, and every file a ceremony is carried in",
+    produce_errors.REMOTE_FILESYSTEM: "open/create: the home is on a network filesystem",
+    produce_errors.UNVERIFIED_FILESYSTEM: "open/create: heti could not ask what filesystem the "
+                                          "home is on",
     # `create <path>`
     produce_errors.SHORT_PASSCODE: "create: the passcode is under the floor",
     produce_errors.NO_PARENT: "create: the parent directory does not exist",

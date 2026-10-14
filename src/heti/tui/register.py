@@ -119,6 +119,20 @@ REGISTER: dict[str, Wording] = {
         hint="Those are the operating system's own words. Check that the path is spelled the "
              "way you meant, that you are allowed to write there, and that the disk has room.",
     ),
+    "e.env.filesystem.remote.f": Wording(
+        title="That folder is on a network drive, and I won't keep your keys on one.",
+        detail="{path} is on {kind}. The database that holds your keys can be damaged when it "
+               "lives on a network drive, so I stopped.",
+        hint="Pick a folder on a disk inside this computer. A FUSE folder is refused even when "
+             "it is local, because I can't tell it apart from one that isn't.",
+    ),
+    "e.env.filesystem.unverified.f": Wording(
+        title="I couldn't tell whether that folder is on this computer's own disk, so I "
+              "stopped.",
+        detail="I could not tell whether {path} is on a local disk: {cause}.",
+        hint="Your keys must not live on a network drive, and when I can't check, I refuse "
+             "rather than guess.",
+    ),
 
     # --- finding the identifier you named ---
 
