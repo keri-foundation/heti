@@ -701,3 +701,29 @@ def test_the_tel_seal_names_the_registry_for_an_inception_and_an_update():
     assert registries._tel_seal(rip) == {"i": rip.said, "s": "0", "d": rip.said}
     assert registries._tel_seal(bup) == {"i": rip.said, "s": "1", "d": bup.said}
     assert issuing.tel_seal(bup) == registries._tel_seal(bup), "the suite seals as heti does"
+
+
+# --- what the per-credential model leaves for the refusals that remain ---
+
+
+async def test_a_registry_that_binds_nothing_to_that_credential_cannot_revoke_it(
+        box, facet, schema, raises_code):
+    """The salt reads the chain, and a chain binding nothing to the named SAID leaves it in no
+    state at all, so the shared revocability check refuses rather than revoking a credential
+    the registry never committed to (Y8)."""
+    issuance = await facet.issue(schema=schema, attributes=ATTRS)
+    with raises_code(errors.NOT_ISSUED):
+        registries._demand_revocable(box, facet.aid, issuance.regid, A_DIGEST)
+    registries._demand_revocable(box, facet.aid, issuance.regid, issuance.said)
+
+
+async def test_renewing_a_forgotten_credential_retains_nothing(box, facet, schema):
+    """A later act on a registry is not an invitation to remember a credential this facet
+    forgot (@368skmjs): renewing its chain writes nothing."""
+    from heti.anchored.produce import credentials
+
+    issuance = await facet.issue(schema=schema, attributes=ATTRS)
+    facet.forget(said=issuance.said)
+    credentials.renew(lockbox=box, aid=facet.aid, role=credentials.ISSUED, said=issuance.said,
+                      tel=issuance.chain)
+    assert facet.credentials() == ()

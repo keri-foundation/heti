@@ -135,3 +135,17 @@ async def test_a_fork_record_without_disclosed_blinded_state_is_refused(
     monkeypatch.setattr(regeventing, "vetBinds", no_state)
     with raises_code(errors.UNVERIFIED_BLIND):
         await box.verify_acdc(acdc=acdc, tel=tel, recency=60, blinders=blinder)
+
+
+async def test_disclosures_for_a_registry_with_no_blinded_update_are_refused(box, raises_code):
+    """A bare inception commits no state, so there is nothing a disclosure could read: offering
+    one is refused as unverifiable rather than passed to keripy to fail some other way."""
+    issuer = await box.mint(witnesses=(), toad=0)
+    schema = box.learn_schema(raw=SCHEMA_RAW)
+    rip = await issuing.raw_registry(issuer)
+    acdc = messaging.acdcmap(israid=issuer.aid, regid=rip.said, schema=schema, attribute=ATTRS)
+    blinder = Blinder.blind(acdc=acdc.said, state="issued", sn=1, salt=SALT)
+    with raises_code(errors.UNVERIFIED_BLIND) as caught:
+        await box.verify_acdc(acdc=GENUS + acdc.raw, tel=GENUS + rip.raw, recency=60,
+                              blinders=blinder)
+    assert "no blinded update" in caught.value.detail

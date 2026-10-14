@@ -257,9 +257,9 @@ class _Demo:
         for entry in facet.credentials(role=produce.ISSUED):
             grade = dict(entry.attributes).get("grade", "a")
             self.scrub.name(entry.said, f"the {grade} credential", drawn=True)
-            regid = serdering.SerderACDC(raw=entry.acdc[len(_GENUS):]).sad.get("rd")
-            if regid:
-                self.scrub.name(regid, f"the {grade} credential's registry", drawn=True)
+            # Every credential the story issues is registered, so each names its own registry.
+            regid = serdering.SerderACDC(raw=entry.acdc[len(_GENUS):]).sad["rd"]
+            self.scrub.name(regid, f"the {grade} credential's registry", drawn=True)
 
     # --- the story ---
 
