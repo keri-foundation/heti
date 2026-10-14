@@ -951,6 +951,17 @@ FAR_NODE_OVERSIZE = ErrorCode(
          "not a stream that carries more than it.",
 )
 
+ISSUANCE_OVERSIZE = ErrorCode(
+    "e.input.range.issuance.f",
+    "The content you asked me to build a credential from is larger than I will build.",
+    detail="The issuance exceeds {limit} {measure}, the most I will build into one credential, "
+           "and the count crossed it in `{section}`. I measure before I build anything, so "
+           "nothing was written.",
+    args=("section", "measure", "limit"),
+    hint="A credential is a few kilobytes and a few levels deep. Carry a large payload, such as "
+         "an image or a document, as a digest the credential names rather than as the payload.",
+)
+
 FAR_NODE_UNNEEDED = ErrorCode(
     "e.input.format.farnode.unneeded.f",
     "You presented a far node the credential does not rest on, so I refuse the bundle.",

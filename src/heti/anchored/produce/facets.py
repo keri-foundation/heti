@@ -555,6 +555,8 @@ class OwnFacet(Facet):
         from keri.kering import Vrsn_2_0
         from . import registries, verifying
         from .grouping import GroupFacet, own_facet
+        registries._bounded_issuance(schema=schema, issuee=issuee, attributes=attributes,
+                                     nonce=nonce)
 
         if isinstance(own_facet(lockbox=self._lockbox, aid=self._aid), GroupFacet):
             raise GROUP_SINGLE_SIGNATURE(aid=self._aid)

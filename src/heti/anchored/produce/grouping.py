@@ -668,7 +668,7 @@ class Membership:
         """
         actor = self._actor(needs="signing")
         with _as_member(actor, actor.aid):
-            return propose_issuance(facet=actor, schema=schema, attributes=attributes,
+            return _propose_issuance(facet=actor, schema=schema, attributes=attributes,
                                     issuee=issuee, rules=rules, compact_rules=compact_rules,
                                     stamp=stamp)
 
@@ -2545,7 +2545,7 @@ def _pinned(raw: bytes) -> bytes:
 # --- propose, the three TEL instantiations ---
 
 
-def propose_issuance(*, facet, schema, attributes, issuee, rules, compact_rules,
+def _propose_issuance(*, facet, schema, attributes, issuee, rules, compact_rules,
                      stamp) -> bytes:
     """Build this member's copy of a joint issuance, anchor it, and return the bytes.
 
@@ -2561,7 +2561,9 @@ def propose_issuance(*, facet, schema, attributes, issuee, rules, compact_rules,
     # Imported here rather than at module scope because `registries` reaches back into this module
     # from inside its own methods, and the deferral is what keeps that from being a cycle.
     from . import blinding
-    from .registries import _demand_compact_flag, _minted, _ruled
+    from .registries import _bounded_issuance, _demand_compact_flag, _minted, _ruled
+
+    _bounded_issuance(schema=schema, attributes=attributes, issuee=issuee, rules=rules)
 
     lockbox = facet._lockbox
     lockbox._open_or_raise()

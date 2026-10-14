@@ -40,6 +40,77 @@ ISSUED = "issued"
 REVOKED = "revoked"
 """And the one a revoking update commits. Terminal: the chain gains nothing after it."""
 
+ISSUANCE_BYTES_LIMIT = 256 * 1024
+"""The most content one issuance may carry, counted before anything is built from it (@48xdg2s2).
+
+Every string's UTF-8 bytes, every key, every bytes value, and an integer's digits, summed across
+all of one call's content — attributes or aggregate, edge, rules, issuee, schema and nonce —
+because they all land in one ACDC. The same number as ``verifying.ACDC_BYTES_LIMIT``: there is no
+point in heti building a credential larger than heti's own verifier will read, and a real
+credential is a few kilobytes. A flood guard, not an opinion about what a credential weighs."""
+
+ISSUANCE_DEPTH_LIMIT = 32
+"""The deepest one issuance's content may nest, the top-level section counting as the first level.
+
+Four times the schema walker's ``schemas.DEPTH`` and far past any real attribute block or edge
+group. It is also what stops a self-containing structure, which would otherwise be walked forever."""
+
+ISSUANCE_ITEMS_LIMIT = 8192
+"""The most mapping entries and sequence elements one issuance's content may hold, all told.
+
+Separate from the byte bound because work per item is not per byte: every aggregate block and
+edge costs a nonce and a SAID, and an empty block costs one byte. A real credential holds tens."""
+
+
+def _bounded_issuance(**content) -> None:
+    """The issuance door: refuse content past any bound, before anything materializes it.
+
+    Size, then shape, then meaning (dev/standards/input-handling.md), and this is the size: one
+    walk over all of a call's content against one budget, run first in every verb that builds a
+    credential, kept complete by ``tests/test_input_doors.py``. It is total on data — a
+    container's ``len()`` is charged before it is iterated, so an enormous range or list is
+    refused unwalked; nesting stops at :data:`ISSUANCE_DEPTH_LIMIT`; a str is charged by code
+    points before it is encoded, so encoding never runs past what is left of the budget. A value
+    it cannot size (a generator, a set, an arbitrary object) is charged one byte and left to the
+    shape checks downstream, which refuse it; and a caller's own container whose ``__len__`` lies
+    is code in the caller's process, which no door bounds.
+    """
+    size = items = 0
+
+    def refuse(section, measure, limit):
+        raise errors.ISSUANCE_OVERSIZE(section=section, measure=measure, limit=limit)
+
+    for section, value in content.items():
+        if value is None:
+            continue
+        stack = [(value, 1)]
+        while stack:
+            value, depth = stack.pop()
+            if isinstance(value, str):
+                left = ISSUANCE_BYTES_LIMIT - size
+                size += (len(value) if len(value) > left
+                         else len(value.encode("utf-8", "surrogatepass")))
+            elif isinstance(value, (bytes, bytearray)):
+                size += len(value)
+            elif isinstance(value, (Mapping, Sequence)):
+                if depth > ISSUANCE_DEPTH_LIMIT:
+                    refuse(section, "levels of nesting", ISSUANCE_DEPTH_LIMIT)
+                items += len(value)
+                if items > ISSUANCE_ITEMS_LIMIT:
+                    refuse(section, "items", ISSUANCE_ITEMS_LIMIT)
+                if isinstance(value, Mapping):
+                    for key, inner in value.items():
+                        stack.append((key, depth))
+                        stack.append((inner, depth + 1))
+                else:
+                    stack.extend((inner, depth + 1) for inner in value)
+            elif isinstance(value, int):
+                size += max(1, value.bit_length() // 3)  # bool too; a digit is ~3.3 bits
+            else:
+                size += 1
+            if size > ISSUANCE_BYTES_LIMIT:
+                refuse(section, "bytes of content", ISSUANCE_BYTES_LIMIT)
+
 
 def _ruled(rules, compact: bool):
     """The ``rule`` value ``acdcmap`` should build with, from either form a caller may hold.
@@ -221,6 +292,8 @@ async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
 
     Under ``strict_direct``, the default, only under a schema that forbids ``rd``, since that is
     all heti's verifier accepts by default (@8k0xerwm)."""
+    _bounded_issuance(schema=schema, attributes=attributes, issuee=issuee, edge=edge,
+                      rules=rules, nonce=nonce)
     _demand_strict_direct(strict_direct)
     lockbox = facet._lockbox
     lockbox._open_or_raise()
@@ -364,6 +437,8 @@ class Registry:
         holds (@0w8jq8p5): its inception is read from the store, and the update is anchored
         alone once the registry is shown settled and still empty.
         """
+        _bounded_issuance(schema=schema, attributes=attributes, aggregate=aggregate,
+                          issuee=issuee, edge=edge, rules=rules, nonce=nonce)
         from . import blinding, credentials
 
         lockbox = self._lockbox

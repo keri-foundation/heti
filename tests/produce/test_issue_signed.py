@@ -5,7 +5,7 @@ from keri.core import signing
 from keri.core import scheming
 
 from heti.anchored.produce import errors
-from heti.anchored.produce import facets
+from heti.anchored.produce import facets, verifying
 from heti.anchored.produce.verifying import SIGNED_ACDC_BYTES_LIMIT
 
 from .test_signed_iar import box, parties  # noqa: F401
@@ -114,10 +114,15 @@ async def test_issue_signed_refuses_abandoned_facet(box):
     assert pat.credentials(role="issued") == ()
 
 
-async def test_issue_signed_refuses_a_stream_its_verifier_would_find_oversized(box, parties):
+async def test_issue_signed_refuses_a_stream_its_verifier_would_find_oversized(box, parties,
+                                                                              monkeypatch):
+    """Content inside the issuance bound can still make a stream past the verifier's, since the
+    stream adds the envelope and the signature; the bound here is lowered so a row can reach that
+    gap without carrying content past the issuance door (@48xdg2s2), which refuses first."""
     pat, guy, schema = parties
+    monkeypatch.setattr(verifying, "SIGNED_ACDC_BYTES_LIMIT", 2048)
     attributes = _attributes(guy)
-    attributes["facialImageProof"] = "x" * (SIGNED_ACDC_BYTES_LIMIT + 1)
+    attributes["facialImageProof"] = "x" * 2049
     before = pat.key_state.sn
     with pytest.raises(errors.BakoboError) as failure:
         pat.issue_signed(schema=schema, issuee=guy.aid, attributes=attributes,
@@ -125,3 +130,15 @@ async def test_issue_signed_refuses_a_stream_its_verifier_would_find_oversized(b
     assert failure.value.code == facets.SIGNED_ACDC_TOO_LARGE.code
     assert pat.key_state.sn == before
     assert pat.credentials(role="issued") == ()
+
+
+async def test_issue_signed_content_past_the_issuance_bound_refuses_at_the_door(box, parties):
+    pat, guy, schema = parties
+    attributes = _attributes(guy)
+    attributes["facialImageProof"] = "x" * (SIGNED_ACDC_BYTES_LIMIT + 1)
+    before = pat.key_state.sn
+    with pytest.raises(errors.BakoboError) as failure:
+        pat.issue_signed(schema=schema, issuee=guy.aid, attributes=attributes,
+                         nonce=signing.Salter(raw=VECTORS[0][6]).qb64)
+    assert failure.value.code == errors.ISSUANCE_OVERSIZE.code
+    assert pat.key_state.sn == before
