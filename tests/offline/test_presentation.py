@@ -20,7 +20,7 @@ import pytest
 
 from heti import offline
 from heti.anchored import consume, produce
-from heti.anchored.produce import errors
+from heti.anchored.produce import AskWatcher, Consult, UseHeld, errors
 
 from produce.test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw
 from produce.test_verify_current import _serve, _source, observer  # noqa: F401 — a fixture
@@ -149,7 +149,7 @@ async def test_no_issuer_witness_hears_of_an_admit_or_a_reverify_through_a_watch
         world, go_offline, tmp_path, passcode):
     """The G8 closing row (@58m9nwx0, tick 5dja), observed at the witnesses themselves.
 
-    The verifier reopens with its enterprise watcher configured, its network refusing everything
+    The verifier reopens under sedi's G8 plan, its enterprise watcher then what it holds, its network refusing everything
     but its Observer and its watcher. The re-verify asks the watcher and nobody else; the offline
     admit asks not even the watcher.
 
@@ -165,7 +165,7 @@ async def test_no_issuer_witness_hears_of_an_admit_or_a_reverify_through_a_watch
         world.verifying.close()
         remote = consume.RemoteWatcher(url=watcher.url, aid=watcher.aid, key=client)
         with produce.Lockbox.open(path=str(tmp_path / "verifying"), passcode=passcode,
-                                  watcher=remote) as verifying:
+                                  key_state=Consult(AskWatcher(remote), UseHeld())) as verifying:
             verifier = verifying.facet(aid=world.verifier.aid)
             for relay in world.pool.relays.values():
                 relay.served = 0

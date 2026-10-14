@@ -22,7 +22,7 @@ from keri.help import nowIso8601
 from keri.kering import Kinds
 
 from heti.anchored import consume, produce
-from heti.anchored.produce import errors, sealing
+from heti.anchored.produce import AskWatcher, Consult, UseHeld, errors, sealing
 from heti.testing import Baseline
 
 from . import issuing
@@ -51,11 +51,17 @@ def watcher():
     running.stop()
 
 
-@pytest.fixture
-def verifier(tmp_path, passcode, recovery, watcher):
-    remote = consume.RemoteWatcher(url=watcher.url, aid=watcher.aid, key=watcher.client)
+@pytest.fixture(params=["gather", "watcher"])
+def verifier(request, tmp_path, passcode, recovery, watcher):
+    """Each row twice: under the default plan, today's gather, and under sedi's G8 plan, the
+    watcher then what is held (@58m9nwx0). A recovery must be caught whichever one the lockbox
+    was given."""
+    extra = {}
+    if request.param == "watcher":
+        remote = consume.RemoteWatcher(url=watcher.url, aid=watcher.aid, key=watcher.client)
+        extra["key_state"] = Consult(AskWatcher(remote), UseHeld())
     with produce.Lockbox.create(path=str(tmp_path / "verifier"), passcode=passcode,
-                                timeout=8.0, recovery=recovery, watcher=remote) as opened:
+                                timeout=8.0, recovery=recovery, **extra) as opened:
         opened.watcher_double = watcher
         yield opened
 
@@ -285,9 +291,10 @@ async def test_a_nonce_the_thief_sealed_past_the_recovered_head_no_longer_answer
 
 async def test_a_stale_view_of_the_recovery_refuses_only_retryably(
         box, verifier, pool, raises_code):
-    """Permanent needs a fresh view: the watcher answered and its latest poll succeeded. From
-    stored evidence the issuer may since have anchored the event again, which the next poll would
-    find (hostile pass on @79mnwny6, redrawn by @58m9nwx0)."""
+    """Permanent needs a fresh view: a gather that succeeded, or a watcher that answered with its
+    latest poll succeeded. From stored evidence the issuer may since have anchored the event
+    again, which the next gather or poll would find (hostile pass on @79mnwny6, redrawn by
+    @58m9nwx0)."""
     from .witnesses import DROP
 
     scene = await _scene(box, verifier, pool)
