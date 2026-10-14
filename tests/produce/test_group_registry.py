@@ -695,7 +695,7 @@ async def test_the_proposing_verbs_refuse_arguments_of_the_wrong_shape(first, se
         ga.propose_issuance(schema=schema, attributes=ATTRS, rules=dict(RULES),
                             compact_rules="yes")
 
-    with raises_code(errors.NOT_ISSUED):
+    with raises_code(errors.NOT_RETAINED):
         ga.propose_revocation(said=A_DIGEST)
     assert ga.registries() == ()
 

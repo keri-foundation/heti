@@ -32,7 +32,7 @@ MALFORMED = "e.input.format.command.f"
 NO_FACET = "e.state.missing.session.facet.f"
 NO_LOCKBOX = "e.state.missing.session.lockbox.f"
 UNKNOWN = "e.input.format.command.verb.f"
-NOT_ISSUED = "e.state.missing.issuance.f"
+NOT_RETAINED = "e.state.missing.credential.f"
 ALREADY_REVOKED = "e.state.conflict.revoked.f"
 
 
@@ -103,7 +103,7 @@ def test_revoking_something_this_registry_never_issued_is_refused(issuer):
     established."""
     status, _, err = _run("revoke EBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", issuer)
     assert status == 2
-    assert NOT_ISSUED in err
+    assert NOT_RETAINED in err
     assert UNKNOWN not in err
 
 
@@ -127,7 +127,7 @@ def test_a_forgotten_credential_cannot_be_revoked_from_here(issuer):
     status, _, err = _run(f"revoke {said}", issuer)
 
     assert status == 2
-    assert NOT_ISSUED in err
+    assert NOT_RETAINED in err
 
 
 def test_a_registry_flag_is_refused_because_there_is_nothing_to_choose(issuer):

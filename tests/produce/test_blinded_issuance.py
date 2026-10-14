@@ -168,7 +168,7 @@ async def test_revoking_or_churning_a_credential_this_facet_never_issued_is_refu
     issuer, holder, schema = await _issuer_and_holder(box)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     for verb in ("revoke", "churn"):
-        with raises_code(errors.NOT_ISSUED):
+        with raises_code(errors.NOT_RETAINED):
             await getattr(holder, verb)(said=issuance.said)
 
 

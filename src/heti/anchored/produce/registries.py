@@ -814,7 +814,7 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocatio
     kept = credentials.retained(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED,
                                 said=said)
     if kept is None:
-        raise errors.NOT_ISSUED(regid="any registry of this facet's", said=said)
+        raise errors.NOT_RETAINED(aid=facet.aid, said=said)
     regid = credentials._read(kept).sad.get("rd")
     if not regid:
         # A direct credential is sealed in the issuer's KEL and has no state to change.

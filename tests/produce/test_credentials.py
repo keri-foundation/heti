@@ -468,7 +468,7 @@ async def test_r10_revoking_what_a_facet_has_forgotten_resurrects_nothing(issuer
     registry for, and the refusal is the one any never-issued credential gets."""
     issuer.forget(said=_said(issuance))
 
-    with raises_code(errors.NOT_ISSUED):
+    with raises_code(errors.NOT_RETAINED):
         await issuer.revoke(said=_said(issuance))
 
     assert issuer.credentials() == ()

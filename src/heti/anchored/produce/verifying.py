@@ -185,7 +185,7 @@ same object as a far node's credential, so the same bound."""
 
 TEL_BYTES_LIMIT = observed.MAX_ANSWER
 """The most bytes any credential's registry evidence may carry, near or far. Larger than a
-credential's, because one registry commits many credentials and its chain grows with each act;
+credential's, because a registry's chain grows with every revocation and churn;
 the Observer's answer bound, so :meth:`Lockbox.verify_current_acdc` never refuses what its
 Observer delivered."""
 
@@ -463,9 +463,9 @@ class LinkStanding:
     state: str | None
     dt: str
     subsequent: tuple[tuple[int, str, str | None, str | None, str], ...]
-    """Each later presented event as ``(sn, said, target, state, dt)``: ``target`` is the
-    credential SAID the event commits to, which in a shared registry may not be this one, and is
-    ``None`` with ``state`` for a blinded event."""
+    """Each later presented event as ``(sn, said, target, state, dt)``. Every event is blinded,
+    so ``target`` and ``state`` are always ``None``; the shape is kept so a caller reading it
+    does not change with the retired public model (@52nmpc23)."""
 
 
 @dataclass(frozen=True)
@@ -672,11 +672,9 @@ def _link(acdc, record, chain, *, database, fresh=False):
 
     The later events are reported only once the whole presented chain has vetted, so a
     ``subsequent`` entry is an event the issuer's KEL anchors, never bytes the presenter appended
-    past the judged position. The tail is vetted as a chain and NOT bound to this credential: in
-    a registry several credentials share, the tail's head may be another credential's event, and
-    that must not overturn a judgment the selected prefix already bound (security review of
-    @5lt7thzh, finding 1). Each later event therefore names its own target, so a revocation of a
-    sibling is never read as one of this credential; a blinded event's target and state are not
+    past the judged position. The tail is vetted as a chain and NOT bound to this credential, so
+    a later event cannot overturn a judgment the selected prefix already bound (security review
+    of @5lt7thzh, finding 1). Its events are blinded, so their target and state are not
     disclosed and are reported as ``None``. ``dt`` is read from the judged event itself, because
     the fork's record carries the stamp of the latest state-bearing event, which after blinded
     churn is an earlier one (finding 5).

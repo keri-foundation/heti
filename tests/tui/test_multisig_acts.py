@@ -762,7 +762,7 @@ def test_revoking_a_credential_the_group_never_issued_is_refused_by_name(
         session(board),
     )
     assert status == 2
-    assert "e.state.missing.issuance.f" in err
+    assert "e.state.missing.credential.f" in err
 
 
 # --- U16.7: join and assemble, over every kind ---

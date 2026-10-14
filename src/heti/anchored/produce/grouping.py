@@ -2603,7 +2603,7 @@ def propose_revocation(*, facet, said, stamp) -> bytes:
     kept = credentials.retained(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED,
                                 said=said)
     if kept is None:
-        raise errors.NOT_ISSUED(regid="any registry of this group's", said=said)
+        raise errors.NOT_RETAINED(aid=facet.aid, said=said)
     regid = credentials._read(kept).sad.get("rd")
     if not regid:
         # A direct credential is sealed in the issuer's KEL and has no state to change.

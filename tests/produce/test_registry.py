@@ -226,7 +226,7 @@ RAISED_BY = {
     "UNDECLARED_ATTRIBUTE_SAID": "test_compaction.py",
     "NOTHING_TO_CONCEAL": "test_compaction.py",
     "ALREADY_REVOKED": "test_registries.py",
-    "NOT_ISSUED": "test_registries.py",
+    "NOT_ISSUED": "test_group_grant.py",
     "NO_REGISTRY_SALT": "test_blinded_issuance.py",
     "UNSEALABLE_ISSUEE": "test_blinded_issuance.py",
     "PRIOR_SETTLED": "test_registries.py",

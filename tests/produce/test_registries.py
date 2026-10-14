@@ -455,11 +455,11 @@ async def test_y8_revoking_an_already_revoked_credential_gains_the_chain_nothing
 async def test_revoking_what_this_facet_never_issued_is_refused(facet, schema, raises_code):
     """The other unhappy revocation: a chain-valid revocation of a credential this facet never
     issued would attest a state nothing established, so it is refused before it exists."""
-    with raises_code(errors.NOT_ISSUED):
+    with raises_code(errors.NOT_RETAINED):
         await facet.revoke(said=A_DIGEST)
 
     await facet.issue(schema=schema, attributes=ATTRS)
-    with raises_code(errors.NOT_ISSUED):
+    with raises_code(errors.NOT_RETAINED):
         await facet.revoke(said=A_DIGEST)
 
 
