@@ -815,8 +815,8 @@ class OwnFacet(Facet):
         A credential carries ``attributes`` or ``aggregate``, exactly one — ``a`` and ``A`` are an
         alternate pair and the fork's builders refuse both or neither, so heti mirrors that rule
         rather than inventing a second one. ``attributes`` builds an ``acm``; an ``aggregate``
-        builds an ``acg`` (@3fp05p2f), which is the ilk the published `sedi-age` pins with a
-        ``const`` and the ilk every aggregate-bearing ACDC in the corpus uses. ``rd`` survives
+        builds an ``acg`` (@3fp05p2f), which is the ilk Sam Smith's `sedi-age` is issued as and
+        the ilk every aggregate-bearing ACDC in the corpus uses. ``rd`` survives
         that: ``acg`` is fixed-field with no optional fields at all, so ``rd`` is required rather
         than permitted, and the revocability @4trv8p9d chose ``acm`` to protect was never at risk.
 
@@ -844,8 +844,9 @@ class OwnFacet(Facet):
         holds, because the schema is what says which one it will accept and heti's job is to
         honor that (@6lqnrpkh). A **mapping** is the expanded section — its own ``d`` alongside
         the legal language — and travels expanded; a **str** is that section already compacted to
-        its SAID, which is the only form `sedi-age`, `sedi-id`, `sedi-guardian`,
-        `sedi-present-age-portrait`, `citation` and `org-vet` will validate. ``compact_rules=``
+        its SAID. Schemas differ in which they take: `sedi-id` and `sedi-present-age-portrait`
+        declare the SAID only, while Sam Smith's SEDI schemas, `citation` and `org-vet` take
+        either form. ``compact_rules=``
         reduces a mapping to its SAID, so a caller holding the document gets the compacted form
         without heti taking a SAID on trust; it defaults False because compaction discards the
         language a reader may need. A str is refused unless it is a digest, since nothing

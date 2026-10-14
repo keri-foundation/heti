@@ -146,10 +146,12 @@ the remote implementation of this interface is that service.
 ## 6. Relationships & boundaries
 
 - **imbu** — its `Agent` is built on the anchored bundle and consumes its consume half; imbu keeps
-  **charter / controller / policy + constraints enforcement + the full-disclosure `Decision`**
-  proprietary. Hard rule: imbu's authority/Decision layer never leaks *down* into heti.
-- **Licensing / open-loop** — the verify path must be OSS-inspectable (open-loop *requires* it), so it
-  cannot live inside imbu. heti is OSS, peer to keripy (`@m4x7rc`).
+  **charter / controller / policy + constraints enforcement + the full-disclosure `Decision`** in
+  its own layer. Hard rule: imbu's authority/Decision layer never leaks *down* into heti.
+- **Licensing / open-loop** — the verify path must be OSS-inspectable (open-loop *requires* it).
+  heti is OSS, peer to keripy (`@m4x7rc`), and imbu is to be donated alongside it under
+  Apache-2.0; they stay separate because non-imbu consumers need heti without imbu's policy layer
+  (`@q4m7tk`).
 - **PAP** — prove-side only: a choreography responder (the PAP "Agent" role); the verify path never touches PAP
   (`@n3q7vx`).
 - **keripy** — dependency (Bakobo fork). heti wraps its Habery/Hab, IPEX, TEL; a keripy `Hab` is one

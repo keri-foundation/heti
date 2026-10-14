@@ -7,7 +7,7 @@
 A component — **not a product** — that lets Bakobo processes (imbu, web apps, stewards,
 cesrview, …) **prove** things cryptographically and **verify** things others prove, ergonomically, on
 top of keripy. It is the substrate below imbu's intent-boundary layer, designed as its own OSS library
-(peer to keripy).
+(peer to keripy) rather than as a part of imbu.
 
 The seam is **evidentiary strength — ephemeral vs anchored** ([`docs/design.md`](docs/design.md) §3),
 which gives heti two feature bundles rather than layers: **ephemeral** signatures (bare keys, the KERI
