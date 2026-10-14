@@ -93,7 +93,8 @@ async def test_a_verify_asks_the_watcher_and_no_issuer_witness(
         box, pool, double, client_key, tmp_path, passcode, recovery, skew):
     with _verifier(tmp_path, passcode, recovery, skew, _remote(double, client_key)) as verifier:
         scene = await _scene(box, verifier, pool, double)
-        verdict = await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain, blinders=scene.issued.blinder,
+        verdict = await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain,
+                                             blinders=scene.issued.blinder,
                                              recency=60)
     assert verdict.state == "issued"
     assert double.asked == [scene.facet.aid], "the watcher was asked, once"
@@ -106,7 +107,8 @@ async def test_the_verdicts_age_is_the_watchers_age(
         scene = await _scene(box, verifier, pool, double)
         double.records[scene.facet.aid].polled -= 20
         double.records[scene.facet.aid].attempted -= 20
-        verdict = await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain, blinders=scene.issued.blinder,
+        verdict = await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain,
+                                             blinders=scene.issued.blinder,
                                              recency=60)
     (observed,) = [seen for seen in verdict.observed if seen.aid == scene.facet.aid]
     assert 20.0 <= observed.age < 25.0
@@ -119,7 +121,8 @@ async def test_a_watcher_answer_older_than_recency_refuses_stale(
         double.records[scene.facet.aid].polled -= 120
         double.records[scene.facet.aid].attempted -= 120
         with raises_code(errors.STALE_OBSERVATION) as caught:
-            await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain, blinders=scene.issued.blinder,
+            await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain,
+                                             blinders=scene.issued.blinder,
                                        recency=60)
     assert caught.value.retryable is True
     assert _witnesses_asked(pool) == 0, "a stale watcher is not a reason to ask the witnesses"
@@ -132,7 +135,8 @@ async def test_a_watcher_never_polled_refuses_pending(
         skew.ahead = 120  # the add_other instant is past recency too, so nothing stored serves
         double.records[scene.facet.aid].polled = None
         with raises_code(PENDING_POLL):
-            await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain, blinders=scene.issued.blinder,
+            await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain,
+                                             blinders=scene.issued.blinder,
                                        recency=60)
     assert _witnesses_asked(pool) == 0
 
@@ -141,17 +145,21 @@ async def test_an_unreachable_watcher_falls_back_to_what_is_held_under_recency(
         box, pool, double, client_key, tmp_path, passcode, recovery, skew, raises_code):
     with _verifier(tmp_path, passcode, recovery, skew, _remote(double, client_key)) as verifier:
         scene = await _scene(box, verifier, pool, double)
-        await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain, blinders=scene.issued.blinder, recency=60)
+        await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain,
+                                             blinders=scene.issued.blinder,
+                                   recency=60)
         double.stop()
         skew.ahead = 30
-        held = await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain, blinders=scene.issued.blinder,
+        held = await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain,
+                                             blinders=scene.issued.blinder,
                                           recency=60)
         assert held.state == "issued"
         (observed,) = [seen for seen in held.observed if seen.aid == scene.facet.aid]
         assert observed.age >= 30
         skew.ahead = 120
         with raises_code(errors.STALE_OBSERVATION):
-            await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain, blinders=scene.issued.blinder,
+            await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain,
+                                             blinders=scene.issued.blinder,
                                        recency=60)
         double.start()  # the fixture stops it again
     assert _witnesses_asked(pool) == 0
@@ -163,7 +171,8 @@ async def test_a_watcher_answer_signed_by_another_key_is_not_dressed_as_stalenes
         scene = await _scene(box, verifier, pool, double)
         double.tamper = "wrong-key"
         with raises_code(SimpleNamespace(code="e.id.invalid.watcher.f")):
-            await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain, blinders=scene.issued.blinder,
+            await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain,
+                                             blinders=scene.issued.blinder,
                                        recency=60)
 
 
@@ -173,7 +182,8 @@ async def test_an_open_lockbox_takes_a_watcher_too(
         scene = await _scene(box, verifier, pool, double)
     with produce.Lockbox.open(path=str(tmp_path / "verifier"), passcode=passcode, now=skew,
                               watcher=_remote(double, client_key)) as reopened:
-        verdict = await reopened.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain, blinders=scene.issued.blinder,
+        verdict = await reopened.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain,
+                                             blinders=scene.issued.blinder,
                                              recency=60)
     assert verdict.state == "issued", "a reopened process has observed nothing until it asks"
     assert double.asked == [scene.facet.aid]
@@ -186,12 +196,14 @@ async def test_with_no_watcher_a_verify_judges_what_it_holds_and_asks_no_one(
         box, pool, double, tmp_path, passcode, recovery, skew, raises_code):
     with _verifier(tmp_path, passcode, recovery, skew) as verifier:
         scene = await _scene(box, verifier, pool, double)
-        verdict = await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain, blinders=scene.issued.blinder,
+        verdict = await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain,
+                                             blinders=scene.issued.blinder,
                                              recency=60)
         assert verdict.state == "issued"
         skew.ahead = 120
         with raises_code(errors.STALE_OBSERVATION):
-            await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain, blinders=scene.issued.blinder,
+            await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain,
+                                             blinders=scene.issued.blinder,
                                        recency=60)
     assert _witnesses_asked(pool) == 0
     assert double.asked == []
@@ -202,12 +214,12 @@ async def test_the_lockboxs_own_issuer_is_current_at_any_age_and_asks_no_one(
     """Its own KEL is its own store (imbu's management checks verify under its issuing AID)."""
     facet, _ = await _issuing_party(box, pool)
     schema = box.learn_schema(raw=SCHEMA_RAW)
-    issued = await (await facet.create_registry(timeout=8.0)).issue(
-        schema=schema, attributes=ATTRS, timeout=8.0)
+    issued = await facet.issue(schema=schema, attributes=ATTRS, timeout=8.0)
     for relay in pool.relays.values():
         relay.served = 0
     box._now = lambda: time.monotonic() + 86400
-    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60)
+    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60,
+                                   blinders=issued.blinder)
     assert verdict.state == "issued"
     assert _witnesses_asked(pool) == 0
 
@@ -220,16 +232,19 @@ async def test_a_recovery_refuses_the_stolen_credential_permanently_after_one_po
         scene = await _scene(box, verifier, pool, double)
         stolen = await _stolen(scene)
         assert await double.poll(scene.facet.aid)
-        accepted = await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, blinders=stolen.blinder, recency=60)
+        accepted = await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain,
+                                              blinders=stolen.blinder, recency=60)
         assert accepted.state == "issued", "before the recovery the theft is indistinguishable"
 
         await _recover(box, scene.facet, at=scene.compromised_at)
-        unseen = await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, blinders=stolen.blinder, recency=60)
+        unseen = await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain,
+                                            blinders=stolen.blinder, recency=60)
         assert unseen.state == "issued", "until the watcher polls, the recovery is not known"
 
         assert await double.poll(scene.facet.aid)
         with raises_code(errors.ANCHOR_SUPERSEDED) as caught:
-            await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, blinders=stolen.blinder, recency=60)
+            await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, blinders=stolen.blinder,
+                                       recency=60)
     assert caught.value.retryable is False
 
 
@@ -243,7 +258,8 @@ async def test_after_a_failed_poll_a_superseded_anchor_refuses_only_retryably(
         assert await double.poll(scene.facet.aid)
         double.fail(scene.facet.aid)
         with raises_code(errors.UNANCHORED) as caught:
-            await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, blinders=stolen.blinder, recency=60)
+            await verifier.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, blinders=stolen.blinder,
+                                       recency=60)
     assert caught.value.retryable is True
 
 

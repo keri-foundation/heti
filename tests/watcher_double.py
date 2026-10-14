@@ -57,7 +57,8 @@ class WatcherDouble:
     refusals: dict = field(default_factory=dict)
     """aid -> (status, code): a refusal a test wants this AID's read to get instead."""
     tamper: str | None = None
-    """None, ``"unsigned"``, ``"wrong-key"``, ``"stale-nonce"``, ``"other-aid"`` or ``"no-digest"``."""
+    """How to spoil each answer: None, or ``"unsigned"``, ``"wrong-key"``, ``"stale-nonce"``,
+    ``"other-aid"`` or ``"no-digest"``."""
     asked: list = field(default_factory=list)
     """Every AID a client read, in order — how a test sees that the watcher was asked."""
     clock: object = time.time
