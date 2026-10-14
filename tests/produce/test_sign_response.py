@@ -64,6 +64,38 @@ async def test_a_response_binds_the_request_signature_it_was_asked_to(signer):
         _verify(signer, 200, headers, other)
 
 
+async def test_by_default_a_response_binds_the_signature_of_the_request_it_answers(signer):
+    """Without it, one answer verifies against an identical request from any other signer."""
+    request = _request()
+    headers = signer.sign_response(status=200, request=request, body=BODY)
+    assert fiki.req("signature") in _verify(signer, 200, headers, request).covered
+    with pytest.raises(fiki.FikiError):
+        _verify(signer, 200, headers, _request())
+
+
+async def test_a_bodiless_answer_to_a_signed_request_still_binds_its_signature(signer):
+    request = _request()
+    headers = signer.sign_response(status=204, request=request)
+    verdict = _verify(signer, 204, headers, request, body=None)
+    assert fiki.req("signature") in verdict.covered and "content-digest" not in verdict.covered
+
+
+async def test_a_signed_request_with_no_body_binds_no_request_digest(signer):
+    url = "https://example.test/v1/imbu/preferences"
+    request = fiki.Request(method="GET", url=url,
+                           headers=fiki.sign_request(key=fiki.Key.generate(), method="GET",
+                                                     url=url))
+    headers = signer.sign_response(status=200, request=request, body=BODY)
+    covered = _verify(signer, 200, headers, request).covered
+    assert fiki.req("signature") in covered and fiki.req("content-digest") not in covered
+
+
+async def test_a_request_that_carried_no_signature_has_none_to_bind(signer):
+    request = fiki.Request(method="GET", url="https://example.test/v1/imbu/preferences")
+    headers = signer.sign_response(status=200, request=request, body=BODY)
+    assert fiki.req("signature") not in _verify(signer, 200, headers, request).covered
+
+
 async def test_a_changed_status_or_body_does_not_verify(signer):
     request = _request()
     headers = signer.sign_response(status=403, request=request, body=BODY)

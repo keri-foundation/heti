@@ -466,6 +466,15 @@ class OwnFacet(Facet):
         self._demand_approved()
         if self.algorithm is not algorithms.Algorithm.ED25519:
             raise UNSUPPORTED_RESPONSE_ALGORITHM()
+        if covered is None and request is not None and _carries_signature(request):
+            # fiki's default plus the request's own Signature, which fiki leaves out: without it
+            # an answer verifies against an identical request from any other signer.
+            covered = ["@status", fiki.req("@method"), fiki.req("@path"), fiki.req("@query"),
+                       fiki.req("signature")]
+            if body:
+                covered.append("content-digest")
+            if request.body:
+                covered.append(fiki.req("content-digest"))
         return fiki.sign_response(
             key=_RawSigner(self._lockbox._hab(self._aid)), status=status, request=request,
             headers=headers, body=body, covered=covered, keyid=self._aid,
@@ -1061,6 +1070,10 @@ class OwnFacet(Facet):
         toad = hab.kever.toader.num
         if await self._lockbox._witness(self._aid, timeout=timeout) < toad:
             raise errors.PENDING_WITNESS(aid=self._aid)
+
+
+def _carries_signature(request) -> bool:
+    return any(name.lower() == "signature" for name in request.headers)
 
 
 class _RawSigner:
