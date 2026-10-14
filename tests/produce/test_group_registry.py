@@ -942,6 +942,29 @@ async def test_assembling_the_same_revocation_twice_revokes_once(first, second, 
     assert [row for row in second.pending() if row.aid == gb.group.aid] == []
 
 
+async def test_resuming_a_revocation_that_names_another_credential_is_refused(
+        first, second, pool, raises_code):
+    """B27's edge (codex on #56). Resuming stands the fresh-act refusals down, but not the check
+    of which credential the landed update revokes: the payload names it and the blinded update
+    does not, so a replay of a settled revocation naming a sibling credential would report the
+    sibling revoked and renew its retained chain with this one's."""
+    ga, gb, _ = await grouped(pool, first, second)
+    issuance = await issued_jointly(ga, gb, first, second)
+    sibling = await issued_jointly(ga, gb, first, second)
+    proposal = gb.propose_revocation(said=issuance.said)
+    signature = ga.join(proposal=proposal)
+    await gb.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
+    dom, carried = _substreams(proposal)
+    replay = _forged(second._hab(gb.group.aid).mhab, proposal,
+                     payload=dict(dom.serder.sad["a"], acdc=sibling.said), nests=carried)
+
+    with raises_code(errors.MISBLINDED_PROPOSAL):
+        await gb.assemble(proposal=replay, signatures=[signature], timeout=8.0)
+    kept = {row.said: row.tel for row in gb.credentials(role=produce.ISSUED)}
+    assert kept[sibling.said] == sibling.chain, "the sibling's retained chain is untouched"
+    assert (await gb.recheck(said=sibling.said, recency=60)).state == "issued"
+
+
 # --- B28 to B31: revocation, from both ends ---
 
 

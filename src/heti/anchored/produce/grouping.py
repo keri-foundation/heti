@@ -2237,11 +2237,18 @@ def _demand_revocation(facet, described: GroupRevocation, body) -> None:
     _demand_sealed(described, described.bup)
     _demand_anchorable(lockbox, described)
     _demand_issuers_registry(lockbox, described)
-    if _resuming(lockbox, described):
-        return  # landed, so the chain already says revoked: nothing left to refuse (@7eqlgph8)
     salt = blinding.salt(lockbox=lockbox, aid=described.gid, regid=described.regid)
-    _demand_revocable(lockbox, described.gid, described.regid, described.said_acdc)
     (bup,) = described.events
+    if _resuming(lockbox, described):
+        # Landed, so the chain already says revoked and no fresh-act refusal applies
+        # (@7eqlgph8). Which credential it revoked still does: the payload names that credential
+        # and the update does not, so a replay naming another would report it revoked and renew
+        # its retained chain with this one (codex on #56). The prior is the update's own, since
+        # the head has moved onto the update itself.
+        prior = lockbox._reger.evts.get(keys=bup.sad["p"])
+        _demand_blinded(described, bup, salt=salt, prior=prior, state=REVOKED)
+        return
+    _demand_revocable(lockbox, described.gid, described.regid, described.said_acdc)
     _demand_blinded(described, bup, salt=salt, prior=_head_of(lockbox, described.regid),
                     state=REVOKED)
 
