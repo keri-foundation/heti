@@ -430,11 +430,7 @@ Seven things worth reading twice, each of which cost a design argument:
 
 ### 2.5 Credentials — the ACDC surface, shipped
 
-Registries are rip/upd chains a facet anchors into its own key history (`@7wd9j4m4`); what every
-verb hands a caller is genus-pinned bytes the deployment's own transport conveys (`@8vhr5458`).
-Registries are unblinded this tranche — public state, `upd` only, no salt anywhere in the produce
-surface (`@895yr58n`); the verify side still meets `bup` chains through the fork's verifier, which
-owns every registry judgment (`@6sky0f0s`).
+Every credential gets a registry of its own, a rip/bup chain the issuing facet anchors into its own key history with the `{i, s, d}` event seal, and its state is committed only blinded (`@7dcltme4`, `@7xcwp495`). Registry events are ingested through keripy's own issuer engine, and every registry judgment is keripy's `vet`/`vetBinds`. The public `upd` model is retired: heti issues none and refuses any chain carrying one (`@52nmpc23`). What every verb hands a caller is genus-pinned bytes the deployment's own transport conveys (`@8vhr5458`).
 
 ```python
 # module level: the holder's own act on bytes it already holds — neither issuance nor
@@ -457,10 +453,9 @@ class OwnFacet(Facet):
                     rules=None, compact_rules=False, nonce=None, timeout=None) -> Issuance: ...
     async def revoke(self, *, said, timeout=None) -> Revocation: ...
     async def churn(self, *, said, timeout=None) -> Revocation: ...  # a no-op blinded update
-    async def create_registry(self, *, alias=None, nonce=None, timeout=None) -> Registry: ...
     async def issue_direct(self, *, schema, attributes, issuee=None, edge=None,
                            rules=None, compact_rules=False, nonce=None, timeout=None) -> DirectIssuance: ...
-    def registries(self) -> tuple[Registry, ...]: ...   # this facet's only (`@3v6pr7st`)
+    def registries(self) -> tuple[Registry, ...]: ...   # one per credential it issued; this facet's only (`@3v6pr7st`)
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
               far=None, message="", blinders=None) -> bytes: ...
     async def admit(self, *, grant, recency, timeout=None, message="",
@@ -468,15 +463,12 @@ class OwnFacet(Facet):
     def spurn(self, *, grant, message="") -> bytes: ...  # a signed refusal that asserts nothing
 
 class Registry:
-    """A handle over the lockbox, never a copy of its state; `regid` is the rip's SAID."""
+    """A read-only handle over one credential's registry; `regid` is the rip's SAID."""
     @property
     def regid(self) -> str: ...
     @property
     def alias(self) -> str | None: ...                  # the owner's nickname, never a key, never wire
     def chain(self) -> bytes: ...                       # the settled TEL, rip to head, genus-pinned
-    async def issue(self, *, schema, attributes=None, aggregate=None, issuee=None, edge=None,
-                    rules=None, compact_rules=False, nonce=None, timeout=None) -> Issuance: ...
-    async def revoke(self, *, said, timeout=None) -> Revocation: ...
 
 @dataclass(frozen=True)
 class Issuance:
@@ -485,7 +477,7 @@ class Issuance:
     chain: bytes     # the settled TEL through this credential's issuing update
     kel: bytes       # the issuer facet's key history with its receipts
     said: str        # the credential's SAID
-    regid: str = ""  # its own registry's SAID, from OwnFacet.issue
+    regid: str = ""  # its own registry's SAID
     blinder: str = ""                # the issued state's disclosure, qb64
 
 @dataclass(frozen=True)

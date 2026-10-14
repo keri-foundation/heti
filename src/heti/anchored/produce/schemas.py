@@ -20,7 +20,7 @@ __all__ = ["SchemaEntry", "SchemaField"]
 
 _ENVELOPE = ("d", "u", "i", "dt")
 """The attribute-block keys heti fills in itself when it issues: the block's own SAID, its
-privacy nonce, the issuee and the issuance datetime. What is left is what ``Registry.issue``
+privacy nonce, the issuee and the issuance datetime. What is left is what ``OwnFacet.issue``
 takes as ``attributes``, which is the list a person needs before issuing under a schema."""
 
 

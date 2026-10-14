@@ -134,8 +134,8 @@ class Rite:
        both rather than a tidied history (the same courtesy `@9m5urzxh` extended one node up).
 
        What changed the answer is the measurement it could not have had. A v2 TEL event is
-       **never signed** — ``Rever`` calls them "unsigned, anchor-authenticated events"
-       (`keri/acdc/regeventing.py:515`) — so no member ever signs a ``rip`` or an ``upd``. What
+       **never signed** — keripy's TEL events are unsigned and anchor-authenticated — so no
+       member ever signs a ``rip`` or a ``bup``. What
        members sign is the group's **anchoring interaction event**, which is an ordinary KEL
        event under the group's own AID. Ordering the artifact's nested substreams anchor-first
        therefore leaves ``_fold``, :func:`_signed_by_me` and :func:`_artifact` reading exactly
@@ -236,11 +236,11 @@ INCEPTION = "/multisig/icp"
 ROTATION = "/multisig/rot"
 ISSUANCE = "/multisig/iss"
 REVOCATION = "/multisig/rev"
-"""The three TEL routes. Distinct from keripy's own ``/multisig/vcp``, ``/multisig/iss`` and
+"""The two TEL routes. Distinct from keripy's own ``/multisig/vcp``, ``/multisig/iss`` and
 ``/multisig/rev`` handlers in everything but spelling: those builders are **v1 only** — they
 hardcode ``version=Vrsn_1_0`` into ``specialExchange`` and have no v2 branch at all, unlike
 ``multisigInceptExn`` which does (`app/grouping.py:345`) — and they embed ``vcp``/``iss``/``rev``,
-the v1 TEL ilks. heti is on the v2 ACDC TEL (``rip``/``upd``), so it builds its own envelope the
+the v1 TEL ilks. heti is on the v2 ACDC TEL (``rip``/``bup``), so it builds its own envelope the
 way :mod:`~heti.anchored.produce.ipex` already does and reads nothing keripy would emit here."""
 
 

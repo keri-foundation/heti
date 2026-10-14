@@ -1,5 +1,7 @@
 # ACDCs, v2-first — the tranche plan
 
+> **Superseded in part (2026-10-14).** heti no longer issues or accepts `upd`, and there is no person-created registry: every credential gets a registry of its own with blinded state, ingested through keripy's issuer engine (`this.i` @7dcltme4, @7xcwp495, @52nmpc23, @8phxpyt7). The rows below that name `upd`, `create_registry` or `Registry.issue`/`revoke` record the tranche as it was built, not heti as it is.
+
 *Approved 2026-08-14. Rev 1 was reviewed by the keri-review-panel
 (`reviews/2026-08-14-acdc-plan/`, 23 findings, 3 blockers, 1 refuted); this revision dispositions
 every finding — the three blockers and most mediums as revisions below, one fork (registry form)
