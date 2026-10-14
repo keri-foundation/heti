@@ -293,6 +293,10 @@ class Registry:
         is ingested or anchored, then the inception and the blinded update binding the credential
         to ``issued`` are ingested and anchored together in one interaction event, so the
         registry and its first state exist at the same key event or not at all.
+
+        ``rip`` is None for a registry :func:`incept` made earlier, whose salt this facet already
+        holds (@0w8jq8p5): its inception is read from the store, and the update is anchored
+        alone once the registry is shown settled and still empty.
         """
         from . import blinding, credentials
 
@@ -337,6 +341,9 @@ class Registry:
             # issued is recorded first, so the caller can find it and grant it.
             raise errors.PRIOR_SETTLED(aid=self._aid)
         lockbox._drain()
+        incepting = rip is not None
+        if not incepting:
+            rip = _demand_empty(lockbox, self._regid)
         blinder = blinding.blind(salt=salt, sn=1, acdc=acdc.said, state=ISSUED)
         bup = messaging.blindate(regid=self._regid, prior=rip.said, blid=blinder.said, sn=1,
                                  stamp=nowIso8601())
@@ -348,10 +355,11 @@ class Registry:
                          acdc=_pinned(acdc.raw), tel=_pinned(bytes(rip.raw) + bytes(bup.raw)),
                          blinders=[blinder])
         blinding.begin(lockbox=lockbox, aid=self._aid, said=acdc.said)
-        lockbox._ingest(rip)
-        await facet.anchor(seals=(_tel_seal(rip),
-                                  _tel_seal(bup)), timeout=timeout)
-        _demand_sealed(lockbox, self._aid, rip.said, bup.said)
+        anchored = (rip, bup) if incepting else (bup,)
+        if incepting:
+            lockbox._ingest(rip)
+        await facet.anchor(seals=tuple(_tel_seal(event) for event in anchored), timeout=timeout)
+        _demand_sealed(lockbox, self._aid, *(event.said for event in anchored))
         lockbox._drain()
         # keripy accepts an update only on a registry it has already accepted, so the blinded
         # update is ingested once the shared anchor has settled the inception.
@@ -782,6 +790,66 @@ def _edge_block(name, block, nonce, before) -> dict:
             value = _edge_block(f"{name}.{label}", value, prior.get("u"), prior)
         out[label] = value
     return out
+
+
+async def incept(*, facet, timeout) -> Registry:
+    """The body of :meth:`OwnFacet.incept_registry`: an empty registry, salted, anchored alone.
+
+    The salt is kept and the inception ingested before the anchor, as an issue keeps its own, so
+    an anchor short of toad leaves a registry the next act settles rather than one nobody can
+    blind (@0w8jq8p5).
+    """
+    from . import blinding
+
+    lockbox = facet._lockbox
+    lockbox._open_or_raise()
+    state = facet.key_state
+    _demand_live(state)
+    facet._demand_approved()
+    if "EO" in state.traits:
+        raise errors.TRAIT_FORBIDS(aid=facet.aid, trait="EO")
+    if await facet._settle_prior(timeout):
+        # Whatever settled may have been an earlier inception, so a retry is not repeated: it
+        # would leave the caller one registry it knows of and one it does not. It is drained
+        # first, so the settled registry reads as settled in registries().
+        lockbox._drain()
+        raise errors.PRIOR_SETTLED(aid=facet.aid)
+    rip = messaging.regcept(israid=facet.aid, uuid=blinding.mint(), stamp=nowIso8601())
+    blinding.keep(lockbox=lockbox, aid=facet.aid, regid=rip.said, salt=blinding.mint())
+    lockbox._ingest(rip)
+    await facet.anchor(seals=(_tel_seal(rip),), timeout=timeout)
+    _demand_sealed(lockbox, facet.aid, rip.said)
+    lockbox._drain()
+    return Registry(lockbox=lockbox, aid=facet.aid, regid=rip.said)
+
+
+def _demand_own(lockbox, aid: str, regid) -> str:
+    """``regid``, refused unless it names a registry inception ``aid`` made in this lockbox.
+
+    One refusal for another facet's registry and for one never seen here, so the answer does not
+    tell a caller holding one facet what another facet owns (@3v6pr7st).
+    """
+    if not isinstance(regid, str):
+        raise TypeError(f"registry is a registry's SAID, a str, not {type(regid).__name__}")
+    rip = lockbox._reger.evts.get(keys=regid) if regid else None
+    if rip is None or rip.ilk != Ilks.rip or rip.sad.get("i") != aid:
+        raise errors.FOREIGN_REGISTRY(aid=aid, regid=regid)
+    return regid
+
+
+def _demand_empty(lockbox, regid: str):
+    """The settled inception of ``regid``, refused unless nothing has been committed after it.
+
+    Read once prior acts have settled and any interrupted issue has been recorded, so an update
+    still short of toad has already either landed or refused the caller.
+    """
+    reger = lockbox._reger
+    accepted = reger.tels.get(keys=regid, on=0)
+    if accepted is None:
+        raise errors.UNSETTLED_REGISTRY(regid=regid)
+    if reger.tels.get(keys=regid, on=1) is not None:
+        raise errors.USED_REGISTRY(regid=regid)
+    return reger.evts.get(keys=accepted.qb64)
 
 
 def owned(*, lockbox, aid: str) -> tuple[Registry, ...]:

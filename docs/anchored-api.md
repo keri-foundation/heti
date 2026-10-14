@@ -450,12 +450,17 @@ class Lockbox:
 class OwnFacet(Facet):
     # one registry per credential, its state blinded (`@7dcltme4`, tick 7vhf)
     async def issue(self, *, schema, attributes=None, aggregate=None, issuee=None, edge=None,
-                    rules=None, compact_rules=False, nonce=None, timeout=None) -> Issuance: ...
+                    rules=None, compact_rules=False, nonce=None, registry=None,
+                    timeout=None) -> Issuance: ...
+    # an empty registry, its salt held here, for a credential issued later with
+    # issue(registry=regid); issue accepts only this facet's own, settled, salted, empty
+    # registry (`@0w8jq8p5`)
+    async def incept_registry(self, *, timeout=None) -> Registry: ...
     async def revoke(self, *, said, timeout=None) -> Revocation: ...
     async def churn(self, *, said, timeout=None) -> Revocation: ...  # a no-op blinded update
     async def issue_direct(self, *, schema, attributes, issuee=None, edge=None,
                            rules=None, compact_rules=False, nonce=None, timeout=None) -> DirectIssuance: ...
-    def registries(self) -> tuple[Registry, ...]: ...   # one per credential it issued; this facet's only (`@3v6pr7st`)
+    def registries(self) -> tuple[Registry, ...]: ...   # every registry it incepted, used or empty; this facet's only (`@3v6pr7st`)
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
               far=None, message="", blinders=None) -> bytes: ...
     async def admit(self, *, grant, recency, timeout=None, message="",

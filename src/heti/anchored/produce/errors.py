@@ -652,6 +652,38 @@ NO_REGISTRY_SALT = ErrorCode(
          "after it has admitted the credential and opened its salt (tick 7vhf).",
 )
 
+FOREIGN_REGISTRY = ErrorCode(
+    # One code for "another facet's" and "never seen here", so the refusal does not tell a caller
+    # holding one facet that another facet in this lockbox owns that SAID (@3v6pr7st).
+    "e.state.missing.registry.own.f",
+    "This identifier did not incept that registry, so it cannot issue into it.",
+    detail="{aid} has no registry {regid}. A credential is issued into a registry only by the "
+           "identifier that incepted it.",
+    args=("aid", "regid"),
+    hint="Incept the registry from this identifier with incept_registry() and issue into the "
+         "SAID it returns (@0w8jq8p5).",
+)
+
+UNSETTLED_REGISTRY = ErrorCode(
+    "e.state.missing.registry.anchor.f",
+    "That registry's inception was never anchored in its issuer's key history, so it does not "
+    "exist yet for anyone else.",
+    detail="The registry {regid} is in this lockbox, and no anchor of its inception has settled. "
+           "A credential issued into it would rest on an inception no verifier can find.",
+    args=("regid",),
+    hint="Incept a new registry with incept_registry(); this one cannot be finished from here.",
+)
+
+USED_REGISTRY = ErrorCode(
+    "e.state.conflict.registry.used.f",
+    "That registry already carries a credential, and each registry holds exactly one.",
+    detail="The registry {regid} already has an update after its inception, so a credential "
+           "issued into it would share a registry with another (@7dcltme4).",
+    args=("regid",),
+    hint="Incept a fresh registry with incept_registry(), or issue without registry= and heti "
+         "incepts one for the credential.",
+)
+
 UNSEALABLE_ISSUEE = ErrorCode(
     "e.feature.unsupported.issuee.key.f",
     "I can't hand that issuee its credential's salt, because one of its keys has no form I can "

@@ -127,7 +127,7 @@ async def test_a_lookalike_age_cannot_back_an_age_portrait_claim(home, passcode,
                                    "s": box.learn_schema(raw=RESIDENCE_RAW), "o": ["NI2I"]}},
             rules=RULES["d"])
         portrait = await _present(
-            box, graph.holder, graph.presentation_rip,
+            graph.holder, graph.presentation_regid,
             schema=box.learn_schema(raw=AGE_PORTRAIT_RAW), attributes={"ageOver21": True},
             issuee=verifier.aid,
             edge={"identity": {"n": graph.core.said, "s": SAM_CORE, "o": "I2I"},

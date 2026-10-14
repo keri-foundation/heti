@@ -727,3 +727,158 @@ async def test_renewing_a_forgotten_credential_retains_nothing(box, facet, schem
     credentials.renew(lockbox=box, aid=facet.aid, role=credentials.ISSUED, said=issuance.said,
                       tel=issuance.chain)
     assert facet.credentials() == ()
+
+
+# --- a registry incepted ahead of its credential (@0w8jq8p5) ---
+
+
+async def test_an_incepted_registry_is_empty_salted_and_anchored_alone(box, pool):
+    """A registry whose SAID a caller needs before the credential it will hold: its inception is
+    sealed alone with the ``{i, s, d}`` seal, settled at toad, and its chain is that and nothing
+    more; the salt every later update derives from is held here, as an issue holds its own."""
+    facet, _ = await _witnessed(box, pool)
+
+    registry = await facet.incept_registry(timeout=8.0)
+
+    assert witnessing.receipts(box._hab(facet.aid)) >= 2, "the anchoring event settled at toad"
+    (rip,) = (serdering.SerderACDC(raw=raw) for raw in _events(registry.chain()))
+    assert rip.ilk == "rip" and rip.said == registry.regid and rip.sad["i"] == facet.aid
+    assert box._hab(facet.aid).kever.serder.ked["a"] == [
+        {"i": rip.said, "s": "0", "d": rip.said}], "the inception alone, nothing committed"
+    assert blinding.held(lockbox=box, aid=facet.aid, regid=registry.regid) is not None
+    assert [held.regid for held in facet.registries()] == [registry.regid]
+    assert facet.credentials(role="issued") == ()
+
+
+async def test_issuing_into_an_incepted_registry_commits_one_update_anchored_alone(
+        box, facet, schema):
+    """The credential lands in the registry incepted for it, under the inception that was
+    already anchored, with one blinded update sealed by an event of its own. Everything after is
+    an ordinary credential: it vets, its issuee opens the salt from the grant, and it revokes."""
+    holder = await box.mint(**NONE)
+    registry = await facet.incept_registry()
+    (rip,) = _events(registry.chain())
+
+    issuance = await facet.issue(schema=schema, attributes=ATTRS, issuee=holder.aid,
+                                 registry=registry.regid)
+
+    assert issuance.regid == registry.regid
+    assert serdering.SerderACDC(raw=_acdc_raw(issuance)).sad["rd"] == registry.regid
+    first, bup = _events(issuance.chain)
+    assert first == rip, "the inception is the one incepted earlier, not a second"
+    bup = serdering.SerderACDC(raw=bup)
+    assert box._hab(facet.aid).kever.serder.ked["a"] == [
+        {"i": registry.regid, "s": "1", "d": bup.said}], "the update, anchored alone"
+    record = vet(first, [bup.raw], db=box._hby.db, acdc=_acdc_raw(issuance),
+                 blinder=issuance.blinder)
+    assert record.state == "issued" and record.sn == 1
+
+    result = await holder.admit(grant=facet.grant(recipient=holder.aid, issuance=issuance),
+                                recency=60)
+    assert result.verdict.state == "issued"
+    assert blinding.held(lockbox=box, aid=holder.aid, regid=registry.regid) == \
+        blinding.held(lockbox=box, aid=facet.aid, regid=registry.regid)
+
+    revocation = await facet.revoke(said=issuance.said)
+    rip, *updates = _events(revocation.chain)
+    record = vetBinds(rip, updates, db=box._hby.db, blinders=_disclosed(facet, issuance.said),
+                      target=issuance.said)
+    assert record.state == "revoked" and record.sn == 2
+
+
+async def test_a_registry_that_already_carries_a_credential_takes_no_other(
+        box, facet, schema, raises_code):
+    """One credential per registry (@7dcltme4), whichever way the registry was made: one
+    incepted ahead and since used, and one an ordinary issue incepted for itself, both refuse
+    before anything is kept or anchored."""
+    registry = await facet.incept_registry()
+    await facet.issue(schema=schema, attributes=ATTRS, registry=registry.regid)
+    own = await facet.issue(schema=schema, attributes=ATTRS)
+    written = box._hab(facet.aid).kever.sner.num
+
+    for regid in (registry.regid, own.regid):
+        with raises_code(errors.USED_REGISTRY) as caught:
+            await facet.issue(schema=schema, attributes=ATTRS, registry=regid)
+        assert regid in caught.value.detail
+
+    assert box._hab(facet.aid).kever.sner.num == written, "nothing anchored"
+    assert len(facet.credentials(role="issued")) == 2, "and nothing kept"
+
+
+async def test_only_a_registry_this_facet_incepted_is_accepted(box, facet, schema, raises_code):
+    """Another facet's registry, a SAID this lockbox never saw, the empty string and the SAID of
+    an update rather than an inception all refuse alike, so the answer never tells a caller with
+    one facet what another facet here owns (@3v6pr7st)."""
+    other = await box.mint(**NONE)
+    theirs = await other.incept_registry()
+    used = await facet.issue(schema=schema, attributes=ATTRS)
+    _, update = _events(used.chain)
+    written = box._hab(facet.aid).kever.sner.num
+
+    for regid in (theirs.regid, A_DIGEST, "", serdering.SerderACDC(raw=update).said):
+        with raises_code(errors.FOREIGN_REGISTRY) as caught:
+            await facet.issue(schema=schema, attributes=ATTRS, registry=regid)
+        assert facet.aid in caught.value.detail and regid in caught.value.detail
+    with pytest.raises(TypeError, match="registry is a registry's SAID"):
+        await facet.issue(schema=schema, attributes=ATTRS, registry=theirs)
+
+    assert box._hab(facet.aid).kever.sner.num == written
+    assert other.credentials(role="issued") == ()
+
+
+async def test_a_registry_whose_inception_never_anchored_is_refused(box, facet, schema,
+                                                                    raises_code):
+    """An inception in the store with its salt kept and no anchor written — the state an
+    inception interrupted between ingesting and anchoring leaves — exists for nobody else, so a
+    credential is not committed to it."""
+    rip = messaging.regcept(israid=facet.aid, uuid=Salter().qb64, stamp=nowIso8601())
+    blinding.keep(lockbox=box, aid=facet.aid, regid=rip.said, salt=blinding.mint())
+    box._ingest(rip)
+
+    with raises_code(errors.UNSETTLED_REGISTRY) as caught:
+        await facet.issue(schema=schema, attributes=ATTRS, registry=rip.said)
+    assert rip.said in caught.value.detail
+    assert facet.credentials(role="issued") == ()
+
+
+async def test_a_registry_with_no_salt_here_is_refused(box, facet, schema, raises_code):
+    """Every later update, and the issuee's handoff, derive from the registry's salt, so one
+    this facet does not hold is refused before anything is built."""
+    registry = await facet.incept_registry()
+    blinding.store(reger=box._reger).salts.rem(keys=(facet.aid, registry.regid))
+
+    with raises_code(errors.NO_REGISTRY_SALT):
+        await facet.issue(schema=schema, attributes=ATTRS, registry=registry.regid)
+    assert len(_events(registry.chain())) == 1
+
+
+async def test_an_inception_short_of_toad_is_settled_and_refused_on_retry(
+        box, pool, schema, raises_code):
+    """Y4 for incept_registry. The registry exists once its anchor is written; the retry
+    settles it and refuses rather than incepting a second the caller would not know of, and the
+    settled registry, found in ``registries()``, takes its credential."""
+    facet, witnesses = await _witnessed(box, pool)
+    pool.set(witnesses[1], DROP)
+
+    with pytest.raises(errors.BakoboError) as caught:
+        await facet.incept_registry(timeout=4.0)
+    assert caught.value.code == errors.PENDING_WITNESS.code
+    (pending,) = facet.registries()
+    assert pending.chain() == GENUS, "its chain holds nothing settled yet"
+
+    pool.set(witnesses[1], PASS)
+    with raises_code(errors.PRIOR_SETTLED):
+        await facet.incept_registry(timeout=8.0)
+    assert [held.regid for held in facet.registries()] == [pending.regid]
+    assert len(_events(pending.chain())) == 1
+
+    issuance = await facet.issue(schema=schema, attributes=ATTRS, registry=pending.regid,
+                                 timeout=8.0)
+    assert issuance.regid == pending.regid
+
+
+async def test_incepting_on_an_establishment_only_facet_names_the_trait(box, raises_code):
+    facet = await box.mint(establishment_only=True, **NONE)
+    with raises_code(errors.TRAIT_FORBIDS):
+        await facet.incept_registry()
+    assert facet.registries() == (), "nothing was ingested on the way to the refusal"

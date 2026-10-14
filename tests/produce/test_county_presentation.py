@@ -14,10 +14,8 @@ from keri.core import Noncer, serdering
 from heti.anchored import produce
 from heti.anchored.produce import errors, ipex, verifying
 
-from . import issuing
-from .test_registries import GENUS
 from .test_sam_credential_vectors import RULES, _attributes
-from .test_verify_acdc import _manual_issue, _witness_oobi
+from .test_verify_acdc import _witness_oobi
 from .test_verify_chain import AGENCY, AGENCY_RAW
 from .witnesses import Pool
 
@@ -58,22 +56,15 @@ RESIDENCE_VALUES = {
 _SAME = object()
 
 
-async def _present(box, holder, rip, *, schema, attributes, issuee, edge):
-    """One presentation in the holder's presentation registry, built by heti's own builder.
+async def _present(holder, regid, *, schema, attributes, issuee, edge):
+    """One presentation, issued into the holder's presentation registry.
 
-    Its identity sources name that registry in ``a.rd`` (@4t2zqly8), so the registry must exist
-    before they are issued, and ``OwnFacet.issue`` incepts a registry only as it issues into it.
-    So the registry is incepted first by hand, and the presentation is committed to it with one
-    blinded update; one presentation per registry, as every credential now has its own.
+    Its identity sources name that registry in ``a.rd`` (@4t2zqly8), so the registry is incepted
+    before they are issued, with ``incept_registry``, and the presentation is the one credential
+    it then takes (@0w8jq8p5).
     """
-    from heti.anchored.produce.registries import Issuance, Registry
-
-    acdc, _ = Registry(lockbox=box, aid=holder.aid, regid=rip.said)._built(
-        schema=schema, schemer=box._schema(schema), attributes=attributes, aggregate=None,
-        issuee=issuee, rule=RULES["d"], nonce=None, edge=edge)
-    bup, blinder = await _manual_issue(holder, rip, acdc)
-    return Issuance(acdc=GENUS + acdc.raw, chain=GENUS + rip.raw + bup.raw, kel=holder.kel(),
-                    said=acdc.said, regid=rip.said, blinder=blinder.qb64)
+    return await holder.issue(schema=schema, attributes=attributes, issuee=issuee, edge=edge,
+                              rules=RULES["d"], registry=regid)
 
 
 async def _graph(box, verifier_aid, *, witness=None, core_rd=_SAME,
@@ -89,11 +80,11 @@ async def _graph(box, verifier_aid, *, witness=None, core_rd=_SAME,
     age_schema = box.learn_schema(raw=AGE_RAW)
     residence_schema = box.learn_schema(raw=RESIDENCE_RAW)
     county_schema = box.learn_schema(raw=COUNTY_RAW)
-    presentation_rip = await issuing.raw_registry(holder)
+    presentation_regid = (await holder.incept_registry()).regid
 
     agent = await utah.issue(schema=agent_schema, attributes=AGENCY, issuee=sue.aid)
     ues = [Noncer().qb64 for _ in range(32)]
-    core_attrs = _attributes(holder.aid, presentation_rip.said, ues,
+    core_attrs = _attributes(holder.aid, presentation_regid, ues,
                              (1, tuple(CORE_VALUES.items())), primary=False)
     if core_rd is not _SAME:
         if core_rd is None:
@@ -116,7 +107,7 @@ async def _graph(box, verifier_aid, *, witness=None, core_rd=_SAME,
     age_blocks = verifying._acdc(age_disclosed).sad["A"]
     assert age_blocks[4]["over21"] is True
     assert isinstance(age_blocks[5], str)
-    residence_attrs = _attributes(holder.aid, presentation_rip.said, ues,
+    residence_attrs = _attributes(holder.aid, presentation_regid, ues,
                                   (12, tuple(RESIDENCE_VALUES.items())))
     if residence_rd is not _SAME:
         if residence_rd is None:
@@ -144,7 +135,7 @@ async def _graph(box, verifier_aid, *, witness=None, core_rd=_SAME,
     presentation = None
     if county:
         presentation = await _present(
-            box, holder, presentation_rip, schema=county_schema, issuee=verifier_aid,
+            holder, presentation_regid, schema=county_schema, issuee=verifier_aid,
             attributes={"county": presentation_county, "venue": "County desk"},
             edge={"identity": {"n": core.said, "s": core_schema, "o": "I2I"},
                   "residence": {"n": residence.said, "s": residence_schema, "o": "I2I"}})
@@ -154,8 +145,7 @@ async def _graph(box, verifier_aid, *, witness=None, core_rd=_SAME,
     return SimpleNamespace(utah=utah, sue=sue, holder=holder, agent=agent,
                            core=core, age=age, age_disclosed=age_disclosed,
                            residence=residence, presentation=presentation,
-                           presentation_rip=presentation_rip,
-                           presentation_regid=presentation_rip.said,
+                           presentation_regid=presentation_regid,
                            core_hidden=core_hidden, core_photo=core_photo,
                            residence_county=residence_county, far=far)
 
@@ -164,7 +154,7 @@ async def _portrait(box, graph, verifier_aid, *, age_over21=True):
     """An age portrait in the graph's presentation registry, which ``_graph(county=False)``
     left empty for it."""
     return await _present(
-        box, graph.holder, graph.presentation_rip, schema=box.learn_schema(raw=AGE_PORTRAIT_RAW),
+        graph.holder, graph.presentation_regid, schema=box.learn_schema(raw=AGE_PORTRAIT_RAW),
         attributes={"ageOver21": age_over21}, issuee=verifier_aid,
         edge={"identity": {"n": graph.core.said, "s": box.learn_schema(raw=CORE_RAW),
                            "o": "I2I"},
@@ -378,12 +368,15 @@ async def test_verifier_lmdb_holds_no_withheld_values_after_each_disclosure(
                                  timeout=8.0, recovery=recovery) as verifier_box):
         witness = await issuer_box.learn_witness(oobi=pool.oobi(pool.aids[0]))
         await verifier_box.learn_witness(oobi=pool.oobi(pool.aids[0]))
-        verifier = await verifier_box.mint(**NONE)
+        # Witnessed, because the presentation names the verifier as its issuee, and the holder
+        # granting it hands the registry's salt over sealed to keys it has to resolve first.
+        verifier = await verifier_box.mint(witnesses=(witness,), toad=1)
         graph = await _graph(issuer_box, verifier.aid, witness=witness)
         for raw in (AGENCY_RAW, CORE_RAW, AGE_RAW, RESIDENCE_RAW, COUNTY_RAW):
             verifier_box.learn_schema(raw=raw)
         for party in (graph.utah, graph.sue, graph.holder):
             await verifier_box.add_other(oobi=_witness_oobi(pool, party.aid, witness))
+        await issuer_box.add_other(oobi=_witness_oobi(pool, verifier.aid, witness))
 
         core_far = ((graph.agent.acdc, graph.agent.chain, graph.agent.blinder),)
         core = verifying._acdc(graph.core.acdc).sad["a"]

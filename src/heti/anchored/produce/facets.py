@@ -669,7 +669,7 @@ class OwnFacet(Facet):
     async def issue(self, *, schema: str, attributes=None, aggregate=None,
                     issuee: str | None = None, edge=None, rules=None,
                     compact_rules: bool = False, nonce: str | bool | None = None,
-                    timeout: float | None = None):
+                    registry: str | None = None, timeout: float | None = None):
         """Issue a credential in a registry of its own, its state blinded (tick 7vhf).
 
         Incepts the credential's registry with a fresh salt and blinds the ``issued`` state, so
@@ -739,6 +739,13 @@ class OwnFacet(Facet):
         ``nonce=False`` refuses rather than obeying. There the nonce is not a defence but the
         structure itself: a withheld block travels as its bare SAID, so an unnonced aggregate is a
         selective disclosure that discloses everything it withheld.
+
+        ``registry=`` names a registry :meth:`incept_registry` made ahead of the credential, for a
+        caller that has to publish or embed the registry's SAID before it knows what will be issued
+        into it (@0w8jq8p5). The credential is committed to it with one blinded update, anchored
+        alone. Only this facet's own registry is accepted, settled, salted here, and still empty:
+        anything else refuses before anything is kept or anchored, as ``FOREIGN_REGISTRY``,
+        ``UNSETTLED_REGISTRY``, ``NO_REGISTRY_SALT`` or ``USED_REGISTRY``.
         """
         from keri.acdc import messaging
         from keri.help import nowIso8601
@@ -753,13 +760,35 @@ class OwnFacet(Facet):
             # anchor() would refuse too, but only after the salt, the credential and the
             # inception had been kept; refusing here leaves nothing behind (Copilot on #38).
             raise errors.TRAIT_FORBIDS(aid=self._aid, trait="EO")
-        salt = blinding.mint()
-        rip = messaging.regcept(israid=self._aid, uuid=blinding.mint(), stamp=nowIso8601())
-        registry = registries.Registry(lockbox=self._lockbox, aid=self._aid, regid=rip.said)
-        return await registry._issue_blinded(
+        if registry is None:
+            salt = blinding.mint()
+            rip = messaging.regcept(israid=self._aid, uuid=blinding.mint(), stamp=nowIso8601())
+            regid = rip.said
+        else:
+            # A registry incepted ahead of its credential: refused here if it is not this facet's
+            # or holds no salt, and if it is unsettled or used once prior acts have settled.
+            rip, regid = None, registries._demand_own(self._lockbox, self._aid, registry)
+            salt = blinding.salt(lockbox=self._lockbox, aid=self._aid, regid=regid)
+        handle = registries.Registry(lockbox=self._lockbox, aid=self._aid, regid=regid)
+        return await handle._issue_blinded(
             facet=self, salt=salt, rip=rip, schema=schema, attributes=attributes,
             aggregate=aggregate, issuee=issuee, edge=edge, rules=rules,
             compact_rules=compact_rules, nonce=nonce, timeout=timeout)
+
+    async def incept_registry(self, *, timeout: float | None = None):
+        """Incept an empty registry, its salt held here, for a credential not yet issued.
+
+        For a caller that needs a registry's SAID before the credential it will hold — a pool of
+        one-use registries reserved ahead of issuance, or a presentation registry another
+        credential names in ``a.rd`` (@0w8jq8p5). Its chain is the inception alone until
+        :meth:`issue` with ``registry=`` commits one credential to it; it takes no other. Returns
+        the :class:`Registry` handle, whose ``regid`` is the SAID to pass. An interrupted inception
+        is not resumed: the retry settles it and refuses with ``PRIOR_SETTLED``, and the registry
+        is then in :meth:`registries`.
+        """
+        from . import registries
+
+        return await registries.incept(facet=self, timeout=timeout)
 
     async def revoke(self, *, said: str, timeout: float | None = None):
         """Revoke a credential this facet issued, blinding ``revoked`` on its own registry.
