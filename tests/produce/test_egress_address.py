@@ -389,3 +389,40 @@ async def test_a_courier_send_passes_over_a_mailbox_refused_at_connect_time(
         with pytest.raises(errors.BakoboError) as raised:
             await Courier(lockbox=box).send(facet=alice, recipient=bob.aid, artifact=proposal)
         assert raised.value.code == errors.EGRESS_ADDRESS.code
+
+
+async def test_a_name_whose_first_address_does_not_connect_is_tried_at_the_next():
+    """Every address was checked, so an unreachable first answer is no reason to give up."""
+    tried = []
+
+    def handler(request):
+        tried.append(request.url.host)
+        if request.url.host == "2606:4700:4700::1111":
+            raise httpx.ConnectError("no route", request=request)
+        return httpx.Response(200)
+
+    async def resolve(host, port):
+        return [ipaddress.ip_address("2606:4700:4700::1111"), ipaddress.ip_address("8.8.8.8")]
+
+    transport = egressing._Guarded(Egress(), resolve=resolve, inner=httpx.MockTransport(handler))
+    async with httpx.AsyncClient(transport=transport) as client:
+        assert (await client.get("http://witness.example/oobi/x")).status_code == 200
+    assert tried == ["2606:4700:4700::1111", "8.8.8.8"]
+
+
+async def test_a_name_none_of_whose_addresses_connect_is_unanswered():
+    def handler(request):
+        raise httpx.ConnectError("no route", request=request)
+
+    async def resolve(host, port):
+        return [ipaddress.ip_address("8.8.4.4"), ipaddress.ip_address("8.8.8.8")]
+
+    transport = egressing._Guarded(Egress(), resolve=resolve, inner=httpx.MockTransport(handler))
+    async with httpx.AsyncClient(transport=transport) as client:
+        with pytest.raises(httpx.ConnectError):
+            await client.get("http://witness.example/oobi/x")
+
+
+def test_shared_address_space_is_refused_by_name_not_by_pythons_table(monkeypatch):
+    monkeypatch.setattr(ipaddress.IPv4Address, "is_global", property(lambda self: True))
+    assert not Egress().permits(address=ipaddress.ip_address("100.100.100.200"))

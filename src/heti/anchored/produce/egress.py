@@ -34,6 +34,10 @@ NAT64 = ipaddress.ip_network("64:ff9b::/96")
 """The well-known NAT64 prefix (RFC 6052). Python files it under ``::/8`` and calls the whole of
 it reserved, which would refuse every public witness from an IPv6-only host behind DNS64."""
 
+SHARED = ipaddress.ip_network("100.64.0.0/10")
+"""Shared address space (RFC 6598), carrier NAT and some clouds' metadata services. Python's
+``is_global`` excludes it today; it is named here so that stays true whatever Python does."""
+
 
 def _unwrapped(address: Address) -> tuple[Address, ...]:
     """The address, or what it stands for, plus anything else it carries inside it."""
@@ -53,7 +57,8 @@ def _unwrapped(address: Address) -> tuple[Address, ...]:
 
 def _public(address: Address) -> bool:
     if (address.is_private or address.is_loopback or address.is_link_local
-            or address.is_multicast or address.is_reserved or address.is_unspecified):
+            or address.is_multicast or address.is_reserved or address.is_unspecified
+            or address in SHARED):
         return False
     if isinstance(address, ipaddress.IPv6Address) and address.is_site_local:
         return False
@@ -160,9 +165,17 @@ class _Guarded(httpx.AsyncBaseTransport):
         refused = [address for address in found if not self._egress.permits(address=address)]
         if refused:
             raise errors.EGRESS_ADDRESS(url=str(url), address=str(refused[0]))
-        request.url = url.copy_with(host=str(found[0]))
         if url.scheme == "https":
             request.extensions = {**request.extensions, "sni_hostname": host}
+        # Every address was checked, so any of them may be tried: a name whose first answer is
+        # unreachable from here (an AAAA on a host with no IPv6 route) still reaches the next.
+        for address in found[:-1]:
+            request.url = url.copy_with(host=str(address))
+            try:
+                return await self._inner.handle_async_request(request)
+            except httpx.ConnectError:
+                continue
+        request.url = url.copy_with(host=str(found[-1]))
         return await self._inner.handle_async_request(request)
 
     async def _lookup(self, request, host: str, port: int) -> list[Address]:
