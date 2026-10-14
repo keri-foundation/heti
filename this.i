@@ -25,7 +25,11 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
     (imbu@kp5l4o) requires the verify path to be OSS-inspectable, and multiple non-imbu consumers
     depend on it. Tradeoff: a separate repo + devops footprint and a later imbu-integration cost, for
     an independent, testable, publishable foundation the ecosystem shares. imbu depends on heti;
-    imbu's authority/Decision layer never leaks down into it.
+    imbu's authority/Decision layer never leaks down into it. UPDATED 2026-10-14: imbu is to be
+    donated alongside heti under Apache-2.0, so "imbu" no longer describes it and the
+    inspectability reason no longer separates the two — an OSS imbu would be inspectable too. The
+    separation stands on what remains: the non-imbu consumers, and the layering, which keeps
+    imbu's authority and policy out of a library that has no opinion about either.
   children:
 
     Disclosure tests inspect the verifier's LMDB after each grant = decision:
@@ -2740,7 +2744,7 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
             signer), heti is the party runtime, and every non-imbu consumer that exchanges
             credentials would otherwise re-derive the ceremony, which is the duplication @q4m7tk
             exists to prevent. imbu evaluates constraints on what was exchanged; placing the
-            exchange itself there would drag policy-free machinery into the proprietary layer and
+            exchange itself there would drag policy-free machinery into the policy layer and
             leak the boundary the root goal forbids, in the other direction. @n3q7vx's PAP
             responder stays undecided — this node settles IPEX only. The verb set is SUBSET:
             grant then admit, with spurn as the refusal — issuance and direct presentation — and
@@ -3319,6 +3323,9 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
 
 
             Tradeoff: heti gains a parameter that changes the SHAPE of what it emits rather than its content, so one caller's verdict over a compacted credential shows a SAID where another's shows paragraphs, for credentials that are the same credential. @5j6lwe52's verdict already says which it is holding (verifying.py:115 names the expanded section's JSON, the bare SAID, and None as three distinct states), so the honesty is in place and the surprise is not. What stays unfixed and is ticked rather than solved: the EXPANDED path does not saidify at all, because acdcmap passes a Mapping through verbatim, so heti has always emitted expanded rules sections whose own `d` is whatever the caller typed, including empty. That is a pre-existing defect this node deliberately does not widen into. CORRECTED 2026-09-24: the #18 verdict hardening made that defect observable at verification, so _ruled now fills and checks d on the expanded path too; the corresponding tick 5awj is closed.
+
+
+            UPDATED 2026-10-14 (tick 77ei): bakobo/schema#9 (2026-09-23) moved the SEDI family to Sam Smith's schemas, so the survey above is history. `sedi-id` is superseded for new issuance; `sedi-age` and `sedi-guardian` now declare `r` as `oneOf: [string, object]`, as `citation` and `org-vet` do, while `sedi-id` and `sedi-present-age-portrait` still take only the SAID. Both doors are still needed, because both shapes are still in the corpus.
         An aggregate credential is issued as an acg, and heti opens an edge door to build one = decision:
           nid: 3fp05p2f
           why: >-
@@ -3338,6 +3345,9 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
 
 
             Tradeoff, and it is real: `sedi-age` CAN NO LONGER BE MINTED STANDALONE. Its mandatory edge names a `sedi-id` credential by SAID, so a `sedi-id` must exist first. That is a change to heti's issuance MODEL for this credential rather than to its serialization — a caller that held a one-call issuance now holds a two-call sequence it must order itself. heti does not check that the far node exists and will not: the far node may live in another lockbox entirely, and a check heti could only sometimes perform would be worse than one it never performs. A second consequence is recorded separately: a credential built this way carries a non-empty `e`, which heti's own verify path refused outright until the node that narrows that refusal.
+
+
+            UPDATED 2026-10-14 (tick 77ei): since bakobo/schema#9 `sedi-age` is Sam Smith's Age schema, and its mandatory edge is `coreIdentity`, naming a `sedi-core` credential; `sedi-id` is superseded. The tradeoff above holds with Core in `sedi-id`'s place.
         An E1E edge is surfaced unwalked; every other edge still refuses = decision:
           nid: 7glgxqpp
           why: >-
