@@ -3622,6 +3622,29 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
         even if someone constructs
         an OwnFacet handle for it. Rejected teaching each harness or consumer keripy internals:
         the signer and verifier would silently drift on the RFC 9421 signature base.
+    A transferable facet signs an RFC 9421 response through fiki = decision:
+      nid: 43y5stmw
+      why: >-
+        imbu signs every answer to an authenticated control-plane request with its principal's
+        facet (imbu this.i @50sps0h3, imbu tick 2gb7), and heti's public signer returns only an
+        indexed CESR signature, which fiki's sign_response cannot use. Give
+        OwnFacet.sign_response(status, request, headers, body, covered) and return the headers
+        fiki.sign_response produces, signed with the facet's current key and keyid set to the
+        facet's AID. The response form is plain RFC 9421 section 2.4 as fiki writes it, not the
+        KERI dialect @7cfnvqme signs requests in, because keripy's ending has no response form and
+        no consumer in the estate verifies a KERI-dialect response; fiki already implements the
+        req-bound binding of an answer to the request it answers. A verifier resolves the AID to
+        its current key through fiki's resolver hook, since a transferable prefix embeds only its
+        inception key. BY DEFAULT IT ALSO BINDS THE REQUEST'S OWN SIGNATURE when the request carried
+        one, which fiki's default leaves out: without it an answer verifies against an identical
+        request from any other signer, so a response could be replayed across requester identities
+        (codex hostile pass on heti#48). A caller that names its own covered set gets exactly that
+        set. Keep @7cfnvqme's refusals, for its reasons: a jointly controlled AID, an
+        abandoned facet and an unapproved one. Ed25519 only, because fiki signs and verifies
+        nothing else; a P-256 facet refuses by name rather than producing a signature no fiki
+        verifier accepts. Rejected having imbu decode the indexed CESR signature: that puts
+        heti's serialization knowledge in its consumer (@dmumkb in imbu), which is the drift
+        @7cfnvqme was written to avoid. Additive: nothing existing changes.
     A facet signs an unanchored JSON ACDC that heti itself can verify = decision:
       nid: 83gk46h3
       why: >-
