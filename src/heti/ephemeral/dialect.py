@@ -10,7 +10,8 @@ as keria's own ``Authenticater.verify`` does).
 Only **non-transferable** resource AIDs verify here: their key is recoverable from the AID alone,
 which is what makes this evidence ephemeral (@z5n3rp, @p3w5kq). A transferable AID needs its KEL —
 that is the anchored bundle. The signed ``Signify-Timestamp`` is self-asserted and is **not**
-freshness-checked here.
+freshness-checked here. Both directions refuse a covered set without :data:`REQUIRED_FIELDS`
+(@6he8xqk8), so a signature always binds the method, path, signer and timestamp of its request.
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ from keri.end import ending
 from keri.help import helping
 
 from .errors import (
+    INSUFFICIENT_COVERAGE,
+    INSUFFICIENT_SIGN_COVERAGE,
     MALFORMED_RESOURCE,
     MALFORMED_SIG,
     MALFORMED_SIG_INPUT,
@@ -44,6 +47,10 @@ _ALG = "ed25519"
 # does not, without upstreaming to keripy — ~6ge4.
 DEFAULT_FIELDS = ("Signify-Resource", "@method", "@path", "Signify-Timestamp")
 _DERIVED = ("@method", "@path")  # the only derived components keripy's siginput handles
+# What every signature must cover, whatever else it covers (@6he8xqk8): the whole binding this
+# dialect can reach. Without it a signature over trivial components verified and replayed to any
+# method and path. Wire spelling, so lowercase header names.
+REQUIRED_FIELDS = ("signify-resource", "@method", "@path", "signify-timestamp")
 
 
 @dataclass(frozen=True)
@@ -83,6 +90,7 @@ class KeriRfc9421Dialect:
         """Sign an HTTP request, returning the Signify/Signature headers to send."""
         fields = list(DEFAULT_FIELDS if fields is None else fields)
         _reject_unsupported(fields)
+        _require_floor(_wire_names(fields), INSUFFICIENT_SIGN_COVERAGE)
         ts = helping.nowIso8601() if timestamp is None else timestamp
         hdrs = {name.lower(): value for name, value in (headers or {}).items()}
         hdrs["signify-resource"] = key.aid
@@ -148,6 +156,7 @@ def rebuild_signed_request(method, path, found, siginput, signature):
     if not inputs:
         raise MISSING_SIG_LABEL(label=_LABEL)
     inputage = inputs[0]
+    _require_floor(inputage.fields, INSUFFICIENT_COVERAGE)
 
     ser = _rebuild_base(method, path, found, inputage)
     try:
@@ -162,6 +171,18 @@ def _reject_unsupported(fields):
     for field in fields:
         if field.startswith("@") and field not in _DERIVED:
             raise UNSUPPORTED_COMP(component=field, supported=" and ".join(_DERIVED))
+
+
+def _wire_names(fields):
+    """Fields as they go on the wire: keripy's siginput lowercases header names, never a derived one."""
+    return [field if field.startswith("@") else field.lower() for field in fields]
+
+
+def _require_floor(fields, code):
+    """Refuse a covered set that leaves out any of :data:`REQUIRED_FIELDS` (@6he8xqk8)."""
+    for required in REQUIRED_FIELDS:
+        if required not in fields:
+            raise code(component=required)
 
 
 def _nontransferable_verfer(resource):

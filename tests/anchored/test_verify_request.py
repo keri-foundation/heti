@@ -106,3 +106,27 @@ def test_a_request_signed_before_a_rotation_is_judged_against_the_state_it_names
         method="POST", path="/things", headers=signed, evidence=rotated.evidence(), as_of=1,
     )
     assert verdict.key_state.sn == 1
+
+
+def test_a_transferable_signature_below_the_covered_floor_is_refused(party):
+    """The floor binds the anchored path too, because both rebuild through one function
+    (@6he8xqk8): a genuine signature that leaves out @path would otherwise verify for
+    every route, judged against a perfectly good key history."""
+    from keri.end import ending
+
+    timestamp = "2026-01-01T00:00:00.000000+00:00"
+    with party._open() as (hab, _):
+        hdrs = {"signify-resource": hab.pre, "signify-timestamp": timestamp}
+        siginput, siger = ending.siginput(
+            "signify", "POST", "/things", hdrs, hab=hab, alg="ed25519", keyid=hab.pre,
+            fields=["signify-resource", "@method", "signify-timestamp"],
+        )
+        signage = ending.Signage(markers={"signify": siger}, indexed=False,
+                                 signer=None, ordinal=None, digest=None, kind=None)
+        headers = {"Signify-Resource": hab.pre, "Signify-Timestamp": timestamp, **siginput,
+                   **ending.signature([signage])}
+    with pytest.raises(Exception) as caught:
+        verify_request(
+            method="POST", path="/anywhere-at-all", headers=headers, evidence=party.evidence(),
+        )
+    assert caught.value.code == ephemeral_errors.INSUFFICIENT_COVERAGE.code

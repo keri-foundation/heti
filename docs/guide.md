@@ -120,8 +120,13 @@ failure raises. Two things the verdict deliberately does *not* carry:
 - **No verdict on the signer's authority.** heti verifies evidentiary integrity and stops. Whether
   *this* AID may do *that* thing is validation, a different verb with a different owner (`@3pszqp`).
 
-Check `covered` if it matters to you. A signature that covers nothing you care about is a valid
-signature over the wrong thing.
+Every signature must cover `signify-resource`, `@method`, `@path` and `signify-timestamp`
+(`REQUIRED_FIELDS`), on both the ephemeral and the anchored path; one that leaves any out is refused
+as `e.rule.coverage.f` even though it may verify, because it would replay to any method or route
+(`@6he8xqk8`). `sign_request` refuses a `fields` list below that floor as `e.rule.coverage.sign.f`.
+Past the floor, check `covered` if it matters to you: the dialect cannot cover the query, the host or
+the body unless you add a header for it, and a signature that covers nothing else you care about is a
+valid signature over the wrong thing.
 
 ## Errors
 

@@ -13,6 +13,7 @@ from .dialect import (
     Dialect,
     EphemeralVerdict,
     KeriRfc9421Dialect,
+    REQUIRED_FIELDS,
     sign_request,
     verify_request,
 )
@@ -25,6 +26,7 @@ __all__ = [
     "EphemeralKey",
     "EphemeralVerdict",
     "KeriRfc9421Dialect",
+    "REQUIRED_FIELDS",
     "VanillaRfc9421Dialect",
     "errors",
     "sign_request",
