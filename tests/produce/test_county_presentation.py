@@ -14,8 +14,10 @@ from keri.core import Noncer, serdering
 from heti.anchored import produce
 from heti.anchored.produce import errors, ipex, verifying
 
+from . import issuing
+from .test_registries import GENUS
 from .test_sam_credential_vectors import RULES, _attributes
-from .test_verify_acdc import _witness_oobi
+from .test_verify_acdc import _manual_issue, _witness_oobi
 from .test_verify_chain import AGENCY, AGENCY_RAW
 from .witnesses import Pool
 
@@ -56,9 +58,30 @@ RESIDENCE_VALUES = {
 _SAME = object()
 
 
+async def _present(box, holder, rip, *, schema, attributes, issuee, edge):
+    """One presentation in the holder's presentation registry, built by heti's own builder.
+
+    Its identity sources name that registry in ``a.rd`` (@4t2zqly8), so the registry must exist
+    before they are issued, and ``OwnFacet.issue`` incepts a registry only as it issues into it.
+    So the registry is incepted first by hand, and the presentation is committed to it with one
+    blinded update; one presentation per registry, as every credential now has its own.
+    """
+    from heti.anchored.produce.registries import Issuance, Registry
+
+    acdc, _ = Registry(lockbox=box, aid=holder.aid, regid=rip.said)._built(
+        schema=schema, schemer=box._schema(schema), attributes=attributes, aggregate=None,
+        issuee=issuee, rule=RULES["d"], nonce=None, edge=edge)
+    bup, blinder = await _manual_issue(holder, rip, acdc)
+    return Issuance(acdc=GENUS + acdc.raw, chain=GENUS + rip.raw + bup.raw, kel=holder.kel(),
+                    said=acdc.said, regid=rip.said, blinder=blinder.qb64)
+
+
 async def _graph(box, verifier_aid, *, witness=None, core_rd=_SAME,
-                 residence_rd=_SAME, presentation_county="Beaver"):
-    """Issue the Utah -> Sue -> copy holder -> county graph with real ACDCs."""
+                 residence_rd=_SAME, presentation_county="Beaver", county=True):
+    """Issue the Utah -> Sue -> copy holder -> county graph with real ACDCs, each credential in a
+    registry of its own with its state blinded. The holder's presentation registry is incepted
+    first, so Core and Residence can name it; ``county=False`` leaves it empty for an age
+    portrait to be presented into instead."""
     opts = NONE if witness is None else {"witnesses": (witness,), "toad": 1}
     utah, sue, holder = [await box.mint(**opts) for _ in range(3)]
     agent_schema = box.learn_schema(raw=AGENCY_RAW)
@@ -66,24 +89,23 @@ async def _graph(box, verifier_aid, *, witness=None, core_rd=_SAME,
     age_schema = box.learn_schema(raw=AGE_RAW)
     residence_schema = box.learn_schema(raw=RESIDENCE_RAW)
     county_schema = box.learn_schema(raw=COUNTY_RAW)
-    presentation_registry = await holder.create_registry()
+    presentation_rip = await issuing.raw_registry(holder)
 
-    agent = await (await utah.create_registry()).issue(
-        schema=agent_schema, attributes=AGENCY, issuee=sue.aid)
+    agent = await utah.issue(schema=agent_schema, attributes=AGENCY, issuee=sue.aid)
     ues = [Noncer().qb64 for _ in range(32)]
-    core_attrs = _attributes(holder.aid, presentation_registry.regid, ues,
+    core_attrs = _attributes(holder.aid, presentation_rip.said, ues,
                              (1, tuple(CORE_VALUES.items())), primary=False)
     if core_rd is not _SAME:
         if core_rd is None:
             core_attrs.pop("rd")
         else:
             core_attrs["rd"] = core_rd
-    core = await (await sue.create_registry()).issue(
+    core = await sue.issue(
         schema=core_schema, attributes=core_attrs, issuee=holder.aid,
         edge={"u": ues[10], "utahAgent": {"u": ues[11], "n": agent.said,
                                           "s": agent_schema, "o": "I2I"}},
         rules=RULES, nonce=ues[0])
-    age = await (await sue.create_registry()).issue(
+    age = await sue.issue(
         schema=age_schema, issuee=holder.aid,
         aggregate=({"issuedDate": "2026-09-23T00:00:00.000000+00:00"},
                    {"expirationDate": "2028-09-01T00:00:00.000000+00:00"},
@@ -94,14 +116,14 @@ async def _graph(box, verifier_aid, *, witness=None, core_rd=_SAME,
     age_blocks = verifying._acdc(age_disclosed).sad["A"]
     assert age_blocks[4]["over21"] is True
     assert isinstance(age_blocks[5], str)
-    residence_attrs = _attributes(holder.aid, presentation_registry.regid, ues,
+    residence_attrs = _attributes(holder.aid, presentation_rip.said, ues,
                                   (12, tuple(RESIDENCE_VALUES.items())))
     if residence_rd is not _SAME:
         if residence_rd is None:
             residence_attrs.pop("rd")
         else:
             residence_attrs["rd"] = residence_rd
-    residence = await (await sue.create_registry()).issue(
+    residence = await sue.issue(
         schema=residence_schema, attributes=residence_attrs, issuee=holder.aid,
         edge={"u": ues[21], "coreIdentity": {"u": ues[22], "n": core.said,
                                              "s": core_schema, "o": ["E1E", "NI2I"]}},
@@ -119,31 +141,35 @@ async def _graph(box, verifier_aid, *, witness=None, core_rd=_SAME,
     assert RESIDENCE_VALUES["street"].encode() not in residence_county
     assert RESIDENCE_VALUES["postcode"].encode() not in residence_county
 
-    presentation = await presentation_registry.issue(
-        schema=county_schema, issuee=verifier_aid,
-        attributes={"county": presentation_county, "venue": "County desk"},
-        edge={"identity": {"n": core.said, "s": core_schema, "o": "I2I"},
-              "residence": {"n": residence.said, "s": residence_schema, "o": "I2I"}},
-        rules=RULES["d"])
-    far = ((residence_county, residence.chain), (agent.acdc, agent.chain),
-           (core_hidden, core.chain))
+    presentation = None
+    if county:
+        presentation = await _present(
+            box, holder, presentation_rip, schema=county_schema, issuee=verifier_aid,
+            attributes={"county": presentation_county, "venue": "County desk"},
+            edge={"identity": {"n": core.said, "s": core_schema, "o": "I2I"},
+                  "residence": {"n": residence.said, "s": residence_schema, "o": "I2I"}})
+    far = ((residence_county, residence.chain, residence.blinder),
+           (agent.acdc, agent.chain, agent.blinder),
+           (core_hidden, core.chain, core.blinder))
     return SimpleNamespace(utah=utah, sue=sue, holder=holder, agent=agent,
                            core=core, age=age, age_disclosed=age_disclosed,
                            residence=residence, presentation=presentation,
-                           presentation_registry=presentation_registry,
+                           presentation_rip=presentation_rip,
+                           presentation_regid=presentation_rip.said,
                            core_hidden=core_hidden, core_photo=core_photo,
                            residence_county=residence_county, far=far)
 
 
 async def _portrait(box, graph, verifier_aid, *, age_over21=True):
-    schema = box.learn_schema(raw=AGE_PORTRAIT_RAW)
-    return await graph.presentation_registry.issue(
-        schema=schema, attributes={"ageOver21": age_over21}, issuee=verifier_aid,
+    """An age portrait in the graph's presentation registry, which ``_graph(county=False)``
+    left empty for it."""
+    return await _present(
+        box, graph.holder, graph.presentation_rip, schema=box.learn_schema(raw=AGE_PORTRAIT_RAW),
+        attributes={"ageOver21": age_over21}, issuee=verifier_aid,
         edge={"identity": {"n": graph.core.said, "s": box.learn_schema(raw=CORE_RAW),
                            "o": "I2I"},
               "age": {"n": graph.age.said, "s": box.learn_schema(raw=AGE_RAW),
-                      "o": "I2I"}},
-        rules=RULES["d"])
+                      "o": "I2I"}})
 
 
 def _withheld_absent(home, *values):
@@ -161,10 +187,9 @@ async def test_holder_issues_county_presentation_and_grant_carries_all_sources(h
     with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid)
-        assert verifying._acdc(graph.presentation.acdc).sad["rd"] == \
-            graph.presentation_registry.regid
-        grant = graph.holder.grant(issuance=graph.presentation,
-                                   recipient=verifier.aid, far=graph.far)
+        assert verifying._acdc(graph.presentation.acdc).sad["rd"] == graph.presentation_regid
+        grant = graph.holder.grant(issuance=graph.presentation, recipient=verifier.aid,
+                                   far=graph.far, blinders=graph.presentation.blinder)
         manifest = ipex._exn(grant).serder.sad["a"]
         assert manifest["o"] == [graph.presentation.said]
         assert {entry["acdc"] for entry in manifest["far"]} == \
@@ -185,7 +210,8 @@ async def test_county_requires_each_identity_source_to_name_the_presentation_reg
         graph = await _graph(box, verifier.aid, **{f"{source}_rd": supplied})
         with raises_code(errors.PRESENTATION_REGISTRY_MISMATCH) as caught:
             await box.verify_acdc(acdc=graph.presentation.acdc,
-                                  tel=graph.presentation.chain, far=graph.far, recency=60)
+                                  tel=graph.presentation.chain, far=graph.far, recency=60,
+                                  blinders=graph.presentation.blinder)
         assert getattr(graph, source).said in caught.value.detail
 
 
@@ -195,12 +221,13 @@ async def test_county_refuses_a_core_whose_registry_name_is_withheld(
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid)
         compact_core = produce.disclose(acdc=graph.core.acdc, conceal=("a",))
-        far = ((graph.residence_county, graph.residence.chain),
-               (graph.agent.acdc, graph.agent.chain),
-               (compact_core, graph.core.chain))
+        far = ((graph.residence_county, graph.residence.chain, graph.residence.blinder),
+               (graph.agent.acdc, graph.agent.chain, graph.agent.blinder),
+               (compact_core, graph.core.chain, graph.core.blinder))
         with raises_code(errors.PRESENTATION_REGISTRY_MISMATCH) as caught:
             await box.verify_acdc(acdc=graph.presentation.acdc,
-                                  tel=graph.presentation.chain, far=far, recency=60)
+                                  tel=graph.presentation.chain, far=far, recency=60,
+                                  blinders=graph.presentation.blinder)
         assert graph.core.said in caught.value.detail
 
 
@@ -208,11 +235,12 @@ async def test_county_still_names_a_missing_core_far_node(home, passcode, raises
     with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid)
-        far = ((graph.residence_county, graph.residence.chain),
-               (graph.agent.acdc, graph.agent.chain))
+        far = ((graph.residence_county, graph.residence.chain, graph.residence.blinder),
+               (graph.agent.acdc, graph.agent.chain, graph.agent.blinder))
         with raises_code(errors.FAR_NODE_MISSING):
             await box.verify_acdc(acdc=graph.presentation.acdc,
-                                  tel=graph.presentation.chain, far=far, recency=60)
+                                  tel=graph.presentation.chain, far=far, recency=60,
+                                  blinders=graph.presentation.blinder)
 
 
 async def test_county_still_names_a_withheld_edge_section(home, passcode, raises_code, recovery):
@@ -225,7 +253,8 @@ async def test_county_still_names_a_withheld_edge_section(home, passcode, raises
         assert hidden_edges.said == full.said
         with raises_code(errors.EDGE_UNDECIDABLE):
             await box.verify_acdc(acdc=hidden_edges.raw, tel=graph.presentation.chain,
-                                  far=graph.far, recency=60)
+                                  far=graph.far, recency=60,
+                                  blinders=graph.presentation.blinder)
 
 
 async def test_county_refuses_a_claim_different_from_disclosed_residence(
@@ -233,8 +262,8 @@ async def test_county_refuses_a_claim_different_from_disclosed_residence(
     with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         graph = await _graph(box, verifier.aid, presentation_county="Garfield")
-        grant = graph.holder.grant(issuance=graph.presentation,
-                                   recipient=verifier.aid, far=graph.far)
+        grant = graph.holder.grant(issuance=graph.presentation, recipient=verifier.aid,
+                                   far=graph.far, blinders=graph.presentation.blinder)
         with raises_code(errors.EDGE_UNSATISFIED) as caught:
             await verifier.admit(grant=grant, recency=60)
         assert "a.county" in caught.value.detail
@@ -250,9 +279,10 @@ async def test_county_refuses_a_claim_without_disclosed_residence_county(
         compact = produce.disclose(
             acdc=graph.residence.acdc,
             conceal=tuple(f"a/{field}" for field in (*RESIDENCE_HIDDEN, "county")))
-        far = ((compact, graph.residence.chain), graph.far[1], graph.far[2])
-        grant = graph.holder.grant(issuance=graph.presentation,
-                                   recipient=verifier.aid, far=far)
+        far = ((compact, graph.residence.chain, graph.residence.blinder),
+               graph.far[1], graph.far[2])
+        grant = graph.holder.grant(issuance=graph.presentation, recipient=verifier.aid,
+                                   far=far, blinders=graph.presentation.blinder)
         with raises_code(errors.EDGE_UNSATISFIED) as caught:
             await verifier.admit(grant=grant, recency=60)
         assert "a.county" in caught.value.detail
@@ -267,7 +297,8 @@ async def test_county_refuses_to_assert_a_wholly_withheld_presentation_claim(
         hidden = produce.disclose(acdc=graph.presentation.acdc, conceal=("a",))
         with raises_code(errors.EDGE_UNSATISFIED) as caught:
             await box.verify_acdc(acdc=hidden, tel=graph.presentation.chain,
-                                  far=graph.far, recency=60)
+                                  far=graph.far, recency=60,
+                                  blinders=graph.presentation.blinder)
         assert "a.county" in caught.value.detail
         assert "disclosed" in caught.value.detail
 
@@ -279,12 +310,13 @@ async def test_age_portrait_binds_core_registry_but_not_the_age_far_node(
     with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
         bound = Noncer().qb64 if core_rd == "other" else core_rd
-        graph = await _graph(box, verifier.aid, core_rd=bound)
+        graph = await _graph(box, verifier.aid, core_rd=bound, county=False)
         portrait = await _portrait(box, graph, verifier.aid)
-        far = ((graph.age_disclosed, graph.age.chain),
-               (graph.core_hidden, graph.core.chain),
-               (graph.agent.acdc, graph.agent.chain))
-        grant = graph.holder.grant(issuance=portrait, recipient=verifier.aid, far=far)
+        far = ((graph.age_disclosed, graph.age.chain, graph.age.blinder),
+               (graph.core_hidden, graph.core.chain, graph.core.blinder),
+               (graph.agent.acdc, graph.agent.chain, graph.agent.blinder))
+        grant = graph.holder.grant(issuance=portrait, recipient=verifier.aid, far=far,
+                                   blinders=portrait.blinder)
         if core_rd is _SAME:
             assert (await verifier.admit(grant=grant, recency=60)).verdict.state == "issued"
         else:
@@ -297,11 +329,13 @@ async def test_age_portrait_refuses_a_claim_different_from_disclosed_age(
         home, passcode, raises_code, recovery):
     with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
-        graph = await _graph(box, verifier.aid)
+        graph = await _graph(box, verifier.aid, county=False)
         portrait = await _portrait(box, graph, verifier.aid, age_over21=False)
-        far = ((graph.age_disclosed, graph.age.chain),
-               (graph.core_hidden, graph.core.chain), (graph.agent.acdc, graph.agent.chain))
-        grant = graph.holder.grant(issuance=portrait, recipient=verifier.aid, far=far)
+        far = ((graph.age_disclosed, graph.age.chain, graph.age.blinder),
+               (graph.core_hidden, graph.core.chain, graph.core.blinder),
+               (graph.agent.acdc, graph.agent.chain, graph.agent.blinder))
+        grant = graph.holder.grant(issuance=portrait, recipient=verifier.aid, far=far,
+                                   blinders=portrait.blinder)
         with raises_code(errors.EDGE_UNSATISFIED) as caught:
             await verifier.admit(grant=grant, recency=60)
         assert "ageOver21" in caught.value.detail
@@ -313,12 +347,14 @@ async def test_age_portrait_refuses_a_claim_without_disclosed_age_block(
         home, passcode, raises_code, recovery):
     with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
-        graph = await _graph(box, verifier.aid)
+        graph = await _graph(box, verifier.aid, county=False)
         portrait = await _portrait(box, graph, verifier.aid)
         withheld = produce.disclose(acdc=graph.age.acdc, reveal=(2,))
-        far = ((withheld, graph.age.chain), (graph.core_hidden, graph.core.chain),
-               (graph.agent.acdc, graph.agent.chain))
-        grant = graph.holder.grant(issuance=portrait, recipient=verifier.aid, far=far)
+        far = ((withheld, graph.age.chain, graph.age.blinder),
+               (graph.core_hidden, graph.core.chain, graph.core.blinder),
+               (graph.agent.acdc, graph.agent.chain, graph.agent.blinder))
+        grant = graph.holder.grant(issuance=portrait, recipient=verifier.aid, far=far,
+                                   blinders=portrait.blinder)
         with raises_code(errors.EDGE_UNSATISFIED) as caught:
             await verifier.admit(grant=grant, recency=60)
         assert "ageOver21" in caught.value.detail
@@ -349,7 +385,7 @@ async def test_verifier_lmdb_holds_no_withheld_values_after_each_disclosure(
         for party in (graph.utah, graph.sue, graph.holder):
             await verifier_box.add_other(oobi=_witness_oobi(pool, party.aid, witness))
 
-        core_far = ((graph.agent.acdc, graph.agent.chain),)
+        core_far = ((graph.agent.acdc, graph.agent.chain, graph.agent.blinder),)
         core = verifying._acdc(graph.core.acdc).sad["a"]
         residence = verifying._acdc(graph.residence.acdc).sad["a"]
         core_hidden = {field: core[field]["value"] for field in CORE_HIDDEN}
@@ -360,21 +396,23 @@ async def test_verifier_lmdb_holds_no_withheld_values_after_each_disclosure(
                        if field != "facialImageProof")
         hidden_after_photo = (*after_photo, *residence_hidden.values())
         first = graph.holder.grant(acdc=graph.age_disclosed, tel=graph.age.chain,
-                                   far=((graph.core_hidden, graph.core.chain), *core_far),
-                                   recipient=verifier.aid)
+                                   far=((graph.core_hidden, graph.core.chain, graph.core.blinder),
+                                        *core_far),
+                                   recipient=verifier.aid, blinders=graph.age.blinder)
         assert (await verifier.admit(grant=first, recency=60)).verdict.walked == \
             (graph.core.said, graph.agent.said)
         _withheld_absent(verifier_home, *all_hidden)
 
         second = graph.holder.grant(acdc=graph.core_photo, tel=graph.core.chain,
-                                    far=core_far, recipient=verifier.aid)
+                                    far=core_far, recipient=verifier.aid,
+                                    blinders=graph.core.blinder)
         assert CORE_VALUES["facialImageProof"].encode() in graph.core_photo
         assert (await verifier.admit(grant=second, recency=60)).verdict.walked == \
             (graph.agent.said,)
         _withheld_absent(verifier_home, *hidden_after_photo)
 
-        third = graph.holder.grant(issuance=graph.presentation,
-                                   recipient=verifier.aid, far=graph.far)
+        third = graph.holder.grant(issuance=graph.presentation, recipient=verifier.aid,
+                                   far=graph.far, blinders=graph.presentation.blinder)
         verdict = (await verifier.admit(grant=third, recency=60)).verdict
         assert verdict.state == "issued"
         assert set(verdict.walked) == {graph.core.said, graph.residence.said,
