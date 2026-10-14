@@ -382,8 +382,13 @@ def _handoff(facet, *, serder, recipient, tel) -> tuple[str, ...]:
     salt = blinding.held(lockbox=lockbox, aid=facet.aid, regid=serder.sad["rd"])
     if salt is None:
         return ()
-    keys = lockbox.facet(aid=recipient).key_state.keys
-    return blinding.sealed(keys=keys, salt=salt)
+    kever = lockbox._hby.kevers.get(recipient)
+    if kever is None:
+        # An issuee this lockbox holds no key state for has no keys to seal to. The grant still
+        # carries the disclosures, so the issuee can verify and present; the salt waits for a
+        # grant made once its key history is known.
+        return ()
+    return blinding.sealed(keys=tuple(verfer.qb64 for verfer in kever.verfers), salt=salt)
 
 
 def _blinding(dom, *, facet, credential, tel, blinders):

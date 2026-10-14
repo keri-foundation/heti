@@ -809,6 +809,8 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocatio
 
     lockbox = facet._lockbox
     lockbox._open_or_raise()
+    if not isinstance(said, str):
+        raise TypeError(f"said must be a str, not {type(said).__name__}")
     kept = credentials.retained(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED,
                                 said=said)
     if kept is None:
