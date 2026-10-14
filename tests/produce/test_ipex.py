@@ -291,24 +291,36 @@ def _crafted(hab, *, recipient, attrs, artifacts=()):
 # --- I1: issuer grants, issuee admits, and the admit verifies end to end ---
 
 
-# BLOCKED on src: far nodes take no disclosure (verifying.py:1137), so a blinded one refuses.
 async def test_a_core_grant_carries_and_verifies_its_far_evidence(box):
+    """The far node is blinded like every registry heti issues, so it travels with its own
+    disclosure in ``a.far`` (@2esspycr), and the holder regrants from what admit handed back."""
     sedi = await Sedi.issue(box)
-    pair = _pair(sedi.agent)
+    pair = (*_pair(sedi.agent), sedi.agent.blinder)
     wire = sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid, far=[pair])
     dom = _parsed(wire)
     far_said = serdering.SerderACDC(raw=_acdc_raw(sedi.agent)).said
     far_chain = [serdering.SerderACDC(raw=event).said for event in _events(pair[1])]
-    assert dom.serder.ked["a"]["far"] == [{"acdc": far_said, "tel": far_chain}]
+    assert dom.serder.ked["a"]["far"] == [{"acdc": far_said, "tel": far_chain,
+                                           "blinders": [sedi.agent.blinder]}]
     assert [nest.serder.said for nest in dom.nests][-1 - len(far_chain):] == [far_said] + far_chain
 
     admitted = await sedi.guy.admit(grant=wire, recency=60)
     assert admitted.verdict.walked == (far_said,)
-    assert admitted.far == (pair,)
+    assert admitted.far == ((pair[0], pair[1], sedi.agent.blinder.encode()),)
     regranted = sedi.guy.grant(acdc=admitted.acdc, tel=admitted.tel,
                                far=admitted.far, recipient=sedi.gal.aid)
     presented = await sedi.gal.admit(grant=regranted, recency=60)
     assert presented.verdict.walked == (far_said,)
+
+
+async def test_a_blinded_far_node_without_its_disclosure_is_refused_on_admit(box, raises_code):
+    """A grant whose far node carries no disclosure, from a granter holding no salt for it,
+    leaves the recipient nothing to read the far registry's state with, so admit refuses."""
+    sedi = await Sedi.issue(box)
+    wire = sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid, far=[_pair(sedi.agent)])
+    assert "blinders" not in _parsed(wire).serder.ked["a"]["far"][0]
+    with raises_code(errors.MISSING_BLINDER):
+        await sedi.guy.admit(grant=wire, recency=60)
 
 
 async def test_far_nests_are_bound_before_receipt_or_gather(box, raises_code):
@@ -337,7 +349,7 @@ async def test_a_direct_far_credential_rides_without_a_tel(box):
     assert _parsed(wire).serder.ked["a"]["far"] == [{"acdc": direct.said, "tel": None}]
     admitted = await sedi.guy.admit(grant=wire, recency=60)
     assert admitted.verdict.walked == (direct.said,)
-    assert admitted.far == (pair,)
+    assert admitted.far == ((*pair, None),)
 
 
 async def test_grant_refuses_far_credential_without_its_required_tel_before_signing(

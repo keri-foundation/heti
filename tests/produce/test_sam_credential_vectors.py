@@ -171,7 +171,6 @@ def box(home, passcode, recovery):
         yield opened
 
 
-# BLOCKED on src: verifying.py:1132-1141 `_standing` vets a far node's blinded chain with no disclosures (verify_acdc's blinders reach only the near credential), so a heti-issued far node refuses MALFORMED_REGISTRY.
 async def test_live_copy_uses_a_fresh_holder_and_a_real_utah_agent(box):
     utah = await box.mint(witnesses=(), toad=0)
     sue = await box.mint(witnesses=(), toad=0)
@@ -214,7 +213,8 @@ async def test_live_copy_uses_a_fresh_holder_and_a_real_utah_agent(box):
 
     verdict = await box.verify_acdc(acdc=residence.acdc, tel=residence.chain,
                                     recency=60, blinders=residence.blinder,
-                                    far=[(core.acdc, core.chain), (agent.acdc, agent.chain)])
+                                    far=[(core.acdc, core.chain, core.blinder),
+                                         (agent.acdc, agent.chain, agent.blinder)])
     assert verdict.walked == (core.said, agent.said)
 
 
