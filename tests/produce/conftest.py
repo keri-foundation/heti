@@ -19,3 +19,10 @@ def home(tmp_path):
 def passcode():
     """A passcode at keripy's 21-character floor."""
     return "0123456789abcdefghijk"
+
+
+@pytest.fixture
+def recovery():
+    """A fresh recovery code, as heti generates one for a new lockbox (`this.i` @7eg285mu)."""
+    from heti.anchored import produce
+    return produce.new_recovery_code()

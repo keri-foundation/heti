@@ -37,6 +37,8 @@ _GRAMMAR = re.compile(r"^[ew](\.[a-z0-9]+(-[a-z0-9]+)*)+\.[fr]$")
 _MINTED_HERE = {
     "BAD_PASSCODE", "SHORT_PASSCODE", "LOCKBOX_EXISTS", "LOCKBOX_OPEN", "LOCKBOX_CLOSED",
     "LOCKBOX_BUSY", "LOCKBOX_HELD",
+    "MALFORMED_RECOVERY", "WRONG_RECOVERY", "RECOVERY_REQUIRED", "NO_RECOVERY_SET",
+    "RECOVERY_EXISTS", "SEALED_KEY_UNREADABLE",
     "NO_LOCKBOX", "NO_PARENT", "FILESYSTEM_REFUSED", "NO_SUCH_FACET", "AMBIGUOUS_ALIAS",
     "MALFORMED_WITNESS", "TRANSFERABLE_WITNESS", "DUPLICATE_WITNESS", "UNDESIGNATED_WITNESS",
     "WITNESS_CUT_AND_ADDED", "BAD_TOAD", "ALREADY_MINE", "MALFORMED_SEAL", "TRAIT_FORBIDS",
@@ -70,6 +72,7 @@ _MINTED_HERE = {
     "REGISTRY_CONFLICT", "MALFORMED_REGISTRY", "UNVERIFIED_BLIND", "MISSING_BLINDER",
     "BLINDER_OVERSIZE",
     "NOT_A_CURRENT_MEMBER", "MALFORMED_GRANT", "GRANT_OVERSIZE", "GRANT_BODY_OVERSIZE", "NEGOTIATION_DEFERRED", "STRANGER_PRESENTER", "GRANT_SIG_MISMATCH", "GRANT_MISADDRESSED",
+    "GRANT_CHALLENGE_MISMATCH", "GRANT_SHORT_OFFLINE", "PRESENTER_KEL_UNVERIFIED",
     "GRANT_TOO_OLD",
     "SHORT_SECRET", "BAD_SECRET", "ARCHIVE_EXISTS", "MALFORMED_ARCHIVE", "FOREIGN_ARCHIVE",
     "UNSUPPORTED_BACKUP",
@@ -167,6 +170,12 @@ def test_codes_are_unique():
 
 RAISED_BY = {
     "BAD_PASSCODE": "test_lockbox.py",
+    "MALFORMED_RECOVERY": "test_recovery_code.py",
+    "WRONG_RECOVERY": "test_recovery_code.py",
+    "RECOVERY_REQUIRED": "test_recovery_code.py",
+    "NO_RECOVERY_SET": "test_recovery_code.py",
+    "RECOVERY_EXISTS": "test_recovery_code.py",
+    "SEALED_KEY_UNREADABLE": "test_recovery_code.py",
     "OVERSIZE": "test_bounds.py",
     "SHORT_PASSCODE": "test_lockbox.py",
     "LOCKBOX_EXISTS": "test_lockbox.py",
@@ -269,6 +278,10 @@ RAISED_BY = {
     "STRANGER_PRESENTER": "test_ipex.py",
     "GRANT_SIG_MISMATCH": "test_ipex.py",
     "GRANT_MISADDRESSED": "test_ipex.py",
+    # The offline admit's own refusals (G18, @8wvrnmd3), pinned beside the verb they guard.
+    "GRANT_CHALLENGE_MISMATCH": "../offline/test_admit_offline.py",
+    "GRANT_SHORT_OFFLINE": "../offline/test_admit_offline.py",
+    "PRESENTER_KEL_UNVERIFIED": "../offline/test_admit_offline.py",
     "SHORT_SECRET": "test_archive.py",
     "BAD_SECRET": "test_archive.py",
     "ARCHIVE_EXISTS": "test_archive.py",

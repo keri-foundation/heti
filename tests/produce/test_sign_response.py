@@ -16,8 +16,8 @@ BODY = b'{"said":"Esaid"}'
 
 
 @pytest.fixture
-async def signer(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+async def signer(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         yield await box.mint(witnesses=(), toad=0)
 
 
@@ -95,9 +95,9 @@ async def test_sign_response_refuses_an_abandoned_facet(signer):
     assert failure.value.code == produce_errors.ABANDONED.code
 
 
-async def test_sign_response_refuses_a_key_fiki_cannot_sign_with(home, passcode):
+async def test_sign_response_refuses_a_key_fiki_cannot_sign_with(home, passcode, recovery):
     """fiki is Ed25519 only, so a P-256 facet refuses by name instead of signing unverifiably."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         signer = await box.mint(algorithm=Algorithm.P256, witnesses=(), toad=0)
         with pytest.raises(BakoboError) as failure:
             signer.sign_response(status=200)

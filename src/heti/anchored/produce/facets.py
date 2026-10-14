@@ -22,13 +22,14 @@ from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 from keri.core import Counter, serdering
+from keri.app import keeping
 from keri.kering import Version
 
 from heti.anchored.consume.resolve import read_key_state
 
 from heti.anchored.consume.types import KelEvent, KeyState
 
-from . import algorithms, declaring, designation, errors, witnessing
+from . import algorithms, declaring, designation, errors, sealing, witnessing
 from .naming import Naming
 
 
@@ -319,6 +320,19 @@ class OwnFacet(Facet):
     """A facet whose keys this party holds: it can sign, rotate and anchor."""
 
     @property
+    def split(self) -> bool:
+        """Whether the lockbox cannot produce this facet's committed next key."""
+        self._lockbox._open_or_raise()
+        mgr = self._lockbox._hby.mgr
+        pubs = sealing.committed_pubs(self._lockbox, self._aid)
+        if not pubs:
+            return True
+        params = mgr.ks.prms.get(self._aid)
+        if params is not None and params.algo == keeping.Algos.salty and params.salt:
+            return False
+        return not any(sealing.passcode_opens(self._lockbox, pub) for pub in pubs)
+
+    @property
     def approved(self) -> bool:
         """Whether this facet's latest establishment event has a delegator's seal behind it.
 
@@ -505,7 +519,7 @@ class OwnFacet(Facet):
         return await self._lockbox._witness(self._aid, timeout=timeout)
 
     async def rotate(self, *, cuts=None, adds=None, toad: int | None = None,
-                     timeout: float | None = None) -> KeyState:
+                     timeout: float | None = None, recovery: str | None = None) -> KeyState:
         """Rotate to the pre-committed next keys, and return the state that results.
 
         With every argument omitted the witness set and its threshold carry forward unchanged.
@@ -522,6 +536,8 @@ class OwnFacet(Facet):
         *witnessed* rotations racing on one facet can both pass the pending check and produce two
         events, of which the second outruns the first's receipts. The guarantee here is per call.
         """
+        self._lockbox._open_or_raise()
+        key = sealing.resolve(self._lockbox, recovery)
         current = self.key_state
         _demand_live(current)
         self._demand_approved()
@@ -535,7 +551,38 @@ class OwnFacet(Facet):
         with self._lockbox._locks.for_aid(self._aid):
             hab = self._lockbox._hab(self._aid)
             _demand_committed(hab)
-            hab.rotate(toad=threshold, cuts=list(cuts or ()), adds=list(adds or ()))
+            # Under this identifier's lock, so no other rotation of it is between unseal and
+            # reseal: anything of its committed next keys still in the clear is a crash's
+            # leftover, and is sealed before the rotation starts.
+            sealing.repair(self._lockbox, self._aid, key)
+            old = sealing.sealed_pubs(self._lockbox, self._aid)
+            params = hab.mgr.ks.prms.get(self._aid)
+            migrated = params is not None and params.algo == keeping.Algos.salty
+            sn = hab.kever.sner.num
+            with sealing.transient(self._lockbox, key) as pair:
+                sealing.unseal_into_keystore(self._lockbox, self._aid, recovery=recovery,
+                                             encrypter=pair.encrypter)
+                try:
+                    if migrated:
+                        hab.mgr.ks.prms.pin(self._aid, keeping.PrePrm(
+                            pidx=params.pidx, algo=keeping.Algos.randy, salt="",
+                            stem=params.stem, tier=params.tier))
+                    hab.rotate(toad=threshold, cuts=list(cuts or ()), adds=list(adds or ()))
+                except BaseException:
+                    if hab.kever.sner.num == sn:
+                        # Nothing was established, so the unsealed keys are still only committed
+                        # next keys and go back to living sealed. Had the event landed they
+                        # would be the current signing keys, and removing them would stop it
+                        # signing.
+                        sealing.clear_unsealed(self._lockbox, old)
+                        if migrated:
+                            hab.mgr.ks.prms.pin(self._aid, params)
+                    else:
+                        sealing.repair(self._lockbox, self._aid, key)
+                        sealing.retire(self._lockbox, old)
+                    raise
+                sealing.repair(self._lockbox, self._aid, key)
+            sealing.retire(self._lockbox, old)
         await self._demand_witnessed(timeout)
         return self.key_state
 
@@ -565,7 +612,8 @@ class OwnFacet(Facet):
         await self._demand_witnessed(timeout)
         return self.key_state
 
-    async def abandon(self, *, timeout: float | None = None) -> KeyState:
+    async def abandon(self, *, timeout: float | None = None,
+                      recovery: str | None = None) -> KeyState:
         """Rotate to an empty next-key commitment, giving up this facet's future for good.
 
         "When the Next, ``n`` field value in a Rotation ... is an empty list, then the associated
@@ -578,13 +626,32 @@ class OwnFacet(Facet):
         identity; the last two are higher-level acts whose consumers could mistake a working key
         for a live identity.
         """
+        self._lockbox._open_or_raise()
+        key = sealing.resolve(self._lockbox, recovery)
         _demand_live(self.key_state)
         self._demand_approved()
         if await self._settle_prior(timeout):
             return self.key_state
 
         with self._lockbox._locks.for_aid(self._aid):
-            self._lockbox._hab(self._aid).rotate(ncount=0, nsith="0")
+            hab = self._lockbox._hab(self._aid)
+            sealing.repair(self._lockbox, self._aid, key)
+            old = sealing.sealed_pubs(self._lockbox, self._aid)
+            sn = hab.kever.sner.num
+            with sealing.transient(self._lockbox, key) as pair:
+                sealing.unseal_into_keystore(self._lockbox, self._aid, recovery=recovery,
+                                             encrypter=pair.encrypter)
+                try:
+                    hab.rotate(ncount=0, nsith="0")
+                except BaseException:
+                    if hab.kever.sner.num == sn:
+                        sealing.clear_unsealed(self._lockbox, old)
+                    else:
+                        sealing.repair(self._lockbox, self._aid, key)
+                        sealing.retire(self._lockbox, old)
+                    raise
+                sealing.repair(self._lockbox, self._aid, key)
+            sealing.retire(self._lockbox, old)
         await self._demand_witnessed(timeout)
         return self.key_state
 
@@ -742,7 +809,7 @@ class OwnFacet(Facet):
     # --- the IPEX ceremony: signed acts, so they belong to the facet (@8ht325vx) ---
 
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
-              far=None, message: str = "", blinders=None) -> bytes:
+              far=None, message: str = "", blinders=None, challenge: str | None = None) -> bytes:
         """Grant a credential: build and sign the IPEX grant exn, and hand back the bytes.
 
         Pass ``issuance=`` from registry or direct issue, or ``acdc=`` and ``tel=``
@@ -757,6 +824,9 @@ class OwnFacet(Facet):
         credential's issuee also carries the salt, sealed to the issuee's current keys, which
         the issuee opens on admit.
 
+        ``challenge`` is a verifier's nonce, signed into the grant as ``a.challenge``, which is
+        what an offline presentation answers an engagement with (@8wvrnmd3).
+
         Synchronous, because granting is building and signing: heti carries no transport, so
         conveying the returned bytes — and bringing back the admit or spurn they earn — is the
         caller's, exactly as the delegation ceremony left it (@8vhr5458).
@@ -764,7 +834,8 @@ class OwnFacet(Facet):
         from . import ipex
 
         return ipex.grant(facet=self, recipient=recipient, issuance=issuance, acdc=acdc,
-                          tel=tel, far=far, message=message, blinders=blinders)
+                          tel=tel, far=far, message=message, blinders=blinders,
+                          challenge=challenge)
 
     async def issue_direct(self, *, schema: str, attributes, issuee: str | None = None,
                            edge=None, rules=None, compact_rules: bool = False,
@@ -820,6 +891,28 @@ class OwnFacet(Facet):
 
         return await ipex.admit(facet=self, grant=grant, recency=recency, timeout=timeout,
                                 message=message, retention=retention, blinders=blinders)
+
+    async def admit_offline(self, *, grant, kel, challenge, source, freshness, recency,
+                            timeout: float | None = None, message: str = ""):
+        """Admit a grant presented face to face, with no network (@8wvrnmd3, @4y3slxc2).
+
+        ``grant`` must answer ``challenge``, the nonce this verifier's engagement showed, and
+        ``kel`` is the presenter's own key history, replayed here because a face-to-face
+        verifier has usually never seen the holder. The credential's registry state comes from
+        ``source``, this verifier's own Observer, under ``freshness`` exactly as in
+        :meth:`Lockbox.verify_current_acdc`; the issuer's KEL is this lockbox's last gather
+        within ``recency``. Both bounds are required with no default.
+
+        Returns an :class:`~heti.anchored.produce.offline.OfflineAdmitResult`, whose
+        ``presenter_key_state`` says the presenter's keys were taken from the presentation:
+        offline, nothing shows they are current. A grant short of its sender's threshold is
+        refused rather than held, because face to face there is no later delivery.
+        """
+        from . import offline
+
+        return await offline.admit_offline(facet=self, grant=grant, kel=kel, challenge=challenge,
+                                           source=source, freshness=freshness, recency=recency,
+                                           timeout=timeout, message=message)
 
     def spurn(self, *, grant, message: str = "") -> bytes:
         """Refuse a received grant: a signed refusal that asserts nothing about its validity.

@@ -38,8 +38,8 @@ it, and the structural tests below fail for a second, independent reason if the 
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as opened:
         yield opened
 
 

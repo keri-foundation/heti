@@ -201,8 +201,8 @@ async def _graph(box, *, guardian_ward=None, authz_powers=("read", "message"),
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -246,10 +246,10 @@ async def test_consumer_rejects_an_overdelegated_capability(box):
 
 
 async def test_gal_presents_ward_authz_to_a_separate_verifier(
-        home, tmp_path, passcode, pool):
-    with (produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as issuer_box,
+        home, tmp_path, passcode, pool, recovery):
+    with (produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as issuer_box,
           produce.Lockbox.create(path=str(tmp_path / "verifier"), passcode=passcode,
-                                 timeout=8.0) as verifier_box):
+                                 timeout=8.0, recovery=recovery) as verifier_box):
         witness = await issuer_box.learn_witness(oobi=pool.oobi(pool.aids[0]))
         await verifier_box.learn_witness(oobi=pool.oobi(pool.aids[0]))
         verifier = await verifier_box.mint(**NONE)

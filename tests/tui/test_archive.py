@@ -11,6 +11,8 @@ what it produces is a lockbox on disk and the secret that opened the archive is 
 the passcode that opens the lockbox.
 """
 
+from .conftest import RECOVERY
+
 import pathlib
 import re
 
@@ -36,7 +38,7 @@ def _furnished(home, passcode):
     """A lockbox with one identifier in it, closed — the thing a person would back up."""
     import asyncio
 
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         asyncio.run(box.mint(alias="work", **NONE))
     return home
 
@@ -57,7 +59,7 @@ def test_backup_without_a_lockbox_is_refused(console_factory):
 
 
 def test_backup_wants_exactly_one_path(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         for line in ("backup", "backup one two"):
             status, _, err = _run(line, _session(console_factory, box))
             assert status == 2, line
@@ -72,7 +74,7 @@ def test_restore_wants_exactly_two_paths(console_factory):
 
 
 def test_backup_refuses_a_flag_it_does_not_have(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run("backup /tmp/x.zip --quietly", _session(console_factory, box))
         assert status == 2
         assert "e.input.format.command.f" in err

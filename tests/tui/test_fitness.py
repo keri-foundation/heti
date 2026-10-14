@@ -23,7 +23,10 @@ what is stored is the decision, and the re-set policy is that a weakness named i
 not set the flag and one that is not does.
 """
 
+
 from __future__ import annotations
+
+from .conftest import RECOVERY
 
 import os
 
@@ -56,7 +59,7 @@ def policy(home, body: str) -> None:
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode, timeout=8.0) as opened:
         yield opened
 
 

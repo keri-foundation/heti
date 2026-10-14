@@ -65,7 +65,7 @@ def _said(issuance) -> str:
 
 
 @pytest.fixture
-async def life(tmp_path, passcode):
+async def life(tmp_path, passcode, recovery):
     """The whole life, run once per row on the shipped verbs and nothing else.
 
     An issuing and a holding lockbox behind real witnesses, a verifying lockbox that gathers
@@ -79,11 +79,11 @@ async def life(tmp_path, passcode):
     try:
         with contextlib.ExitStack() as stack:
             issuing = stack.enter_context(produce.Lockbox.create(
-                path=str(tmp_path / "issuing"), passcode=passcode, timeout=8.0))
+                path=str(tmp_path / "issuing"), passcode=passcode, timeout=8.0, recovery=recovery))
             holding = stack.enter_context(produce.Lockbox.create(
-                path=str(tmp_path / "holding"), passcode=passcode, timeout=8.0))
+                path=str(tmp_path / "holding"), passcode=passcode, timeout=8.0, recovery=recovery))
             verifying = stack.enter_context(produce.Lockbox.create(
-                path=str(tmp_path / "verifying"), passcode=passcode, timeout=8.0))
+                path=str(tmp_path / "verifying"), passcode=passcode, timeout=8.0, recovery=recovery))
 
             issuer_witnesses = tuple([await issuing.learn_witness(oobi=pool.oobi(aid))
                                       for aid in pool.aids])

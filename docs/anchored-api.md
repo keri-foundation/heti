@@ -314,12 +314,17 @@ sketch of a one-AID `Party`, which had the arity wrong: a single identifier worn
 exactly the correlation handle isolation exists to deny.
 
 ```python
+def new_recovery_code() -> str: ...  # generate once and keep it apart from the lockbox
+
 class Lockbox:
     """One party's private store. heti opens it and owns its lifetime (`@3qsuwul8`)."""
     @classmethod
-    def create(cls, *, path, passcode, now=..., timeout=...) -> Lockbox: ...
+    def create(cls, *, path, passcode, recovery, now=..., timeout=...,
+               retention=...) -> Lockbox: ...
     @classmethod
-    def open(cls, *, path, passcode, now=..., timeout=...) -> Lockbox: ...
+    def open(cls, *, path, passcode, recovery=None, now=..., timeout=...,
+             retention=...) -> Lockbox: ...
+    def set_recovery(self, *, recovery) -> None: ...  # legacy lockboxes only
     def close(self) -> None: ...                  # idempotent; also a context manager
     @property
     def closed(self) -> bool: ...
@@ -330,8 +335,14 @@ class Lockbox:
     def facet(self, *, aid=None, alias=None) -> Facet: ...   # exactly one addressing mode
     def pending(self) -> tuple[Pending, ...]: ... # what waits, and whose move it is
 
+    @classmethod
+    def back_up(cls, *, path, passcode, archive, secret=None, force=False) -> Backup: ...
+    @classmethod
+    def restore(cls, *, archive, path, secret) -> Restoration: ...
+
     async def mint(self, *, witnesses, toad=None, alias=None,
-                   establishment_only=False, timeout=None) -> OwnFacet: ...
+                   establishment_only=False, do_not_delegate=False, delegator=None,
+                   algorithm=None, timeout=None, recovery=None) -> OwnFacet: ...
     async def learn_witness(self, *, oobi, timeout=10.0) -> str: ...
     async def add_other(self, *, oobi, alias=None, timeout=10.0) -> OtherFacet: ...
     def remember(self, *, aid, alias) -> OtherFacet: ...     # non-transferable only; no network
@@ -351,14 +362,17 @@ class Facet:
 
 class OwnFacet(Facet):
     """Keys this party holds."""
+    @property
+    def split(self) -> bool: ...                   # its committed next key is unavailable without the code
     def sign(self, *, data: bytes) -> bytes: ...  # indexed qb64; sync, because it is pure
     def sign_request(self, *, method: str, url: str, headers=None,
                      body: bytes | None = None) -> dict[str, str]: ...
     def issue_signed(self, *, schema: str, issuee: str, attributes,
                      nonce: str) -> bytes: ...  # JSON ACDC plus transferable CESR proof
-    async def rotate(self, *, cuts=None, adds=None, toad=None, timeout=None) -> KeyState: ...
+    async def rotate(self, *, cuts=None, adds=None, toad=None, timeout=None,
+                     recovery=None) -> KeyState: ...
     async def anchor(self, *, seals, timeout=None) -> KeyState: ...
-    async def abandon(self, *, timeout=None) -> KeyState: ...   # a one-way door, so its own verb
+    async def abandon(self, *, timeout=None, recovery=None) -> KeyState: ...  # a one-way door
     async def publish(self, *, timeout=None) -> int: ...        # finish a mint short of toad
 
 class OtherFacet(Facet):
@@ -383,8 +397,13 @@ class Pending:
     missing: tuple[str, ...]                      # from whom the rest is owed
 ```
 
-Six things worth reading twice, each of which cost a design argument:
+Seven things worth reading twice, each of which cost a design argument:
 
+- **The recovery code is separate from the passcode.** `create` requires one; `open` may hold one
+  for its lifetime. `mint`, `rotate` and `abandon` accept `recovery=` per act when none is held.
+  A legacy lockbox takes its first code through `set_recovery`; existing salty identifiers report
+  `split == False` until each has rotated once (`@7eg285mu`). A backup contains sealed next keys
+  but never the code, so its owner keeps the two apart.
 - **`witnesses` has no default and `toad` has none once witnesses are named.** Incepting without
   witnesses is supported and is a bad posture, so a library default is precisely how the weak
   posture gets adopted silently (`@0wrjurj0`). Applications may default; heti is not the layer that
@@ -743,6 +762,16 @@ lifecycle conflicts gather under `e.state.conflict.lockbox.`, and everything wro
 caller *named* gathers under `e.input.format.witness.`. The retryable ones are exactly the `.r`
 codes — the `e.state.pending.*` family, `e.state.missing.kel.r` and `e.env.oobi.timeout.r`;
 everything else is permanent.
+
+The recovery code adds these leaves (`@7eg285mu`):
+
+| Code | Obstacle |
+|---|---|
+| `e.input.format.recovery-code.f` | The supplied text is not a generated recovery code. |
+| `e.id.invalid.recovery-code.f` | The code is well formed but does not belong to this lockbox. |
+| `e.state.missing.recovery-code.f` | Mint, rotate or abandon needs a code; none is held or supplied. |
+| `e.state.missing.lockbox.recovery-code.f` | This older lockbox has no code yet; call `set_recovery` or use the terminal's `recovery` command. |
+| `e.state.conflict.lockbox.recovery-code.f` | This lockbox already has a code; replacing it would strand its sealed next keys. |
 
 The ACDC surface (§2.5) adds these leaves, translating the fork verifier's own refusals where a
 caller's handling genuinely differs (`@5j6lwe52`, `@wrhnq3`); the fork's sentence travels as the

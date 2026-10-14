@@ -13,6 +13,8 @@ test's own loop must stay free to serve the host while the command waits on it. 
 is a synchronous function, the same way ``test_contacts.py`` splits them.
 """
 
+from .conftest import RECOVERY
+
 import asyncio
 
 import pytest
@@ -49,7 +51,7 @@ A_SAID = "EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z"
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as opened:
         yield opened
 
 

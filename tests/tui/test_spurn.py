@@ -15,6 +15,8 @@ Nothing is retained either way. Spurned credentials were deferred with merely-pr
 (@368skmjs), so refusing leaves no more trace here than checking does.
 """
 
+from .conftest import RECOVERY
+
 import asyncio
 
 import pytest
@@ -52,7 +54,7 @@ def _run(line, session):
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as opened:
         yield opened
 
 

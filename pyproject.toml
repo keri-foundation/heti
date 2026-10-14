@@ -52,6 +52,12 @@ dependencies = [
 # otherwise have said (entviz docs/terminal-pill.md §4.3). The screens below assert against
 # that rung, so this is a correctness constraint rather than a preference.
 tui = ["prompt_toolkit>=3", "rich>=13", "entviz>=0.18.3"]
+# Drawing the offline presentation's QR codes (@0d2clccd). Pure Python, and optional: the UR
+# framing in heti.offline.qr needs nothing, and a wallet draws QR codes with its own toolkit.
+offline = ["segno>=1.6.6"]
+# The offline presentation's BLE leg (@0d2clccd): bleak is the holder's central, bless the
+# verifier's GATT server. Optional, because only a device with a radio can use either.
+ble = ["bleak>=3.0.2", "bless>=0.3.0"]
 
 [project.scripts]
 # Registered unconditionally; heti.tui.app imports the REPL lazily and fails closed with the
@@ -78,6 +84,28 @@ dev = [
     # 26m39s in one process, 4m27s across six, same 2528 tests and the same 100% gate.
     "pytest-xdist>=3",
     "mutmut>=3.8",
+    # The QR round trip reads back what segno drew with a real decoder, so a part that renders but
+    # will not scan fails here rather than in front of a camera (G18, M3). numpy carries the image.
+    "heti[offline]",
+    "heti[ble]",
+    "zxing-cpp>=3.1.1",
+    "numpy>=2.5.4",
+]
+
+
+[tool.uv]
+# bless 0.3.0 pins its Windows-only winrt packages to 2.0.0b1, and bleak 3 needs 3.1, so uv's
+# universal lock finds no Windows solution for the `ble` extra even though Linux and macOS resolve
+# cleanly. The override lifts those pins for the lock only; it changes nothing heti publishes, and
+# the BLE prototype is Linux-first (Daniel, 2026-10-12).
+override-dependencies = [
+    "winrt-Windows.Devices.Bluetooth>=3.1; sys_platform == 'win32'",
+    "winrt-Windows.Devices.Bluetooth.Advertisement>=3.1; sys_platform == 'win32'",
+    "winrt-Windows.Devices.Bluetooth.GenericAttributeProfile>=3.1; sys_platform == 'win32'",
+    "winrt-Windows.Devices.Enumeration>=3.1; sys_platform == 'win32'",
+    "winrt-Windows.Foundation>=3.1; sys_platform == 'win32'",
+    "winrt-Windows.Foundation.Collections>=3.1; sys_platform == 'win32'",
+    "winrt-Windows.Storage.Streams>=3.1; sys_platform == 'win32'",
 ]
 
 [build-system]

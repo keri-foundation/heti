@@ -1,12 +1,11 @@
-"""The REPL's state: exactly two UI-layer pieces, and the echo that keeps one on screen.
+"""The REPL's state: one lockbox, one acting facet, and one held recovery code.
 
 The design is emphatic that this is all the state there is (docs/tui-design.md §3): the
 open lockbox, one at a time, and the active facet — the capacity in which acts are
 performed. heti the library must never default facet selection; the TUI may hold one
 because the user set it, and every act-performing command echoes the acting facet's alias
-so the capacity in play is always on screen. V0 has no act-performing commands beyond
-``use`` itself, but the state and the echo helper live here so every later vertical
-inherits them rather than reinventing them.
+so the capacity in play is always on screen. The recovery code is held only for this sitting,
+cleared when another lockbox opens or this one closes (`this.i` @7eg285mu).
 """
 
 from __future__ import annotations
@@ -32,6 +31,8 @@ class Session:
     console: Console
     lockbox: Lockbox | None = None
     active: OwnFacet | None = None
+    recovery: str | None = None
+    """The recovery code entered for this lockbox during this sitting, never persisted."""
     done: bool = False
 
     config: str | None = None
@@ -81,8 +82,11 @@ class Session:
             if self.witness is not None:
                 self.witness.stop()
         finally:
-            if self.lockbox is not None:
-                self.lockbox.close()
+            try:
+                if self.lockbox is not None:
+                    self.lockbox.close()
+            finally:
+                self.recovery = None
 
     def acting(self) -> str:
         """What to call the acting capacity on screen: its alias, or its full AID.

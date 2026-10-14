@@ -61,7 +61,7 @@ def _bare(acdc: bytes) -> bytes:
 
 
 @pytest.fixture
-def stranger(tmp_path, passcode):
+def stranger(tmp_path, passcode, recovery):
     """A keystore-free third party: it holds no group, no member and no contact.
 
     The headline rows verify through this lockbox precisely because it was never part of the
@@ -69,7 +69,7 @@ def stranger(tmp_path, passcode):
     KEL for itself and knows nothing else.
     """
     with produce.Lockbox.create(path=str(tmp_path / "stranger"), passcode=passcode,
-                                timeout=8.0) as opened:
+                                timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -509,7 +509,7 @@ async def test_a_public_own_facet_alias_for_a_solo_aid_can_issue_directly(
     assert await alias.issue_direct(schema="schema", attributes={}) is marker
 
 async def test_create_registry_takes_a_nonce_that_buys_unpredictability_not_agreement(
-        first, second, passcode, tmp_path):
+        first, second, passcode, tmp_path, recovery):
     """V12. **[D]** `F-JRZ5` as a behaviour: the nonce is honoured, and it does not converge.
 
     Written as two positive assertions rather than as a ``raises(TypeError)`` against a keyword
@@ -530,7 +530,7 @@ async def test_create_registry_takes_a_nonce_that_buys_unpredictability_not_agre
             await solo.create_registry(nonce=wrong)
 
     with produce.Lockbox.create(path=str(tmp_path / "elsewhere"), passcode=passcode,
-                                timeout=8.0) as other:
+                                timeout=8.0, recovery=recovery) as other:
         theirs = await (await other.mint(witnesses=(), toad=0)).create_registry(nonce=nonce)
 
     assert theirs.regid != registry.regid, (

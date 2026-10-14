@@ -16,7 +16,10 @@ uses them: a declaration that travels is the point, and only a witness that real
 can show that it travelled.
 """
 
+
 from __future__ import annotations
+
+from .conftest import RECOVERY
 
 import asyncio
 
@@ -39,7 +42,7 @@ async def pool():
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode, timeout=8.0) as opened:
         yield opened
 
 
@@ -149,7 +152,7 @@ async def test_resolving_a_contact_witnessed_by_a_laboratory_marks_their_name(
     assert theirs == 0
     mine = next(facet for facet in box.facets() if isinstance(facet, produce.OwnFacet))
 
-    with produce.Lockbox.create(path=str(tmp_path / "far"), passcode=passcode,
+    with produce.Lockbox.create(recovery=RECOVERY, path=str(tmp_path / "far"), passcode=passcode,
                                 timeout=8.0) as stranger:
         watching = _session(console_factory, stranger, answers=("2",))
         url = f"{pool.relays[pool.aids[0]].url}oobi/{mine.aid}/witness"
@@ -169,7 +172,7 @@ async def test_a_refresh_notices_a_witness_that_has_declared_since(
     assert (await _typed(f"mint --witness {pool.aids[0]} --toad 1 --role seller", session))[0] == 0
     mine = next(facet for facet in box.facets() if isinstance(facet, produce.OwnFacet))
 
-    with produce.Lockbox.create(path=str(tmp_path / "far"), passcode=passcode,
+    with produce.Lockbox.create(recovery=RECOVERY, path=str(tmp_path / "far"), passcode=passcode,
                                 timeout=8.0) as stranger:
         watching = _session(console_factory, stranger, answers=("2",))
         url = f"{pool.relays[pool.aids[0]].url}oobi/{mine.aid}/witness"

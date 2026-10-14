@@ -34,25 +34,25 @@ async def pool():
 
 
 @pytest.fixture
-def first(home, passcode):
+def first(home, passcode, recovery):
     """One party's lockbox."""
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
 @pytest.fixture
-def second(tmp_path, passcode):
+def second(tmp_path, passcode, recovery):
     """A second party — not a mock of one."""
     with produce.Lockbox.create(path=str(tmp_path / "second"), passcode=passcode,
-                                timeout=8.0) as opened:
+                                timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
 @pytest.fixture
-def third(tmp_path, passcode):
+def third(tmp_path, passcode, recovery):
     """A third party, for the rows about somebody outside the roster."""
     with produce.Lockbox.create(path=str(tmp_path / "third"), passcode=passcode,
-                               timeout=8.0) as opened:
+                               timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 

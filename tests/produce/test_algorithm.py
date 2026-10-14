@@ -31,8 +31,8 @@ def evidence_from(facet) -> Evidence:
 
 
 @pytest.fixture
-async def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+async def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as opened:
         yield opened
 
 

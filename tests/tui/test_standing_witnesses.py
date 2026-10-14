@@ -30,7 +30,10 @@ does: the point of the feature is that a set nobody typed really receipts, and o
 that really receipt can show that.
 """
 
+
 from __future__ import annotations
+
+from .conftest import RECOVERY
 
 import asyncio
 import os
@@ -253,7 +256,14 @@ def test_create_without_an_application_config_is_exactly_what_it_was(home, passc
     status, out, err = _run(f"create {home}", session)
 
     assert (status, err) == (0, "")
-    assert out == f"Created a new lockbox at {session.lockbox.path}.\n"
+    assert out == (
+        f"Your recovery code is {RECOVERY}.\n"
+        "Write it down and keep it apart from this lockbox and its backups. "
+        "You need it to mint, rotate, or abandon an identifier. "
+        "heti never stores it. If you lose it, none of this lockbox's identifiers "
+        "can ever rotate again.\n"
+        f"Created a new lockbox at {session.lockbox.path}.\n"
+    )
     assert not os.path.exists(config.lockbox_file(session.lockbox.path))
     session.lockbox.close()
 
@@ -270,6 +280,11 @@ def test_create_copies_the_application_config_and_says_that_it_did(tmp_path, hom
     copy = config.lockbox_file(session.lockbox.path)
     assert open(copy, "rb").read() == body.encode("utf-8"), "verbatim, never rewritten"
     assert out == (
+        f"Your recovery code is {RECOVERY}.\n"
+        "Write it down and keep it apart from this lockbox and its backups. "
+        "You need it to mint, rotate, or abandon an identifier. "
+        "heti never stores it. If you lose it, none of this lockbox's identifiers "
+        "can ever rotate again.\n"
         f"Created a new lockbox at {session.lockbox.path}.\n"
         f"I copied your heti settings into it: 2 witnesses, and 2 of them must receipt "
         f"every key event.\n"
@@ -330,7 +345,7 @@ def test_a_second_create_takes_a_second_copy(tmp_path, passcode, console_factory
 def test_mint_with_no_copy_in_the_lockbox_designates_nobody(home, passcode, console_factory):
     """Requirement 4 at the second door, which is also every lockbox made before this existed:
     a home with no ``config.toml`` in it mints exactly as it always did."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         session = _session(console_factory)
         session.lockbox = box
 
@@ -343,7 +358,7 @@ def test_mint_with_no_copy_in_the_lockbox_designates_nobody(home, passcode, cons
 
 def test_mint_with_a_copy_that_names_no_witnesses_designates_nobody(home, passcode,
                                                                      console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         with open(config.lockbox_file(box.path), "w", encoding="utf-8") as sink:
             sink.write("[witnesses]\noobis = []\n")
         session = _session(console_factory)
@@ -360,7 +375,7 @@ def test_mint_never_consults_the_application_config_of_the_machine(tmp_path, hom
     """No runtime precedence and no fallback (@7trt3us8): the application file is a template
     for new lockboxes, so a lockbox that took no copy is not quietly given one at mint."""
     path = written(tmp_path, naming("http://a/oobi/B/controller", toad=1))
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         session = _session(console_factory, application=path)
         session.lockbox = box
 
@@ -373,7 +388,7 @@ def test_mint_never_consults_the_application_config_of_the_machine(tmp_path, hom
 def test_a_lockbox_copy_a_person_mistyped_refuses_the_mint(home, passcode, console_factory):
     """The copy is a file a person may edit, so a typo in it reads like one — and nothing is
     minted, because a mint that shrugged at an unreadable set would mint the weak posture."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         with open(config.lockbox_file(box.path), "w", encoding="utf-8") as sink:
             sink.write("[witnesses]\noobis = [\"http://w/oobi/B/controller\"]\n")
         session = _session(console_factory)
@@ -387,7 +402,7 @@ def test_a_lockbox_copy_a_person_mistyped_refuses_the_mint(home, passcode, conso
 
 
 def test_mint_refuses_a_line_that_says_both_things_at_once(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         session = _session(console_factory)
         session.lockbox = box
 
@@ -403,7 +418,7 @@ def test_the_line_beats_the_standing_set_without_resolving_a_thing(home, passcod
                                                                     console_factory):
     """``--witness`` overrides per command, and the override is total: the addresses in the
     standing set are never even fetched, which is what makes the refusal below offline."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         with open(config.lockbox_file(box.path), "w", encoding="utf-8") as sink:
             sink.write(naming("http://unreachable.invalid/oobi/B/controller", toad=1))
         session = _session(console_factory)
@@ -422,7 +437,7 @@ def test_a_standing_set_can_be_declined_out_loud(home, passcode, console_factory
     """@0wrjurj0 supports incepting unwitnessed and forbids the weak posture arriving in
     silence. With a standing set in the lockbox, an omission now designates it — so saying
     "none" has to be something a person states, and the screen records that they stated it."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         with open(config.lockbox_file(box.path), "w", encoding="utf-8") as sink:
             sink.write(naming("http://a/oobi/B/controller", "http://b/oobi/C/controller",
                               toad=2))
@@ -444,7 +459,7 @@ def test_a_standing_set_can_be_declined_out_loud(home, passcode, console_factory
 def test_saying_it_with_no_standing_set_to_decline_says_the_same_thing(home, passcode,
                                                                        console_factory):
     """One spelling, always available, so it is a statement rather than a mode."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         session = _session(console_factory)
         session.lockbox = box
 
@@ -510,6 +525,11 @@ async def test_the_demo_does_not_read_the_config_of_whoever_runs_it(monkeypatch,
     from heti.demo import run as demo_run
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    # The suite pins every recovery code to one value for its scripted screens; the demo scrubs
+    # each party's code by name, so three identical codes would name each other at random.
+    from heti.anchored import produce
+    from heti.anchored.produce import sealing
+    monkeypatch.setattr(produce, "new_recovery_code", sealing.new_recovery_code)
     written(tmp_path / "config",
             naming("http://a/oobi/B/controller", "http://b/oobi/C/controller", toad=2))
     assert os.path.exists(config.application_file(os.environ)), "the fake really is in place"

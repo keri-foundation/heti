@@ -45,8 +45,8 @@ async def pool():
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -170,7 +170,7 @@ def test_the_file_bound_is_the_same_order_as_the_fetch_one(tmp_path):
 # --- the holder door -------------------------------------------------------------------------
 
 
-def test_a_holder_record_past_the_bound_tells_the_refusal_nothing(home, passcode, raises_code):
+def test_a_holder_record_past_the_bound_tells_the_refusal_nothing(home, passcode, raises_code, recovery):
     """The third door, and the one whose bound is a different KIND of number.
 
     The other two guard against an answer that is arbitrarily large, so their bound sits far above
@@ -182,7 +182,7 @@ def test_a_holder_record_past_the_bound_tells_the_refusal_nothing(home, passcode
     The refusal survives the oversized record and loses only the name, which is the fail-closed
     direction: the lock is the mechanism and the record is a courtesy.
     """
-    with produce.Lockbox.create(path=home, passcode=passcode):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery):
         pass
 
     from .test_lockbox import held

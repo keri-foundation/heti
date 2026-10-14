@@ -13,7 +13,10 @@ heti knows what the alias means afterwards, which is what lets it maintain flags
 when a role has changed, and explain what a digit is doing there.
 """
 
+
 from __future__ import annotations
+
+from .conftest import RECOVERY
 
 import pytest
 
@@ -37,7 +40,7 @@ def _run(line, session):
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode, timeout=8.0) as opened:
         yield opened
 
 
@@ -65,7 +68,8 @@ def test_mint_asks_what_the_identifier_is_for_and_composes_the_answer(box, conso
     assert (named.role, named.scope, named.reflexive) == ("treasurer", "Acme", True)
     assert named.who == ""
     assert "me-treasurer-acme" in out
-    assert len(prompts) == 2, prompts
+    assert len(prompts) == 3, prompts
+    assert prompts[-1] == "Recovery code: "
 
 
 def test_an_unconstrained_context_is_a_blank_answer(box, console_factory):
@@ -87,7 +91,7 @@ def test_the_answers_can_be_given_on_the_line_instead(box, console_factory):
     _run("mint --no-witnesses --role treasurer --scope Acme", session)
 
     assert only(box).naming.alias == "me-treasurer-acme"
-    assert prompts == [], "the line said it, so there was nothing to ask"
+    assert prompts == ["Recovery code: "], "the line gave the naming answers"
 
 
 def test_a_scope_on_the_line_without_a_role_is_refused(box, console_factory):
@@ -110,7 +114,7 @@ def test_a_person_who_wants_their_own_label_says_so_and_keeps_it(box, console_fa
     named = only(box).naming
     assert named.alias == "the trading one"
     assert named.parted is False
-    assert prompts == [], "a label was given, so there was nothing to ask"
+    assert prompts == ["Recovery code: "], "the line gave the label"
 
 
 def test_saying_both_is_refused_rather_than_guessed_between(box, console_factory):

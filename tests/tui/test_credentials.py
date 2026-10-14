@@ -13,6 +13,8 @@ never reports a remembered verdict (`this.i` @368skmjs). And **forgetting is not
 ceremony says so in as many words before it asks for the word.
 """
 
+from .conftest import RECOVERY
+
 import asyncio
 import io
 
@@ -53,7 +55,7 @@ ATTRS = {"grade": "gold"}
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as opened:
         yield opened
 
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import math
 import secrets
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -117,6 +118,23 @@ async def _bounded(client, url: str, params) -> tuple[int, bytes | None]:
         return answer.status_code, bytes(held)
 
 
+def current_age(observed: ObservedTel, *, freshness, now: float, url: str) -> float:
+    """How old the Observer's state is, refusing it unless it is within ``freshness``.
+
+    The one comparison every Observer-sourced verify makes (@347crmn4, @4y3slxc2). A batch stamped
+    after ``now`` is refused rather than read as brand new: the Observer shares this device's
+    clock, so a future instant means a malformed answer or a clock stepped backwards, and taking a
+    negative age as fresh would let any old state through.
+    """
+    age = now - observed.arrived
+    if age < 0:
+        raise errors.OBSERVER_UNAVAILABLE(
+            url=url, cause=f"its last batch is stamped {round(-age, 3)} seconds in the future")
+    if age > freshness:
+        raise errors.OBSERVER_STALE(age=round(age, 3), freshness=freshness)
+    return age
+
+
 def _observed(body: bytes, regid: str, nonce: str, source: RegistrySource) -> ObservedTel:
     try:
         document = json.loads(body)
@@ -125,10 +143,16 @@ def _observed(body: bytes, regid: str, nonce: str, source: RegistrySource) -> Ob
         arrived, gap = document["arrived"], document["gap"]
         if isinstance(arrived, bool) or not isinstance(arrived, (int, float)) or \
                 not isinstance(gap, bool):
-            raise ValueError("arrived must be a number and gap a boolean")
+            raise ValueError("arrived must be a finite number and gap a boolean")
+        # An int too large for a float overflows here rather than later (a ds seat on #40).
+        arrived = float(arrived)
+        if not math.isfinite(arrived):
+            # json.loads reads NaN and Infinity, and a NaN age compares false with every bound,
+            # so a non-finite instant would pass any freshness check (hostile pass on #40).
+            raise ValueError("arrived must be a finite number and gap a boolean")
         chain = base64.b64decode(document["chain"], validate=True)
-    except (ValueError, KeyError, TypeError, binascii.Error) as failure:
+    except (ValueError, KeyError, TypeError, OverflowError, binascii.Error) as failure:
         raise errors.OBSERVER_UNAVAILABLE(url=source.url, cause=f"a malformed answer ({failure})")
     if document.get("nonce") != nonce:  # signed, but for some other read: a replay
         raise errors.OBSERVER_UNAUTHENTICATED(url=source.url, aid=source.aid)
-    return ObservedTel(chain=chain, arrived=float(arrived), gap=gap)
+    return ObservedTel(chain=chain, arrived=arrived, gap=gap)

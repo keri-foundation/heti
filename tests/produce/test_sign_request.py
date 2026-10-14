@@ -16,8 +16,8 @@ from heti.errors import BakoboError
 
 
 @pytest.fixture
-async def signer(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+async def signer(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         yield await box.mint(witnesses=(), toad=0)
 
 
@@ -111,8 +111,8 @@ async def test_sign_request_refuses_abandoned_facet(signer):
     (Algorithm.ED25519, "ed25519"),
     (Algorithm.P256, "ecdsa-p256-sha256"),
 ))
-async def test_sign_request_names_its_actual_key_algorithm(home, passcode, algorithm, named):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+async def test_sign_request_names_its_actual_key_algorithm(home, passcode, algorithm, named, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         signer = await box.mint(algorithm=algorithm, witnesses=(), toad=0)
         headers = signer.sign_request(method="GET", url="/v1/iar")
         assert f'alg="{named}"' in headers["signature-input"]

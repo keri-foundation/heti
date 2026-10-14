@@ -13,6 +13,8 @@ written as synchronous functions, because the command bridge runs ``asyncio.run`
 calling thread and a test that already holds a loop could never call it directly.
 """
 
+from .conftest import RECOVERY
+
 import io
 
 from heti.anchored import produce
@@ -41,7 +43,7 @@ def _run(line, session):
 
 async def _absorbed_contact(box, where, passcode, *, alias, rotations=0):
     """A contact with a real key history: a stranger's own KEL, absorbed (module docstring)."""
-    with produce.Lockbox.create(path=str(where), passcode=passcode) as stranger:
+    with produce.Lockbox.create(recovery=RECOVERY, path=str(where), passcode=passcode) as stranger:
         theirs = await stranger.mint(**NONE)
         for _ in range(rotations):
             await theirs.rotate()
@@ -69,7 +71,7 @@ def test_whois_wants_something_to_look_up(console_factory):
 
 async def test_whois_of_an_own_facet_shows_the_whole_entry(home, passcode, console_factory,
                                                            assert_plain_parity):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         facet = await box.mint(alias="9-me-as-buyer", **NONE)
 
         def render(color):
@@ -96,7 +98,7 @@ async def test_whois_carries_the_value_once_and_on_the_whois_line(home, passcode
     drag across the text, and the space stops both at the value. So the count is what this
     asserts: named once, not twice.
     """
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         facet = await box.mint(alias="9-me-as-buyer", **NONE)
         status, out, _ = _run("whois 9-me-as-buyer", _session(console_factory, box))
         assert status == 0
@@ -105,7 +107,7 @@ async def test_whois_carries_the_value_once_and_on_the_whois_line(home, passcode
 
 
 def test_whois_of_a_contact_states_the_unconfirmed_doubt(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         OtherFacet(lockbox=box, aid=AN_AID).rename(alias="9-them-as-seller")
         status, out, _ = _run("whois 9-them-as-seller", _session(console_factory, box))
         assert status == 0
@@ -114,7 +116,7 @@ def test_whois_of_a_contact_states_the_unconfirmed_doubt(home, passcode, console
 
 
 def test_whois_of_a_confirmed_contact_says_so(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         contact = OtherFacet(lockbox=box, aid=AN_AID)
         contact.rename(alias="9-them-as-seller")
         contact.confirm()
@@ -123,7 +125,7 @@ def test_whois_of_a_confirmed_contact_says_so(home, passcode, console_factory):
 
 
 async def test_whois_finds_by_aid_prefix(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         facet = await box.mint(alias="9-me-as-buyer", **NONE)
         status, out, _ = _run(f"whois {facet.aid[:8]}", _session(console_factory, box))
         assert status == 0
@@ -131,7 +133,7 @@ async def test_whois_finds_by_aid_prefix(home, passcode, console_factory):
 
 
 async def test_whois_normalizes_the_query_the_way_coia_says(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="9-marta-as-founder-at-acme", **NONE)
         status, out, _ = _run("whois 9 Marta as Founder at Acme",
                               _session(console_factory, box))
@@ -140,7 +142,7 @@ async def test_whois_normalizes_the_query_the_way_coia_says(home, passcode, cons
 
 
 async def test_whois_of_an_ambiguous_alias_refuses_to_guess(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="twin", **NONE)
         await box.mint(alias="twin", **NONE)
         status, _, err = _run("whois twin", _session(console_factory, box))
@@ -149,7 +151,7 @@ async def test_whois_of_an_ambiguous_alias_refuses_to_guess(home, passcode, cons
 
 
 async def test_whois_of_an_ambiguous_prefix_refuses_to_guess(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(**NONE)
         await box.mint(**NONE)
         status, _, err = _run("whois E", _session(console_factory, box))
@@ -158,7 +160,7 @@ async def test_whois_of_an_ambiguous_prefix_refuses_to_guess(home, passcode, con
 
 
 async def test_whois_of_nobody_is_the_librarys_own_refusal(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="here", **NONE)
         status, _, err = _run("whois elsewhere", _session(console_factory, box))
         assert status == 2
@@ -180,7 +182,7 @@ def test_find_wants_text(console_factory):
 
 
 async def test_find_matches_aliases_the_way_coia_compares(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="9-marta-as-founder-at-acme", **NONE)
         await box.mint(alias="the bank", **NONE)
         status, out, _ = _run("find Marta", _session(console_factory, box))
@@ -190,7 +192,7 @@ async def test_find_matches_aliases_the_way_coia_compares(home, passcode, consol
 
 
 async def test_find_matches_identifier_prefixes_too(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         unaliased = await box.mint(**NONE)
         status, out, _ = _run(f"find {unaliased.aid[:6]}", _session(console_factory, box))
         assert status == 0
@@ -200,7 +202,7 @@ async def test_find_matches_identifier_prefixes_too(home, passcode, console_fact
 
 async def test_find_lists_matches_as_an_aligned_table(home, passcode, console_factory,
                                                       assert_plain_parity):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         mine = await box.mint(alias="9-pat-as-buyer", **NONE)
         OtherFacet(lockbox=box, aid=AN_AID).rename(alias="9-pat-as-seller")
 
@@ -218,7 +220,7 @@ async def test_find_lists_matches_as_an_aligned_table(home, passcode, console_fa
 
 async def test_find_matching_nothing_is_a_sentence_not_an_error(home, passcode,
                                                                 console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="here", **NONE)
         status, out, err = _run("find zebra", _session(console_factory, box))
         assert (status, err) == (0, "")
@@ -227,7 +229,7 @@ async def test_find_matching_nothing_is_a_sentence_not_an_error(home, passcode,
 
 async def test_find_text_that_normalizes_to_nothing_still_answers_plainly(home, passcode,
                                                                           console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="here", **NONE)
         status, out, _ = _run('find "!!!"', _session(console_factory, box))
         assert status == 0
@@ -250,7 +252,7 @@ def test_status_wants_an_alias(console_factory):
 
 async def test_status_of_a_witnessless_own_facet(home, passcode, console_factory,
                                                  assert_plain_parity):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="9-me-as-buyer", **NONE)
 
         def render(color):
@@ -272,7 +274,7 @@ async def test_status_of_a_witnessless_own_facet(home, passcode, console_factory
 
 async def test_status_of_a_delegated_facet_names_the_delegator_in_full(home, passcode,
                                                                        console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         top = await box.mint(alias="boss", **NONE)
         await box.mint(alias="sub", delegator=top.aid, **NONE)
         status, out, _ = _run("status sub", _session(console_factory, box))
@@ -283,7 +285,7 @@ async def test_status_of_a_delegated_facet_names_the_delegator_in_full(home, pas
 
 async def test_status_of_a_contact_reads_from_the_consumer_side(home, tmp_path, passcode,
                                                                 console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await _absorbed_contact(box, tmp_path / "stranger", passcode,
                                 alias="9-them-as-seller", rotations=1)
         status, out, _ = _run("status 9-them-as-seller", _session(console_factory, box))
@@ -296,7 +298,7 @@ async def test_status_of_a_contact_reads_from_the_consumer_side(home, tmp_path, 
 
 
 async def test_status_reports_abandonment(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         facet = await box.mint(alias="done", **NONE)
         await facet.abandon()
         _, out, _ = _run("status done", _session(console_factory, box))
@@ -304,7 +306,7 @@ async def test_status_reports_abandonment(home, passcode, console_factory):
 
 
 async def test_status_of_nobody_is_the_librarys_own_refusal(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="here", **NONE)
         status, _, err = _run("status gone", _session(console_factory, box))
         assert status == 2
@@ -329,7 +331,7 @@ def test_kel_wants_an_alias_even_with_the_flag(console_factory):
 async def test_kel_lists_one_line_per_event_with_narrowed_saids(home, passcode,
                                                                 console_factory,
                                                                 assert_plain_parity):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         facet = await box.mint(alias="9-me-as-buyer", **NONE)
         await facet.rotate()
         await facet.anchor(seals=[{"d": "E" + "A" * 43}])
@@ -349,7 +351,7 @@ async def test_kel_lists_one_line_per_event_with_narrowed_saids(home, passcode,
 
 
 async def test_kel_full_prints_whole_saids(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         facet = await box.mint(alias="9-me-as-buyer", **NONE)
         await facet.rotate()
         _, out, _ = _run("kel 9-me-as-buyer --full", _session(console_factory, box))
@@ -359,7 +361,7 @@ async def test_kel_full_prints_whole_saids(home, passcode, console_factory):
 
 
 def test_kel_of_an_empty_history_is_a_sentence(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         OtherFacet(lockbox=box, aid=AN_AID).rename(alias="ghost")
         status, out, _ = _run("kel ghost", _session(console_factory, box))
         assert status == 0
@@ -383,7 +385,7 @@ def test_rename_wants_exactly_two_names(console_factory):
 
 async def test_rename_changes_the_alias_says_so_and_asks_nothing(home, passcode,
                                                                  console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         facet = await box.mint(alias="9-old", **NONE)
         prompts = []
         session = _session(console_factory, box, prompts=prompts)
@@ -395,7 +397,7 @@ async def test_rename_changes_the_alias_says_so_and_asks_nothing(home, passcode,
 
 
 async def test_rename_reaches_a_facet_by_its_full_aid(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         facet = await box.mint(**NONE)
         status, out, _ = _run(f"rename {facet.aid} 9-named", _session(console_factory, box))
         assert status == 0
@@ -404,7 +406,7 @@ async def test_rename_reaches_a_facet_by_its_full_aid(home, passcode, console_fa
 
 async def test_rename_hints_at_the_coia_spelling_without_requiring_it(home, passcode,
                                                                       console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         facet = await box.mint(alias="9-old", **NONE)
         status, out, _ = _run('rename 9-old "Marta at Acme!"', _session(console_factory, box))
         assert status == 0
@@ -417,7 +419,7 @@ async def test_rename_hints_at_the_coia_spelling_without_requiring_it(home, pass
 
 
 async def test_rename_to_a_coia_shaped_alias_earns_no_hint(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="9-old", **NONE)
         _, out, _ = _run("rename 9-old 9-new", _session(console_factory, box))
         assert out == "Renamed 9-old to 9-new.\n"
@@ -425,7 +427,7 @@ async def test_rename_to_a_coia_shaped_alias_earns_no_hint(home, passcode, conso
 
 async def test_rename_with_nothing_to_suggest_stays_quiet_about_coia(home, passcode,
                                                                      console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="9-old", **NONE)
         status, out, _ = _run('rename 9-old "!!!"', _session(console_factory, box))
         assert status == 0
@@ -433,7 +435,7 @@ async def test_rename_with_nothing_to_suggest_stays_quiet_about_coia(home, passc
 
 
 async def test_rename_of_nobody_is_the_librarys_own_refusal(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="here", **NONE)
         status, _, err = _run("rename gone 9-new", _session(console_factory, box))
         assert status == 2
@@ -456,7 +458,7 @@ def test_confirm_wants_an_alias(console_factory):
 
 def test_confirm_walks_the_ceremony_and_records_the_answer(home, passcode, console_factory,
                                                            assert_plain_parity):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         OtherFacet(lockbox=box, aid=AN_AID).rename(alias="9-them-as-seller")
         prompts = []
 
@@ -480,7 +482,7 @@ def test_confirm_walks_the_ceremony_and_records_the_answer(home, passcode, conso
 
 
 def test_confirm_requires_the_exact_word(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         OtherFacet(lockbox=box, aid=AN_AID).rename(alias="9-them-as-seller")
         for typed in ("Confirmed", " confirmed ", "y", ""):
             session = _session(console_factory, box, answers=[typed])
@@ -491,7 +493,7 @@ def test_confirm_requires_the_exact_word(home, passcode, console_factory):
 
 
 def test_confirm_treats_the_end_of_input_as_declining(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         OtherFacet(lockbox=box, aid=AN_AID).rename(alias="9-them-as-seller")
 
         def gone(prompt):
@@ -507,7 +509,7 @@ def test_confirm_treats_the_end_of_input_as_declining(home, passcode):
 
 async def test_confirm_of_an_own_facet_is_refused_with_the_reason(home, passcode,
                                                                   console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="mine", **NONE)
         status, out, err = _run("confirm mine", _session(console_factory, box))
         assert (status, out) == (2, "")
@@ -516,7 +518,7 @@ async def test_confirm_of_an_own_facet_is_refused_with_the_reason(home, passcode
 
 
 async def test_confirm_of_nobody_is_the_librarys_own_refusal(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="here", **NONE)
         status, _, err = _run("confirm gone", _session(console_factory, box))
         assert status == 2
@@ -539,7 +541,7 @@ def test_refresh_wants_an_alias(console_factory):
 
 async def test_refresh_of_an_own_facet_is_refused_with_the_reason(home, passcode,
                                                                   console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         await box.mint(alias="mine", **NONE)
         status, _, err = _run("refresh mine", _session(console_factory, box))
         assert status == 2
@@ -575,7 +577,7 @@ def test_resolve_translates_a_url_the_library_calls_a_contract_breach(home, pass
     """The library refuses a non-OOBI URL with a ``TypeError`` — its contract is with a
     programmer. This dispatcher's contract is with a person typing, so the same refusal
     leaves through the person-facing door, cause and all."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         session = _session(console_factory, box)
         status, _, err = _run("resolve not-a-url", session)
         assert status == 2
@@ -612,7 +614,7 @@ def test_remember_wants_an_identifier_and_at_most_a_name_for_it(console_factory)
 
 def test_remember_writes_the_entry_down_and_shows_it_whole(home, passcode, console_factory,
                                                            assert_plain_parity):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         def render(color):
             session = _session(console_factory, box, color=color)
             assert run_line(f"remember {OWN_KEY_AID} wan", session) == 0
@@ -643,7 +645,7 @@ def test_remember_writes_the_entry_down_and_shows_it_whole(home, passcode, conso
 def test_remember_refuses_an_identifier_whose_keys_can_move(home, passcode, console_factory):
     """The negative case, at the surface a person types on: a transferable identifier's
     authority lives in a key history, which is exactly what a bare value cannot carry."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run(f"remember {AN_AID} them", _session(console_factory, box))
         assert status == 2
         assert "e.input.format.contact.trans.f" in err
@@ -651,7 +653,7 @@ def test_remember_refuses_an_identifier_whose_keys_can_move(home, passcode, cons
 
 
 def test_remember_refuses_something_that_is_not_an_identifier(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         status, _, err = _run("remember not-an-identifier wan", _session(console_factory, box))
         assert status == 2
         assert "e.input.format.contact.aid.f" in err
@@ -662,7 +664,7 @@ def test_status_of_an_entry_nobody_resolved_says_there_is_no_history_yet(home, p
                                                                         console_factory):
     """An entry can now exist with nothing behind it, so a screen that reads key state has to
     answer for the case where there is none — and the fact is the one `resolve` reports."""
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         box.remember(aid=OWN_KEY_AID, alias="wan")
         status, _, err = _run("status wan", _session(console_factory, box))
         assert status == 2
@@ -670,7 +672,7 @@ def test_status_of_an_entry_nobody_resolved_says_there_is_no_history_yet(home, p
 
 
 def test_refresh_of_an_entry_nobody_resolved_has_nowhere_to_ask(home, passcode, console_factory):
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         box.remember(aid=OWN_KEY_AID, alias="wan")
         status, _, err = _run("refresh wan", _session(console_factory, box))
         assert status == 2
@@ -687,7 +689,7 @@ def test_a_remembered_entry_is_designated_by_alias_by_prefix_or_in_full(home, pa
     """
     from heti.tui.commands import _designated
 
-    with produce.Lockbox.create(path=home, passcode=passcode) as box:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         box.remember(aid=OWN_KEY_AID, alias="wan")
 
         assert _designated(box, "wan") == OWN_KEY_AID

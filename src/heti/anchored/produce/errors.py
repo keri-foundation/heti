@@ -82,6 +82,47 @@ BAD_PASSCODE = ErrorCode(
          "which half of the guess to keep.",
 )
 
+MALFORMED_RECOVERY = ErrorCode(
+    "e.input.format.recovery-code.f",
+    "That recovery code is not one heti generated.",
+    hint="Use the 32-character code shown when the lockbox was created, kept on paper.",
+)
+
+WRONG_RECOVERY = ErrorCode(
+    "e.id.invalid.recovery-code.f",
+    "That recovery code does not open this lockbox's next keys.",
+    hint="Check the code kept apart from this lockbox and its backups.",
+)
+
+RECOVERY_REQUIRED = ErrorCode(
+    "e.state.missing.recovery-code.f",
+    "This act needs the recovery code, and none is held for this lockbox.",
+    hint="Pass recovery= with the code kept on paper, or open the lockbox with it.",
+)
+
+SEALED_KEY_UNREADABLE = ErrorCode(
+    "e.self.corrupt.sealed-key.f",
+    "I can't read this identifier's sealed next key, so I stopped before rotating it.",
+    detail="The sealed record for {pub} is not one I can make sense of: {cause}. Rotating "
+           "without it is impossible, and guessing at it could commit the identifier to a key "
+           "nobody holds.",
+    args=("pub", "cause"),
+    hint="Restore the lockbox from a backup taken after this identifier's last rotation, and "
+         "rotate it from there with the recovery code.",
+)
+
+NO_RECOVERY_SET = ErrorCode(
+    "e.state.missing.lockbox.recovery-code.f",
+    "This lockbox has no recovery code yet.",
+    hint="Call set_recovery, or use the TUI recovery verb, before minting or rotating.",
+)
+
+RECOVERY_EXISTS = ErrorCode(
+    "e.state.conflict.lockbox.recovery-code.f",
+    "This lockbox already has a recovery code, and replacing it would strand its next keys.",
+    hint="Use the code recorded when this lockbox was created.",
+)
+
 SHORT_PASSCODE = ErrorCode(
     "e.input.range.passcode.f",
     "That passcode is too short to protect a lockbox, so I won't build one around it.",
@@ -1399,6 +1440,39 @@ GRANT_SIG_MISMATCH = ErrorCode(
          "event the signer names would admit keys the controller has rotated away — the "
          "superseded-key window (upstream-ledger 5lnt). A grant signed before a rotation is dead; "
          "ask the presenter to grant again under its current keys.",
+)
+
+GRANT_CHALLENGE_MISMATCH = ErrorCode(
+    "e.proof.grant.challenge.f",
+    "That grant does not answer the challenge I showed, so I won't admit it.",
+    hint="An offline presentation signs the verifier's challenge into the grant (@8wvrnmd3). A "
+         "grant with another challenge, or none, was made for some other engagement, and "
+         "admitting it would let a recorded presentation be replayed. Show a fresh engagement "
+         "and ask the holder to present again.",
+)
+
+GRANT_SHORT_OFFLINE = ErrorCode(
+    "e.proof.grant.threshold.f",
+    "That grant does not carry enough of its sender's signatures, and offline I cannot wait "
+    "for the rest.",
+    detail="The grant from {aid} is signed, but not by enough of {aid}'s current keys to meet "
+           "its threshold.",
+    args=("aid",),
+    hint="Online, a short grant is held while the rest of a group's endorsements arrive "
+         "(@029hw48g). A face-to-face presentation has no later delivery, so it must arrive "
+         "fully signed.",
+)
+
+PRESENTER_KEL_UNVERIFIED = ErrorCode(
+    "e.proof.kel.presenter.f",
+    "The key history that came with the presentation does not establish the presenter, so I "
+    "cannot check who signed it.",
+    detail="The key history presented for {aid} was not accepted: {cause}.",
+    args=("aid", "cause"),
+    hint="An offline presentation carries the holder's own KEL, because the verifier has usually "
+         "never seen the holder (@8wvrnmd3). It must be the sender's complete, validly signed and "
+         "witnessed history, naming no other identifier; a delegated holder is not supported "
+         "offline yet.",
 )
 
 # --- the same ceremony over a TEL: registry inception, issuance and revocation (design §7.3) ---

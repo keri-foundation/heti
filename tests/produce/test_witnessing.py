@@ -33,8 +33,8 @@ async def pool():
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -328,9 +328,9 @@ async def test_an_oobi_of_the_wrong_type_is_a_programmer_error(box):
         await box.learn_witness(oobi=b"http://example.test/oobi/E/controller")
 
 
-async def test_learning_a_witness_on_a_closed_lockbox_raises(home, passcode, raises_code):
+async def test_learning_a_witness_on_a_closed_lockbox_raises(home, passcode, raises_code, recovery):
     """The whole surface shuts, not only the mutators."""
-    box = produce.Lockbox.create(path=home, passcode=passcode)
+    box = produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
     box.close()
     with raises_code(errors.LOCKBOX_CLOSED):
         await box.learn_witness(oobi="http://example.test/oobi/EAID/controller")

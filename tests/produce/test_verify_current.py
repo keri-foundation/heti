@@ -84,8 +84,8 @@ def _serve(regid, chain, *, arrived=None, gap=False):
 
 
 @pytest.fixture
-async def issued(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+async def issued(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         issuer = await box.mint(**NONE)
         schema = box.learn_schema(raw=SCHEMA_RAW)
         registry = await issuer.create_registry()
@@ -209,9 +209,9 @@ async def test_an_observer_answer_that_is_not_identity_encoded_is_refused(observ
 
 
 async def test_a_credential_with_no_registry_cannot_be_current(home, passcode, observer,
-                                                             raises_code):
+                                                             raises_code, recovery):
     from keri.core import scheming
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as box:
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         issuer = await box.mint(**NONE)
         schema = box.learn_schema(raw=scheming.Schemer(sed={
             "$id": "", "type": "object", "additionalProperties": False,

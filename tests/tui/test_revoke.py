@@ -15,6 +15,8 @@ choose a capacity. The library refuses a credential the named registry never iss
 clearer answer than this surface hunting for the right one would be.
 """
 
+from .conftest import RECOVERY
+
 import asyncio
 
 import pytest
@@ -54,7 +56,7 @@ def _run(line, session):
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as opened:
         yield opened
 
 

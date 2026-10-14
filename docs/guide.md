@@ -23,6 +23,50 @@ layers or L0/L1/L2 (`@vyv56d`).
 The version is 0.0.0 and the polished public surface is still gated on the first real external
 consumer (`@r5w4np`), so names can still move. Pin a commit.
 
+## Your lockbox, its backup, and its recovery code
+
+A lockbox is one home directory for one party, opened with one passcode. It holds the private keys
+and key histories of your identifiers, plus your contacts, schemas and credentials. The library
+opens and closes that home for you; the terminal's `create <path>` and `open <path>` commands use
+the same lockbox (`@3qsuwul8`).
+
+The passcode encrypts secret values in the store, including private keys. It does not hide the
+correlation map on disk: identifiers, aliases and contacts remain visible to someone who can read
+the home directory. Treat the home as sensitive. A backup is an encrypted archive because an
+ordinary copy would expose that map even if its private keys stayed encrypted (`@0sp4ygs0`).
+
+At the terminal, `create` generates a recovery code and shows it once. A library caller generates
+one with `heti.anchored.produce.new_recovery_code()` and supplies it as `recovery=` to
+`Lockbox.create`, then takes responsibility for showing it to the person. An identifier
+announces which private key may authorize its next rotation before that rotation happens. heti
+keeps that next key sealed under the recovery code so a thief with only the lockbox and passcode
+cannot rotate first (`@7eg285mu`). You need the code to mint, rotate or abandon an identifier;
+signing and issuing still use the passcode alone. heti never stores the code, although an open
+lockbox or terminal session may hold it in memory until it closes. Write the code on paper and
+keep it apart from the lockbox and every backup. If you lose it, none of that lockbox's
+identifiers can rotate or be abandoned again, even though their current keys can still sign.
+
+Use `backup <archive>` in the terminal, or `Lockbox.back_up(path=..., passcode=...,
+archive=...)` in the library, while the lockbox is closed. The archive contains the entire home
+as it stood then: keys, key histories, contacts, schemas, credentials, configuration and sealed
+next keys. It does not contain the recovery code. The archive is encrypted, and its secret
+defaults to the lockbox passcode; `--secret` in the terminal or `secret=` in the library lets
+you choose another. Keep the archive and the recovery code apart (`@0sp4ygs0`, `@7eg285mu`).
+
+Use `restore <archive> <path>` in the terminal, or `Lockbox.restore(archive=..., path=...,
+secret=...)` in the library. The restored home contains what the archive held, including its
+sealed next keys, and opens with the original lockbox passcode. Restore also returns a
+re-resolution report: contacts and witness addresses may have changed since the backup, so
+refresh or resolve those entries before relying on them. A restored lockbox still needs its
+recovery code to mint, rotate or abandon (`@0sp4ygs0`).
+
+A backup made before a rotation cannot sign after that rotation: it lacks the key that became
+current. Recovering signing ability from such an old archive is not built. Unattended rotation
+is impossible by design because it needs the recovery code. A lockbox made before recovery codes
+must first be given one with the terminal's `recovery` command or `Lockbox.set_recovery`, then
+each existing identifier must be rotated once to replace its derivable next key with a sealed
+random one. Until that rotation, the identifier is reported as not split (`@7eg285mu`).
+
 ## Signing an HTTP request
 
 The v1 embodiment is the **KERI flavor of RFC 9421** — the signature base binds the AID through a

@@ -48,16 +48,16 @@ async def pool():
 
 
 @pytest.fixture
-def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
 @pytest.fixture
-def stranger(tmp_path, passcode):
+def stranger(tmp_path, passcode, recovery):
     """A second lockbox, which has met none of these witnesses."""
     with produce.Lockbox.create(path=str(tmp_path / "stranger"), passcode=passcode,
-                                timeout=8.0) as opened:
+                                timeout=8.0, recovery=recovery) as opened:
         yield opened
 
 
@@ -171,11 +171,11 @@ async def test_a_witness_that_stops_declaring_is_still_remembered(box, pool):
     assert box.inherited(witnesses=(aid,)).tags == (declaring.TESTNET,)
 
 
-async def test_the_memory_survives_closing_and_reopening_the_lockbox(home, passcode, pool):
+async def test_the_memory_survives_closing_and_reopening_the_lockbox(home, passcode, pool, recovery):
     """D6. It is a fact about this consumer, so it lives in the home and travels with it."""
     aid = pool.aids[0]
     pool.declare(aid, LAB)
-    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0) as opened:
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
         await opened.learn_witness(oobi=pool.oobi(aid))
         assert opened.inherited(witnesses=(aid,)).tags == (declaring.TESTNET,)
 

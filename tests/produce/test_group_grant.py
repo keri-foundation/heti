@@ -88,7 +88,7 @@ def _said(issuance) -> str:
 
 
 @pytest.fixture
-async def outsider(tmp_path, passcode, pool):
+async def outsider(tmp_path, passcode, pool, recovery):
     """Somebody who was never in the ceremony, with a facet of their own to admit as.
 
     Not a member and not a contact of either member at the start — the whole point of the tranche
@@ -96,7 +96,7 @@ async def outsider(tmp_path, passcode, pool):
     themselves and knows nothing else about it.
     """
     with produce.Lockbox.create(path=str(tmp_path / "outsider"), passcode=passcode,
-                                timeout=8.0) as opened:
+                                timeout=8.0, recovery=recovery) as opened:
         witnesses = tuple([await opened.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
         yield opened, await opened.mint(witnesses=witnesses, toad=2, alias="carol")
 

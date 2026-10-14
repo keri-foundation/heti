@@ -22,18 +22,22 @@ from .facets import Facet, OtherFacet, OwnFacet
 from .grouping import (GroupFacet, GroupGrant, GroupMember, GroupProposal,
                        GroupRotation, JointGrant, Membership)
 from .ipex import AdmitResult, HeldGrant
+from .offline import OfflineAdmitResult
 from .lockbox import Lockbox
 from .pending import Pending
 from .registries import DirectIssuance, Issuance, Registry, Revocation
 from .schemas import SchemaEntry, SchemaField
+from .sealing import new_recovery_code
 from .verifying import (AT_ACT, CURRENT, HEAD, AcdcVerdict, LinkStanding, Observation,
                         SignedAcdcVerdict, WardAuthorizationEvidence)
 
 __all__ = ["AT_ACT", "CURRENT", "HEAD", "LinkStanding",
-           "AcdcVerdict", "AdmitResult", "Algorithm", "Backup", "CONTACT", "CREDENTIAL", "Courier",
+           "AcdcVerdict", "AdmitResult", "OfflineAdmitResult", "Algorithm", "Backup", "CONTACT",
+           "CREDENTIAL", "Courier",
            "CredentialEntry", "DELEGATE", "Delivery", "DirectIssuance", "Facet", "disclose",
            "GroupFacet", "GroupGrant", "GroupMember", "GroupProposal", "GroupRotation",
            "HELD", "HeldGrant", "ISSUED", "Inherited", "JointGrant",
            "Issuance", "Lockbox", "MULTISIG", "Membership", "Observation", "OtherFacet", "OwnFacet", "Pending",
            "Registry", "Reresolution", "Restoration", "Revocation", "SchemaEntry", "SchemaField",
-           "TESTNET", "WITNESS", "SignedAcdcVerdict", "WardAuthorizationEvidence"]
+           "TESTNET", "WITNESS", "SignedAcdcVerdict", "WardAuthorizationEvidence",
+           "new_recovery_code"]

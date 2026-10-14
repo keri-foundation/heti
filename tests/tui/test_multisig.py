@@ -21,6 +21,8 @@ propose/review/refusal rows run offline here, and the run that ends in a complet
 lives in ``test_network_commands.py``, the module that already owns the witness Pool.
 """
 
+from .conftest import RECOVERY
+
 import asyncio
 import json
 
@@ -53,7 +55,7 @@ def _run(line, session):
 
 @pytest.fixture
 def box(home, passcode):
-    with produce.Lockbox.create(path=home, passcode=passcode) as opened:
+    with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as opened:
         yield opened
 
 
@@ -423,7 +425,7 @@ def test_a_member_with_no_key_history_here_is_cannot_tell_and_never_no(
     introduced to is an honest "I cannot tell" rather than a guess dressed as an answer."""
     marta, _, _ = parties
     source = _propose(session(marta), tmp_path, parties)
-    with produce.Lockbox.create(path=str(tmp_path / "stranger"),
+    with produce.Lockbox.create(recovery=RECOVERY, path=str(tmp_path / "stranger"),
                                 passcode=passcode) as elsewhere:
         theirs = asyncio.run(elsewhere.mint(alias="9-somebody-else", **NONE))
         other = Session(console=console_factory())
@@ -735,7 +737,7 @@ def test_a_member_you_know_only_as_a_contact_is_marked_as_one(tmp_path, passcode
 
     marta, tomas, _ = parties
     source = _propose(session(marta), tmp_path, parties)
-    with produce.Lockbox.create(path=str(tmp_path / "stranger"),
+    with produce.Lockbox.create(recovery=RECOVERY, path=str(tmp_path / "stranger"),
                                 passcode=passcode) as elsewhere:
         theirs = asyncio.run(elsewhere.mint(alias="9-somebody-else", **NONE))
         checked = OtherFacet(lockbox=elsewhere, aid=marta.aid)
