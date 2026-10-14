@@ -1993,7 +1993,7 @@ def _prepare(home: str) -> None:
     reported in the operating system's own words.
     """
     for store in (_keystore(home), _events(home)):
-        mounts.demand_local(str(store))
+        mounts.demand_local(path=str(store))
     try:
         for wanted in (_keystore(home), _events(home), pathlib.Path(home, "keri", "cf")):
             os.makedirs(wanted, exist_ok=True)  # cf holds a file, so only its directory is ours

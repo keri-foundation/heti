@@ -76,7 +76,7 @@ def linux(monkeypatch):
 # --- the real kernel, once ---
 
 def test_the_suites_own_temporary_directory_is_a_local_disk(tmp_path):
-    mounts.demand_local(str(tmp_path))
+    mounts.demand_local(path=str(tmp_path))
 
 
 def test_the_real_binding_is_the_process_libc():
@@ -99,7 +99,7 @@ def test_create_refuses_a_home_on_a_network_filesystem_and_makes_nothing(
 
 def test_a_local_filesystem_is_let_through(tmp_path, linux):
     libc = linux(_Linux(EXT4))
-    mounts.demand_local(str(tmp_path / "not" / "yet" / "made"))
+    mounts.demand_local(path=str(tmp_path / "not" / "yet" / "made"))
     assert libc.asked == [str(tmp_path)], "the nearest directory that exists is the one asked"
 
 
@@ -136,7 +136,7 @@ def test_on_macos_a_local_mount_is_let_through(tmp_path, monkeypatch, inode64):
     monkeypatch.setattr(mounts, "_platform", lambda: "darwin")
     monkeypatch.setattr(mounts, "_libc",
                         lambda: _Darwin(mounts._MNT_LOCAL, b"apfs", inode64=inode64))
-    mounts.demand_local(str(tmp_path))
+    mounts.demand_local(path=str(tmp_path))
 
 
 def test_on_macos_a_mount_without_mnt_local_is_refused_by_its_own_name(tmp_path, monkeypatch,
@@ -144,7 +144,7 @@ def test_on_macos_a_mount_without_mnt_local_is_refused_by_its_own_name(tmp_path,
     monkeypatch.setattr(mounts, "_platform", lambda: "darwin")
     monkeypatch.setattr(mounts, "_libc", lambda: _Darwin(0, b"smbfs", inode64=True))
     with raises_code(errors.REMOTE_FILESYSTEM) as caught:
-        mounts.demand_local(str(tmp_path))
+        mounts.demand_local(path=str(tmp_path))
     assert "smbfs" in str(caught.value)
 
 
@@ -154,7 +154,7 @@ def test_on_macos_a_failing_probe_refuses(tmp_path, monkeypatch, raises_code):
     setattr(failing, "statfs$INODE64", failing.statfs)
     monkeypatch.setattr(mounts, "_libc", lambda: failing)
     with raises_code(errors.UNVERIFIED_FILESYSTEM):
-        mounts.demand_local(str(tmp_path))
+        mounts.demand_local(path=str(tmp_path))
 
 
 # --- anywhere else ---
@@ -162,7 +162,7 @@ def test_on_macos_a_failing_probe_refuses(tmp_path, monkeypatch, raises_code):
 def test_a_platform_heti_cannot_ask_is_refused(tmp_path, monkeypatch, raises_code):
     monkeypatch.setattr(mounts, "_platform", lambda: "freebsd14")
     with raises_code(errors.UNVERIFIED_FILESYSTEM) as caught:
-        mounts.demand_local(str(tmp_path))
+        mounts.demand_local(path=str(tmp_path))
     assert "freebsd14" in str(caught.value)
 
 

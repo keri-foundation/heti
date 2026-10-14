@@ -56,7 +56,7 @@ _MNT_LOCAL = 0x00001000
 and the flag that says the filesystem is stored locally (``<sys/mount.h>``)."""
 
 
-def demand_local(path: str) -> None:
+def demand_local(*, path: str) -> None:
     """Refuse unless ``path`` would be on a local filesystem.
 
     The question is asked of the nearest directory that already exists, so nothing has to be made
