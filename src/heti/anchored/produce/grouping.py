@@ -2433,28 +2433,17 @@ def _envelope_tel(draft: _Draft, roster, rotators, sn):
 
 
 def _landed_tel(lockbox, described) -> bool:
-    """Two stores, in order: the anchor into the key history, then the event out of escrow.
+    """Whether the anchor is in the group's key history: the KEL's half of the act.
 
-    The order is forced rather than chosen. ``vetAnchor`` reads the issuer's KEL for the seal
-    (`regeventing.py:139`), so a registry event cannot be accepted before its anchor is, and asking
-    the TEL first would report "not yet" for a reason that says nothing about why.
-
-    Not a pure predicate, which puts it in :attr:`Rite.landed`'s established company rather than
-    breaking new ground: draining is how the second question gets asked at all, exactly as
-    ``_landed_rotation`` writes the roster in the act of learning the rotation was accepted.
+    The TEL's half follows and cannot be asked here. keripy's issuer engine accepts a registry
+    event only once its anchoring event is fully witnessed (``_verifyAnchorCouple``, @7xcwp495),
+    and witnessing is what :func:`_assembled_event` does *after* this answers — so a predicate
+    that waited for the TEL would never see it and would stop every assembly short of its
+    witnesses. Acceptance is drained once the anchor settles at toad, and what a member keeps is
+    gated on the TEL separately, by :func:`_committed`.
     """
     kever = lockbox._hby.kevers.get(described.gid)
-    if kever is None or kever.serder.said != described.said:
-        return False
-    lockbox._drain()
-    tels = lockbox._reger.tels
-    for event in described.events:
-        if event.ilk not in (Ilks.rip, Ilks.bup):
-            continue  # the credential rides along and is no registry event
-        accepted = tels.get(keys=described.regid, on=Number(numh=event.sad["n"]).num)
-        if accepted is None or accepted.qb64 != event.said:
-            return False
-    return True
+    return kever is not None and kever.serder.said == described.said
 
 
 # --- what each ceremony hands back ---
