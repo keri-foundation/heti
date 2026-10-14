@@ -74,20 +74,17 @@ _SURFACE: tuple[tuple[str, str], ...] = (
                                "under it would ask for."),
     ("learn <file-or-url-or-said>", "Learn a schema — from a file, from an address, or from a "
                                     "pointer this lockbox already holds."),
-    ("registries", "List the registries you can issue credentials in."),
-    ("registry create [--alias <text>]", "Make a registry for the identifier you are acting "
-                                        "as; credentials you issue live in it."),
-    ("issue <schema> [--registry <r>] [--to <alias>]", "Issue a credential under a schema "
-                                                       "this lockbox holds; I ask for each "
-                                                       "field it declares."),
+    ("registries", "List the registries of the credentials you issued, one apiece."),
+    ("issue <schema> [--to <alias>]", "Issue a credential under a schema this lockbox holds, "
+                                      "in a registry of its own; I ask for each field it "
+                                      "declares."),
     ("grant <said> --to <alias> <file>", "Write a credential into a file for somebody to "
                                         "take up; --force writes over."),
     ("admit <grant-file> [--receipt <f>]", "Take up a credential somebody granted you, and "
                                           "say what it establishes."),
     ("spurn <grant-file> [--receipt <f>]", "Refuse a credential somebody granted you, without "
                                           "judging it."),
-    ("revoke <said> [--registry <r>]", "Revoke a credential you issued; the holder is not "
-                                       "told."),
+    ("revoke <said>", "Revoke a credential you issued; the holder is not told."),
     ("credentials [--held|--issued]", "List the credentials the identifier you are acting as "
                                       "keeps."),
     ("credential <said-or-prefix>", "Show one credential whole, and check where it stands "
@@ -134,13 +131,10 @@ _SURFACE: tuple[tuple[str, str], ...] = (
                                       "member), --departing <alias-or-identifier> for somebody "
                                       "leaving, --threshold, --next-threshold, --cut, --add, "
                                       "--toad, --force writes over."),
-    ("multisig registry create <file>", "Propose a registry under the multisig identifier you "
-                                       "are acting as; --alias names it here, --force writes "
-                                       "over."),
-    ("multisig issue <schema> <file>", "Propose issuing a credential jointly; --registry <r>, "
-                                      "--to <alias>, --force writes over."),
+    ("multisig issue <schema> <file>", "Propose issuing a credential jointly, in a registry "
+                                      "of its own; --to <alias>, --force writes over."),
     ("multisig revoke <said> <file>", "Propose taking back a credential the group issued; "
-                                     "--registry <r>, --force writes over."),
+                                     "--force writes over."),
     ("multisig grant <said> --to <alias> <file>", "Propose handing a credential the group "
                                                  "issued to somebody outside it; --force "
                                                  "writes over. Assembling one needs --out "
@@ -172,10 +166,7 @@ def completions() -> dict:
     """
     return dict.fromkeys(COMMANDS) | {
         "delegation": dict.fromkeys(_DELEGATION),
-        "multisig": dict.fromkeys(_MULTISIG) | {
-            "registry": dict.fromkeys(_MULTISIG_REGISTRY),
-        },
-        "registry": dict.fromkeys(_REGISTRY),
+        "multisig": dict.fromkeys(_MULTISIG),
     }
 
 
@@ -1156,7 +1147,7 @@ def learn_command(arguments: list[str], session: Session) -> int:
 
 
 def registries_command(arguments: list[str], session: Session) -> int:
-    """The registries the acting identifier owns — the capacities `issue` acts in.
+    """The registries the acting identifier owns: one per credential it issued (@7dcltme4).
 
     Facet-affine like every retention screen, and for the same reason: a listing that
     ranged over identifiers would be exactly the cross-facet correlation isolation exists
@@ -1170,54 +1161,12 @@ def registries_command(arguments: list[str], session: Session) -> int:
     console = session.console
     if not owned:
         console.out.write(
-            f"{name} owns no registries, and a credential has to be issued in one.\n"
-            f"`registry create` makes one.\n"
+            f"{name} owns no registries. Each credential it issues gets one of its own.\n"
         )
         return 0
     console.out.write(f"The registries {name} owns:\n")
     _listing(console, [(_registry_name(registry), render_pill(registry.regid))
                        for registry in owned])
-    return 0
-
-
-def registry_command(arguments: list[str], session: Session) -> int:
-    """The registry acts. One so far, and the shape `delegation` and `multisig` already
-    established: a verb whose second word is also a verb names the acts it has rather
-    than guessing at one it does not."""
-    if not arguments or arguments[0] not in _REGISTRY:
-        given = arguments[0] if arguments else "nothing"
-        raise errors.COMMAND_MALFORMED(
-            cause=f"the shape is `registry create`, and {given} is not one of its acts"
-        )
-    return _REGISTRY[arguments[0]](arguments[1:], session)
-
-
-def _registry_create(arguments: list[str], session: Session) -> int:
-    """Make a registry for the acting identifier, and show what was made.
-
-    Performed *as* the acting identifier — the rip is anchored in that identifier's own
-    KEL — so the capacity is echoed, the way every act-performing screen echoes it
-    (docs/tui-design.md §3).
-
-    An alias here is the owner's own nickname for the registry and never reaches the wire
-    (`Registry.alias`), so it is a convenience for the person and not a name anybody else
-    will ever see.
-    """
-    # The line is read before the session is consulted, the way every verb reads it: a
-    # shape nobody could act on is refused whether or not a lockbox is open.
-    words, flags = _flagged(arguments, "registry create", singles=("alias",))
-    if words:
-        raise errors.COMMAND_MALFORMED(
-            cause=f"registry create takes flags only, and {words[0]} is not one"
-        )
-    _open_lockbox(session)
-    name = session.acting()
-    facet = _single_signer(session, verb="creating a registry",
-                           ceremony="multisig registry create")
-    registry = _finish(facet.create_registry(alias=flags.get("alias")))
-    console = session.console
-    console.out.write(f"{name} owns a new registry, and can issue credentials in it.\n")
-    _listing(console, [(_registry_name(registry), render_pill(registry.regid))])
     return 0
 
 
@@ -1241,8 +1190,8 @@ def issue_command(arguments: list[str], session: Session) -> int:
     The schema is never fetched here. Fetching is a network act with a timing signal and
     belongs to a verb a person chose to run (@7xfg5kqq); that verb is `learn`.
     """
-    words, flags = _flagged(arguments, "issue", singles=("registry", "to"))
-    query = _one_argument(words, "issue <schema> [--registry …] [--to <alias>]")
+    words, flags = _flagged(arguments, "issue", singles=("to",))
+    query = _one_argument(words, "issue <schema> [--to <alias>]")
     box = _open_lockbox(session)
     name = session.acting()
     facet = _single_signer(session, verb="issuing a credential", ceremony="multisig issue")
@@ -1251,7 +1200,6 @@ def issue_command(arguments: list[str], session: Session) -> int:
         # Pointed at is not held: the bytes have never been fetched, so nothing here can
         # say what issuing would ask for, let alone validate what was answered.
         raise produce_errors.UNKNOWN_SCHEMA(said=entry.said)
-    registry = _issuing_registry(facet, name, flags.get("registry"))
     issuee = None if flags.get("to") is None else _locate(box, flags["to"]).aid
     attributes = wizard.asked(
         wizard.Ask(console=session.console, acting=facet.aid, contacts=_by_alias(box)),
@@ -1260,8 +1208,7 @@ def issue_command(arguments: list[str], session: Session) -> int:
     if not _reviewed(session.console, name, entry, attributes):
         session.console.out.write("Nothing was issued, and nothing was written down.\n")
         return 0
-    issuance = _finish(registry.issue(schema=entry.said, attributes=attributes,
-                                      issuee=issuee))
+    issuance = _finish(facet.issue(schema=entry.said, attributes=attributes, issuee=issuee))
     # The SAID comes from the retained entry rather than from parsing the bytes here: the
     # library derived it when it kept them, and matching on the very bytes just handed back
     # is exact where a "newest row" would be a guess about ordering.
@@ -1409,26 +1356,25 @@ def spurn_command(arguments: list[str], session: Session) -> int:
 def revoke_command(arguments: list[str], session: Session) -> int:
     """Revoke a credential this identifier issued, and say who has not been told.
 
-    Addressed by whole SAID and never through retention, deliberately: revoking is an act in a
-    registry rather than a fact about this lockbox's memory, and an issuer who forgot their copy
-    may still need to revoke it. Forgetting does not resurrect on revocation either (@7rq9hqn7),
-    so the two stay independent, which is only true if this verb never consults the store.
+    Addressed by whole SAID. The registry is found through this identifier's own copy of the
+    credential, because each credential has a registry of its own and its state is blinded with a
+    salt kept beside that copy (@7dcltme4); a credential this identifier forgot cannot be revoked
+    from here.
 
     The reach it does not have is the part the screen must not leave out. Nobody conveyed the
     grown chain to the holder, so their own re-check still reads issued until somebody does —
     a screen that stayed quiet would let a person believe their counterparty had been told.
     """
-    words, flags = _flagged(arguments, "revoke", singles=("registry",))
-    query = _one_argument(words, "revoke <said> [--registry <alias-or-said>]")
+    words, _ = _flagged(arguments, "revoke")
+    query = _one_argument(words, "revoke <said>")
     _open_lockbox(session)
     name = session.acting()
     facet = _single_signer(session, verb="revoking a credential",
                            ceremony="multisig revoke")
-    registry = _issuing_registry(facet, name, flags.get("registry"))
-    _finish(registry.revoke(said=query))
+    _finish(facet.revoke(said=query))
 
     session.console.out.write(
-        f"{name} revoked that credential in {_registry_name(registry)}.\n"
+        f"{name} revoked that credential.\n"
         f"The registry says so from now on, so anybody who gathers it — including anyone who "
         f"has already been shown the credential — reads it as revoked when they next look.\n"
         f"The holder has NOT been told. Nobody has conveyed the grown chain to them, so their "
@@ -1496,7 +1442,7 @@ def _by_alias(box) -> dict:
 def _reviewed(console, name: str, entry, attributes: dict, *, proposing: bool = False) -> bool:
     """Show what is about to be committed, and ask once. Blank abandons.
 
-    Nothing has anchored yet — `Registry.issue` validates before it writes anything — so this is
+    Nothing has anchored yet — `issue` validates before it writes anything — so this is
     where a wrong answer costs nothing, which is a better answer than an undo. It is the same
     role `multisig review` plays: the surface a person consents on, showing what they are
     consenting to rather than asking them to remember it.
@@ -1518,31 +1464,6 @@ def _shown_value(value) -> str:
     if isinstance(value, str):
         return safe(value)
     return safe(json.dumps(value, sort_keys=False))
-
-
-def _issuing_registry(facet, name: str, given: str | None):
-    """Which registry to issue in: the only one, or the one named, and never a guess."""
-    owned = facet.registries()
-    if given is None:
-        if not owned:
-            raise errors.NO_REGISTRY(alias=name)
-        if len(owned) > 1:
-            raise errors.AMBIGUOUS_REGISTRY(
-                alias=name, count=len(owned),
-                names=", ".join(sorted(_registry_name(registry) for registry in owned)),
-            )
-        return owned[0]
-    sought = {given, normalize_query(given)}
-    matches = [registry for registry in owned
-               if registry.alias in sought or registry.regid.startswith(given)]
-    if not matches:
-        raise errors.NO_SUCH_REGISTRY(alias=name, given=given)
-    if len(matches) > 1:
-        raise errors.AMBIGUOUS_REGISTRY(
-            alias=name, count=len(matches),
-            names=", ".join(sorted(_registry_name(registry) for registry in matches)),
-        )
-    return matches[0]
 
 
 def _single_signer(session: Session, *, verb: str, ceremony: str):
@@ -2526,7 +2447,7 @@ def _tally(session, described, signatures, opening: str) -> None:
 # why there are four commands here and no fourth copy of review, join or assemble. Each takes
 # what its single-signer counterpart takes plus the file the proposal is written to, file last:
 # `rotate` names its target because `rotate <alias>` does, and the other three act as the
-# identifier `use` chose because `registry create`, `issue` and `revoke` do — and because the
+# identifier `use` chose because `issue` and `revoke` do — and because the
 # refusal that sends a person here is printed while they are already acting as the group.
 
 
@@ -2594,51 +2515,6 @@ def _multisig_rotate(arguments: list[str], session: Session) -> int:
     return 0
 
 
-def _multisig_registry(arguments: list[str], session: Session) -> int:
-    """The registry acts of the ceremony. One so far, named rather than guessed at."""
-    if not arguments or arguments[0] not in _MULTISIG_REGISTRY:
-        given = arguments[0] if arguments else "nothing"
-        raise errors.COMMAND_MALFORMED(
-            cause=f"the shape is `multisig registry create <file>`, and {given} is not one of "
-                  f"its acts"
-        )
-    return _MULTISIG_REGISTRY[arguments[0]](arguments[1:], session)
-
-
-def _multisig_registry_create(arguments: list[str], session: Session) -> int:
-    """Propose opening a registry under the multisig identifier being acted as.
-
-    No `--nonce` and no `--stamp`, deliberately. Both are inside the registry's identifier by the
-    spec's own field order, so two members cannot arrive at one registry by agreeing a nonce —
-    they arrive by signing one proposal (`@69r2r86e`). Exposing either would offer a person a
-    ritual that does not work.
-    """
-    words, flags = _flagged(arguments, "multisig registry create", singles=("alias",),
-                            switches=("force",))
-    if len(words) != 1:
-        raise errors.COMMAND_MALFORMED(
-            cause="the shape is `multisig registry create <file>`, with the name as a flag"
-        )
-    path = words[0]
-    box = _open_lockbox(session)
-    acting = session.acting()
-    facet = _multisig_only(session.active, acting, verb="creating a registry",
-                           alone="registry create")
-    _free(path, force=flags["force"])
-    proposal = facet.propose_registry(alias=flags.get("alias"))
-    described = facet.review(proposal=proposal)
-    written = _write_bytes(path, proposal, force=flags["force"])
-
-    console = session.console
-    console.out.write(
-        f"Acting as {acting}.\n"
-        + _registry_screen(box, described, acting, console.style)
-        + f"Wrote {written} bytes to {path}.\n"
-        + _circulate(acting)
-    )
-    return 0
-
-
 def _multisig_issue(arguments: list[str], session: Session) -> int:
     """Propose issuing a credential jointly, under a schema this lockbox holds.
 
@@ -2646,12 +2522,11 @@ def _multisig_issue(arguments: list[str], session: Session) -> int:
     anything is written, and what is written is a proposal rather than an issuance, because the
     other members have to read it before the group's name goes on anything.
     """
-    words, flags = _flagged(arguments, "multisig issue", singles=("registry", "to"),
+    words, flags = _flagged(arguments, "multisig issue", singles=("to",),
                             switches=("force",))
     if len(words) != 2:
         raise errors.COMMAND_MALFORMED(
-            cause="the shape is `multisig issue <schema> <file>`, with the registry and the "
-                  "issuee as flags"
+            cause="the shape is `multisig issue <schema> <file>`, with the issuee as a flag"
         )
     query, path = words
     box = _open_lockbox(session)
@@ -2660,7 +2535,6 @@ def _multisig_issue(arguments: list[str], session: Session) -> int:
     entry = _schema_answering(box, query)
     if not entry.known:
         raise produce_errors.UNKNOWN_SCHEMA(said=entry.said)
-    registry = _issuing_registry(facet, acting, flags.get("registry"))
     issuee = None if flags.get("to") is None else _locate(box, flags["to"]).aid
     session.console.out.write(f"Acting as {acting}.\n")
     attributes = wizard.asked(
@@ -2671,8 +2545,8 @@ def _multisig_issue(arguments: list[str], session: Session) -> int:
         session.console.out.write("Nothing was proposed, and nothing was written down.\n")
         return 0
     _free(path, force=flags["force"])
-    proposal = registry.propose_issuance(schema=entry.said, attributes=attributes,
-                                         issuee=issuee)
+    proposal = facet.propose_issuance(schema=entry.said, attributes=attributes,
+                                      issuee=issuee)
     described = facet.review(proposal=proposal)
     written = _write_bytes(path, proposal, force=flags["force"])
 
@@ -2687,19 +2561,15 @@ def _multisig_issue(arguments: list[str], session: Session) -> int:
 
 def _multisig_revoke(arguments: list[str], session: Session) -> int:
     """Propose taking back a credential the group issued, addressed by its whole SAID."""
-    words, flags = _flagged(arguments, "multisig revoke", singles=("registry",),
-                            switches=("force",))
+    words, flags = _flagged(arguments, "multisig revoke", switches=("force",))
     if len(words) != 2:
-        raise errors.COMMAND_MALFORMED(
-            cause="the shape is `multisig revoke <said> <file>`, with the registry as a flag"
-        )
+        raise errors.COMMAND_MALFORMED(cause="the shape is `multisig revoke <said> <file>`")
     query, path = words
     box = _open_lockbox(session)
     acting = session.acting()
     facet = _multisig_only(session.active, acting, verb="revoking a credential", alone="revoke")
-    registry = _issuing_registry(facet, acting, flags.get("registry"))
     _free(path, force=flags["force"])
-    proposal = registry.propose_revocation(said=query)
+    proposal = facet.propose_revocation(said=query)
     described = facet.review(proposal=proposal)
     written = _write_bytes(path, proposal, force=flags["force"])
 
@@ -2830,22 +2700,6 @@ def _assembled_rotation(box, session, described, group, alias, signatures) -> No
         )
 
 
-def _assembled_registry(box, session, described, registry, alias, signatures) -> None:
-    """A registry that is open under the group now, or an anchor still short of signatures."""
-    console = session.console
-    named = _identifier_named(box, described.gid)
-    if not _landed(box, described):
-        console.out.write(
-            f"That registry is not open yet: the entry that anchors it into {named}'s key "
-            f"history still needs its members' signatures.\n"
-            "Assembling again with more signature files is how you resume; there is no "
-            "separate command for it.\n"
-        )
-        return
-    console.out.write(f"{named} owns a new registry, and can issue credentials in it.\n")
-    _listing(console, [(_registry_name(registry), render_pill(registry.regid))])
-
-
 def _assembled_issuance(box, session, described, issuance, alias, signatures) -> None:
     """A credential the group has issued jointly, shown as `issue` shows one.
 
@@ -2907,7 +2761,7 @@ def _assembled_revocation(box, session, described, revocation, alias, signatures
 def _landed(box, described) -> bool:
     """Whether the key history has reached the point this act anchors at, asked of the store.
 
-    One question for a rotation and for all three TEL acts, because it is the same question: a
+    One question for a rotation and for both TEL acts, because it is the same question: a
     TEL event is accepted only once its anchor is in the issuer's key history, so the anchor
     landing is what "did it happen" means for every one of them.
 
@@ -3257,35 +3111,6 @@ def _tel_lines(box, described, style: Style, *, verb: str) -> list[str]:
         f"what binds it — so what this screen shows is the whole of what you would be "
         f"committing to.",
     ]
-
-
-def _registry_screen(box, described, acting: str, style: Style) -> str:
-    """One proposed registry, and the two values its identifier is computed from.
-
-    Both of them, always. The nonce alone is what a reader will assume makes two members agree,
-    and it does not: the moment the event was made is inside its identifier by the ACDC spec's
-    own field order, so members converge by signing one proposal and never by agreeing a value
-    (`@69r2r86e`, measured 2026-08-18).
-    """
-    named = _identifier_named(box, described.gid)
-    lines = [
-        f"A multisig registry, proposed by {_party(box, described.proposer, style)}.",
-        f"Opening it gives {named} somewhere to record what it issues, and somewhere a "
-        f"revocation would later be recorded. Reading this commits you to nothing; joining is "
-        f"what signs.",
-        "",
-    ]
-    lines += _identifier_lines("The registry this would open:", described.regid, style)
-    lines += [
-        "",
-        f"The nonce it pins: {safe(described.nonce)}",
-        f"The moment it pins: {safe(described.stamp)}",
-        "Both of those are what its identifier is computed from, so members do not agree on a "
-        "registry by agreeing on a nonce — they agree by signing this one proposal.",
-        "",
-    ]
-    lines += _tel_lines(box, described, style, verb="this registry into it")
-    return "\n".join(lines) + "\n"
 
 
 def _issuance_screen(box, described, acting: str, style: Style) -> str:
@@ -3702,37 +3527,21 @@ _DELEGATION: dict[str, Callable[[list[str], Session], int]] = {
 }
 """The ceremony's three acts, by the word a person types after ``delegation``."""
 
-_REGISTRY: dict[str, Callable[[list[str], Session], int]] = {
-    "create": _registry_create,
-}
-"""The registry acts, by the word a person types after ``registry``.
-
-One so far. It is a dispatch table rather than a bare `if` because `completions()` is built
-from these tables, so an act that exists is an act the line offers — a rule that only pays
-once there are two, and only holds if the first one was written this way."""
-
-_MULTISIG_REGISTRY: dict[str, Callable[[list[str], Session], int]] = {
-    "create": _multisig_registry_create,
-}
-"""The registry acts of the ceremony, by the word after ``multisig registry`` — `_REGISTRY`'s
-shape one verb along, so the two surfaces read the same way."""
-
 _MULTISIG: dict[str, Callable[[list[str], Session], int]] = {
     "propose": _multisig_propose,
     "review": _multisig_review,
     "join": _multisig_join,
     "assemble": _multisig_assemble,
     "rotate": _multisig_rotate,
-    "registry": _multisig_registry,
     "issue": _multisig_issue,
     "revoke": _multisig_revoke,
     "grant": _multisig_grant,
 }
 """The ceremony's acts, by the word a person types after ``multisig``.
 
-Four verbs and four things they can be about. `review`, `join` and `assemble` serve every kind,
+Four verbs and the things they can be about. `review`, `join` and `assemble` serve every kind,
 because the library's do — a person handed a file should not have to know in advance whether it
-is an inception, a rotation, a registry, an issuance or a revocation — so only the proposing
+is an inception, a rotation, an issuance, a revocation or a grant — so only the proposing
 half grows a command per kind.
 
 No lead among them and no resume beside them: every member runs the same four, and assembling
@@ -3742,7 +3551,6 @@ again with whatever signatures are in hand is what resuming is (@7eqlgph8).
 _SCREENS: dict[type, Callable] = {
     produce.GroupProposal: _proposal_screen,
     produce.GroupRotation: _rotation_screen,
-    produce_grouping.GroupRegistry: _registry_screen,
     produce_grouping.GroupIssuance: _issuance_screen,
     produce_grouping.GroupRevocation: _revocation_screen,
     produce_grouping.GroupGrant: _grant_screen,
@@ -3756,8 +3564,8 @@ string it parsed itself would be a second place for the two to disagree.
 
 _TEL_NOT_YOURS = ("This lockbox does not hold the identifier that act would be under, so there "
                   "is nothing here for you to sign.\n")
-"""What the three TEL kinds say to a reader who holds no part of the group. One string, because
-the three acts differ in what they do and not at all in what being outside them means."""
+"""What the TEL kinds and the grant say to a reader who holds no part of the group. One string, because
+the acts differ in what they do and not at all in what being outside them means."""
 
 _NOT_YOURS: dict[type, str] = {
     produce.GroupProposal:
@@ -3766,7 +3574,6 @@ _NOT_YOURS: dict[type, str] = {
     produce.GroupRotation:
         "You are not among its members, so there is nothing here for you to sign. Whoever sent "
         "it either meant somebody else or built the wrong list of members.\n",
-    produce_grouping.GroupRegistry: _TEL_NOT_YOURS,
     produce_grouping.GroupIssuance: _TEL_NOT_YOURS,
     produce_grouping.GroupRevocation: _TEL_NOT_YOURS,
     produce_grouping.GroupGrant: _TEL_NOT_YOURS,
@@ -3787,9 +3594,6 @@ _JOINING: dict[type, str] = {
     produce.GroupRotation:
         "Joining signs this rotation as {acting} and commits you to the members and thresholds "
         "above. Run `multisig join {path} <out-file>` when they are what you expect.\n",
-    produce_grouping.GroupRegistry:
-        "Joining signs this registry as {acting}. Run `multisig join {path} <out-file>` when "
-        "the identifier above is the one you meant to open.\n",
     produce_grouping.GroupIssuance:
         "Joining signs this issuance as {acting}. Run `multisig join {path} <out-file>` when "
         "what it says is what you expect.\n",
@@ -3814,12 +3618,6 @@ _SIGNED: dict[type, tuple[str, str, str]] = {
         "The identifier whose keys you signed for:",
         "You signed this rotation as {acting}, which commits you to the members and thresholds "
         "it sets.",
-        "",
-    ),
-    produce_grouping.GroupRegistry: (
-        "The registry you signed for:",
-        "You signed this registry as {acting}, which commits the identifier it is under to "
-        "opening it.",
         "",
     ),
     produce_grouping.GroupIssuance: (
@@ -3848,7 +3646,6 @@ line that only an inception has — a group that did not exist before now appear
 _SUBJECTS: dict[type, str] = {
     produce.GroupProposal: "gid",
     produce.GroupRotation: "gid",
-    produce_grouping.GroupRegistry: "regid",
     produce_grouping.GroupIssuance: "said_acdc",
     produce_grouping.GroupRevocation: "said_acdc",
     produce_grouping.GroupGrant: "said_acdc",
@@ -3864,7 +3661,6 @@ def _subject(described) -> str:
 _ASSEMBLED: dict[type, Callable] = {
     produce.GroupProposal: _assembled_inception,
     produce.GroupRotation: _assembled_rotation,
-    produce_grouping.GroupRegistry: _assembled_registry,
     produce_grouping.GroupIssuance: _assembled_issuance,
     produce_grouping.GroupRevocation: _assembled_revocation,
     produce_grouping.GroupGrant: _assembled_grant,
@@ -3889,7 +3685,6 @@ COMMANDS: dict[str, Callable[[list[str], Session], int]] = {
     "kel": kel_command,
     "rename": rename_command,
     "registries": registries_command,
-    "registry": registry_command,
     "issue": issue_command,
     "grant": grant_command,
     "admit": admit_command,

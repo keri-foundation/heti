@@ -1475,10 +1475,10 @@ PRESENTER_KEL_UNVERIFIED = ErrorCode(
          "offline yet.",
 )
 
-# --- the same ceremony over a TEL: registry inception, issuance and revocation (design §7.3) ---
+# --- the same ceremony over a TEL: issuance and revocation (design §7.3, @8phxpyt7) ---
 #
-# A v2 TEL event is never signed — `Rever` calls them "unsigned, anchor-authenticated events"
-# (`keri/acdc/regeventing.py:515`) — so what a member signs is the group's anchoring interaction
+# A v2 TEL event is never signed — keripy's TEL events are unsigned and anchor-authenticated —
+# so what a member signs is the group's anchoring interaction
 # event, and every refusal below is about the relation between that anchor and the TEL event
 # travelling beside it.
 
@@ -1500,13 +1500,12 @@ REGISTRY_EXISTS = ErrorCode(
     "e.state.conflict.registry.exists.f",
     "A registry with that identifier is already in this lockbox, and a second one would "
     "silently become the first.",
-    detail="The registry {regid} is already here, and the nonce and timestamp you named derive "
-           "that same identifier.",
+    detail="The registry {regid} is already here, and the proposal incepts it again.",
     args=("regid",),
-    hint="keripy treats a repeated registry inception as idempotent and returns without "
-         "complaining (`regeventing.py:562`), which is right for a replayed event and wrong for a "
-         "second registry — the caller would come away holding the first one believing it was "
-         "new. Leave the nonce and the timestamp unset and heti mints fresh ones.",
+    hint="keripy treats a repeated registry inception as idempotent and accepts it without "
+         "complaining, which is right for a replayed event and wrong for a second registry — the "
+         "group would come away holding the first one believing it was new. A proposal for a "
+         "registry that already landed is an old one; ask whoever sent it for the current one.",
 )
 
 DIVERGED_ACT = ErrorCode(
@@ -1534,25 +1533,28 @@ WRONG_REGISTRY = ErrorCode(
          "the wrong one is well-formed and correctly signed — only its subject is wrong.",
 )
 
-JOINTLY_CONTROLLED = ErrorCode(
-    "e.state.conflict.registry.joint.f",
-    "This registry is jointly controlled, so that verb would produce something no verifier "
-    "could accept.",
-    detail="The registry {regid} belongs to the group {gid}, whose acts need its members' "
-           "signatures. Use {verb} instead, which circulates the act for those signatures.",
-    args=("regid", "gid", "verb"),
-    hint="The capability exists one verb along — this is not a registry heti cannot act on, but "
-         "an act that has to be proposed rather than performed alone.",
+UNOPENED_SALT = ErrorCode(
+    "e.state.missing.salt.sealed.f",
+    "That proposal carries no copy of the registry's salt that I can open, so I can't tell what "
+    "it commits to.",
+    detail="None of the sealed salts in the proposal for registry {regid} opens with {member}'s "
+           "current keys. Without the salt the blinded update is unreadable, and signing it would "
+           "commit this member to something it was never shown.",
+    args=("member", "regid"),
+    hint="The proposer seals the salt to each member's keys as it sees them. A member that has "
+         "rotated since needs a proposal built after the proposer learned its new keys.",
 )
 
-SINGLY_CONTROLLED = ErrorCode(
-    "e.state.conflict.registry.solo.f",
-    "This registry has one controller, so there is nobody to circulate a proposal to.",
-    detail="The registry {regid} belongs to {aid}, which this lockbox controls alone. Use {verb} "
-           "instead, which performs the act outright.",
-    args=("regid", "aid", "verb"),
-    hint="The mirror of the jointly-controlled refusal, and it exists for the same reason: the "
-         "verb that does apply is named here rather than left to be guessed at.",
+MISBLINDED_PROPOSAL = ErrorCode(
+    "e.state.conflict.blind.proposal.f",
+    "That proposal's blinded update doesn't commit to what the proposal says it does, so I won't "
+    "sign it.",
+    detail="The blinded update {bup} does not reproduce, from the registry's salt, as committing "
+           "{said} to {state} at the next place in the chain.",
+    args=("bup", "said", "state"),
+    hint="A blinded update names nothing in the clear, so the salt is the only way a member can "
+         "see what it commits to (@8phxpyt7). A proposer chooses the update and the credential "
+         "both, and this is the check that they agree.",
 )
 
 # --- the opt-in courier: the leaves a transport adapter needs and no more (@2lgh9zx2) ---

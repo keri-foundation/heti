@@ -666,33 +666,6 @@ class OwnFacet(Facet):
         await self._demand_witnessed(timeout)
         return self.key_state
 
-    async def create_registry(self, *, alias: str | None = None, nonce: str | None = None,
-                              timeout: float | None = None):
-        """Open a credential registry under this facet, anchored into its own key history.
-
-        **``nonce`` buys unpredictability, not agreement.** It is the ``rip``'s ``u`` field, whose
-        job the ACDC spec states plainly: with it, an adversary holding the registry's SAID and
-        knowing every possible state cannot recover the actual state
-        (`kswg-acdc-specification` spec/spec-body.md:2010). What it does **not** do is make two
-        parties derive one registry — the ``rip`` SAID covers ``dt`` as well as ``u``
-        (spec/spec-body.md:1985), so two lockboxes passing the same nonce still get different
-        registries, and the group ceremony
-        (:meth:`~heti.anchored.produce.grouping.GroupFacet.propose_registry`) is the only
-        convergent path. Omit it and heti mints a cryptographic one.
-
-        A registry inception is a ``rip`` event, and the commitment to it is its ``{s, d}`` couple
-        sealed into this facet's KEL — the issuer's only signature-equivalent over the registry, so
-        the couple settles at toad like any other act (@7wd9j4m4). The event itself goes through
-        the fork's own verifier before heti will call it issued.
-
-        Falling short of toad raises ``e.state.pending.witness.r`` and the registry still exists,
-        exactly as a facet short of its receipts exists; calling this again resumes the same
-        registry rather than incepting a second one (@0jqunqv7).
-        """
-        from . import registries
-
-        return await registries.create(facet=self, alias=alias, nonce=nonce, timeout=timeout)
-
     async def issue(self, *, schema: str, attributes=None, aggregate=None,
                     issuee: str | None = None, edge=None, rules=None,
                     compact_rules: bool = False, nonce: str | bool | None = None,
@@ -704,8 +677,68 @@ class OwnFacet(Facet):
         encrypted and never returns it in plaintext; a grant of the credential to its issuee
         carries it sealed to the issuee's current keys. An interrupted issue is not resumed:
         the retry settles it, records its chain, and refuses with ``PRIOR_SETTLED``, and the
-        credential is then in ``credentials(role="issued")``. The arguments mean what they mean on
-        :meth:`~heti.anchored.produce.registries.Registry.issue`.
+        credential is then in ``credentials(role="issued")``.
+
+        The ACDC is JSON with ``rd`` always present (@2ce9tr0y, @89kk7cft), validated against the
+        named schema **before anything anchors** — an issuer that cannot validate its own
+        credential must not commit to it. The schema is named by SAID and must already be in the
+        lockbox's immutable tier (:meth:`Lockbox.learn_schema`).
+
+        A credential carries ``attributes`` or ``aggregate``, exactly one — ``a`` and ``A`` are an
+        alternate pair and the fork's builders refuse both or neither, so heti mirrors that rule
+        rather than inventing a second one. ``attributes`` builds an ``acm``; an ``aggregate``
+        builds an ``acg`` (@3fp05p2f), which is the ilk the published `sedi-age` pins with a
+        ``const`` and the ilk every aggregate-bearing ACDC in the corpus uses. ``rd`` survives
+        that: ``acg`` is fixed-field with no optional fields at all, so ``rd`` is required rather
+        than permitted, and the revocability @4trv8p9d chose ``acm`` to protect was never at risk.
+
+        An ``aggregate`` is a sequence of claim blocks, each of which heti saidifies and nonces,
+        behind an issuee block heti places at element 1 because ``SerderACDC.iseaid`` reads that
+        position and no other (@4trv8p9d, @u75gb3uv). A caller block may not carry ``i``: the
+        issuee comes from ``issuee=`` or the credential is an affidavit, and a block naming a
+        party anywhere else produces a credential every keripy reader calls untargeted (tick
+        ``4gnp``).
+
+        ``edge`` is the credential's edge section as a mapping of named edge blocks — each
+        naming its far node, that node's schema, and the operator, or an edge group with no far
+        node of its own whose members are edge blocks or further groups (the fork reads an omitted
+        operator as AND; Sam Smith's Core ``guardians`` group requires AND or OR, @4xtrpk5s) —
+        and heti fills the structure
+        around them: every ``d`` derived through the fork's own ``Compactor``, every ``u`` minted.
+        It has to, because the fork's builders pass ``edge=`` through verbatim and a schema
+        declaring the edge's ``d`` as a bare string accepts the empty one they leave. An edge
+        arriving with its own ``d`` is refused rather than silently corrected. Both arms take
+        edges, because both fork builders do. Note what an edge costs on the far side: heti's own
+        verify path accepts only ``E1E`` and surfaces it **unwalked** (@7glgxqpp), so a credential
+        chained with any other operator is one heti will mint and refuse to verify.
+
+        ``rules`` is the credential's rules section in whichever of its two forms the caller
+        holds, because the schema is what says which one it will accept and heti's job is to
+        honor that (@6lqnrpkh). A **mapping** is the expanded section — its own ``d`` alongside
+        the legal language — and travels expanded; a **str** is that section already compacted to
+        its SAID, which is the only form `sedi-age`, `sedi-id`, `sedi-guardian`,
+        `sedi-present-age-portrait`, `citation` and `org-vet` will validate. ``compact_rules=``
+        reduces a mapping to its SAID, so a caller holding the document gets the compacted form
+        without heti taking a SAID on trust; it defaults False because compaction discards the
+        language a reader may need. A str is refused unless it is a digest, since nothing
+        downstream checks it, and a mapping whose own ``d`` disagrees with what its text derives
+        is refused rather than silently corrected. Either form rides the ACDC under the
+        credential's own SAID discipline and is surfaced by every verdict as text, never
+        interpreted anywhere (@89kk7cft, @3pszqp).
+
+        Nonces are minted wherever the schema declares a slot for one — the top-level ``u``, and
+        the ``u`` in the attribute block's expanded arm (@8znj834r). The schema is where the
+        disclosure design already lives, so heti honors it rather than holding a privacy opinion
+        of its own, and a schema declaring no ``u`` gets none. ``nonce=`` pins the top-level value;
+        ``nonce=False`` suppresses every slot. A value
+        the caller put in ``attributes`` is never overwritten. What heti filled is named by
+        :attr:`Issuance.nonced`, and what none of it buys is on tick ``6zxo``: issuance timing
+        stays public and the issuer-holder pairing is inferable from the anchor sequence.
+
+        Aggregate blocks are nonced UNCONDITIONALLY, whatever the schema declares, so
+        ``nonce=False`` refuses rather than obeying. There the nonce is not a defence but the
+        structure itself: a withheld block travels as its bare SAID, so an unnonced aggregate is a
+        selective disclosure that discloses everything it withheld.
         """
         from keri.acdc import messaging
         from keri.help import nowIso8601
@@ -1201,9 +1234,10 @@ An exact match rather than a subset test. A dict with an extra key is not a rich
 seal with something in it that no verifier will look at, which is a caller misunderstanding worth
 catching rather than carrying into a KEL forever.
 
-The ``{s, d}`` couple is the v2 registry shape: the TEL event's sequence number and SAID, which is
-what ``create_registry`` and the registry mutators anchor (@7wd9j4m4 — and that node is explicit
-that a plumbing assumption of the delegation-era ``{i, s, d}`` shape would be the plumbing's bug).
+The registry acts anchor the ``{i, s, d}`` event seal, ``i`` naming the registry, because that is
+the only shape keripy's issuer engine finds an anchor by (@7xcwp495). The ``{s, d}`` couple stays
+accepted here: it is what heti anchored registry events with before, and a caller may still mean
+it.
 """
 
 

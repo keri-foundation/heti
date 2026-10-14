@@ -691,11 +691,8 @@ def _link(acdc, record, chain, *, database, fresh=False):
         except (kering.ValidationError, kering.InvalidValueError) as failure:
             raise _translated(failure, acdc, database=database, events=(rip, *updates),
                               fresh=fresh) from failure
-    public = Ilks.upd
-    subsequent = tuple((_sn(event), event.said,
-                        event.sad.get("td") if event.ilk == public else None,
-                        event.sad.get("ts") if event.ilk == public else None, event.sad["dt"])
-                       for event in later)
+    # A blinded event's target and state are not disclosed here, and no other kind remains.
+    subsequent = tuple((_sn(event), event.said, None, None, event.sad["dt"]) for event in later)
     return LinkStanding(acdc=acdc.said, registry=record.regid, sn=record.sn, said=record.said,
                         state=record.state, dt=events[record.said].sad["dt"],
                         subsequent=subsequent)
@@ -1388,6 +1385,10 @@ def _chain(pinned: bytes):
 
     Structure only — every judgment about the chain belongs to ``vet()``. A second rip among
     the updates, a wrong prior, a gap: all of that is the core's to refuse, not this parser's.
+
+    The one exception is ``upd``, refused here by name (@52nmpc23). Upstream keripy refuses it
+    too, but the fork heti pins still accepts it, and asking here keeps the verdict the same on
+    either keripy.
     """
     body = pinned[len(_GENUS):] if pinned.startswith(_GENUS) else pinned
     events, rest = [], body
@@ -1399,6 +1400,11 @@ def _chain(pinned: bytes):
                 cause=f"the registry evidence does not parse as ACDC events "
                       f"({type(failure).__name__})",
             ) from failure
+        if serder.ilk == Ilks.upd:
+            raise errors.MALFORMED_REGISTRY(
+                cause=f"registry event {serder.said} is an upd, the public-state update heti "
+                      f"retired and keripy deprecated; only rip and bup are accepted",
+            )
         events.append(serder)
         rest = rest[serder.size:]
     inceptions = [serder for serder in events if serder.ilk == Ilks.rip]
@@ -1512,25 +1518,22 @@ def _vetted(rip, updates, *, database, acdc, fresh, blinders=None):
 
     With disclosures the judgment is ``vetBinds``, which reads a blinded registry's state through
     any churn back to the latest update that binds the credential (tick 7vhf). Without them it is
-    ``vet``, which reads a public head and leaves a blinded one unread.
+    ``vet``, which leaves a blinded head unread and so refuses for want of a disclosure.
     """
     try:
         if blinders is not None:
             if not updates or updates[-1].ilk != Ilks.bup:
                 raise errors.UNVERIFIED_BLIND(
-                    cause="the registry head is public and has no blind commitment")
+                    cause="the registry has no blinded update to disclose")
             record = regeventing.vetBinds(rip, updates, db=database, blinders=blinders,
                                           target=acdc.said, acdc=acdc)
             if record.state is None:
                 # Fail closed should the fork ever return a binding with no state.
                 raise errors.UNVERIFIED_BLIND(cause="the disclosed state could not be verified")
             return record
-        record = regeventing.vet(rip, updates, db=database, acdc=acdc)
-        if record.state is None:
-            if record.ilk == Ilks.bup:
-                raise errors.MISSING_BLINDER()
-            raise errors.MALFORMED_REGISTRY(cause="the public registry head has no state")
-        return record
+        # Without disclosures the core binds nothing: a bup head refuses as undisclosed and a
+        # bare inception as binding no credential, so a record never comes back stateless.
+        return regeventing.vet(rip, updates, db=database, acdc=acdc)
     except kering.UnverifiedBlindError as failure:
         if blinders is None:
             raise errors.MISSING_BLINDER() from failure
@@ -1598,7 +1601,6 @@ def _translated(failure, acdc, *, database=None, events=(), fresh=False):
         # The issuer is read only on a fresh gather; the Observer passes no events at all.
         return _unanchored(database, events[0].sad["i"] if fresh else None, acdc,
                            [event.said for event in events], fresh=fresh)
-    if isinstance(failure, (kering.DuplicitousRegistryError,
-                            kering.ConflictingRegistriesError)):
+    if isinstance(failure, kering.DuplicitousRegistryError):
         return errors.REGISTRY_CONFLICT(cause=str(failure))
     return errors.MALFORMED_REGISTRY(cause=str(failure))
