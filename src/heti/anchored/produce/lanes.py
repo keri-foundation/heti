@@ -215,6 +215,10 @@ class Lanes:
         which is a different fact, and still not something to guess around.
         """
         url = _address(hab, witness)  # read every time: an address can be lost or moved
+        # The address comes from a loc-scheme reply the witness signed for itself, so the
+        # deployment's egress policy is asked before a lane is pointed at it (@7kp370s5). A refusal
+        # raises where an unaddressable witness already does, before any request goes out.
+        self._box._permit(url)
         lane = self._lanes.get(witness)
         if lane is None:
             lane = _Lane(lanes=self, witness=witness, url=url)

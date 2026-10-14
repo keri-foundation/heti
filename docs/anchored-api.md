@@ -321,10 +321,12 @@ class Lockbox:
     """One party's private store. heti opens it and owns its lifetime (`@3qsuwul8`)."""
     @classmethod
     def create(cls, *, path, passcode, recovery, now=..., timeout=...,
-               retention=...) -> Lockbox: ...
+               retention=..., egress=None) -> Lockbox: ...
     @classmethod
     def open(cls, *, path, passcode, recovery=None, now=..., timeout=...,
-             retention=...) -> Lockbox: ...
+             retention=..., egress=None) -> Lockbox: ...
+    # egress: url -> bool, asked before heti reaches any address somebody else chose (OOBIs,
+    # schemas, the courier, receipting); only True permits, None permits all (`@7kp370s5`)
     def set_recovery(self, *, recovery) -> None: ...  # legacy lockboxes only
     def close(self) -> None: ...                  # idempotent; also a context manager
     @property
