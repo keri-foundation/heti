@@ -471,7 +471,9 @@ class OwnFacet(Facet):
             # an answer verifies against an identical request from any other signer.
             covered = ["@status", fiki.req("@method"), fiki.req("@path"), fiki.req("@query"),
                        fiki.req("signature")]
-            if body:
+            # An empty body is still a body to fiki, so its digest is covered; a request's body
+            # counts only when it has content, which is fiki's own rule for the req side.
+            if body is not None:
                 covered.append("content-digest")
             if request.body:
                 covered.append(fiki.req("content-digest"))

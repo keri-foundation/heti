@@ -80,6 +80,13 @@ async def test_a_bodiless_answer_to_a_signed_request_still_binds_its_signature(s
     assert fiki.req("signature") in verdict.covered and "content-digest" not in verdict.covered
 
 
+async def test_an_empty_answer_to_a_signed_request_is_signed_and_bound(signer):
+    request = _request()
+    headers = signer.sign_response(status=200, request=request, body=b"")
+    covered = _verify(signer, 200, headers, request, body=b"").covered
+    assert "content-digest" in covered and fiki.req("signature") in covered
+
+
 async def test_a_signed_request_with_no_body_binds_no_request_digest(signer):
     url = "https://example.test/v1/imbu/preferences"
     request = fiki.Request(method="GET", url=url,
