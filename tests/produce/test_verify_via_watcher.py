@@ -197,6 +197,21 @@ async def test_with_no_watcher_a_verify_judges_what_it_holds_and_asks_no_one(
     assert double.asked == []
 
 
+async def test_the_lockboxs_own_issuer_is_current_at_any_age_and_asks_no_one(
+        box, pool, double, tmp_path, passcode, recovery, skew):
+    """Its own KEL is its own store (imbu's management checks verify under its issuing AID)."""
+    facet, _ = await _issuing_party(box, pool)
+    schema = box.learn_schema(raw=SCHEMA_RAW)
+    issued = await (await facet.create_registry(timeout=8.0)).issue(
+        schema=schema, attributes=ATTRS, timeout=8.0)
+    for relay in pool.relays.values():
+        relay.served = 0
+    box._now = lambda: time.monotonic() + 86400
+    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60)
+    assert verdict.state == "issued"
+    assert _witnesses_asked(pool) == 0
+
+
 # --- G16 through the watcher: a recovery is seen at the watcher's first poll after it ---
 
 async def test_a_recovery_refuses_the_stolen_credential_permanently_after_one_poll(
