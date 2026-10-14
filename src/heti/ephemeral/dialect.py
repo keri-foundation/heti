@@ -222,6 +222,7 @@ def _rebuild_base(method, path, headers, inputage):
                 raise MISSING_COVERED_COMP(component=field)
             items.append(f'"{field}": {ending.normalize(value)}')
     params = [f"({' '.join(inputage.fields)})"]
+    # A signer's `expires` is folded into the base here and never compared to a clock (~5e4s).
     for name in ("created", "expires", "nonce", "keyid", "context", "alg"):
         value = getattr(inputage, name)
         if value is not None:
