@@ -13,7 +13,9 @@ import base64
 import contextlib
 import time
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
+import httpx
 import pytest
 
 from heti import offline
@@ -110,6 +112,46 @@ async def test_a_valid_presentation_is_admitted_with_networking_disabled(world, 
     assert network.refused, "the issuer's KEL gather was attempted and refused"
     assert all(address[1] != int(world.observer.rsplit(":", 1)[1])
                for address in network.refused)
+
+
+async def test_admit_and_reverify_never_query_issuer_for_credential_state(
+        world, go_offline, monkeypatch):
+    """Record outbound HTTP before socket refusal can hide an attempted lookup."""
+    network = go_offline()
+    network.allow(world.observer)
+    requests = []
+    send = httpx.AsyncClient.send
+
+    async def record_request(client, request, *args, **kwargs):
+        requests.append((request.method, str(request.url)))
+        return await send(client, request, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", record_request)
+    engagement, offer = _engaged(world)
+    result = await _admit(world, engagement, _present(world, offer))
+    assert result.verdict.state == "issued"
+    reverdict = await world.verifying.verify_current_acdc(
+        acdc=result.acdc, source=world.source, freshness=30, recency=600, timeout=2.0)
+    assert reverdict.state == "issued"
+
+    observer_read = f"{world.observer}/v1/observer/registry/{world.registry.regid}"
+    # Issuer KEL gathers are deliberate (@5j6lwe52); their timing leak is tracked by tick 5dja.
+    witness_reads = {
+        f"{world.pool.relays[aid].url}oobi/{world.issuer.aid}/witness/{aid}"
+        for aid in world.pool.aids
+    }
+    assert sum(url.split("?", 1)[0] == observer_read for _, url in requests) == 2
+    assert any(url in witness_reads for _, url in requests), requests
+    assert all(_said(world.issuance) not in url for _, url in requests), requests
+    assert all(world.registry.regid not in url for _, url in requests
+               if url.split("?", 1)[0] != observer_read), requests
+    assert all(method == "GET" and (url.split("?", 1)[0] == observer_read or
+                                     url in witness_reads)
+               for method, url in requests), requests
+    witness_addresses = {(urlsplit(world.pool.relays[aid].url).hostname,
+                          urlsplit(world.pool.relays[aid].url).port)
+                         for aid in world.pool.aids}
+    assert set(network.refused) <= witness_addresses, network.refused
 
 
 @pytest.mark.parametrize("where", ["ciphertext", "credential", "kel"])
