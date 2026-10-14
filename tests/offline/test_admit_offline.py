@@ -24,25 +24,27 @@ async def party(home, passcode, recovery, observer):  # noqa: F811
     with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         issuer, holder, verifier = [await box.mint(**NONE) for _ in range(3)]
         schema = box.learn_schema(raw=SCHEMA_RAW)
-        registry = await issuer.create_registry()
-        issuance = await registry.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
-        _serve(registry.regid, issuance.chain)
+        issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+        _serve(issuance.regid, issuance.chain)
         engagement = Engagement.create(verifier=verifier.aid)
-        yield _Party(box, issuer, holder, verifier, schema, registry, issuance, engagement,
+        yield _Party(box, issuer, holder, verifier, schema, issuance, engagement,
                      _source(observer))
 
 
 class _Party:
-    def __init__(self, box, issuer, holder, verifier, schema, registry, issuance, engagement,
-                 source):
+    def __init__(self, box, issuer, holder, verifier, schema, issuance, engagement, source):
         self.box, self.issuer, self.holder, self.verifier = box, issuer, holder, verifier
-        self.schema, self.registry, self.issuance = schema, registry, issuance
+        self.schema, self.issuance = schema, issuance
         self.engagement, self.source = engagement, source
 
     def grant(self, presenter=None, **overrides):
+        """The holder's presentation. The credential's state is blinded, and a holder that never
+        admitted the issuer's grant holds no salt, so the disclosure is conveyed as ``blinders=``
+        and rides in the grant's ``a.blinders`` (tick 7vhf)."""
         presenter = presenter or self.holder
         arguments = dict(acdc=self.issuance.acdc, tel=self.issuance.chain,
-                         recipient=self.verifier.aid, challenge=self.engagement.challenge)
+                         recipient=self.verifier.aid, challenge=self.engagement.challenge,
+                         blinders=self.issuance.blinder)
         arguments.update(overrides)
         return presenter.grant(**arguments)
 
@@ -115,11 +117,11 @@ async def test_a_direct_credential_has_no_registry_state_to_read_offline(party, 
     direct = await party.issuer.issue_direct(schema=party.schema, attributes=ATTRS,
                                              issuee=party.holder.aid)
     with raises_code(errors.NO_REGISTRY):
-        await party.admit(party.grant(acdc=direct.acdc, tel=None))
+        await party.admit(party.grant(acdc=direct.acdc, tel=None, blinders=None))
 
 
 async def test_an_observer_in_a_gap_is_refused(party, raises_code):
-    _serve(party.registry.regid, party.issuance.chain, gap=True)
+    _serve(party.issuance.regid, party.issuance.chain, gap=True)
     with raises_code(errors.OBSERVER_GAP):
         await party.admit()
 
@@ -183,7 +185,7 @@ async def test_duplicity_in_the_presenters_kel_surfaces_unchanged(party, raises_
 @pytest.mark.parametrize("arrived", [float("nan"), float("inf"), 10 ** 1000])
 async def test_an_observer_instant_that_is_not_finite_is_refused(party, raises_code, arrived):
     """A NaN age compares false with every bound, so it would pass as fresh (hostile pass, #40)."""
-    _serve(party.registry.regid, party.issuance.chain, arrived=arrived)
+    _serve(party.issuance.regid, party.issuance.chain, arrived=arrived)
     with raises_code(errors.OBSERVER_UNAVAILABLE):
         await party.admit()
 
@@ -192,10 +194,11 @@ async def test_an_observer_batch_stamped_in_the_future_is_refused_not_taken_as_f
         party, raises_code):
     import time
 
-    _serve(party.registry.regid, party.issuance.chain, arrived=time.time() + 3600)
+    _serve(party.issuance.regid, party.issuance.chain, arrived=time.time() + 3600)
     with raises_code(errors.OBSERVER_UNAVAILABLE) as caught:
         await party.admit()
     assert "future" in caught.value.detail
     with raises_code(errors.OBSERVER_UNAVAILABLE):  # the online verb shares the comparison
         await party.box.verify_current_acdc(acdc=party.issuance.acdc, source=party.source,
-                                            freshness=30, recency=60)
+                                            freshness=30, recency=60,
+                                            blinders=party.issuance.blinder)

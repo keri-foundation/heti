@@ -138,8 +138,10 @@ class AdmitResult:
     """The conveyed credential and its registry chain, if any, exactly as verified —
     what a holder keeps, and what a re-grant takes (@8ht325vx's bytes-are-the-artifact shape)."""
 
-    far: tuple[tuple[bytes, bytes | None], ...] = ()
-    """The verified far nodes and registry evidence, ready for a holder to regrant."""
+    far: tuple[tuple[bytes, bytes | None, bytes | None], ...] = ()
+    """The verified far nodes as ``(acdc, tel, blinders)``, ready for a holder to regrant:
+    each node's registry evidence, and the disclosures it was verified with as a CESR stream,
+    or ``None`` for either where there were none (@2esspycr)."""
 
     issuer: str = ""
     """The admitted credential's issuer, as admit judged it (@2lkvruwz)."""
@@ -194,6 +196,8 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=
     message_size = len(message.encode("utf-8"))
     if message_size > _GRANT_BYTES_LIMIT:
         raise errors.GRANT_OVERSIZE(size=message_size, limit=_GRANT_BYTES_LIMIT)
+    from . import blinding
+
     presented = verifying._presented(far)
     facet._demand_approved()
 
@@ -234,7 +238,7 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=
     far_nests = []
     if presented is not None:
         attributes["far"] = []
-        for raw, evidence in presented:
+        for raw, evidence, given in presented:
             node = verifying._acdc(raw)
             if evidence is None and "rd" in node.sad:
                 raise TypeError("a registered far credential needs its tel= chain in the grant.")
@@ -242,9 +246,16 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=
                 raise TypeError("a direct far credential travels without a tel= chain in the grant.")
             chain = verifying._chain(evidence) if evidence is not None else None
             far_events = [] if chain is None else [chain[0], *chain[1]]
-            attributes["far"].append({"acdc": node.said,
-                                      "tel": None if chain is None else
-                                      [event.said for event in far_events]})
+            entry = {"acdc": node.said,
+                     "tel": None if chain is None else [event.said for event in far_events]}
+            # A far node on a blinded registry travels with its own disclosures (@2esspycr):
+            # the caller's, or derived from this facet's salt when it issued that credential.
+            far_disclosed = credentials.disclosures(
+                lockbox=lockbox, aid=facet.aid, acdc=raw, tel=evidence,
+                kept=None if given is None else blinding.stream(given))
+            if far_disclosed:
+                entry["blinders"] = [one.qb64 for one in verifying._disclosures(far_disclosed)]
+            attributes["far"].append(entry)
             far_nests.append(ipexing._normalizeNodeStream(bytes(node.raw)))
             far_nests.extend(ipexing._normalizeNestedStream(bytes(event.raw))
                              for event in far_events)
@@ -355,7 +366,9 @@ async def admit(*, facet, grant, recency, timeout, message,
                          acdc=acdc, tel=tel, blinders=blinders)
     return AdmitResult(admit=_GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
                        presenter=sender if issuee is not None else None,
-                       acdc=acdc, tel=tel, far=() if far is None else tuple(far),
+                       acdc=acdc, tel=tel, far=() if far is None else tuple(
+                           (raw, evidence, None if given is None else _stream(given))
+                           for raw, evidence, given in far),
                        issuer=issuer, issuee=issuee,
                        grant_said=dom.serder.said, recipient=recipient,
                        message=_signed_message(dom.serder.sad["a"]))
@@ -382,8 +395,14 @@ def _handoff(facet, *, serder, recipient, tel) -> tuple[str, ...]:
     salt = blinding.held(lockbox=lockbox, aid=facet.aid, regid=serder.sad["rd"])
     if salt is None:
         return ()
-    keys = lockbox.facet(aid=recipient).key_state.keys
-    return blinding.sealed(keys=keys, salt=salt)
+    lockbox.facet(aid=recipient)  # NO_SUCH_FACET for a party this lockbox has never met
+    kever = lockbox._hby.kevers.get(recipient)
+    if kever is None:
+        # A contact this lockbox holds no key history for has no current keys to seal to. The
+        # grant still carries the disclosures, so the issuee can verify and present; the salt
+        # waits for a grant made once its key history is known.
+        return ()
+    return blinding.sealed(keys=tuple(verfer.qb64 for verfer in kever.verfers), salt=salt)
 
 
 def _blinding(dom, *, facet, credential, tel, blinders):
@@ -511,13 +530,17 @@ def _carried(dom):
         if len(far_names) > verifying.FAR_LIMIT:
             raise errors.TOO_MANY_FAR_NODES(count=len(far_names), limit=verifying.FAR_LIMIT)
         for entry in far_names:
-            if (not isinstance(entry, Mapping) or set(entry) != {"acdc", "tel"}
+            if (not isinstance(entry, Mapping)
+                    or set(entry) not in ({"acdc", "tel"}, {"acdc", "tel", "blinders"})
                     or not isinstance(entry["acdc"], str)
                     or not (entry["tel"] is None or
                             isinstance(entry["tel"], list) and entry["tel"] and
-                            all(isinstance(item, str) for item in entry["tel"]))):
-                raise errors.MALFORMED_GRANT(cause="an a.far entry is not an ACDC SAID and "
-                                                   "ordered TEL SAIDs or null")
+                            all(isinstance(item, str) for item in entry["tel"]))
+                    or not (isinstance(entry.get("blinders", []), list) and
+                            all(isinstance(item, str) for item in entry.get("blinders", [])))):
+                raise errors.MALFORMED_GRANT(cause="an a.far entry is not an ACDC SAID, "
+                                                   "ordered TEL SAIDs or null, and optionally "
+                                                   "a list of disclosures")
             named.append(entry["acdc"])
             if entry["tel"] is not None:
                 named.extend(entry["tel"])
@@ -546,12 +569,19 @@ def _carried(dom):
         evidence = (None if entry["tel"] is None else
                     _GENUS + b"".join(bytes(event.raw)
                                       for event in events[index + 1:index + 1 + size]))
-        carried.append((_GENUS + bytes(events[index].raw), evidence))
+        carried.append((_GENUS + bytes(events[index].raw), evidence, entry.get("blinders")))
         index += 1 + size
     far = verifying._presented(carried) if far_names is not None else None
     return (_GENUS + bytes(events[0].raw),
             None if chain is None else
             _GENUS + b"".join(bytes(event.raw) for event in events[1:near_end]), far)
+
+
+def _stream(blinders) -> bytes:
+    """Parsed disclosures as the CESR stream a holder keeps and regrants with."""
+    from . import blinding
+
+    return blinding.stream(blinders)
 
 
 def _origin(attributes: Mapping) -> str | None:

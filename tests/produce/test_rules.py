@@ -1,6 +1,6 @@
 """The rules section at issuance: expanded or compacted, and heti opens both doors (@6lqnrpkh).
 
-``Registry.issue(rules=)`` took a Mapping and nothing else, so six live schemas in
+``issue(rules=)`` took a Mapping and nothing else, so six live schemas in
 bakobo/schema could not be issued at all — `sedi-age`, `sedi-id`, `sedi-guardian`,
 `sedi-present-age-portrait`, `citation` and `org-vet` declare ``r`` as a bare string, which is
 the ACDC's *compacted* rules section. The narrowing was heti's own: keripy's ``acdcmap``
@@ -104,11 +104,6 @@ async def facet(box):
 
 
 @pytest.fixture
-async def registry(facet):
-    return await facet.create_registry()
-
-
-@pytest.fixture
 def permissive(box):
     """A schema that admits either form, so a row can vary the call and not the schema."""
     return box.learn_schema(raw=_raw(rules="oneOf"))
@@ -132,26 +127,26 @@ def _said(issuance):
 # --- the str door: a SAID naming a section heti does not hold ---
 
 
-async def test_a_rules_said_is_carried_verbatim(box, registry, permissive):
+async def test_a_rules_said_is_carried_verbatim(box, facet, permissive):
     """The compacted form reaches the credential unchanged. heti never interprets it (@3pszqp);
     what it names is a governance document published somewhere heti has not looked."""
-    issuance = await registry.issue(schema=permissive, attributes=ATTRS, rules=RULES_SAID)
+    issuance = await facet.issue(schema=permissive, attributes=ATTRS, rules=RULES_SAID)
 
     assert _sad(issuance)["r"] == RULES_SAID
 
 
-async def test_a_schema_that_demands_a_compacted_rules_section_becomes_issuable(box, registry):
+async def test_a_schema_that_demands_a_compacted_rules_section_becomes_issuable(box, facet):
     """The row that makes this node worth building rather than merely right.
 
     `sedi-age`, `sedi-id`, `sedi-guardian`, `sedi-present-age-portrait`, `citation` and `org-vet`
-    declare ``r`` as a bare string and put it in ``required``, and ``Registry.issue`` had no
+    declare ``r`` as a bare string and put it in ``required``, and ``issue`` had no
     argument that could put one there — so heti refused a third of its own corpus at
     `registries.py:186`, before anything anchored. The same shape as @8znj834r's nonce finding,
     one field along.
     """
     schema = box.learn_schema(raw=_raw(rules="string"))
 
-    issuance = await registry.issue(schema=schema, attributes=ATTRS, rules=RULES_SAID)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS, rules=RULES_SAID)
 
     assert _sad(issuance)["r"] == RULES_SAID
 
@@ -163,13 +158,12 @@ async def test_a_rules_said_that_is_not_a_digest_refuses_by_name(box, facet, rai
     digest, and it must: a schema saying only ``"type": "string"`` accepts ``"not a said"``, so
     ``schemer.verify`` would pass and the typo would anchor. Nothing is written for any of them.
     """
-    registry = await facet.create_registry()
     schema = box.learn_schema(raw=_raw(rules="string"))
     before = box._hab(facet.aid).kever.sner.num
 
     for wrong in ("not a said", "", RULES_SAID[:-1], "0AB1z2b3c4d5e6f7g8h9i0jK"):
         with raises_code(errors.MALFORMED_RULES):
-            await registry.issue(schema=schema, attributes=ATTRS, rules=wrong)
+            await facet.issue(schema=schema, attributes=ATTRS, rules=wrong)
 
     assert box._hab(facet.aid).kever.sner.num == before, "no refusal wrote an event"
     assert facet.credentials() == (), "and none of them kept a credential either"
@@ -178,9 +172,9 @@ async def test_a_rules_said_that_is_not_a_digest_refuses_by_name(box, facet, rai
 # --- the mapping door, and the compaction that reduces it ---
 
 
-async def test_a_rules_mapping_travels_expanded_by_default(box, registry, permissive):
+async def test_a_rules_mapping_travels_expanded_by_default(box, facet, permissive):
     """The default keeps the language and fills the section's own SAID before issuance."""
-    issuance = await registry.issue(schema=permissive, attributes=ATTRS, rules=dict(RULES))
+    issuance = await facet.issue(schema=permissive, attributes=ATTRS, rules=dict(RULES))
 
     section = _sad(issuance)["r"]
     assert isinstance(section, dict)
@@ -188,45 +182,57 @@ async def test_a_rules_mapping_travels_expanded_by_default(box, registry, permis
     assert section["usageDisclaimer"]["l"].startswith("This credential says nothing")
 
 
-async def test_compact_rules_reduces_a_mapping_to_its_said(box, registry, permissive):
+async def test_compact_rules_reduces_a_mapping_to_its_said(box, facet, permissive):
     """heti holds the text and derives the SAID, so nothing about the value is taken on trust."""
-    issuance = await registry.issue(schema=permissive, attributes=ATTRS, rules=dict(RULES),
-                                    compact_rules=True)
+    issuance = await facet.issue(schema=permissive, attributes=ATTRS, rules=dict(RULES),
+                                 compact_rules=True)
 
     assert _sad(issuance)["r"] == RULES_SAID
 
 
-async def test_the_two_doors_build_the_same_credential(box, registry, permissive):
+async def test_the_two_doors_build_the_same_credential(box, facet, permissive):
     """The claim @6lqnrpkh rests on, as a behaviour rather than a measurement in a node.
 
     Compacted-from-text and told-the-SAID are the same credential: the ACDC's SAID is computed
     over its most compact form, where the rules section IS that SAID either way. The two calls
     differ only in what heti had to be told, which is why both doors are worth having.
 
-    Asserted on the whole credential's SAID rather than on ``r`` alone, and from ONE registry so
-    that issuer, ``rd``, schema and attributes are literally the same inputs. Comparing ``r``
-    across two registries would have pinned nothing — the two ACDCs would differ in ``rd`` by
-    construction, so their SAIDs could never have been equal and the row could not have caught a
-    regression in the new ``rule`` plumbing that disturbed ``i``, ``a`` or any other committed
-    field. The SAID covers all of them at once, which is the whole reason to compare it.
+    Asserted on the whole credential's SAID rather than on ``r`` alone, and over ONE registry so
+    that issuer, ``rd``, schema and attributes are literally the same inputs. Every issue now
+    incepts a registry of its own, so two issued credentials differ in ``rd`` by construction and
+    their SAIDs could never be equal; the row therefore builds both candidates through the very
+    pair of steps ``issue`` takes — ``_ruled`` and then ``Registry._built`` — on one registry, and
+    issues each for real to show both doors reach the wire. The SAID covers every committed field
+    at once, which is the whole reason to compare it.
     """
-    told = await registry.issue(schema=permissive, attributes=ATTRS, rules=RULES_SAID)
-    derived = await registry.issue(schema=permissive, attributes=ATTRS, rules=dict(RULES),
-                                   compact_rules=True)
+    from heti.anchored.produce import registries
 
+    told = await facet.issue(schema=permissive, attributes=ATTRS, rules=RULES_SAID)
+    derived = await facet.issue(schema=permissive, attributes=ATTRS, rules=dict(RULES),
+                                compact_rules=True)
     assert Saider(qb64=RULES_SAID).qb64 == RULES_SAID, "the pinned literal is a real digest"
     assert _sad(derived)["r"] == _sad(told)["r"] == RULES_SAID
-    assert _said(derived) == _said(told), "the same credential, reached two ways"
+
+    one = registries.Registry(lockbox=box, aid=facet.aid, regid=told.regid)
+
+    def built(rules, compact):
+        acdc, _ = one._built(schema=permissive, schemer=box._schema(permissive),
+                             attributes=dict(ATTRS), aggregate=None, issuee=None,
+                             rule=registries._ruled(rules, compact), nonce=None)
+        return acdc.said
+
+    assert built(dict(RULES), True) == built(RULES_SAID, False) == _said(told), \
+        "the same credential, reached two ways"
 
 
-async def test_a_rules_mapping_without_a_d_slot_gets_one(box, registry, permissive):
+async def test_a_rules_mapping_without_a_d_slot_gets_one(box, facet, permissive):
     """``Saider.saidify`` raises on a mapping carrying no ``d``, and a caller should not have to
     type an empty string to satisfy it. heti supplies the slot — structure the fork's machinery
     needs, never content heti invented, which is @8znj834r's posture applied to a second field."""
     without = {k: v for k, v in RULES.items() if k != "d"}
 
-    issuance = await registry.issue(schema=permissive, attributes=ATTRS, rules=without,
-                                    compact_rules=True)
+    issuance = await facet.issue(schema=permissive, attributes=ATTRS, rules=without,
+                                 compact_rules=True)
 
     assert _sad(issuance)["r"] == RULES_SAID, "the same section, derived the same way"
 
@@ -238,12 +244,11 @@ async def test_a_rules_mapping_whose_own_said_is_wrong_refuses_by_name(box, face
     that. A mapping whose own SAID is not what its text derives means the caller has mistaken
     which document they hold, and correcting it quietly would issue against a belief nobody
     checked. A ``d`` that is empty or absent is not a disagreement — it is an unfilled slot."""
-    registry = await facet.create_registry()
     before = box._hab(facet.aid).kever.sner.num
 
     with raises_code(errors.MISSAIDED_RULES) as caught:
-        await registry.issue(schema=permissive, attributes=ATTRS,
-                             rules={**RULES, "d": A_DIGEST}, compact_rules=compact)
+        await facet.issue(schema=permissive, attributes=ATTRS,
+                          rules={**RULES, "d": A_DIGEST}, compact_rules=compact)
 
     assert RULES_SAID in caught.value.detail and A_DIGEST in caught.value.detail
     assert box._hab(facet.aid).kever.sner.num == before
@@ -252,29 +257,29 @@ async def test_a_rules_mapping_whose_own_said_is_wrong_refuses_by_name(box, face
 # --- arguments that do not cohere ---
 
 
-async def test_compaction_needs_something_to_compact(box, registry, permissive):
+async def test_compaction_needs_something_to_compact(box, facet, permissive):
     """``compact_rules=True`` with a str is a caller who has probably mistaken what they hold —
     the value is already the compacted form — and with ``None`` there is nothing to reduce at
     all. Both are the calling programmer's mistake, the way an attributes/aggregate pair is."""
     with pytest.raises(TypeError):
-        await registry.issue(schema=permissive, attributes=ATTRS, rules=RULES_SAID,
-                             compact_rules=True)
+        await facet.issue(schema=permissive, attributes=ATTRS, rules=RULES_SAID,
+                          compact_rules=True)
     with pytest.raises(TypeError):
-        await registry.issue(schema=permissive, attributes=ATTRS, compact_rules=True)
+        await facet.issue(schema=permissive, attributes=ATTRS, compact_rules=True)
 
 
-async def test_the_programmer_errors_are_type_errors(box, registry, permissive):
+async def test_the_programmer_errors_are_type_errors(box, facet, permissive):
     """Wrong Python types stay TypeErrors, and the widening did not loosen that."""
     with pytest.raises(TypeError):
-        await registry.issue(schema=permissive, attributes=ATTRS, rules=[("usage", "binding")])
+        await facet.issue(schema=permissive, attributes=ATTRS, rules=[("usage", "binding")])
     with pytest.raises(TypeError):
-        await registry.issue(schema=permissive, attributes=ATTRS, rules=42)
+        await facet.issue(schema=permissive, attributes=ATTRS, rules=42)
     with pytest.raises(TypeError):
-        await registry.issue(schema=permissive, attributes=ATTRS, rules=dict(RULES),
-                             compact_rules="yes")
+        await facet.issue(schema=permissive, attributes=ATTRS, rules=dict(RULES),
+                          compact_rules="yes")
 
 
-async def test_a_falsy_d_is_a_malformed_block_and_not_an_unfilled_slot(box, registry,
+async def test_a_falsy_d_is_a_malformed_block_and_not_an_unfilled_slot(box, facet,
                                                                        permissive):
     """A ``d`` that is present but not a str is refused rather than normalized away.
 
@@ -286,76 +291,65 @@ async def test_a_falsy_d_is_a_malformed_block_and_not_an_unfilled_slot(box, regi
     """
     for wrong in (False, 0, [], {}):
         with pytest.raises(TypeError):
-            await registry.issue(schema=permissive, attributes=ATTRS,
-                                 rules={**RULES, "d": wrong}, compact_rules=True)
+            await facet.issue(schema=permissive, attributes=ATTRS,
+                              rules={**RULES, "d": wrong}, compact_rules=True)
 
     for empty in (None, ""):
-        issuance = await registry.issue(schema=permissive, attributes=ATTRS,
-                                        rules={**RULES, "d": empty}, compact_rules=True)
+        issuance = await facet.issue(schema=permissive, attributes=ATTRS,
+                                     rules={**RULES, "d": empty}, compact_rules=True)
         assert _sad(issuance)["r"] == RULES_SAID
 
 
 # --- what a verifier makes of either form ---
 
 
-async def test_a_verdict_surfaces_either_form_as_text_and_interprets_neither(box, registry,
+async def test_a_verdict_surfaces_either_form_as_text_and_interprets_neither(box, facet,
                                                                              permissive):
     """@3pszqp unchanged, and @5j6lwe52's three states intact. A compacted section surfaces as
     the bare SAID; an expanded one as its JSON. Neither is read, and a caller comparing the two
     verdicts is looking at the same credential rendered at two degrees of disclosure."""
-    compacted = await registry.issue(schema=permissive, attributes=ATTRS, rules=RULES_SAID)
-    second = await (await box.mint(**NONE)).create_registry()
-    expanded = await second.issue(schema=permissive, attributes=ATTRS, rules=dict(RULES))
+    compacted = await facet.issue(schema=permissive, attributes=ATTRS, rules=RULES_SAID)
+    expanded = await facet.issue(schema=permissive, attributes=ATTRS, rules=dict(RULES))
 
-    over_said = await box.verify_acdc(acdc=compacted.acdc, tel=compacted.chain, recency=60)
-    over_text = await box.verify_acdc(acdc=expanded.acdc, tel=expanded.chain, recency=60)
+    over_said = await box.verify_acdc(acdc=compacted.acdc, tel=compacted.chain, recency=60,
+                                      blinders=compacted.blinder)
+    over_text = await box.verify_acdc(acdc=expanded.acdc, tel=expanded.chain, recency=60,
+                                      blinders=expanded.blinder)
 
     assert over_said.rules == RULES_SAID, "the SAID as text, not resolved and not interpreted"
     assert json.loads(over_text.rules)["usageDisclaimer"]["l"].startswith("This credential")
 
 
-# --- the resume path, which a str is in a position to break ---
+# --- the interrupted issue, which a str is in a position to break ---
 
 
-async def test_a_compacted_issuance_short_of_toad_is_still_resumed_by_the_retry(box, pool):
+async def test_a_compacted_issuance_short_of_toad_is_recorded_with_its_rules_intact(
+        box, pool, raises_code):
     """Y4's row with a str rules value.
 
-    The settle-then-stop contract (@0jqunqv7) recognises a resume by rebuilding the ACDC and
-    comparing its SAID against the ``td`` the settled ``upd`` committed to. That rebuild goes
-    through ``_built`` from the retained ``built`` mapping, so a str has to survive the round
-    trip without being coerced into a mapping — if it did not, the retry would build a different
-    credential and the resume would be refused as somebody else's work.
+    An issue that falls short of toad is never resumed: every issue incepts a registry of its
+    own, so a retry that built again would incept a second registry for the same credential. The
+    retry settles the earlier act, records the credential it had kept before anchoring, and
+    refuses with ``PRIOR_SETTLED``. What the caller then finds in ``credentials(role="issued")``
+    is that kept copy, so a str has to survive the round trip through retention without being
+    coerced into a mapping — and a retry naming a different governance framework changes nothing
+    about what was recorded.
     """
     facet, witnesses = await _witnessed(box, pool)
-    registry = await facet.create_registry(timeout=8.0)
     schema = box.learn_schema(raw=_raw(rules="string"))
     pool.set(witnesses[1], DROP)
 
     with pytest.raises(errors.BakoboError) as caught:
-        await registry.issue(schema=schema, attributes=ATTRS, rules=RULES_SAID, timeout=4.0)
+        await facet.issue(schema=schema, attributes=ATTRS, rules=RULES_SAID, timeout=4.0)
     assert caught.value.code == errors.PENDING_WITNESS.code
     written = box._hab(facet.aid).kever.sner.num
 
     pool.set(witnesses[1], PASS)
-    issuance = await registry.issue(schema=schema, attributes=ATTRS, rules=RULES_SAID,
-                                    timeout=8.0)
+    with raises_code(errors.PRIOR_SETTLED):
+        await facet.issue(schema=schema, attributes=ATTRS, rules=A_DIGEST, timeout=8.0)
 
     assert box._hab(facet.aid).kever.sner.num == written, "the retry wrote no second event"
-    assert _sad(issuance)["r"] == RULES_SAID, "and it came back with the credential"
-
-
-async def test_a_retry_asking_for_different_rules_still_refuses_by_name(box, pool, raises_code):
-    """The other half of the resume contract. The rules section comes from this call's own
-    arguments like everything but the nonces, so a retry naming a different governance framework
-    builds a different credential and is refused exactly as it was before this widening."""
-    facet, witnesses = await _witnessed(box, pool)
-    registry = await facet.create_registry(timeout=8.0)
-    schema = box.learn_schema(raw=_raw(rules="string"))
-    pool.set(witnesses[1], DROP)
-
-    with pytest.raises(errors.BakoboError):
-        await registry.issue(schema=schema, attributes=ATTRS, rules=RULES_SAID, timeout=4.0)
-
-    pool.set(witnesses[1], PASS)
-    with raises_code(errors.PRIOR_SETTLED):
-        await registry.issue(schema=schema, attributes=ATTRS, rules=A_DIGEST, timeout=8.0)
+    (kept,) = facet.credentials(role="issued")
+    genus = bytes(Counter.makeGVC(version=Version))
+    assert serdering.SerderACDC(raw=kept.acdc[len(genus):]).sad["r"] == RULES_SAID, \
+        "the credential recorded is the one first asked for, its rules section a str"

@@ -195,9 +195,8 @@ async def test_a_hostile_credential_attribute_cannot_forge_the_standing_line(box
     """
     box.learn_schema(raw=_schema(title="Membership"))
     club = await box.mint(alias="the-club", witnesses=(), toad=0)
-    registry = await club.create_registry()
-    await registry.issue(schema=scheming.Schemer(raw=_schema(title="Membership")).said,
-                         attributes={"grade": HOSTILE})
+    await club.issue(schema=scheming.Schemer(raw=_schema(title="Membership")).said,
+                     attributes={"grade": HOSTILE})
     session = _session(console_factory, box)
     session.active = club
     kept, = club.credentials()
@@ -367,11 +366,6 @@ EXEMPT = frozenset({
     # Whether an entry has any address at all, which decides a refusal rather than printing
     # anything: one written down rather than resolved has nowhere to be fetched from.
     ("commands.py", "refresh_command", "oobis"),
-    # Which registry to issue in, matched against what was typed after `--registry`. The
-    # same reason as the aliases above: filtering here would match altered text, so a
-    # registry whose alias carried a stripped character could never be named at all. What
-    # this function *shows* — the names in its refusals — goes through `_registry_name`.
-    ("commands.py", "_issuing_registry", "alias"),
     # Keying the alias-to-identifier map `<@alias>` resolves against. The value that becomes
     # the key IS filtered — a person types what the screens showed them — and this is the
     # presence test beside it, which is selecting rather than showing.

@@ -19,6 +19,7 @@ from heti.anchored import produce
 from heti.anchored.produce import errors
 from heti.anchored.produce.registries import Registry
 
+from . import issuing
 from .test_verify_chain import AGENCY, AGENCY_RAW
 
 
@@ -176,17 +177,15 @@ async def test_live_copy_uses_a_fresh_holder_and_a_real_utah_agent(box):
     sma = await box.mint(witnesses=(), toad=0)
     copy_holder = await box.mint(witnesses=(), toad=0)
     assert copy_holder.aid != sma.aid
-    presentation_registry = await copy_holder.create_registry()
+    presentation_registry = await issuing.raw_registry(copy_holder)
 
     agency_schema = box.learn_schema(raw=AGENCY_RAW)
     core_schema = box.learn_schema(raw=(FIXTURES / "sam-core.schema.json").read_bytes())
     residence_schema = box.learn_schema(raw=(FIXTURES / "sam-residence.schema.json").read_bytes())
-    agent_registry = await utah.create_registry()
-    agent = await agent_registry.issue(schema=agency_schema, attributes=AGENCY,
-                                       issuee=sue.aid)
+    agent = await utah.issue(schema=agency_schema, attributes=AGENCY, issuee=sue.aid)
 
     ues = [coring.Noncer().qb64 for _ in range(32)]
-    core_attrs = _attributes(copy_holder.aid, presentation_registry.regid, ues, (1, (
+    core_attrs = _attributes(copy_holder.aid, presentation_registry.said, ues, (1, (
         ("givenName", "Guy"), ("middleName", "Marty McFly"),
         ("familyName", "Brown"), ("nameSuffix", "Jr"),
         ("birthDate", "2002-08-22T00:00:00.000000+00:00"),
@@ -194,20 +193,18 @@ async def test_live_copy_uses_a_fresh_holder_and_a_real_utah_agent(box):
         ("legalPresenceStatus", "citizen"),
         ("issuedDate", "2020-08-22T00:00:00.000000+00:00"),
         ("expirationDate", "2028-09-01T00:00:00.000000+00:00"))), primary=False)
-    core_registry = await sue.create_registry()
-    core = await core_registry.issue(
+    core = await sue.issue(
         schema=core_schema, attributes=core_attrs, issuee=copy_holder.aid,
         edge={"u": ues[11], "utahAgent": {"u": ues[12], "n": agent.said,
                                            "s": agency_schema, "o": "I2I"}},
         rules=RULES, nonce=ues[0])
     assert core.said != PEOPLE[0][9]
 
-    residence_attrs = _attributes(copy_holder.aid, presentation_registry.regid, ues, (13, (
+    residence_attrs = _attributes(copy_holder.aid, presentation_registry.said, ues, (13, (
         ("street", "157 E 300 N"), ("city", "Beaver"), ("county", "Beaver"),
         ("state", "Utah"), ("postcode", "84713"), ("country", "United States"),
         ("issuedDate", "2020-08-22T00:00:00.000000+00:00"))))
-    residence_registry = await sue.create_registry()
-    residence = await residence_registry.issue(
+    residence = await sue.issue(
         schema=residence_schema, attributes=residence_attrs, issuee=copy_holder.aid,
         edge={"u": ues[21], "coreIdentity": {"u": ues[22], "n": core.said,
                                                "s": core_schema, "o": ["E1E", "NI2I"]}},
@@ -215,8 +212,9 @@ async def test_live_copy_uses_a_fresh_holder_and_a_real_utah_agent(box):
     assert residence.said != PEOPLE[0][11]
 
     verdict = await box.verify_acdc(acdc=residence.acdc, tel=residence.chain,
-                                    recency=60, far=[(core.acdc, core.chain),
-                                                     (agent.acdc, agent.chain)])
+                                    recency=60, blinders=residence.blinder,
+                                    far=[(core.acdc, core.chain, core.blinder),
+                                         (agent.acdc, agent.chain, agent.blinder)])
     assert verdict.walked == (core.said, agent.said)
 
 

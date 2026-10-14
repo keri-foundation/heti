@@ -181,9 +181,8 @@ async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path, monkeypatch, rec
     args = _args(tmp_path, "--registrar-aid", key.aid)
     with produce.Lockbox.create(path=args.lockbox, passcode=PASSCODE, timeout=8.0, recovery=recovery) as box:
         issuer = await box.mint(**NONE)
-        registry = await issuer.create_registry()
-        issuance = await registry.issue(schema=box.learn_schema(raw=SCHEMA_RAW),
-                                        attributes=ATTRS, issuee=issuer.aid)
+        issuance = await issuer.issue(schema=box.learn_schema(raw=SCHEMA_RAW),
+                                      attributes=ATTRS, issuee=issuer.aid)
     stop, task = await _serving(args, registrar, announced)
     try:
         await asyncio.wait_for(resync_waiting.wait(), 2.0)
@@ -191,7 +190,7 @@ async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path, monkeypatch, rec
         nonce = json.loads(registrar.requests[1].content)["nonce"]
         body = json.dumps({"registrar": key.aid, "subscription": nonce, "number": 1, "full": True,
                            "window_end": "2026-11-17T10:00:00+00:00",
-                           "heads": [{"registry": registry.regid, "issuer": issuer.aid,
+                           "heads": [{"registry": issuance.regid, "issuer": issuer.aid,
                                       "digest": "d", "chain": base64.b64encode(issuance.chain)
                                       .decode(), "kel": ""}]}).encode()
         async with httpx.AsyncClient() as client:
@@ -205,7 +204,7 @@ async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path, monkeypatch, rec
         source = RegistrySource(shown["url"], aid=shown["aid"])
         for _ in range(100):
             try:
-                observed = await source.read(registry.regid)
+                observed = await source.read(issuance.regid)
                 break
             except BakoboError as failure:
                 assert failure.code == errors.OBSERVED_REGISTRY_UNKNOWN.code

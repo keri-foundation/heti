@@ -9,15 +9,17 @@ from keri.kering import Ilks
 from heti.anchored.produce import AT_ACT, CURRENT, HEAD, errors, verifying
 
 
-def _event(sn, said, ilk, state=None):
-    return SimpleNamespace(sad={"n": f"{sn:x}", "dt": f"2026-10-12T00:00:0{sn}Z",
-                                "ts": state}, said=said, ilk=ilk)
+def _event(sn, said, ilk):
+    return SimpleNamespace(sad={"n": f"{sn:x}", "dt": f"2026-10-12T00:00:0{sn}Z"},
+                           said=said, ilk=ilk)
 
 
 @pytest.fixture
 def chain():
+    """A credential's own registry: its inception, the blinded update that issued it, and a
+    later blinded update whose state is not disclosed here."""
     return (_event(0, "rip", Ilks.rip),
-            [_event(1, "issued", Ilks.upd, "issued"),
+            [_event(1, "issued", Ilks.bup),
              _event(2, "blind", Ilks.bup)])
 
 
@@ -115,7 +117,7 @@ def test_only_a_non_empty_rd_names_a_registry(rd, named):
 @pytest.mark.parametrize("n", ("z", None, "1" + "0" * 32))
 def test_a_tel_event_whose_sequence_number_is_not_hex_refuses_by_name(chain, raises_code, n):
     rip, updates = chain
-    broken = SimpleNamespace(sad={**updates[0].sad, "n": n}, said="broken", ilk=Ilks.upd)
+    broken = SimpleNamespace(sad={**updates[0].sad, "n": n}, said="broken", ilk=Ilks.bup)
     with raises_code(errors.MALFORMED_REGISTRY):
         verifying._positioned("acdc", True, (rip, [broken]), {}, CURRENT)
 

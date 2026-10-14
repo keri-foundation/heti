@@ -10,9 +10,10 @@ That makes the row asserting the screen says so a **positive test for a negative
 absence of a reach has no failing state of its own, so it needs a test that supplies the case and
 asserts the sentence.
 
-`revoke` names a registry the same way `issue` does, and for the same reason — heti does not
-choose a capacity. The library refuses a credential the named registry never issued, which is a
-clearer answer than this surface hunting for the right one would be.
+`revoke` names no registry. Each credential has a registry of its own (`this.i` @7dcltme4), found
+through the issuer's own retained copy of the credential, so there is nothing to choose and
+nothing to name; a credential this identifier never issued, or forgot, is refused by the library
+as not issued.
 """
 
 from .conftest import RECOVERY
@@ -31,7 +32,7 @@ MALFORMED = "e.input.format.command.f"
 NO_FACET = "e.state.missing.session.facet.f"
 NO_LOCKBOX = "e.state.missing.session.lockbox.f"
 UNKNOWN = "e.input.format.command.verb.f"
-NOT_ISSUED = "e.state.missing.issuance.f"
+NOT_RETAINED = "e.state.missing.credential.f"
 ALREADY_REVOKED = "e.state.conflict.revoked.f"
 
 
@@ -62,12 +63,11 @@ def box(home, passcode):
 
 @pytest.fixture
 def issuer(box, console_factory):
-    """An identifier with one registry and one credential issued in it."""
+    """An identifier that has issued one credential, in the registry the issuing made for it."""
     session = _session(console_factory, box, answers=("distinction", "yes"))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
     asyncio.run(box.mint(alias="bob", **NONE))
     said = box.learn_schema(raw=_schema())
-    assert run_line("registry create --alias payroll", session) == 0
     assert run_line(f"issue {said} --to bob", session) == 0, session.console.err.getvalue()
     return session
 
@@ -103,7 +103,7 @@ def test_revoking_something_this_registry_never_issued_is_refused(issuer):
     established."""
     status, _, err = _run("revoke EBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", issuer)
     assert status == 2
-    assert NOT_ISSUED in err
+    assert NOT_RETAINED in err
     assert UNKNOWN not in err
 
 
@@ -117,24 +117,24 @@ def test_revoking_twice_is_refused_so_the_chain_gains_nothing(issuer):
     assert ALREADY_REVOKED in err
 
 
-def test_revoking_with_several_registries_refuses_and_lists_them(issuer):
-    assert run_line("registry create --alias honours", issuer) == 0
+def test_a_forgotten_credential_cannot_be_revoked_from_here(issuer):
+    """The registry's state is blinded with a salt kept beside the issuer's copy of the
+    credential, so forgetting the copy takes the means of revoking with it. The refusal is the
+    library's, said as not issued, rather than a revocation that could not be checked."""
     said = _the_credential(issuer)
+    issuer.active.forget(said=said)
 
     status, _, err = _run(f"revoke {said}", issuer)
 
     assert status == 2
-    assert "payroll" in err and "honours" in err
+    assert NOT_RETAINED in err
+
+
+def test_a_registry_flag_is_refused_because_there_is_nothing_to_choose(issuer):
+    status, _, err = _run(f"revoke {_the_credential(issuer)} --registry payroll", issuer)
+    assert status == 2
+    assert MALFORMED in err
     assert "--registry" in err
-
-
-def test_a_named_registry_settles_the_choice(issuer):
-    assert run_line("registry create --alias honours", issuer) == 0
-    said = _the_credential(issuer)
-
-    status, out, err = _run(f"revoke {said} --registry payroll", issuer)
-
-    assert status == 0, err
 
 
 # --- the act, and the reach it does not have ---

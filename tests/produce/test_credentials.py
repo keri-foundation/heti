@@ -3,10 +3,10 @@
 The governing node makes four rulings and every row below is one of them. What is kept is
 **evidence** — the ACDC bytes and the TEL chain that came with them — and never a verdict, so
 listing shows what is held and asking whether it is still good re-verifies. Bytes are kept for
-what was **issued** too, because a TEL carries the SAID and not the attributes. Retention is
-**facet-affine**, so a facet lists its own and can never be asked for another's. And forgetting
-is **local**: deleting a retained credential is this lockbox ceasing to remember, never an act
-in a TEL that the world can see.
+what was **issued** too, because a TEL never carries the attributes — and now that its state is
+blinded, not even the credential's SAID. Retention is **facet-affine**, so a facet lists its own
+and can never be asked for another's. And forgetting is **local**: deleting a retained
+credential is this lockbox ceasing to remember, never an act in a TEL that the world can see.
 
 One lockbox holds every facet here, the way ``test_ipex.py`` arranges it: witnessless mint and
 no network at all, and the isolation rows are the sharper for it — the facets share a store and
@@ -57,14 +57,9 @@ def schema(box):
 
 
 @pytest.fixture
-async def registry(issuer):
-    return await issuer.create_registry()
-
-
-@pytest.fixture
-async def issuance(registry, holder, schema):
+async def issuance(issuer, holder, schema):
     """One credential, targeted at the holder — where every row starts."""
-    return await registry.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    return await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
 
 
 def _said(issuance) -> str:
@@ -77,11 +72,11 @@ async def _admitted(issuer, holder, issuance):
                               recency=60)
 
 
-# --- R1: issuing keeps the bytes, because the TEL carries only the SAID ---
+# --- R1: issuing keeps the bytes, because the TEL carries none of the credential ---
 
 
 async def test_r1_issuing_retains_the_credential_bytes_and_its_chain(issuer, holder, issuance,
-                                                                     schema, registry):
+                                                                     schema):
     """R1. An issuer that kept nothing could not say what it issued (@368skmjs). What it keeps
     is the two artifacts it emitted, byte for byte, under the role that says it issued them."""
     kept = issuer.credentials()
@@ -105,30 +100,30 @@ async def test_r1_issuing_retains_the_credential_bytes_and_its_chain(issuer, hol
 
 
 async def test_r1_an_issuance_datetime_the_credential_states_is_reported_as_one(
-        issuer, registry, schema):
+        issuer, schema):
     """The attribute block's envelope — its SAID, its nonce, the issuee, the datetime — is
     reported as fields of the entry or not at all, and never mixed in among what the credential
     is about. A ``dt`` the issuer stated is the one it stated, verbatim."""
     stamped = "2026-08-16T00:00:00.000000+00:00"
 
-    await registry.issue(schema=schema, attributes={"name": "Zork", "dt": stamped})
+    await issuer.issue(schema=schema, attributes={"name": "Zork", "dt": stamped})
 
     entry = issuer.credentials()[0]
     assert entry.issued_at == stamped
     assert entry.attributes == (("name", "Zork"),), "the envelope is not an attribute"
 
 
-async def test_r1_an_untargeted_issuance_is_retained_with_no_issuee(issuer, registry, schema):
+async def test_r1_an_untargeted_issuance_is_retained_with_no_issuee(issuer, schema):
     """The same row for an affidavit: it binds to nobody, and the entry says so rather than
     inventing an issuee (@8wgrc4ld)."""
-    await registry.issue(schema=schema, attributes=ATTRS)
+    await issuer.issue(schema=schema, attributes=ATTRS)
 
     entry = issuer.credentials()[0]
     assert entry.issuee is None
     assert entry.role == credentials.ISSUED
 
 
-async def test_an_aggregate_credentials_issuee_is_reported(box, issuer, registry, holder):
+async def test_an_aggregate_credentials_issuee_is_reported(box, issuer, holder):
     """The produce-side half of @u75gb3uv's finding, which the verify side fixed and this side
     did not. ``_entry`` read ``sad["a"]`` alone, so EVERY aggregate credential — the ``acm`` ones
     heti issued before @3fp05p2f as much as the ``acg`` ones it issues now — reported no issuee
@@ -142,7 +137,7 @@ async def test_an_aggregate_credentials_issuee_is_reported(box, issuer, registry
         "properties": {"A": {"type": "array"}}, "required": ["A"],
     }).raw)
 
-    await registry.issue(schema=schema, aggregate=({"ageOver18": True},), issuee=holder.aid)
+    await issuer.issue(schema=schema, aggregate=({"ageOver18": True},), issuee=holder.aid)
 
     entry = issuer.credentials()[0]
     assert entry.issuee == holder.aid
@@ -150,7 +145,7 @@ async def test_an_aggregate_credentials_issuee_is_reported(box, issuer, registry
     assert entry.attributes == (), "and no attribute fields, because it has no attribute section"
 
 
-async def test_a_withheld_issuee_block_is_reported_as_no_issuee(box, issuer, registry, holder):
+async def test_a_withheld_issuee_block_is_reported_as_no_issuee(box, issuer, holder):
     """Fail closed, and the reason the fix routes through the fork's ``iseaid`` rather than a
     hand-read of ``A[1]``. A disclosure that withheld element 1 carries a bare SAID there, and
     ``iseaid`` returns ``None`` for it exactly as it does for a credential that never had an
@@ -163,15 +158,15 @@ async def test_a_withheld_issuee_block_is_reported_as_no_issuee(box, issuer, reg
         "$id": "", "title": "An aggregate to retain", "type": "object",
         "properties": {"A": {"type": "array"}}, "required": ["A"],
     }).raw)
-    issuance = await registry.issue(schema=schema, aggregate=({"ageOver18": True},),
-                                    issuee=holder.aid)
+    issuance = await issuer.issue(schema=schema, aggregate=({"ageOver18": True},),
+                                  issuee=holder.aid)
 
     reduced = bytearray(disclose(acdc=issuance.acdc, reveal=()))
     sad = serdering.SerderACDC(raw=bytes(reduced)[len(GENUS):]).sad
     stripped = dict(sad, A=[sad["A"][0], sad["A"][1]["d"], *sad["A"][2:]])
     credentials.keep(lockbox=box, aid=issuer.aid, role=credentials.HELD,
                      acdc=GENUS + messaging.acdcagg(
-                         israid=issuer.aid, regid=registry.regid, schema=schema,
+                         israid=issuer.aid, regid=issuance.regid, schema=schema,
                          uuid=stripped["u"], aggregate=stripped["A"]).raw, tel=GENUS)
 
     held = [row for row in issuer.credentials() if row.role == credentials.HELD]
@@ -210,11 +205,10 @@ async def test_r2_a_facet_that_was_merely_presented_a_credential_retains_nothing
     assert len(holder.credentials()) == 1, "the holder's own copy is untouched"
 
 
-async def test_r2_admitting_an_untargeted_credential_retains_nothing(issuer, verifier, registry,
-                                                                     schema):
+async def test_r2_admitting_an_untargeted_credential_retains_nothing(issuer, verifier, schema):
     """An affidavit has no issuee, so nobody holds it as one — the same rule, read the other
     way round: retention is for what a facet holds or issued, and this is neither."""
-    issuance = await registry.issue(schema=schema, attributes=ATTRS)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS)
     wire = issuer.grant(issuance=issuance, recipient=verifier.aid)
 
     result = await verifier.admit(grant=wire, recency=60)
@@ -223,11 +217,10 @@ async def test_r2_admitting_an_untargeted_credential_retains_nothing(issuer, ver
     assert verifier.credentials() == ()
 
 
-async def test_r2_a_refused_grant_retains_nothing(issuer, holder, issuance, registry,
-                                                  raises_code):
+async def test_r2_a_refused_grant_retains_nothing(issuer, holder, issuance, raises_code):
     """heti does not receipt what it refused, and it does not remember it either."""
-    await registry.revoke(said=_said(issuance))
-    wire = issuer.grant(acdc=issuance.acdc, tel=registry.chain(), recipient=holder.aid)
+    revocation = await issuer.revoke(said=_said(issuance))
+    wire = issuer.grant(acdc=issuance.acdc, tel=revocation.chain, recipient=holder.aid)
 
     with raises_code(errors.ACDC_REVOKED):
         await holder.admit(grant=wire, recency=60)
@@ -249,10 +242,10 @@ def test_r3_an_entry_carries_evidence_and_has_no_field_a_verdict_could_sit_in():
 
 
 async def test_r3_a_revoked_credential_is_still_listed_and_refuses_when_asked_about(
-        issuer, issuance, registry, raises_code):
+        issuer, issuance, raises_code):
     """R3's behavioral half: listing shows what is HELD, which revocation does not change.
     Whether it is still good is a different question, and asking it re-verifies."""
-    await registry.revoke(said=_said(issuance))
+    await issuer.revoke(said=_said(issuance))
 
     assert [entry.said for entry in issuer.credentials()] == [_said(issuance)]
 
@@ -279,11 +272,11 @@ async def test_r4_a_facet_lists_its_own_credentials_and_can_never_be_asked_for_a
 
 
 async def test_r4_the_role_filter_asks_one_of_the_two_questions(issuer, holder, issuance,
-                                                                registry, schema):
+                                                                schema):
     """The role distinguishes what a facet holds from what it issued, and one facet may do
     both — so the filter is a narrowing of the same listing rather than two listings."""
     await _admitted(issuer, holder, issuance)
-    to_itself = await registry.issue(schema=schema, attributes=ATTRS, issuee=issuer.aid)
+    to_itself = await issuer.issue(schema=schema, attributes=ATTRS, issuee=issuer.aid)
 
     assert len(issuer.credentials()) == 2
     assert {entry.said for entry in issuer.credentials(role=credentials.ISSUED)} == {
@@ -293,11 +286,11 @@ async def test_r4_the_role_filter_asks_one_of_the_two_questions(issuer, holder, 
         _said(issuance)]
 
 
-async def test_r4_the_listing_is_ordered_the_same_way_twice(issuer, registry, schema):
+async def test_r4_the_listing_is_ordered_the_same_way_twice(issuer, schema):
     """Two machines holding the same credentials list them in the same order, so a screen and
     a script can be compared. The SAID is the only name a credential has, so it is the order."""
     for attributes in ({"name": "Ana"}, {"name": "Bo"}, {"name": "Cy"}):
-        await registry.issue(schema=schema, attributes=attributes)
+        await issuer.issue(schema=schema, attributes=attributes)
 
     listed = [(entry.role, entry.said) for entry in issuer.credentials()]
     assert listed == sorted(listed)
@@ -316,7 +309,7 @@ async def test_r4_a_role_nobody_defines_is_the_calling_programmers_mistake(issue
 
 
 async def test_r5_forgetting_removes_the_local_copy_and_revokes_nothing(box, issuer, holder,
-                                                                        issuance, registry):
+                                                                        issuance):
     """R5. Deleting an issuance record does not revoke it: the registry goes on attesting the
     credential, and anybody can still verify it from the bytes they hold (@368skmjs)."""
     await _admitted(issuer, holder, issuance)
@@ -324,8 +317,10 @@ async def test_r5_forgetting_removes_the_local_copy_and_revokes_nothing(box, iss
     issuer.forget(said=_said(issuance))
 
     assert issuer.credentials() == ()
+    (registry,) = issuer.registries()
     assert len(_events(registry.chain())) == 2, "the chain is untouched: rip, issue"
-    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=issuance.blinder)
     assert verdict.state == "issued", "the world's view of it did not move"
     assert len(holder.credentials()) == 1, "and forgetting is one facet's own act"
 
@@ -359,7 +354,9 @@ async def test_r5_forgetting_something_this_facet_never_kept_is_refused(issuer, 
 async def test_r6_recheck_reverifies_the_retained_evidence_through_verify_acdc(box, issuer,
                                                                                issuance):
     """R6. The judging is ``verify_acdc``'s and nothing here re-derives it — the retained bytes
-    plus a fresh gather go in, and the verdict that comes back is the ordinary one."""
+    plus a fresh gather go in, and the verdict that comes back is the ordinary one. The one thing
+    recheck adds is the disclosure a blinded chain needs, which the issuer derives afresh from
+    the salt it holds rather than remembering a verdict."""
     asked = {}
     original = box.verify_acdc
 
@@ -373,17 +370,17 @@ async def test_r6_recheck_reverifies_the_retained_evidence_through_verify_acdc(b
     assert isinstance(verdict, produce.AcdcVerdict)
     assert verdict.state == "issued" and verdict.said == _said(issuance)
     assert asked["acdc"] == issuance.acdc and asked["tel"] == issuance.chain
-    assert asked["blinders"] is None
+    assert asked["blinders"] == issuance.blinder.encode()
     assert asked["recency"] == 60
 
 
 async def test_r6_a_holders_recheck_of_a_chain_nobody_grew_still_says_issued(
-        issuer, holder, issuance, registry):
+        issuer, holder, issuance):
     """The doctrine, stated as a test rather than left to prose: a revocation nobody conveys is
     invisible to a fresh KEL gather, and heti reports what the evidence establishes rather than
     guessing at what it has not been shown (@3t2th0fp)."""
     await _admitted(issuer, holder, issuance)
-    await registry.revoke(said=_said(issuance))
+    await issuer.revoke(said=_said(issuance))
 
     verdict = await holder.recheck(said=_said(issuance), recency=60)
 
@@ -409,8 +406,7 @@ async def test_r7_retention_survives_the_lockbox_closing_and_reopening(home, pas
     box = produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
     issuer = await box.mint(**NONE)
     learned = box.learn_schema(raw=SCHEMA_RAW)
-    registry = await issuer.create_registry()
-    issuance = await registry.issue(schema=learned, attributes=ATTRS)
+    issuance = await issuer.issue(schema=learned, attributes=ATTRS)
     box.close()
 
     with produce.Lockbox.open(path=home, passcode=passcode) as reopened:
@@ -441,7 +437,8 @@ async def test_r8_the_retention_verbs_on_a_closed_lockbox_raise(home, passcode, 
 async def test_r9_verify_acdc_stays_memoryless(box, issuer, verifier, issuance):
     """R9. A verifier that accumulated a store would become the presentation log the next
     decision refuses (@368skmjs), so the bytes path judges and forgets."""
-    await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+    await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                          blinders=issuance.blinder)
 
     assert verifier.credentials() == ()
     assert len(issuer.credentials()) == 1, "the issuer's own retention is the issuing act's"
@@ -450,10 +447,10 @@ async def test_r9_verify_acdc_stays_memoryless(box, issuer, verifier, issuance):
 # --- R10: the evidence a facet holds may grow, and forgetting stays forgotten ---
 
 
-async def test_r10_revoking_renews_the_retained_chain(issuer, issuance, registry, raises_code):
+async def test_r10_revoking_renews_the_retained_chain(issuer, issuance, raises_code):
     """R10. The issuer's own act grew the evidence it holds about this credential, and the
     grown chain is evidence rather than a judgment — so it replaces the chain it grew from."""
-    await registry.revoke(said=_said(issuance))
+    await issuer.revoke(said=_said(issuance))
 
     entry = issuer.credentials()[0]
     assert len(_events(entry.tel)) == 3, "rip, issue, revoke"
@@ -464,12 +461,15 @@ async def test_r10_revoking_renews_the_retained_chain(issuer, issuance, registry
 
 
 async def test_r10_revoking_what_a_facet_has_forgotten_resurrects_nothing(issuer, issuance,
-                                                                          registry):
+                                                                          raises_code):
     """Forgetting is this lockbox ceasing to remember, and a later act on the registry is not
-    an invitation to remember again."""
+    an invitation to remember again. ``revoke`` finds a credential's registry through the
+    issuer's own retained copy, so a forgotten credential is one this facet can no longer name a
+    registry for, and the refusal is the one any never-issued credential gets."""
     issuer.forget(said=_said(issuance))
 
-    await registry.revoke(said=_said(issuance))
+    with raises_code(errors.NOT_RETAINED):
+        await issuer.revoke(said=_said(issuance))
 
     assert issuer.credentials() == ()
 

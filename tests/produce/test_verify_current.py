@@ -19,6 +19,7 @@ from heti.anchored import produce
 from heti.anchored.produce import errors
 from heti.anchored.produce.observed import _DOMAIN, RegistrySource
 
+from . import issuing
 from .test_registries import ATTRS, SCHEMA_RAW
 
 NONE = dict(witnesses=(), toad=0)
@@ -88,42 +89,48 @@ async def issued(home, passcode, recovery):
     with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         issuer = await box.mint(**NONE)
         schema = box.learn_schema(raw=SCHEMA_RAW)
-        registry = await issuer.create_registry()
-        issuance = await registry.issue(schema=schema, attributes=ATTRS)
-        yield box, issuer, registry, issuance
+        issuance = await issuer.issue(schema=schema, attributes=ATTRS)
+        yield box, issuer, issuance.regid, issuance
 
 
 async def test_a_current_credential_verifies_from_the_observer_alone(issued, observer):
-    box, _, registry, issuance = issued
-    _serve(registry.regid, issuance.chain)
+    box, issuer, regid, issuance = issued
+    _serve(regid, issuance.chain)
     verdict = await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
-                                            freshness=30, recency=60)
+                                            freshness=30, recency=60,
+                                            blinders=issuance.blinder)
     assert verdict.state == "issued"
-    assert _Stub.asked == [f"/v1/observer/registry/{registry.regid}"], "one read, nothing else"
+    assert _Stub.asked == [f"/v1/observer/registry/{regid}"], "one read, nothing else"
 
 
 async def test_a_withheld_revocation_is_still_refused(issued, observer, raises_code):
-    """The holder keeps an issuance-era TEL; the Observer holds the revocation."""
-    box, _, registry, issuance = issued
-    revoked = await registry.revoke(said=issuance.said)
-    _serve(registry.regid, revoked.chain)
+    """The holder keeps an issuance-era TEL; the Observer holds the revocation. A holder who
+    discloses the revocation is refused by name, and one who shows only the issuance-era
+    disclosure is refused too, because that disclosure no longer covers the Observer's head."""
+    box, issuer, regid, issuance = issued
+    revoked = await issuer.revoke(said=issuance.said)
+    _serve(regid, revoked.chain)
     with raises_code(errors.ACDC_REVOKED):
         await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
-                                      freshness=30, recency=60)
+                                      freshness=30, recency=60,
+                                      blinders=issuing.disclosures(issuer, issuance.said))
+    with raises_code(errors.UNVERIFIED_BLIND):
+        await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
+                                      freshness=30, recency=60, blinders=issuance.blinder)
 
 
 async def test_an_unknown_registry_is_a_named_refusal_and_fetches_nothing(issued, observer,
                                                                          raises_code):
-    box, _, registry, issuance = issued
+    box, issuer, regid, issuance = issued
     with raises_code(errors.OBSERVED_REGISTRY_UNKNOWN):
         await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=30, recency=60)
-    assert _Stub.asked == [f"/v1/observer/registry/{registry.regid}"]
+    assert _Stub.asked == [f"/v1/observer/registry/{regid}"]
 
 
 async def test_a_head_older_than_the_freshness_bound_is_refused(issued, observer, raises_code):
-    box, _, registry, issuance = issued
-    _serve(registry.regid, issuance.chain, arrived=time.time() - 100)
+    box, issuer, regid, issuance = issued
+    _serve(regid, issuance.chain, arrived=time.time() - 100)
     with raises_code(errors.OBSERVER_STALE) as caught:
         await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=30, recency=60)
@@ -131,8 +138,8 @@ async def test_a_head_older_than_the_freshness_bound_is_refused(issued, observer
 
 
 async def test_an_observer_in_a_gap_is_refused(issued, observer, raises_code):
-    box, _, registry, issuance = issued
-    _serve(registry.regid, issuance.chain, gap=True)
+    box, issuer, regid, issuance = issued
+    _serve(regid, issuance.chain, gap=True)
     with raises_code(errors.OBSERVER_GAP):
         await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=30, recency=60)
@@ -157,18 +164,18 @@ async def test_an_observer_that_is_down_is_a_refusal_never_an_acceptance(issued,
     {"chain": "", "arrived": 1.0, "gap": "no"},
 ])
 async def test_a_malformed_observer_answer_is_a_refusal(issued, observer, raises_code, answer):
-    box, _, registry, issuance = issued
+    box, issuer, regid, issuance = issued
     if isinstance(answer, dict):
-        answer = {"registry": registry.regid, **answer}
-    _Stub.answers[f"/v1/observer/registry/{registry.regid}"] = (200, answer)
+        answer = {"registry": regid, **answer}
+    _Stub.answers[f"/v1/observer/registry/{regid}"] = (200, answer)
     with raises_code(errors.OBSERVER_UNAVAILABLE):
         await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=30, recency=60)
 
 
 async def test_an_answer_about_another_registry_is_a_refusal(issued, observer, raises_code):
-    box, _, registry, issuance = issued
-    _Stub.answers[f"/v1/observer/registry/{registry.regid}"] = (200, {
+    box, issuer, regid, issuance = issued
+    _Stub.answers[f"/v1/observer/registry/{regid}"] = (200, {
         "registry": "Eother", "chain": base64.b64encode(issuance.chain).decode(),
         "arrived": time.time(), "gap": False})
     with raises_code(errors.OBSERVER_UNAVAILABLE):
@@ -177,8 +184,8 @@ async def test_an_answer_about_another_registry_is_a_refusal(issued, observer, r
 
 
 async def test_an_observer_error_status_is_a_refusal(issued, observer, raises_code):
-    box, _, registry, issuance = issued
-    _Stub.answers[f"/v1/observer/registry/{registry.regid}"] = (500, {"code": "boom"})
+    box, issuer, regid, issuance = issued
+    _Stub.answers[f"/v1/observer/registry/{regid}"] = (500, {"code": "boom"})
     with raises_code(errors.OBSERVER_UNAVAILABLE):
         await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=30, recency=60)
@@ -262,10 +269,10 @@ async def test_anything_but_the_pinned_observer_answering_this_read_is_refused(
         issued, observer, raises_code, forge):
     """An old, genuinely anchored issuance marked current is exactly what an impostor on the
     port would serve (Codex on heti#21); none of it is believed."""
-    box, _, registry, issuance = issued
-    await registry.revoke(said=issuance.said)
-    _Stub.answers[f"/v1/observer/registry/{registry.regid}"] = (
-        200, lambda nonce: forge(registry.regid, issuance.chain, nonce))
+    box, issuer, regid, issuance = issued
+    await issuer.revoke(said=issuance.said)
+    _Stub.answers[f"/v1/observer/registry/{regid}"] = (
+        200, lambda nonce: forge(regid, issuance.chain, nonce))
     with raises_code(errors.OBSERVER_UNAUTHENTICATED):
         await box.verify_current_acdc(acdc=issuance.acdc, source=_source(observer),
                                       freshness=30, recency=60)

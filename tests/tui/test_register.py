@@ -28,7 +28,7 @@ from heti.tui import register
 #     `BakoboError`, so they never leave through the REPL's error door at all;
 #   * codes belonging to verticals the command surface does not reach yet — issuing, revoking
 #     and the IPEX ceremony (docs/tui-design.md §6, V4–V5). No typed line calls
-#     `create_registry`, `issue`, `revoke`, `grant`, `admit` or `spurn`, so none of their
+#     `issue`, `revoke`, `grant`, `admit` or `spurn`, so none of their
 #     refusals can appear on a screen. Two tiers are no longer among them: V2's `schemas`,
 #     `schema` and `learn` reach the schema tier, and V3's `credential` re-verifies a retained
 #     credential — which runs the whole `verify_acdc` judgment, so what it can refuse with is
@@ -134,15 +134,21 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
                                 "an event this group's key history has moved past",
     produce_errors.DIVERGED_ROTATION: "multisig join/assemble: the same configuration derives a "
                                       "different rotation here",
-    # `multisig registry create|issue|revoke` — the same ceremony over a TEL. WRONG_REGISTRY and
-    # UNSEALED_PROPOSAL are reached over a file somebody else composed, which is the case they
-    # exist for: both halves of an artifact are the proposer's to choose.
-    produce_errors.DIVERGED_ACT: "multisig registry create/issue/revoke: this member has "
-                                 "already signed a different act at that point in the history",
+    # `multisig issue|revoke` — the same ceremony over a TEL. WRONG_REGISTRY, UNSEALED_PROPOSAL,
+    # UNOPENED_SALT and MISBLINDED_PROPOSAL are reached over a file somebody else composed, which
+    # is the case they exist for: both halves of an artifact are the proposer's to choose, and so
+    # are the sealed salts a member checks the blinded update with.
+    produce_errors.DIVERGED_ACT: "multisig issue/revoke: this member has already signed a "
+                                 "different act at that point in the history",
     produce_errors.WRONG_REGISTRY: "multisig review/join/assemble: the artifact's two halves "
                                    "name different registries",
     produce_errors.UNSEALED_PROPOSAL: "multisig join/assemble: the anchoring event seals "
                                       "something other than the registry event carried",
+    produce_errors.UNOPENED_SALT: "multisig join: no sealed copy of the registry's salt opens "
+                                  "with this member's keys (test_multisig_acts.py)",
+    produce_errors.MISBLINDED_PROPOSAL: "multisig join: the blinded update does not reproduce "
+                                        "from the salt for the credential shown "
+                                        "(test_multisig_acts.py)",
     produce_errors.NOT_ISSUED: "revoke, multisig revoke: the registry does not record that "
                                "credential as issued",
     produce_errors.ALREADY_REVOKED: "revoke, multisig revoke: the registry already records it "

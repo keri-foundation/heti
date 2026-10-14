@@ -89,7 +89,7 @@ def test_the_completer_offers_the_delegation_ceremonies_only_after_delegation():
 
 def test_the_completer_offers_the_multisig_ceremonies_only_after_multisig():
     assert _offered("multisig ") == {"propose", "review", "join", "assemble", "rotate",
-                                     "registry", "issue", "revoke", "grant"}
+                                     "issue", "revoke", "grant"}
     assert _offered("") & {"propose", "review", "assemble"} == set()
 
 

@@ -10,7 +10,7 @@ whether it landed. A grant is an ``exn`` that exists only in flight between two 
 only thing that can bind it to the group is a signature carried on the message. That is the whole
 reason this ceremony collects **attachments** rather than committing anything, and it is
 emphatically **not** how a group issues an ACDC: on that path nobody signs the credential or the
-registry events at all — the fork's ``Rever`` calls them "unsigned, anchor-authenticated" — and the
+registry events at all — keripy's registry events are unsigned and anchor-authenticated — and the
 authority comes from the anchor landing in the group's key history.
 
 **The body is adopted verbatim, because it cannot be re-derived.** ``exchange`` stamps a ``dt``, so
@@ -25,6 +25,14 @@ group's current key state is what the recipient will run, and it is what this ce
 heti never calls a signature set complete except by the test a stranger applies. `J2` is the row
 that gives that teeth: one member's signature alone cannot be receipted, so ``admit`` holds it and
 completes the ceremony when the co-signer's copy arrives (@029hw48g).
+
+**The grant carries what the recipient needs to read the state.** A group's credential sits in a
+registry of its own whose state is blinded (@8phxpyt7), and every member keeps the registry's salt
+under the group. So the grant a member proposes carries ``a.blinders``, derived from that salt,
+and — because the group issued the credential and the recipient is its issuee — ``a.sealed``, the
+salt sealed to the recipient's current keys (@0ky6uwqz). Sealing to those keys means the proposer
+has to have gathered the recipient's KEL before proposing, which is the one introduction these
+rows make that the public registry model never needed (`J1`).
 """
 
 import asyncio
@@ -38,7 +46,9 @@ from heti.anchored import produce
 from heti.anchored.produce import errors
 
 from .test_grouping import ceremony, first, members, pool, second, third  # noqa: F401
-from .test_group_registry import A_DIGEST, grouped, jointly, registry_of, witness_oobi
+from heti.anchored.produce import blinding
+
+from .test_group_registry import A_DIGEST, grouped, jointly, witness_oobi
 from .test_registries import SCHEMA_RAW
 
 _GENUS = bytes(Counter.makeGVC(version=Version))
@@ -101,21 +111,24 @@ async def outsider(tmp_path, passcode, pool, recovery):
         yield opened, await opened.mint(witnesses=witnesses, toad=2, alias="carol")
 
 
-async def _conveyable(ga, gb, first, second, aid, *, registry=None, name="Zork"):
-    """One credential issued jointly to ``aid``, and the registry it was issued in.
+async def _conveyable(ga, gb, first, second, issuee, *, name="Zork"):
+    """One credential issued jointly to ``issuee``, in a registry of its own.
 
-    ``name`` varies because ``acdcmap`` carries neither ``dt`` nor ``u`` for an unblinded issuance
-    (`I2`), so two issuances with identical attributes in one registry would be the identical
-    credential — which is a duplicate rather than a second one to tell apart.
+    ``issuee`` is a facet or an AID. A facet in another lockbox is introduced to the proposer's
+    first, because a grant to a credential's issuee seals the registry's salt to the issuee's
+    current keys (@0ky6uwqz), and the proposer can only read those off a KEL it holds.
+
+    ``name`` varies so two credentials issued in one row differ in content as well as in
+    registry, and stays four letters so they are the same size (`J7`).
     """
     schema = first.learn_schema(raw=SCHEMA_RAW)
     second.learn_schema(raw=SCHEMA_RAW)
-    if registry is None:
-        registry = await registry_of(ga, gb)
-    issuance = await jointly(ga, gb, registry.propose_issuance(
+    aid = issuee if isinstance(issuee, str) else issuee.aid
+    if not isinstance(issuee, str) and aid not in first._hby.kevers:
+        await first.add_other(oobi=issuee.oobis[0])
+    return await jointly(ga, gb, ga.propose_issuance(
         schema=schema, attributes={"name": name}, issuee=aid,
     ))
-    return issuance, registry
 
 
 async def _reachable(box, pool, gid, witnesses):
@@ -138,7 +151,7 @@ async def test_an_outsider_admits_a_credential_the_group_granted(first, second, 
     """
     box, carol = outsider
     ga, gb, witnesses = await grouped(pool, first, second)
-    issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
+    issuance = await _conveyable(ga, gb, first, second, carol)
     await _reachable(box, pool, ga.group.aid, witnesses)
 
     proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
@@ -146,13 +159,21 @@ async def test_an_outsider_admits_a_credential_the_group_granted(first, second, 
     conveyed = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
 
     assert conveyed.complete, "two of two signed it, so it is a grant somebody can act on"
+    salt = blinding.held(lockbox=first, aid=ga.group.aid, regid=issuance.regid)
+    carried = _parsed(conveyed.grant).serder.sad["a"]
+    assert carried["blinders"] == [issuance.blinder] == [
+        blinding.blind(salt=salt, sn=1, acdc=_said(issuance), state="issued").qb64], \
+        "the disclosure, derived from the salt the group holds"
+    assert carried["sealed"], "and the salt itself, sealed to its issuee's keys"
     result = await carol.admit(grant=conveyed.grant, recency=60)
 
     assert result.presenter == ga.group.aid, "the GROUP conveyed it, not either member"
     assert result.verdict.said == _said(issuance)
-    assert result.verdict.state == "issued"
+    assert result.verdict.state == "issued", "read with no blinders= argument at all"
     (kept,) = carol.credentials(role=produce.HELD)
     assert kept.said == _said(issuance), "carol is its issuee, so she keeps it"
+    assert blinding.held(lockbox=box, aid=carol.aid, regid=issuance.regid) == salt, \
+        "and she opened the salt, so the registry's later state is hers to read"
 
 
 async def test_a_grant_one_member_signed_alone_is_held_and_completed_by_the_next(
@@ -168,7 +189,7 @@ async def test_a_grant_one_member_signed_alone_is_held_and_completed_by_the_next
     """
     box, carol = outsider
     ga, gb, witnesses = await grouped(pool, first, second)
-    issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
+    issuance = await _conveyable(ga, gb, first, second, carol)
     await _reachable(box, pool, ga.group.aid, witnesses)
 
     alone = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
@@ -204,7 +225,7 @@ async def test_every_member_signs_the_identical_message(first, second, pool, out
     """
     box, carol = outsider
     ga, gb, _ = await grouped(pool, first, second)
-    issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
+    issuance = await _conveyable(ga, gb, first, second, carol)
     del box
 
     proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
@@ -226,7 +247,7 @@ async def test_assembling_merges_the_attachments_and_keeps_what_the_grant_carrie
     """
     box, carol = outsider
     ga, gb, _ = await grouped(pool, first, second)
-    issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
+    issuance = await _conveyable(ga, gb, first, second, carol)
     del box
 
     proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
@@ -243,13 +264,13 @@ async def test_a_grant_short_of_signatures_is_incomplete_rather_than_refused(
         first, second, pool, outsider):
     """J5. Collecting signatures is somebody else's act, so falling short is not a failure.
 
-    `V4`'s reading of @8vhr5458, one artifact along. What must not happen is heti handing back
+    `B23`'s reading of @8vhr5458, one artifact along. What must not happen is heti handing back
     something that looks sendable: the bytes come back so the ceremony can be resumed with them,
     and ``complete`` says plainly that no recipient would accept them yet.
     """
     box, carol = outsider
     ga, gb, _ = await grouped(pool, first, second)
-    issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
+    issuance = await _conveyable(ga, gb, first, second, carol)
     del box, gb
 
     proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
@@ -265,10 +286,10 @@ async def test_a_grant_short_of_signatures_is_incomplete_rather_than_refused(
 
 async def test_an_outsider_cannot_join_a_grant_ceremony(first, second, third, pool, outsider,
                                                         raises_code):
-    """J6. `V9`'s refusal, for a fifth kind of act: no roster place means no index to sign at."""
+    """J6. `B5`'s refusal, for a fifth kind of act: no roster place means no index to sign at."""
     box, carol = outsider
     ga, gb, witnesses = await grouped(pool, first, second)
-    issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
+    issuance = await _conveyable(ga, gb, first, second, carol)
     for aid in pool.aids:
         await third.learn_witness(oobi=pool.oobi(aid))
     stranger = await third.mint(witnesses=witnesses, toad=2, alias="mallory")
@@ -287,7 +308,7 @@ async def test_a_member_refuses_a_grant_carrying_a_credential_it_does_not_name(
     A grant carries the credential and its chain as nested substreams, and the proposer chooses
     both halves — so an artifact whose ``a`` section names one credential while the substream
     behind it is another is well-formed, correctly signed, and about something the member was
-    never shown. That is `V6`'s fault reached by a different door, and there is no seal here to
+    never shown. That is `B6`'s fault reached by a different door, and there is no seal here to
     close it, so the joiner runs the recipient's own structural check BEFORE signing rather than
     leaving the recipient to discover it afterwards.
 
@@ -297,9 +318,8 @@ async def test_a_member_refuses_a_grant_carrying_a_credential_it_does_not_name(
     """
     box, carol = outsider
     ga, gb, _ = await grouped(pool, first, second)
-    issuance, registry = await _conveyable(ga, gb, first, second, carol.aid)
-    other, _ = await _conveyable(ga, gb, first, second, carol.aid,
-                                 registry=registry, name="Grue")
+    issuance = await _conveyable(ga, gb, first, second, carol)
+    other = await _conveyable(ga, gb, first, second, carol, name="Grue")
     del box
 
     proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
@@ -338,37 +358,14 @@ async def test_a_member_will_not_finish_granting_what_the_group_has_since_revoke
     """
     box, carol = outsider
     ga, gb, _ = await grouped(pool, first, second)
-    issuance, registry = await _conveyable(ga, gb, first, second, carol.aid)
+    issuance = await _conveyable(ga, gb, first, second, carol)
     del box
 
     proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
-    await jointly(ga, gb, registry.propose_revocation(said=_said(issuance)))
+    await jointly(ga, gb, ga.propose_revocation(said=_said(issuance)))
 
     with raises_code(errors.NOT_ISSUED):
         gb.join(proposal=proposal)
-
-
-async def test_a_credential_is_grantable_after_another_is_issued_beside_it(
-        first, second, pool, outsider):
-    """J8c. One registry commits many credentials, so its head is not the question.
-
-    Reading the head rather than walking the chain made the FIRST of two credentials in one
-    registry ungrantable — refused as never issued, while the chain plainly issued it and never
-    revoked it. Measured 2026-08-19 building this ceremony, and the same fault is still shipped
-    one verb along in ``Registry.revoke``.
-    """
-    box, carol = outsider
-    ga, gb, witnesses = await grouped(pool, first, second)
-    issuance, registry = await _conveyable(ga, gb, first, second, carol.aid)
-    await _conveyable(ga, gb, first, second, carol.aid, registry=registry, name="Grue")
-    await _reachable(box, pool, ga.group.aid, witnesses)
-
-    proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
-    signature = gb.join(proposal=proposal)
-    conveyed = await ga.assemble(proposal=proposal, signatures=[signature], timeout=8.0)
-
-    assert conveyed.complete
-    assert (await carol.admit(grant=conveyed.grant, recency=60)).verdict.said == _said(issuance)
 
 
 async def test_assembling_the_same_grant_twice_conveys_one(first, second, pool, outsider):
@@ -379,7 +376,7 @@ async def test_assembling_the_same_grant_twice_conveys_one(first, second, pool, 
     """
     box, carol = outsider
     ga, gb, _ = await grouped(pool, first, second)
-    issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
+    issuance = await _conveyable(ga, gb, first, second, carol)
     del box
 
     proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
@@ -437,7 +434,7 @@ async def test_a_signature_file_from_another_group_is_refused(first, second, poo
     """
     box, carol = outsider
     ga, gb, witnesses = await grouped(pool, first, second)
-    issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
+    issuance = await _conveyable(ga, gb, first, second, carol)
     del box, gb
 
     proposal = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
@@ -474,7 +471,7 @@ async def test_a_grant_older_than_the_window_is_not_held(first, second, pool, ou
     """
     box, carol = outsider
     ga, gb, witnesses = await grouped(pool, first, second)
-    issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
+    issuance = await _conveyable(ga, gb, first, second, carol)
     await _reachable(box, pool, ga.group.aid, witnesses)
     del gb
 
@@ -497,7 +494,7 @@ async def test_each_held_grant_keeps_the_window_it_was_taken_in_under(first, sec
     """
     box, carol = outsider
     ga, gb, witnesses = await grouped(pool, first, second)
-    issuance, registry = await _conveyable(ga, gb, first, second, carol.aid)
+    issuance = await _conveyable(ga, gb, first, second, carol)
     await _reachable(box, pool, ga.group.aid, witnesses)
     del gb
 
@@ -526,7 +523,7 @@ async def test_a_caller_drives_pruning_on_whatever_schedule_it_owns(first, secon
     """
     box, carol = outsider
     ga, gb, witnesses = await grouped(pool, first, second)
-    issuance, _ = await _conveyable(ga, gb, first, second, carol.aid)
+    issuance = await _conveyable(ga, gb, first, second, carol)
     await _reachable(box, pool, ga.group.aid, witnesses)
     del gb
 

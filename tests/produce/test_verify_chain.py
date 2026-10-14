@@ -18,12 +18,14 @@ section's verdict becomes a named refusal.
 
 import pytest
 from keri.acdc import messaging
-from keri.core import scheming, serdering
+from keri.core import Blinder, scheming, serdering
+from keri.core.signing import Salter
 from keri.kering import Kinds
 
 from heti.anchored import produce
 from heti.anchored.produce import errors
 
+from . import issuing
 from .test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw
 from .test_verify_acdc import _issuing_party, _manual_issue, _witness_oobi
 from .witnesses import Pool
@@ -82,9 +84,13 @@ def _said(issuance) -> str:
     return serdering.SerderACDC(raw=_acdc_raw(issuance)).said
 
 
-def _pair(issuance, chain=None):
-    """One far node as verify_acdc takes it: the credential and its registry evidence."""
-    return issuance.acdc, issuance.chain if chain is None else chain
+def _pair(issuance, chain=None, blinders=None):
+    """One far node as verify_acdc takes it: the credential, its registry evidence, and the
+    disclosures that read its blinded state (@2esspycr) — the issuance's own unless ``chain``
+    has grown past it, when the caller passes what covers the new head."""
+    if chain is None:
+        return issuance.acdc, issuance.chain, getattr(issuance, "blinder", None) or None
+    return issuance.acdc, chain, blinders
 
 
 def _saidified_edge(edge):
@@ -104,7 +110,8 @@ def _saidified_edge(edge):
 class Sedi:
     """Utah root -> Sue (agency), Sue -> Guy (Core), Sue -> Guy (Residence), as Sam shapes them.
 
-    Every credential sits in a registry of its own, so any one of them can be revoked.
+    Every credential sits in a registry of its own, its state blinded, so any one of them can be
+    revoked.
     """
 
     @classmethod
@@ -117,26 +124,27 @@ class Sedi:
         self.sue = await box.mint(**NONE)
         self.guy = await box.mint(**NONE)
         self.gal = await box.mint(**NONE)
-        self.agent_registry = await self.utah.create_registry()
-        self.agent = await self.agent_registry.issue(
-            schema=self.agency_schema, attributes=AGENCY, issuee=self.sue.aid)
-        self.core_registry = await self.sue.create_registry()
-        self.core = await self.issue_core(self.guy.aid, self.core_registry)
+        self.agent = await self.utah.issue(schema=self.agency_schema, attributes=AGENCY,
+                                           issuee=self.sue.aid)
+        self.core = await self.issue_core(self.guy.aid)
         self.residence = await self.issue_residence(self.guy.aid, self.core)
         return self
 
-    async def issue_core(self, issuee, registry=None, agent=None, op="I2I"):
-        registry = registry or await self.sue.create_registry()
+    async def issue_core(self, issuee, agent=None, op="I2I"):
         agent = agent or self.agent
-        return await registry.issue(
+        return await self.sue.issue(
             schema=self.schema, attributes=ATTRS, issuee=issuee,
             edge={"utahAgent": {"n": _said(agent), "s": self.agency_schema, "o": op}})
 
     async def issue_residence(self, issuee, core, op=("E1E", "NI2I")):
-        registry = await self.sue.create_registry()
-        return await registry.issue(
+        return await self.sue.issue(
             schema=self.schema, attributes=ATTRS, issuee=issuee,
             edge={"coreIdentity": {"n": _said(core), "s": self.schema, "o": list(op)}})
+
+
+def _revoked(issuer, issuance, revocation):
+    """A far node after its revocation: the grown chain, with what its issuer discloses now."""
+    return _pair(issuance, revocation.chain, issuing.disclosures(issuer, issuance.said))
 
 
 @pytest.fixture
@@ -149,6 +157,7 @@ async def sedi(box):
 
 async def test_sams_core_verifies_with_its_utah_agent_presented(box, sedi):
     verdict = await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                                    blinders=sedi.core.blinder,
                                     far=[_pair(sedi.agent)])
 
     assert verdict.said == _said(sedi.core)
@@ -163,7 +172,8 @@ async def test_sams_residence_verifies_with_core_and_utah_agent_presented(box, s
     """The chain is walked to its end: Residence rests on Core, and Core on the agency
     credential. Presentation order is the presenter's and does not matter."""
     verdict = await box.verify_acdc(acdc=sedi.residence.acdc, tel=sedi.residence.chain,
-                                    recency=60, far=[_pair(sedi.agent), _pair(sedi.core)])
+                                    recency=60, far=[_pair(sedi.agent), _pair(sedi.core)],
+                                    blinders=sedi.residence.blinder)
 
     assert verdict.walked == (_said(sedi.core), _said(sedi.agent))
     assert verdict.state == "issued"
@@ -173,6 +183,7 @@ async def test_sams_residence_verifies_with_core_and_utah_agent_presented(box, s
 
 async def test_a_credential_with_no_edges_walks_nothing(box, sedi):
     verdict = await box.verify_acdc(acdc=sedi.agent.acdc, tel=sedi.agent.chain, recency=60,
+                                    blinders=sedi.agent.blinder,
                                     far=[])
     assert verdict.walked == () and verdict.unwalked_edges is None
 
@@ -181,8 +192,10 @@ async def test_omitting_far_keeps_the_unwalked_behaviour(box, sedi, raises_code)
     """@7glgxqpp is untouched: without `far`, an I2I edge still refuses rather than being
     walked, and a caller who never passes far nodes sees exactly what it saw before."""
     with raises_code(errors.EDGE_BEARING):
-        await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60)
-    verdict = await box.verify_acdc(acdc=sedi.agent.acdc, tel=sedi.agent.chain, recency=60)
+        await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                              blinders=sedi.core.blinder)
+    verdict = await box.verify_acdc(acdc=sedi.agent.acdc, tel=sedi.agent.chain, recency=60,
+                                    blinders=sedi.agent.blinder)
     assert verdict.walked is None, "None, not (): nothing was walked, not an empty walk"
 
 
@@ -192,7 +205,7 @@ async def test_omitting_far_keeps_the_unwalked_behaviour(box, sedi, raises_code)
 async def test_a_withheld_far_node_refuses_by_name(box, sedi, raises_code):
     with raises_code(errors.FAR_NODE_MISSING) as caught:
         await box.verify_acdc(acdc=sedi.residence.acdc, tel=sedi.residence.chain,
-                              recency=60, far=[])
+                              recency=60, far=[], blinders=sedi.residence.blinder)
     assert _said(sedi.core) in caught.value.detail
     assert caught.value.retryable is False, "the same call cannot succeed; a fuller one can"
 
@@ -200,7 +213,8 @@ async def test_a_withheld_far_node_refuses_by_name(box, sedi, raises_code):
 async def test_a_far_node_withheld_one_level_down_refuses_by_name(box, sedi, raises_code):
     with raises_code(errors.FAR_NODE_MISSING) as caught:
         await box.verify_acdc(acdc=sedi.residence.acdc, tel=sedi.residence.chain,
-                              recency=60, far=[_pair(sedi.core)])
+                              recency=60, far=[_pair(sedi.core)],
+                              blinders=sedi.residence.blinder)
     assert _said(sedi.agent) in caught.value.detail
 
 
@@ -210,24 +224,26 @@ async def test_withholding_core_is_missing_rather_than_the_agent_being_unneeded(
     matters is presenting Core, so that is the refusal."""
     with raises_code(errors.FAR_NODE_MISSING):
         await box.verify_acdc(acdc=sedi.residence.acdc, tel=sedi.residence.chain,
-                              recency=60, far=[_pair(sedi.agent)])
+                              recency=60, far=[_pair(sedi.agent)],
+                              blinders=sedi.residence.blinder)
 
 
 async def test_a_revoked_core_refuses_the_residence_resting_on_it(box, sedi, raises_code):
-    revocation = await sedi.core_registry.revoke(said=_said(sedi.core))
+    revocation = await sedi.sue.revoke(said=sedi.core.said)
     with raises_code(errors.FAR_NODE_REVOKED) as caught:
         await box.verify_acdc(acdc=sedi.residence.acdc, tel=sedi.residence.chain,
-                              recency=60,
-                              far=[_pair(sedi.core, revocation.chain), _pair(sedi.agent)])
+                              recency=60, blinders=sedi.residence.blinder,
+                              far=[_revoked(sedi.sue, sedi.core, revocation), _pair(sedi.agent)])
     assert _said(sedi.core) in caught.value.detail
-    assert sedi.core_registry.regid in caught.value.detail
+    assert sedi.core.regid in caught.value.detail
 
 
 async def test_a_revoked_utah_agent_refuses_core(box, sedi, raises_code):
-    revocation = await sedi.agent_registry.revoke(said=_said(sedi.agent))
+    revocation = await sedi.utah.revoke(said=sedi.agent.said)
     with raises_code(errors.FAR_NODE_REVOKED):
         await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
-                              far=[_pair(sedi.agent, revocation.chain)])
+                              blinders=sedi.core.blinder,
+                              far=[_revoked(sedi.utah, sedi.agent, revocation)])
 
 
 async def test_gals_residence_cannot_rest_on_guys_core(box, sedi, raises_code):
@@ -235,80 +251,80 @@ async def test_gals_residence_cannot_rest_on_guys_core(box, sedi, raises_code):
     stolen = await sedi.issue_residence(sedi.gal.aid, sedi.core)
     with raises_code(errors.EDGE_UNSATISFIED) as caught:
         await box.verify_acdc(acdc=stolen.acdc, tel=stolen.chain, recency=60,
-                              far=[_pair(sedi.core), _pair(sedi.agent)])
+                              far=[_pair(sedi.core), _pair(sedi.agent)],
+                              blinders=stolen.blinder)
     assert "E1E" in caught.value.detail
 
 
 async def test_a_utah_agent_credential_issued_to_someone_else_does_not_authorize_sue(
         box, sedi, raises_code):
     """I2I: Core's issuer must be the agency credential's issuee."""
-    registry = await sedi.utah.create_registry()
-    pats = await registry.issue(schema=sedi.agency_schema, attributes=AGENCY,
-                                issuee=sedi.gal.aid)
+    pats = await sedi.utah.issue(schema=sedi.agency_schema, attributes=AGENCY,
+                                 issuee=sedi.gal.aid)
     core = await sedi.issue_core(sedi.guy.aid, agent=pats)
     with raises_code(errors.EDGE_UNSATISFIED) as caught:
-        await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60, far=[_pair(pats)])
+        await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60, far=[_pair(pats)],
+                              blinders=core.blinder)
     assert "I2I" in caught.value.detail
 
 
 async def test_a_pin_the_far_node_does_not_satisfy_refuses(box, sedi, raises_code):
     """The edge pins the Core schema, and the agency credential is not a Core."""
-    registry = await sedi.sue.create_registry()
-    wrong = await registry.issue(
+    wrong = await sedi.sue.issue(
         schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
         edge={"coreIdentity": {"n": _said(sedi.agent), "s": sedi.schema, "o": "NI2I"}})
     with raises_code(errors.EDGE_UNSATISFIED):
         await box.verify_acdc(acdc=wrong.acdc, tel=wrong.chain, recency=60,
-                              far=[_pair(sedi.agent)])
+                              far=[_pair(sedi.agent)], blinders=wrong.blinder)
 
 
 async def test_a_pin_naming_a_schema_heti_does_not_hold_refuses_by_name(
         box, sedi, raises_code):
-    registry = await sedi.sue.create_registry()
-    pinned = await registry.issue(
+    pinned = await sedi.sue.issue(
         schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
         edge={"link": {"n": _said(sedi.agent), "s": E, "o": "NI2I"}})
     with raises_code(errors.UNKNOWN_SCHEMA):
         await box.verify_acdc(acdc=pinned.acdc, tel=pinned.chain, recency=60,
-                              far=[_pair(sedi.agent)])
+                              far=[_pair(sedi.agent)], blinders=pinned.blinder)
 
 
 async def test_an_operator_heti_cannot_evaluate_refuses_by_name(box, sedi, raises_code):
-    registry = await sedi.sue.create_registry()
-    odd = await registry.issue(
+    odd = await sedi.sue.issue(
         schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
         edge={"link": {"n": _said(sedi.agent), "o": "XYZ"}})
     with raises_code(errors.EDGE_UNDECIDABLE) as caught:
         await box.verify_acdc(acdc=odd.acdc, tel=odd.chain, recency=60,
-                              far=[_pair(sedi.agent)])
+                              far=[_pair(sedi.agent)], blinders=odd.blinder)
     assert "XYZ" in caught.value.detail
+
+
+async def _hand_issued(sedi, issuer, acdc_for):
+    """A near node heti's own issue verb will not build, in a registry of its own: ``acdc_for``
+    builds the credential naming the registry, and the blinded update commits to it."""
+    rip = await issuing.raw_registry(issuer)
+    acdc = acdc_for(rip.said)
+    bup, blinder = await _manual_issue(issuer, rip, acdc)
+    return acdc, GENUS + rip.raw + bup.raw, blinder
 
 
 async def test_a_malformed_edge_section_refuses_by_name(box, sedi, raises_code):
     """A reserved member holding an edge-shaped map is the shape the adversarial panel found
     for the unwalked path; the walked path refuses it too, as malformed."""
-    registry = await sedi.sue.create_registry()
-    acdc = messaging.acdcmap(
-        israid=sedi.sue.aid, regid=registry.regid, schema=sedi.schema,
-        attribute=dict(ATTRS),
-        edge=_saidified_edge({"d": "", "u": {"d": "", "n": _said(sedi.agent),
-                                          "o": "I2I"}}))
-    upd = await _manual_issue(sedi.box, sedi.sue, registry, acdc)
+    acdc, tel, blinder = await _hand_issued(sedi, sedi.sue, lambda regid: messaging.acdcmap(
+        israid=sedi.sue.aid, regid=regid, schema=sedi.schema, attribute=dict(ATTRS),
+        edge=_saidified_edge({"d": "", "u": {"d": "", "n": _said(sedi.agent), "o": "I2I"}})))
     with raises_code(errors.EDGE_MALFORMED):
-        await box.verify_acdc(acdc=GENUS + acdc.raw, tel=registry.chain() + upd.raw,
-                              recency=60, far=[_pair(sedi.agent)])
+        await box.verify_acdc(acdc=GENUS + acdc.raw, tel=tel, recency=60,
+                              far=[_pair(sedi.agent)], blinders=blinder)
 
     # An operator that is neither a token nor a list is found by the fork's evaluator rather
     # than by the walk that finds the far nodes, and refuses the same way.
-    registry = await sedi.sue.create_registry()
-    acdc = messaging.acdcmap(
-        israid=sedi.sue.aid, regid=registry.regid, schema=sedi.schema,
-        attribute=dict(ATTRS), edge=_saidified_edge(
-            {"d": "", "link": {"n": _said(sedi.agent), "o": 7}}))
-    upd = await _manual_issue(sedi.box, sedi.sue, registry, acdc)
+    acdc, tel, blinder = await _hand_issued(sedi, sedi.sue, lambda regid: messaging.acdcmap(
+        israid=sedi.sue.aid, regid=regid, schema=sedi.schema, attribute=dict(ATTRS),
+        edge=_saidified_edge({"d": "", "link": {"n": _said(sedi.agent), "o": 7}})))
     with raises_code(errors.EDGE_MALFORMED):
-        await box.verify_acdc(acdc=GENUS + acdc.raw, tel=registry.chain() + upd.raw,
-                              recency=60, far=[_pair(sedi.agent)])
+        await box.verify_acdc(acdc=GENUS + acdc.raw, tel=tel, recency=60,
+                              far=[_pair(sedi.agent)], blinders=blinder)
 
 
 # --- the operators Sam does not use, end to end ---
@@ -318,57 +334,47 @@ async def test_not_is_satisfied_by_a_revoked_far_node_and_refused_by_a_standing_
         box, sedi, raises_code):
     """An emancipation-shaped credential: it holds only while the credential it names does
     NOT stand."""
-    registry = await sedi.sue.create_registry()
-    freed = await registry.issue(
+    freed = await sedi.sue.issue(
         schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
         edge={"former": {"n": _said(sedi.agent), "o": ["NOT", "NI2I"]}})
     with raises_code(errors.EDGE_UNSATISFIED):
         await box.verify_acdc(acdc=freed.acdc, tel=freed.chain, recency=60,
-                              far=[_pair(sedi.agent)])
-    revocation = await sedi.agent_registry.revoke(said=_said(sedi.agent))
+                              far=[_pair(sedi.agent)], blinders=freed.blinder)
+    revocation = await sedi.utah.revoke(said=sedi.agent.said)
     verdict = await box.verify_acdc(acdc=freed.acdc, tel=freed.chain, recency=60,
-                                    far=[_pair(sedi.agent, revocation.chain)])
+                                    blinders=freed.blinder,
+                                    far=[_revoked(sedi.utah, sedi.agent, revocation)])
     assert verdict.walked == (_said(sedi.agent),)
 
 
 async def test_di2i_consults_the_delegation_heti_holds(box, sedi, raises_code):
     """Sue is the agency credential's issuee, so DI2I holds for her; Guy is neither Sue nor
     delegated from her, which heti learns from his own key state."""
-    registry = await sedi.sue.create_registry()
-    held = await registry.issue(
+    held = await sedi.sue.issue(
         schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
         edge={"link": {"n": _said(sedi.agent), "o": "DI2I"}})
     verdict = await box.verify_acdc(acdc=held.acdc, tel=held.chain, recency=60,
-                                    far=[_pair(sedi.agent)])
+                                    far=[_pair(sedi.agent)], blinders=held.blinder)
     assert verdict.walked == (_said(sedi.agent),)
 
-    registry = await sedi.guy.create_registry()
-    stranger = await registry.issue(
+    stranger = await sedi.guy.issue(
         schema=sedi.schema, attributes=ATTRS, issuee=sedi.gal.aid,
         edge={"link": {"n": _said(sedi.agent), "o": "DI2I"}})
     with raises_code(errors.EDGE_UNSATISFIED):
         await box.verify_acdc(acdc=stranger.acdc, tel=stranger.chain, recency=60,
-                              far=[_pair(sedi.agent)])
+                              far=[_pair(sedi.agent)], blinders=stranger.blinder)
 
 
 async def test_or_is_carried_by_the_member_that_stands(box, sedi):
     """An Edge-group heti's issue verb does not build, so the fork's builder makes it: under
     OR, a revoked member does not refuse a group another member carries."""
-    registry = await sedi.utah.create_registry()
-    second = await registry.issue(schema=sedi.agency_schema, attributes=AGENCY,
-                                  issuee=sedi.sue.aid)
-    revocation = await sedi.agent_registry.revoke(said=_said(sedi.agent))
-    registry = await sedi.sue.create_registry()
-    either = messaging.acdcmap(
-        israid=sedi.sue.aid, regid=registry.regid, schema=sedi.schema,
-        attribute=dict(ATTRS, i=sedi.guy.aid),
-        edge=_saidified_edge({"d": "", "o": "OR",
-                             "first": {"n": _said(sedi.agent), "o": "I2I"},
-                             "second": {"n": _said(second), "o": "I2I"}}))
-    upd = await _manual_issue(sedi.box, sedi.sue, registry, either)
-    verdict = await box.verify_acdc(acdc=GENUS + either.raw, tel=registry.chain() + upd.raw,
-                                    recency=60,
-                                    far=[_pair(sedi.agent, revocation.chain), _pair(second)])
+    second = await sedi.utah.issue(schema=sedi.agency_schema, attributes=AGENCY,
+                                   issuee=sedi.sue.aid)
+    revocation = await sedi.utah.revoke(said=sedi.agent.said)
+    acdc, tel, blinder = await _either(sedi, _said(sedi.agent), _said(second))
+    verdict = await box.verify_acdc(acdc=acdc, tel=tel, recency=60, blinders=blinder,
+                                    far=[_revoked(sedi.utah, sedi.agent, revocation),
+                                         _pair(second)])
     assert set(verdict.walked) == {_said(sedi.agent), _said(second)}
 
 
@@ -383,10 +389,10 @@ async def test_a_direct_far_node_is_accepted_when_its_issuer_seals_it(box, sedi,
     core = await sedi.issue_core(sedi.guy.aid, agent=direct.said)
     with raises_code(errors.UNANCHORED):
         await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60,
-                              far=[(GENUS + direct.raw, None)])
+                              far=[(GENUS + direct.raw, None)], blinders=core.blinder)
     await sedi.utah.anchor(seals=({"d": direct.said},))
     verdict = await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60,
-                                    far=[(GENUS + direct.raw, None)])
+                                    far=[(GENUS + direct.raw, None)], blinders=core.blinder)
     assert verdict.walked == (direct.said,)
 
 
@@ -395,33 +401,38 @@ async def test_a_far_node_with_both_a_seal_and_a_registry_is_a_conflict(
     await sedi.utah.anchor(seals=({"d": _said(sedi.agent)},))
     with raises_code(errors.DIRECT_REGISTRY_CONFLICT):
         await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
-                              far=[_pair(sedi.agent)])
+                              far=[_pair(sedi.agent)], blinders=sedi.core.blinder)
 
 
 async def test_far_node_registry_evidence_for_another_credential_is_refused(
         box, sedi, raises_code):
-    """The agency credential presented with Core's registry evidence: the fork refuses the
-    binding, and heti names it exactly as it would for the near credential."""
+    """The agency credential presented with Core's genuine registry evidence and Core's own
+    disclosure: the fork refuses the binding, and heti names it exactly as it would for the
+    near credential."""
     with raises_code(errors.MISBOUND):
         await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
-                              far=[_pair(sedi.agent, sedi.core.chain)])
+                              far=[_pair(sedi.agent, sedi.core.chain, sedi.core.blinder)],
+                              blinders=sedi.core.blinder)
 
 
 async def test_far_node_registry_evidence_that_does_not_verify_is_refused(
         box, sedi, raises_code):
     with raises_code(errors.MALFORMED_REGISTRY):
         await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                              blinders=sedi.core.blinder,
                               far=[_pair(sedi.agent, b"garbage")])
 
 
 async def test_a_far_node_that_is_not_an_acdc_or_misfits_is_refused(box, sedi, raises_code):
     with raises_code(errors.NOT_AN_ACDC):
         await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                              blinders=sedi.core.blinder,
                               far=[(b"not an acdc", None)])
     misfit = messaging.acdcmap(israid=sedi.utah.aid, schema=sedi.agency_schema,
                                attribute={"agency": 7})
     with raises_code(errors.MISFIT_ACDC):
         await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                              blinders=sedi.core.blinder,
                               far=[(GENUS + misfit.raw, None)])
 
 
@@ -432,10 +443,12 @@ async def test_far_nodes_no_edge_reaches_or_presented_twice_are_refused(
         box, sedi, raises_code):
     with raises_code(errors.FAR_NODE_UNNEEDED) as caught:
         await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                              blinders=sedi.core.blinder,
                               far=[_pair(sedi.agent), _pair(sedi.residence)])
     assert _said(sedi.residence) in caught.value.detail
     with raises_code(errors.FAR_NODE_UNNEEDED):
         await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                              blinders=sedi.core.blinder,
                               far=[_pair(sedi.agent), _pair(sedi.agent)])
 
 
@@ -446,6 +459,7 @@ async def test_more_far_nodes_than_the_bound_are_refused_before_anything_is_read
     flood = [(b"never parsed", None)] * (verifying.FAR_LIMIT + 1)
     with raises_code(errors.TOO_MANY_FAR_NODES):
         await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                              blinders=sedi.core.blinder,
                               far=flood)
 
 
@@ -458,6 +472,7 @@ async def test_an_oversized_far_node_is_refused_before_anything_is_read(box, sed
     for raw, evidence, limit in cases:
         with raises_code(errors.FAR_NODE_OVERSIZE) as caught:
             await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                                  blinders=sedi.core.blinder,
                                   far=[_pair(sedi.agent), (raw, evidence)])
         assert str(limit) in caught.value.detail
 
@@ -470,10 +485,12 @@ async def test_far_registry_evidence_takes_the_near_registry_bound(box, sedi, ra
     busy = b"x" * (verifying.FAR_BYTES_LIMIT + 1)
     with raises_code(errors.NOT_AN_ACDC):
         await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                              blinders=sedi.core.blinder,
                               far=[(b"never parsed", busy)])
     exact = b"x" * verifying.TEL_BYTES_LIMIT
     with raises_code(errors.NOT_AN_ACDC):
         await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                              blinders=sedi.core.blinder,
                               far=[(b"never parsed", exact)])
 
 
@@ -483,14 +500,17 @@ async def test_a_far_node_at_the_byte_bound_is_not_refused_for_its_size(box, sed
     exact = b"x" * verifying.FAR_BYTES_LIMIT
     with raises_code(errors.NOT_AN_ACDC):
         await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                              blinders=sedi.core.blinder,
                               far=[(exact, None)])
 
 
-async def test_far_is_a_sequence_of_byte_pairs(box, sedi):
+async def test_far_is_a_sequence_of_byte_pairs_or_triples(box, sedi):
+    """Each far node is ``(acdc, tel)`` or ``(acdc, tel, blinders)``, nothing longer."""
     for wrong in (b"bytes", [b"bytes"], [(b"a",)], [("text", None)], [(b"a", "text")],
-                  {(b"a", None)}):
+                  {(b"a", None)}, [(b"a", None, None, None)]):
         with pytest.raises(TypeError):
             await box.verify_acdc(acdc=sedi.core.acdc, tel=sedi.core.chain, recency=60,
+                                  blinders=sedi.core.blinder,
                                   far=wrong)
 
 
@@ -505,9 +525,9 @@ async def test_a_second_party_gathers_the_far_issuers_kel_within_recency(
     sue, _ = await _issuing_party(box, pool)
     agency_schema = box.learn_schema(raw=AGENCY_RAW)
     schema = box.learn_schema(raw=SCHEMA_RAW)
-    agent = await (await utah.create_registry(timeout=8.0)).issue(
-        schema=agency_schema, attributes=AGENCY, issuee=sue.aid, timeout=8.0)
-    core = await (await sue.create_registry(timeout=8.0)).issue(
+    agent = await utah.issue(schema=agency_schema, attributes=AGENCY, issuee=sue.aid,
+                             timeout=8.0)
+    core = await sue.issue(
         schema=schema, attributes=ATTRS, issuee=E, timeout=8.0,
         edge={"utahAgent": {"n": _said(agent), "s": agency_schema, "o": "I2I"}})
 
@@ -516,11 +536,11 @@ async def test_a_second_party_gathers_the_far_issuers_kel_within_recency(
     await verifier.add_other(oobi=_witness_oobi(pool, sue.aid, witnesses[0]))
     with raises_code(errors.MISSING_KEL):
         await verifier.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60,
-                                   far=[_pair(agent)])
+                                   far=[_pair(agent)], blinders=core.blinder)
 
     await verifier.add_other(oobi=_witness_oobi(pool, utah.aid, witnesses[0]))
     verdict = await verifier.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60,
-                                         far=[_pair(agent)])
+                                         far=[_pair(agent)], blinders=core.blinder)
     assert [observation.aid for observation in verdict.observed] == [sue.aid, utah.aid]
 
 
@@ -540,32 +560,30 @@ async def test_a_ward_presentation_verifies_over_the_whole_authorization_graph(
     schema = sedi.schema
 
     async def issued(issuer, issuee, edge=None):
-        registry = await issuer.create_registry()
-        return registry, await registry.issue(schema=schema, attributes=ATTRS,
-                                              issuee=issuee, edge=edge)
+        return await issuer.issue(schema=schema, attributes=ATTRS, issuee=issuee, edge=edge)
 
-    _, bob_citizen = await issued(state, bob.aid)
-    guardian_registry, guardian = await issued(
+    bob_citizen = await issued(state, bob.aid)
+    guardian = await issued(
         state, bob.aid, {"citizen": {"n": _said(bob_citizen), "s": schema, "o": "E1E"}})
-    _, cara_citizen = await issued(
+    cara_citizen = await issued(
         state, cara.aid, {"guardian": {"n": _said(guardian), "s": schema, "o": "NI2I"}})
-    _, authz = await issued(
+    authz = await issued(
         bob, cara.aid, {"authority": {"n": _said(guardian), "s": schema, "o": "I2I"},
                         "subject": {"n": _said(cara_citizen), "s": schema, "o": "E1E"}})
-    _, presentation = await issued(
+    presentation = await issued(
         cara, social, {"authz": {"n": _said(authz), "s": schema, "o": "I2I"}})
 
     graph = [_pair(authz), _pair(guardian), _pair(cara_citizen), _pair(bob_citizen)]
     verdict = await box.verify_acdc(acdc=presentation.acdc, tel=presentation.chain,
-                                    recency=60, far=graph)
+                                    recency=60, far=graph, blinders=presentation.blinder)
     assert set(verdict.walked) == {_said(authz), _said(guardian), _said(cara_citizen),
                                    _said(bob_citizen)}
 
-    revocation = await guardian_registry.revoke(said=_said(guardian))
-    graph[1] = _pair(guardian, revocation.chain)
+    revocation = await state.revoke(said=guardian.said)
+    graph[1] = _revoked(state, guardian, revocation)
     with raises_code(errors.FAR_NODE_REVOKED):
         await box.verify_acdc(acdc=presentation.acdc, tel=presentation.chain, recency=60,
-                              far=graph)
+                              far=graph, blinders=presentation.blinder)
 
 
 
@@ -578,55 +596,58 @@ async def test_a_ward_presentation_verifies_over_the_whole_authorization_graph(
 
 
 async def _far_in_state(sedi, state, *, anchored=True):
-    """An agency credential in a registry of its own whose head says ``state``: its bytes and
-    its registry evidence, as far= takes them."""
+    """An agency credential in a registry of its own whose blinded head says ``state``: its
+    bytes and its registry evidence, as far= takes them."""
     from keri.help import nowIso8601
 
-    registry = await sedi.utah.create_registry()
-    far = messaging.acdcmap(israid=sedi.utah.aid, regid=registry.regid,
+    rip = await issuing.raw_registry(sedi.utah)
+    far = messaging.acdcmap(israid=sedi.utah.aid, regid=rip.said,
                             schema=sedi.agency_schema, attribute=dict(AGENCY, i=sedi.sue.aid))
     if anchored:
-        upd = await _manual_issue(sedi.box, sedi.utah, registry, far, state=state)
+        bup, blinder = await _manual_issue(sedi.utah, rip, far, state=state)
     else:
-        upd = messaging.update(regid=registry.regid, prior=registry.regid, acdc=far.said,
-                               state=state, sn=1, stamp=nowIso8601())
-    return far, (GENUS + far.raw, registry.chain() + upd.raw)
+        blinder = Blinder.blind(salt=Salter().qb64, sn=1, acdc=far.said, state=state)
+        bup = messaging.blindate(regid=rip.said, prior=rip.said, blid=blinder.said, sn=1,
+                                 stamp=nowIso8601())
+    return far, (GENUS + far.raw, GENUS + rip.raw + bup.raw, blinder)
 
 
 async def _either(sedi, first, second):
-    """Sue -> Guy, resting on either of two agency credentials (an OR group), as bytes."""
-    registry = await sedi.sue.create_registry()
-    either = messaging.acdcmap(
-        israid=sedi.sue.aid, regid=registry.regid, schema=sedi.schema,
+    """Sue -> Guy, resting on either of two agency credentials (an OR group), as bytes: the
+    credential, its registry evidence and the disclosure that reads it."""
+    acdc, tel, blinder = await _hand_issued(sedi, sedi.sue, lambda regid: messaging.acdcmap(
+        israid=sedi.sue.aid, regid=regid, schema=sedi.schema,
         attribute=dict(ATTRS, i=sedi.guy.aid),
         edge=_saidified_edge({"d": "", "o": "OR",
                              "first": {"n": first, "o": "I2I"},
-                             "second": {"n": second, "o": "I2I"}}))
-    upd = await _manual_issue(sedi.box, sedi.sue, registry, either)
-    return GENUS + either.raw, registry.chain() + upd.raw
+                             "second": {"n": second, "o": "I2I"}})))
+    return GENUS + acdc.raw, tel, blinder
 
 
 @pytest.mark.parametrize("state", ["suspended", ""])
 async def test_a_far_node_whose_registry_establishes_no_standing_refuses_even_under_or(
         box, sedi, raises_code, state):
     far, pair = await _far_in_state(sedi, state)
-    acdc, tel = await _either(sedi, far.said, _said(sedi.agent))
+    acdc, tel, blinder = await _either(sedi, far.said, _said(sedi.agent))
     with raises_code(errors.FAR_NODE_INDETERMINATE) as caught:
-        await box.verify_acdc(acdc=acdc, tel=tel, recency=60, far=[pair, _pair(sedi.agent)])
+        await box.verify_acdc(acdc=acdc, tel=tel, recency=60, blinders=blinder,
+                              far=[pair, _pair(sedi.agent)])
     assert far.said in caught.value.detail
     assert caught.value.retryable is False
 
     lone = await sedi.issue_core(sedi.guy.aid, agent=far.said)
     with raises_code(errors.FAR_NODE_INDETERMINATE):
-        await box.verify_acdc(acdc=lone.acdc, tel=lone.chain, recency=60, far=[pair])
+        await box.verify_acdc(acdc=lone.acdc, tel=lone.chain, recency=60, far=[pair],
+                              blinders=lone.blinder)
 
 
 async def test_a_far_registry_update_not_yet_anchored_refuses_retryably_even_under_or(
         box, sedi, raises_code):
     far, pair = await _far_in_state(sedi, "issued", anchored=False)
-    acdc, tel = await _either(sedi, far.said, _said(sedi.agent))
+    acdc, tel, blinder = await _either(sedi, far.said, _said(sedi.agent))
     with raises_code(errors.UNANCHORED) as caught:
-        await box.verify_acdc(acdc=acdc, tel=tel, recency=60, far=[pair, _pair(sedi.agent)])
+        await box.verify_acdc(acdc=acdc, tel=tel, recency=60, blinders=blinder,
+                              far=[pair, _pair(sedi.agent)])
     assert far.said in caught.value.detail
     assert caught.value.retryable is True
 
@@ -638,40 +659,39 @@ async def test_a_far_registry_update_not_yet_anchored_refuses_retryably_even_und
 async def test_a_pin_is_satisfied_by_a_far_node_in_a_non_json_kind(box, sedi, raises_code, kind):
     """Schemer.verify reads JSON only, so a pin handed a CBOR or MGPK far node's wire bytes
     failed as undecodable. The pin is judged on the fields the SAID committed to."""
-    registry = await sedi.utah.create_registry()
-    far = messaging.acdcmap(israid=sedi.utah.aid, regid=registry.regid,
-                            schema=sedi.agency_schema, attribute=dict(AGENCY, i=sedi.sue.aid),
-                            kind=kind)
-    upd = await _manual_issue(sedi.box, sedi.utah, registry, far)
-    pair = (GENUS + far.raw, registry.chain() + upd.raw)
+    rip = await issuing.raw_registry(sedi.utah)
+    far = messaging.acdcmap(israid=sedi.utah.aid, regid=rip.said, schema=sedi.agency_schema,
+                            attribute=dict(AGENCY, i=sedi.sue.aid), kind=kind)
+    bup, blinder = await _manual_issue(sedi.utah, rip, far)
+    pair = (GENUS + far.raw, GENUS + rip.raw + bup.raw, blinder)
 
     core = await sedi.issue_core(sedi.guy.aid, agent=far.said)  # pins the agency schema
-    verdict = await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60, far=[pair])
+    verdict = await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60, far=[pair],
+                                    blinders=core.blinder)
     assert verdict.walked == (far.said,)
 
     # A pin the fields really do not satisfy still refuses, now for the right reason.
-    registry = await sedi.sue.create_registry()
-    wrong = await registry.issue(
+    wrong = await sedi.sue.issue(
         schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
         edge={"link": {"n": far.said, "s": sedi.schema, "o": "NI2I"}})
     with raises_code(errors.EDGE_UNSATISFIED) as caught:
-        await box.verify_acdc(acdc=wrong.acdc, tel=wrong.chain, recency=60, far=[pair])
+        await box.verify_acdc(acdc=wrong.acdc, tel=wrong.chain, recency=60, far=[pair],
+                              blinders=wrong.blinder)
     assert "utf-8" not in caught.value.detail
 
 
 @pytest.mark.parametrize("kind", ["CBOR", "MGPK"])
 async def test_an_inline_schema_pin_accepts_a_non_json_far_node(box, sedi, kind):
-    registry = await sedi.utah.create_registry()
-    far = messaging.acdcmap(israid=sedi.utah.aid, regid=registry.regid,
-                            schema=sedi.agency_schema, attribute=dict(AGENCY, i=sedi.sue.aid),
-                            kind=kind)
-    upd = await _manual_issue(sedi.box, sedi.utah, registry, far)
-    pair = (GENUS + far.raw, registry.chain() + upd.raw)
-    core_registry = await sedi.sue.create_registry()
-    core = await core_registry.issue(
+    rip = await issuing.raw_registry(sedi.utah)
+    far = messaging.acdcmap(israid=sedi.utah.aid, regid=rip.said, schema=sedi.agency_schema,
+                            attribute=dict(AGENCY, i=sedi.sue.aid), kind=kind)
+    bup, blinder = await _manual_issue(sedi.utah, rip, far)
+    pair = (GENUS + far.raw, GENUS + rip.raw + bup.raw, blinder)
+    core = await sedi.sue.issue(
         schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
         edge={"utahAgent": {"n": far.said, "s": sedi.box._schema(sedi.agency_schema).sed,
                             "o": "I2I"}})
 
-    verdict = await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60, far=[pair])
+    verdict = await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60, far=[pair],
+                                    blinders=core.blinder)
     assert verdict.walked == (far.said,)

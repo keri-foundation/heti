@@ -491,7 +491,7 @@ REGISTER: dict[str, Wording] = {
              "sign of it.",
     ),
 
-    # --- the same ceremony over a registry, an issuance and a revocation ---
+    # --- the same ceremony over an issuance and a revocation ---
 
     "e.state.conflict.act.diverged.f": Wording(
         title="You have already signed a different act at that point, so signing this one would "
@@ -517,13 +517,27 @@ REGISTER: dict[str, Wording] = {
         hint="This is the check everything else here rests on, so treat a file that fails it as "
              "one to ask about rather than retry. Nothing was written, and nothing was signed.",
     ),
+    "e.state.missing.salt.sealed.f": Wording(
+        title="That file is locked so that you can't read what it commits to, so I won't sign it.",
+        detail="It carries the record's secret sealed to its members' keys, and none of the "
+               "copies opens with yours. Without it, nothing shows what the record would say.",
+        hint="If you changed your keys after the file was made, ask whoever sent it to make a "
+             "new one now that they know your new keys. Nothing was written, and nothing was "
+             "signed.",
+    ),
+    "e.state.conflict.blind.proposal.f": Wording(
+        title="That file says one thing and commits to another, so I won't sign it.",
+        detail="It names {said} as {state}, and the record it asks you to sign does not commit "
+               "to that.",
+        hint="Treat a file that fails this as one to ask about rather than retry. Nothing was "
+             "written, and nothing was signed.",
+    ),
     "e.state.missing.issuance.f": Wording(
         title="That registry doesn't say it stands behind that credential, so there is nothing "
               "to take back.",
         detail="The registry {regid} does not currently attest {said}. Taking back something it "
                "never said would be recording a change that never happened.",
-        hint="Check the SAID against `credentials --issued`, and that you named the registry you "
-             "meant with `--registry`.",
+        hint="Check the SAID against `credentials --issued`.",
     ),
     "e.state.conflict.revoked.f": Wording(
         title="That credential is already revoked, so there is nothing left to do to it.",

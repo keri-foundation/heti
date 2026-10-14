@@ -31,6 +31,7 @@ from heti.anchored import produce
 from heti.anchored.produce import archive as archiving
 from heti.anchored.produce import errors
 
+from . import issuing
 from .test_others import introduce
 from .test_registries import ATTRS, SCHEMA_RAW
 from .witnesses import Pool
@@ -102,9 +103,8 @@ async def test_a_lockbox_survives_the_round_trip_whole(home, passcode, archive, 
         contact = await box.add_other(oobi=oobi, alias="the other party")
         contact.confirm()
 
-        registry = await mine.create_registry(alias="issued here")
         said = box.learn_schema(raw=SCHEMA_RAW)
-        await registry.issue(schema=said, attributes=ATTRS, issuee=theirs.aid)
+        issuance = await mine.issue(schema=said, attributes=ATTRS, issuee=theirs.aid)
 
         aid, other = mine.aid, contact.aid
         signature = mine.sign(data=b"before the archive")
@@ -131,6 +131,8 @@ async def test_a_lockbox_survives_the_round_trip_whole(home, passcode, archive, 
         assert after[0].acdc == before[0].acdc, "the credential's own bytes, byte for byte"
         assert after[0].tel == before[0].tel, "and the registry chain that came with them"
         assert after[0].role == before[0].role
+        assert issuing.disclosures(again, issuance.said) == issuance.blinder.encode(), \
+            "and the registry's salt, without which the issuer could not disclose its own state"
 
 
 async def test_the_restored_lockbox_can_be_written_to_as_well_as_read(simple, passcode, archive,

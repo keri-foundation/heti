@@ -14,6 +14,7 @@ from keri.kering import Kinds
 from heti.anchored import produce
 from heti.anchored.produce import errors
 
+from . import issuing
 from .test_county_presentation import AGE_RAW, CORE_RAW, RULES, _graph
 from .test_compaction import _raw as _nested_schema_raw
 from .test_registries import GENUS
@@ -81,14 +82,14 @@ def _proof():
 
 async def test_deeper_concealed_attribute_block_is_absent_from_claims(box):
     issuer = await box.mint(**NONE)
-    registry = await issuer.create_registry()
     schema = box.learn_schema(raw=_disclosure_schema())
-    issued = await registry.issue(schema=schema, attributes={
+    issued = await issuer.issue(schema=schema, attributes={
         "container": {"public": "visible", "proof": _proof()["d"],
                       "reference": REFERENCE,
                       "rows": [{"public": "row visible", "proof": _proof()["d"]}]}})
 
-    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60)
+    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60,
+                                    blinders=issued.blinder)
     assert verdict.claims == {"container": {"public": "visible", "reference": REFERENCE,
                                             "rows": [{"public": "row visible"}]}}
 
@@ -97,38 +98,38 @@ async def test_deeper_concealed_attribute_block_is_absent_from_claims(box):
 async def test_typeless_object_arms_still_hide_concealed_attribute_blocks(box, untyped):
     """heti reads `properties` as the object arm; `not: string` keeps `oneOf` unambiguous."""
     issuer = await box.mint(**NONE)
-    registry = await issuer.create_registry()
     schema = box.learn_schema(raw=_disclosure_schema(untyped=untyped))
-    issued = await registry.issue(schema=schema, attributes={
+    issued = await issuer.issue(schema=schema, attributes={
         "container": {"public": "visible", "proof": _proof()["d"]}})
 
-    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60)
+    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60,
+                                    blinders=issued.blinder)
     assert verdict.claims == {"container": {"public": "visible"}}
 
 
 async def test_concealed_block_inside_disclosed_aggregate_block_is_absent(box):
     issuer = await box.mint(**NONE)
-    registry = await issuer.create_registry()
     schema = box.learn_schema(raw=_disclosure_schema(aggregate=True))
-    issued = await registry.issue(schema=schema,
-                                  aggregate=({"proof": _proof()["d"],
-                                              "reference": REFERENCE},))
+    issued = await issuer.issue(schema=schema,
+                                aggregate=({"proof": _proof()["d"],
+                                            "reference": REFERENCE},))
     blocks = serdering.SerderACDC(raw=issued.acdc[len(GENUS):]).sad["A"]
 
-    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60)
+    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60,
+                                    blinders=issued.blinder)
     assert verdict.claims == {"A": {"1": {"u": blocks[1]["u"],
                                           "reference": REFERENCE}}}
 
 
 async def test_typeless_aggregate_block_still_hides_its_concealed_child(box):
     issuer = await box.mint(**NONE)
-    registry = await issuer.create_registry()
     schema = box.learn_schema(raw=_disclosure_schema(aggregate=True,
                                                      untyped="aggregate-block"))
-    issued = await registry.issue(schema=schema, aggregate=({"proof": _proof()["d"]},))
+    issued = await issuer.issue(schema=schema, aggregate=({"proof": _proof()["d"]},))
     blocks = serdering.SerderACDC(raw=issued.acdc[len(GENUS):]).sad["A"]
 
-    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60)
+    verdict = await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60,
+                                    blinders=issued.blinder)
     assert verdict.claims == {"A": {"1": {"u": blocks[1]["u"]}}}
 
 
@@ -145,12 +146,14 @@ async def test_far_node_with_a_false_attribute_said_is_refused(box, path):
     tampered = GENUS + json.dumps(forged,
                                   separators=(",", ":")).encode()
     assert serdering.SerderACDC(raw=tampered[len(GENUS):]).said == original.said
-    far = ((graph.residence_county, graph.residence.chain),
-           (graph.agent.acdc, graph.agent.chain), (tampered, graph.core.chain))
+    far = ((graph.residence_county, graph.residence.chain, graph.residence.blinder),
+           (graph.agent.acdc, graph.agent.chain, graph.agent.blinder),
+           (tampered, graph.core.chain, graph.core.blinder))
 
     with pytest.raises(errors.BakoboError) as caught:
         await box.verify_acdc(acdc=graph.presentation.acdc,
-                              tel=graph.presentation.chain, far=far, recency=60)
+                              tel=graph.presentation.chain, far=far, recency=60,
+                              blinders=graph.presentation.blinder)
     assert caught.value.code == errors.MISSAIDED_ATTRIBUTES.code
 
 
@@ -159,7 +162,7 @@ async def test_anchored_claims_agree_across_json_cbor_and_mgpk(box):
     schema = box.learn_schema(raw=_nested_schema_raw(nested=True))
     claims = []
     for kind in (Kinds.json, Kinds.cbor, Kinds.mgpk):
-        registry = await issuer.create_registry()
+        rip = await issuing.raw_registry(issuer)
         details = {"d": "", "u": "0AAAAAAAAAAAAAAAAAAAAAAA",
                    "recipientName": "Ada Lovelace", "citation": "first algorithm"}
         nested = Compactor(mad=dict(details), makify=True, kind=kind)
@@ -169,11 +172,12 @@ async def test_anchored_claims_agree_across_json_cbor_and_mgpk(box):
         section = Compactor(mad=dict(attributes), makify=True, kind=kind)
         section.compact()
         attributes["d"] = section.said
-        acdc = messaging.acdcmap(israid=issuer.aid, regid=registry.regid,
+        acdc = messaging.acdcmap(israid=issuer.aid, regid=rip.said,
                                  schema=schema, attribute=attributes, kind=kind)
-        update = await _manual_issue(box, issuer, registry, acdc)
+        update, blinder = await _manual_issue(issuer, rip, acdc)
         verdict = await box.verify_acdc(acdc=GENUS + acdc.raw,
-                                        tel=registry.chain() + update.raw, recency=60)
+                                        tel=GENUS + rip.raw + update.raw, recency=60,
+                                        blinders=blinder)
         assert verdict.state == "issued"
         claims.append(dict(verdict.claims))
     assert claims == [{"awardName": "Widget of the Year",
@@ -187,8 +191,7 @@ async def test_current_sedi_age_with_expanded_rules_issues_and_verifies(box):
     graph = await _graph(box, verifier.aid)
     age_schema = box.learn_schema(raw=AGE_RAW)
     core_schema = box.learn_schema(raw=CORE_RAW)
-    registry = await graph.sue.create_registry()
-    issued = await registry.issue(
+    issued = await graph.sue.issue(
         schema=age_schema, issuee=graph.holder.aid,
         aggregate=({"issuedDate": "2026-09-23T00:00:00.000000+00:00"},
                    {"expirationDate": "2028-09-01T00:00:00.000000+00:00"},
@@ -198,9 +201,9 @@ async def test_current_sedi_age_with_expanded_rules_issues_and_verifies(box):
         rules=RULES)
 
     verdict = await box.verify_acdc(
-        acdc=issued.acdc, tel=issued.chain, recency=60,
-        far=((graph.core.acdc, graph.core.chain),
-             (graph.agent.acdc, graph.agent.chain)))
+        acdc=issued.acdc, tel=issued.chain, recency=60, blinders=issued.blinder,
+        far=((graph.core.acdc, graph.core.chain, graph.core.blinder),
+             (graph.agent.acdc, graph.agent.chain, graph.agent.blinder)))
     assert verdict.state == "issued"
     assert verdict.claims["A"]["4"]["over21"] is True
     assert json.loads(verdict.rules) == RULES

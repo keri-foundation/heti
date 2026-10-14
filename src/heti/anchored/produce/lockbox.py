@@ -33,7 +33,8 @@ import httpx
 from keri import kering
 from keri.kering import Version
 from keri.acdc.regbasing import RegBaser
-from keri.acdc.regeventing import Rever
+from keri.acdc.registering import RegistryStore
+from keri.acdc.registraring import Registry as TelRegistry
 from keri.app import configing, habbing, keeping, organizing
 from keri.core import coring, eventing, parsing, routing, scheming, serdering
 from keri.core.counting import Counter
@@ -1016,7 +1017,8 @@ class Lockbox:
 
         ``far`` is the chain the credential rests on: a list of ``(acdc, tel)`` byte pairs, one per
         far node its edges reach (directly or through another far node), ``tel`` being ``None``
-        for a direct far node. When given, heti verifies each far node as a credential in its own
+        for a direct far node. A far node on a blinded registry is an ``(acdc, tel, blinders)``
+        triple instead, its disclosures in any form ``blinders`` takes (@2esspycr). When given, heti verifies each far node as a credential in its own
         right, gathers each far issuer's KEL within the same ``recency``, and judges every edge
         through the fork's ``keri.acdc.edging``; the verdict's ``walked`` names what it walked.
         When omitted, an edge-bearing credential is handled as before: ``E1E`` surfaced unwalked,
@@ -1103,7 +1105,7 @@ class Lockbox:
         return await verifying.verify_nonce_seal(lockbox=self, aid=aid, nonce=nonce,
                                                  recency=recency, timeout=timeout)
 
-    # --- the registry store: RegBaser in this environment, fed through the fork's verifier ---
+    # --- the registry store: RegBaser in this environment, fed through keripy's issuer engine ---
 
     @property
     def _reger(self):
@@ -1132,24 +1134,48 @@ class Lockbox:
         return self._retained
 
     def _ingest(self, serder) -> None:
-        """Run one of this lockbox's own registry events through the fork's verifier (@7wd9j4m4).
+        """Run one of this lockbox's own registry events through keripy's issuer engine (@7wd9j4m4).
 
-        heti's produce side runs its own events through the verifier it ships, so an event heti
+        heti's produce side runs its own events through the engine keripy ships, so an event heti
         cannot verify is an event heti refuses to have issued — which is why this happens *before*
         the anchoring act exists. The missing anchor is therefore expected: the event sits in the
-        store's escrow, and :meth:`_drain` accepts it once its couple has settled at toad. The
-        acceptance markers are the settle state, not a parallel bookkeeping.
+        store's escrow, and :meth:`_drain` accepts it once its seal has settled at toad. The
+        acceptance markers are the settle state, not a parallel bookkeeping (@7xcwp495).
         """
         with self._locks.environment:
-            try:
-                Rever(reger=self._reger, db=self._hby.db).processEvent(serder)
-            except kering.MissingAnchorError:
-                pass  # escrowed, as designed; acceptance is the drain's job
+            # False is the engine's word for escrowed, as designed; acceptance is the drain's job.
+            self._registrar(serder.said if serder.ilk == kering.Ilks.rip else serder.sad["rd"],
+                            issuer=serder.sad.get("i")).processEvent(serder)
 
     def _drain(self) -> None:
         """Re-attempt acceptance of escrowed registry events, after anchors have settled."""
         with self._locks.environment:
-            Rever(reger=self._reger, db=self._hby.db).processEscrowMissingAnchors()
+            reger = self._reger
+            pending = {keys[0] for escrow in (reger.maes, reger.ooes)
+                       for keys, _, _ in escrow.getTopItemIter()}
+            for regid in sorted(pending):
+                rip = reger.evts.get(keys=regid)
+                if rip is None or rip.sad.get("i") not in self._hby.habs:
+                    continue  # nothing this lockbox can anchor, so nothing it can accept
+                self._registrar(regid, issuer=rip.sad["i"]).processEscrows()
+
+    def _registrar(self, regid: str, *, issuer: str | None):
+        """keripy's engine for one registry, bound to the hab whose KEL anchors it.
+
+        Built per call because the engine holds nothing the store does not: its head, its
+        escrows and its anchors all live in the RegBaser. A ``bup`` names no issuer, so the
+        issuer is read off the registry's own inception, which is in the store before any update
+        can be accepted.
+        """
+        if issuer is None:
+            rip = self._reger.evts.get(keys=regid)
+            issuer = rip.sad["i"] if rip is not None else None
+        hab = self._hby.habs.get(issuer) if issuer is not None else None
+        if hab is None:
+            raise kering.ValidationError(f"no local issuer for registry {regid}")
+        bound = self._reger.evts.get(keys=regid) is not None
+        return TelRegistry(hab=hab, store=RegistryStore(self._reger),
+                         regk=regid if bound else None)
 
     def _rips(self, aid: str | None = None) -> tuple[str, ...]:
         """SAIDs of the registry inceptions in the store — one facet's, or everyone's.

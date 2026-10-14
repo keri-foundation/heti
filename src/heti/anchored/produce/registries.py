@@ -1,19 +1,16 @@
-"""The registry lifecycle: rip/upd chains a facet anchors into its own key history (@7wd9j4m4).
+"""The registry lifecycle: one rip/bup chain per credential, anchored in the issuer's own KEL.
 
-Four choices from that node shape everything here. The API is facet-affine — credentials have
-affinity for facets, so a registry belongs to exactly one and enumerates only there (@3v6pr7st).
-The seal is the ``{s, d}`` transaction event couple, ridden through ``OwnFacet.anchor`` unchanged.
-The store is keripy's ``RegBaser`` inside the lockbox's environment, written through the fork's
-own ``Rever`` ingest, so every event heti issues is verified by the verifier heti ships before it
-counts as issued — and the acceptance markers (``tels``/``heads``) are the settle state, which is
-why ingest happens *before* anchoring and acceptance drains only after the anchor settles at toad.
-The oracle for all of it is ``vet()`` from ``keri.acdc.regeventing``: the suite proves produce
-output through the T2 core, never through bookkeeping kept here.
-
-Two shapes live here while tick ``7vhf`` lands. ``OwnFacet.issue`` incepts a registry per
-credential and publishes its state only as blinded ``bup`` updates, the salt in ``blinding``
-(@7dcltme4). The older ``Registry.issue``/``revoke`` path, a person-chosen registry with public
-``upd`` state, stays until group issuance moves to the new shape, and is then removed.
+A credential gets a registry of its own, whose state is committed only as blinded ``bup``
+updates derived from that registry's salt (@7dcltme4); the public ``upd`` model is retired and
+refused (@52nmpc23). The API is facet-affine — credentials have affinity for facets, so a registry
+belongs to exactly one and enumerates only there (@3v6pr7st). Each registry event is sealed into
+the issuer's KEL as the ``{i, s, d}`` event seal and ingested through keripy's own issuer engine,
+``keri.acdc.registraring.Registry`` over the lockbox's ``RegBaser`` (@7xcwp495), so every event
+heti issues passes the engine keripy ships before it counts as issued — and the acceptance markers
+(``tels``/``heads``) are the settle state, which is why ingest happens *before* anchoring and
+acceptance drains only after the anchor settles at toad. The oracle for all of it is ``vet()`` and
+``vetBinds()`` from ``keri.acdc.regeventing``: the suite proves produce output through keripy's
+verifier, never through bookkeeping kept here.
 
 What a caller carries away is bytes — the ACDC, the TEL chain, the KEL evidence — genus-pinned
 like everything heti emits, so the deployment's own transport serves and none is prejudged
@@ -29,7 +26,6 @@ from dataclasses import dataclass
 from keri.acdc import messaging
 from keri.core import Counter, Noncer, Number, coring
 from keri.core.mapping import Aggor, Compactor
-from keri.core.signing import Salter
 from keri.help import nowIso8601
 from keri.kering import Ilks, Kinds, Version
 
@@ -245,20 +241,19 @@ class Revocation:
 
 
 class Registry:
-    """One facet's credential registry: a handle over the lockbox, never a copy of its state.
+    """One credential's registry: a read-only handle over the lockbox, never a copy of its state.
 
-    Like a facet, it holds an identifier and reads everything else through the lockbox on access,
+    Acts on a registry go through the facet that issued its credential (``OwnFacet.revoke`` and
+    ``churn``, or a group's ceremony), since nothing about a registry is chosen by a person any
+    more (@7dcltme4). Like a facet, it holds an identifier and reads everything else through the lockbox on access,
     so a handle kept across a close says so and one kept across other mutations answers with what
     is true now.
     """
 
-    def __init__(self, *, lockbox, aid: str, regid: str, member=None) -> None:
+    def __init__(self, *, lockbox, aid: str, regid: str) -> None:
         self._lockbox = lockbox
         self._aid = aid
         self._regid = regid
-        # For a group's registry, the member a proposal through this handle contributes as
-        # (the node beneath @6z382ntl); None for a single signer's own registry.
-        self._member = member
 
     def __repr__(self) -> str:
         return f"Registry(regid={self._regid!r})"
@@ -277,7 +272,7 @@ class Registry:
     def chain(self) -> bytes:
         """The settled TEL, rip to head, as genus-pinned bytes a caller can convey.
 
-        Settled means accepted through the fork's verifier after the anchor reached toad; an act
+        Settled means accepted through keripy's issuer engine after the anchor reached toad; an act
         still short of its receipts is not in here, because conveying it would hand a counterparty
         evidence its own issuer does not yet stand behind (@0wrjurj0's line, applied to TELs).
         """
@@ -289,148 +284,6 @@ class Registry:
             on += 1
         return _pinned(b"".join(events))
 
-    async def issue(self, *, schema: str, attributes=None, aggregate=None,
-                    issuee: str | None = None, edge=None, rules=None,
-                    compact_rules: bool = False, nonce: str | bool | None = None,
-                    timeout: float | None = None) -> Issuance:
-        """Issue a credential: build the ACDC, validate it, anchor the upd, hand back the bytes.
-
-        The ACDC is JSON with ``rd`` always present (@2ce9tr0y, @89kk7cft), validated against the
-        named schema **before anything anchors** — an issuer that cannot validate its own
-        credential must not commit to it. The schema is named by SAID and must already be in the
-        lockbox's immutable tier (:meth:`Lockbox.learn_schema`).
-
-        A credential carries ``attributes`` or ``aggregate``, exactly one — ``a`` and ``A`` are an
-        alternate pair and the fork's builders refuse both or neither, so heti mirrors that rule
-        rather than inventing a second one. ``attributes`` builds an ``acm``; an ``aggregate``
-        builds an ``acg`` (@3fp05p2f), which is the ilk the published `sedi-age` pins with a
-        ``const`` and the ilk every aggregate-bearing ACDC in the corpus uses. ``rd`` survives
-        that: ``acg`` is fixed-field with no optional fields at all, so ``rd`` is required rather
-        than permitted, and the revocability @4trv8p9d chose ``acm`` to protect was never at risk.
-
-        An ``aggregate`` is a sequence of claim blocks, each of which heti saidifies and nonces,
-        behind an issuee block heti places at element 1 because ``SerderACDC.iseaid`` reads that
-        position and no other (@4trv8p9d, @u75gb3uv). A caller block may not carry ``i``: the
-        issuee comes from ``issuee=`` or the credential is an affidavit, and a block naming a
-        party anywhere else produces a credential every keripy reader calls untargeted (tick
-        ``4gnp``).
-
-        ``edge`` is the credential's edge section as a mapping of named edge blocks — each
-        naming its far node, that node's schema, and the operator, or an edge group with no far
-        node of its own whose members are edge blocks or further groups (the fork reads an omitted
-        operator as AND; Sam Smith's Core ``guardians`` group requires AND or OR, @4xtrpk5s) —
-        and heti fills the structure
-        around them: every ``d`` derived through the fork's own ``Compactor``, every ``u`` minted.
-        It has to, because the fork's builders pass ``edge=`` through verbatim and a schema
-        declaring the edge's ``d`` as a bare string accepts the empty one they leave. An edge
-        arriving with its own ``d`` is refused rather than silently corrected. Both arms take
-        edges, because both fork builders do. Note what an edge costs on the far side: heti's own
-        verify path accepts only ``E1E`` and surfaces it **unwalked** (@7glgxqpp), so a credential
-        chained with any other operator is one heti will mint and refuse to verify.
-
-        ``rules`` is the credential's rules section in whichever of its two forms the caller
-        holds, because the schema is what says which one it will accept and heti's job is to
-        honor that (@6lqnrpkh). A **mapping** is the expanded section — its own ``d`` alongside
-        the legal language — and travels expanded; a **str** is that section already compacted to
-        its SAID, which is the only form `sedi-age`, `sedi-id`, `sedi-guardian`,
-        `sedi-present-age-portrait`, `citation` and `org-vet` will validate. ``compact_rules=``
-        reduces a mapping to its SAID, so a caller holding the document gets the compacted form
-        without heti taking a SAID on trust; it defaults False because compaction discards the
-        language a reader may need. A str is refused unless it is a digest, since nothing
-        downstream checks it, and a mapping whose own ``d`` disagrees with what its text derives
-        is refused rather than silently corrected. Either form rides the ACDC under the
-        credential's own SAID discipline and is surfaced by every verdict as text, never
-        interpreted anywhere (@89kk7cft, @3pszqp).
-
-        Nonces are minted wherever the schema declares a slot for one — the top-level ``u``, and
-        the ``u`` in the attribute block's expanded arm (@8znj834r). The schema is where the
-        disclosure design already lives, so heti honors it rather than holding a privacy opinion
-        of its own, and a schema declaring no ``u`` gets none. ``nonce=`` pins the top-level value
-        the way ``create_registry(nonce=)`` does; ``nonce=False`` suppresses every slot. A value
-        the caller put in ``attributes`` is never overwritten. What heti filled is named by
-        :attr:`Issuance.nonced`, and what none of it buys is on tick ``6zxo``: issuance timing
-        stays public and the issuer-holder pairing is inferable from the anchor sequence.
-
-        Aggregate blocks are nonced UNCONDITIONALLY, whatever the schema declares, so
-        ``nonce=False`` refuses rather than obeying. There the nonce is not a defence but the
-        structure itself: a withheld block travels as its bare SAID, so an unnonced aggregate is a
-        selective disclosure that discloses everything it withheld.
-        """
-        lockbox = self._lockbox
-        lockbox._open_or_raise()
-        self._demand_solely_mine(verb="propose_issuance")
-        facet = OwnFacet(lockbox=lockbox, aid=self._aid)
-        _demand_live(facet.key_state)
-        facet._demand_approved()
-        if (attributes is None) == (aggregate is None):
-            raise TypeError(
-                "a credential carries attributes or an aggregate, exactly one of them — `a` and "
-                "`A` are an alternate pair, and the fork's own builder refuses both or neither."
-            )
-        if attributes is not None and not isinstance(attributes, Mapping):
-            raise TypeError(f"attributes must be a mapping, not {type(attributes).__name__}")
-        _demand_compact_flag(compact_rules)
-        rule = _ruled(rules, compact_rules)
-        if not (nonce is None or nonce is False or isinstance(nonce, str)):
-            raise TypeError(
-                "nonce names the top-level value as a str, or is False to mint none at all; "
-                f"{nonce!r} is neither. There is no True — minting where the schema offers a "
-                "slot is what heti does when you say nothing."
-            )
-        schemer = lockbox._schema(schema)
-        # `rule` rather than `rules`: resolved once, before anything is built, so the resume path
-        # below rebuilds from the value this call already validated instead of re-deriving it —
-        # and a str reaches `_built` as a str, which is what keeps a compacted section from being
-        # coerced into a mapping on the retry and silently building a different credential.
-        built = dict(schema=schema, schemer=schemer, attributes=attributes, aggregate=aggregate,
-                     issuee=issuee, edge=edge, rule=rule, nonce=nonce)
-        acdc, nonced = self._built(**built)
-        try:
-            fitness.fit(schemer, acdc.raw)
-        except Exception as failure:
-            raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
-
-        if await facet._settle_prior(timeout):
-            lockbox._drain()
-            found = _settled_act(lockbox, self._aid)
-            # `td` is the pinned fork's label for the target ACDC SAID; the ACDC spec names the
-            # field `ta` (spec/spec-body.md:1993 against the table at :1980). heti follows the
-            # fork, because the fork is what verifies these bytes — the divergence is upstream's
-            # and is held on tick `4aik` for Daniel to raise in his own words.
-            if found is not None and found.ilk == Ilks.upd and found.sad["rd"] == self._regid \
-                    and found.sad["ts"] == ISSUED:
-                # A nonce is unguessable by design, which includes being unguessable by heti on
-                # the retry that resumes its own act: the candidate above carries fresh values,
-                # so its SAID cannot equal the one the settled upd already committed to, and a
-                # genuine resume would be refused as somebody else's work. Rebuilt here with the
-                # nonces the PRIOR act used, read off the copy the issuer kept before it
-                # anchored, so the comparison below judges exactly what it always judged — a
-                # request with different content still fails it and still refuses by name.
-                kept = credentials.retained(lockbox=lockbox, aid=self._aid,
-                                            role=credentials.ISSUED, said=found.sad["td"])
-                if kept is not None:
-                    acdc, nonced = self._built(**built, prior=credentials._read(kept).sad)
-                if found.sad["td"] == acdc.said:
-                    return self._retained(_pinned(acdc.raw), acdc.said, facet, nonced,
-                                          update=found)
-            raise errors.PRIOR_SETTLED(aid=self._aid)
-
-        lockbox._drain()
-        head = self._head()
-        upd = messaging.update(regid=self._regid, prior=head.said, acdc=acdc.said,
-                               state=ISSUED, sn=_following(head), stamp=nowIso8601())
-        lockbox._ingest(upd)
-        # Kept BEFORE the anchor, not after. The upd is ingested and commits to this SAID, so the
-        # issuer has already named a credential it would otherwise be holding no bytes for — and
-        # if the anchor falls short of toad, those bytes are the only record of the nonces this
-        # credential was built with. `_retained` pins the row again with the settled chain once
-        # the anchor lands, and the later evidence wins.
-        credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
-                         acdc=_pinned(acdc.raw), tel=self.chain())
-        await facet.anchor(seals=({"s": upd.sad["n"], "d": upd.said},), timeout=timeout)
-        lockbox._drain()
-        return self._retained(_pinned(acdc.raw), acdc.said, facet, nonced, update=upd)
-
     async def _issue_blinded(self, *, facet, salt, rip, schema, attributes, aggregate, issuee,
                              edge, rules, compact_rules, nonce, timeout) -> Issuance:
         """Issue the one credential this registry exists for, its state blinded (tick 7vhf).
@@ -440,6 +293,10 @@ class Registry:
         is ingested or anchored, then the inception and the blinded update binding the credential
         to ``issued`` are ingested and anchored together in one interaction event, so the
         registry and its first state exist at the same key event or not at all.
+
+        ``rip`` is None for a registry :func:`incept` made earlier, whose salt this facet already
+        holds (@0w8jq8p5): its inception is read from the store, and the update is anchored
+        alone once the registry is shown settled and still empty.
         """
         from . import blinding, credentials
 
@@ -484,6 +341,9 @@ class Registry:
             # issued is recorded first, so the caller can find it and grant it.
             raise errors.PRIOR_SETTLED(aid=self._aid)
         lockbox._drain()
+        incepting = rip is not None
+        if not incepting:
+            rip = _demand_empty(lockbox, self._regid)
         blinder = blinding.blind(salt=salt, sn=1, acdc=acdc.said, state=ISSUED)
         bup = messaging.blindate(regid=self._regid, prior=rip.said, blid=blinder.said, sn=1,
                                  stamp=nowIso8601())
@@ -495,10 +355,11 @@ class Registry:
                          acdc=_pinned(acdc.raw), tel=_pinned(bytes(rip.raw) + bytes(bup.raw)),
                          blinders=[blinder])
         blinding.begin(lockbox=lockbox, aid=self._aid, said=acdc.said)
-        lockbox._ingest(rip)
-        await facet.anchor(seals=({"s": rip.sad["n"], "d": rip.said},
-                                  {"s": bup.sad["n"], "d": bup.said}), timeout=timeout)
-        _demand_sealed(lockbox, self._aid, rip.said, bup.said)
+        anchored = (rip, bup) if incepting else (bup,)
+        if incepting:
+            lockbox._ingest(rip)
+        await facet.anchor(seals=tuple(_tel_seal(event) for event in anchored), timeout=timeout)
+        _demand_sealed(lockbox, self._aid, *(event.said for event in anchored))
         lockbox._drain()
         # keripy accepts an update only on a registry it has already accepted, so the blinded
         # update is ingested once the shared anchor has settled the inception.
@@ -541,127 +402,6 @@ class Registry:
         return messaging.acdcmap(israid=self._aid, regid=self._regid, schema=schema, uuid=uuid,
                                  attribute=attrs, iseaid=issuee, edge=edges,
                                  rule=rule), nonced + edged
-
-    async def revoke(self, *, said: str, timeout: float | None = None) -> Revocation:
-        """Revoke the credential this registry currently attests, by its SAID.
-
-        The refusals are the point. A credential the chain does not commit to is refused —
-        a chain-valid revocation of something never issued would attest a state nothing
-        established — and one already revoked is refused so the chain gains nothing (Y8).
-        """
-        lockbox = self._lockbox
-        lockbox._open_or_raise()
-        self._demand_solely_mine(verb="propose_revocation")
-        facet = OwnFacet(lockbox=lockbox, aid=self._aid)
-        _demand_live(facet.key_state)
-        facet._demand_approved()
-        if not isinstance(said, str):
-            raise TypeError(f"said must be a str, not {type(said).__name__}")
-
-        if await facet._settle_prior(timeout):
-            lockbox._drain()
-            found = _settled_act(lockbox, self._aid)
-            if found is not None and found.ilk == Ilks.upd and found.sad["rd"] == self._regid \
-                    and found.sad["ts"] == REVOKED and found.sad["td"] == said:
-                return self._grown(said, facet)
-            raise errors.PRIOR_SETTLED(aid=self._aid)
-
-        lockbox._drain()
-        _demand_revocable(lockbox, self._regid, said)
-        head = self._head()
-        upd = messaging.update(regid=self._regid, prior=head.said, acdc=said,
-                               state=REVOKED, sn=_following(head), stamp=nowIso8601())
-        lockbox._ingest(upd)
-        await facet.anchor(seals=({"s": upd.sad["n"], "d": upd.said},), timeout=timeout)
-        lockbox._drain()
-        return self._grown(said, facet)
-
-    def _retained(self, acdc: bytes, said: str, facet,
-                  nonced: tuple[str, ...] = (), *, update) -> Issuance:
-        """The issuance, and the issuer's own copy of what it just committed to (@368skmjs).
-
-        A TEL carries the SAID and not the attributes, so an issuer that kept nothing could
-        not say what it issued, present it again, or answer a holder who lost it. What is kept
-        is the two artifacts as they are handed over, and never a word about how they stand.
-        """
-        from . import credentials
-
-        # A concurrent issue may have grown the registry while we waited for receipts. Return
-        # the accepted prefix through this call's update, whose head still names this ACDC.
-        reger = self._lockbox._reger
-        events = []
-        for on in range(Number(numh=update.sad["n"]).num + 1):
-            accepted = reger.tels.get(keys=self._regid, on=on)
-            if accepted is None:
-                raise errors.UNANCHORED(said=said)
-            events.append(reger.evts.get(keys=accepted.qb64))
-        if events[-1].said != update.said:
-            raise errors.UNANCHORED(said=said)
-        issuance = Issuance(acdc=acdc, chain=_pinned(b"".join(event.raw for event in events)),
-                            kel=facet.kel(),
-                            said=said, nonced=nonced)
-        credentials.keep(lockbox=self._lockbox, aid=self._aid, role=credentials.ISSUED,
-                         acdc=issuance.acdc, tel=issuance.chain)
-        return issuance
-
-    def _grown(self, said: str, facet) -> Revocation:
-        """The revocation, and the grown chain written over the one this facet was keeping.
-
-        More evidence about a credential it already holds, rather than a judgment about it —
-        so the chain it grew from is replaced. A credential this facet has forgotten stays
-        forgotten: revoking is an act in a TEL, and nothing about it asks a lockbox to
-        remember again.
-        """
-        from . import credentials
-
-        revocation = Revocation(chain=self.chain(), kel=facet.kel())
-        credentials.renew(lockbox=self._lockbox, aid=self._aid, role=credentials.ISSUED,
-                          said=said, tel=revocation.chain)
-        return revocation
-
-    def propose_issuance(self, *, schema: str, attributes, issuee: str | None = None,
-                         rules=None, compact_rules: bool = False,
-                         stamp: str | None = None) -> bytes:
-        """Propose issuing a credential from this **jointly controlled** registry.
-
-        :meth:`issue`'s ceremony form, and the pair exist because the registry does not change
-        when its issuer is a group — only the act does. The credential is built and validated
-        here, exactly as :meth:`issue` builds and validates it, and then circulated for the other
-        members' signatures instead of anchored outright.
-
-        Synchronous, because proposing is building and signing: heti carries no transport, so
-        conveying the bytes is the caller's (@8vhr5458).
-        """
-        from . import grouping
-
-        return grouping.propose_issuance(registry=self, schema=schema, attributes=attributes,
-                                         issuee=issuee, rules=rules,
-                                         compact_rules=compact_rules, stamp=stamp)
-
-    def propose_revocation(self, *, said: str, stamp: str | None = None) -> bytes:
-        """Propose revoking a credential from this **jointly controlled** registry.
-
-        :meth:`revoke`'s ceremony form, refusing exactly what :meth:`revoke` refuses — a
-        credential the head does not commit to, and one already revoked — one artifact earlier,
-        so a group never circulates a proposal its own members would have to reject.
-        """
-        from . import grouping
-
-        return grouping.propose_revocation(registry=self, said=said, stamp=stamp)
-
-    def _demand_solely_mine(self, *, verb: str) -> None:
-        """Refuse a lone act on a jointly controlled registry, naming the verb that does apply.
-
-        The mirror of ``grouping._group_or_raise``. A registry over a group AID answers every
-        other question exactly as this one does — which is why it is the same type — but an act
-        performed alone here would produce an interaction event one member's signature can never
-        satisfy, so the caller would get a registry that looks issued and is not.
-        """
-        from . import errors as codes
-        from .grouping import _is_group
-
-        if _is_group(self._lockbox, self._aid):
-            raise codes.JOINTLY_CONTROLLED(regid=self._regid, gid=self._aid, verb=verb)
 
     def _head(self) -> object:
         """The settled head event, which every mutation builds on and every refusal reads."""
@@ -1052,40 +792,67 @@ def _edge_block(name, block, nonce, before) -> dict:
     return out
 
 
-async def create(*, facet, alias, nonce, timeout) -> Registry:
-    """The body of :meth:`OwnFacet.create_registry`, kept beside the type it returns."""
+async def incept(*, facet, timeout) -> Registry:
+    """The body of :meth:`OwnFacet.incept_registry`: an empty registry, salted, anchored alone.
+
+    The salt is kept and the inception ingested before the anchor, as an issue keeps its own, so
+    an anchor short of toad leaves a registry the next act settles rather than one nobody can
+    blind (@0w8jq8p5).
+    """
+    from . import blinding
+
     lockbox = facet._lockbox
     lockbox._open_or_raise()
-    if alias is not None and not isinstance(alias, str):
-        raise TypeError(f"alias must be a str or None, not {type(alias).__name__}")
-    if nonce is not None and not isinstance(nonce, str):
-        raise TypeError(f"nonce must be a str or None, not {type(nonce).__name__}")
     state = facet.key_state
     _demand_live(state)
     facet._demand_approved()
     if "EO" in state.traits:
-        # anchor() would refuse this too, but only after the rip had been ingested; checking
-        # here keeps a refused registry from ever existing, even in escrow.
         raise errors.TRAIT_FORBIDS(aid=facet.aid, trait="EO")
-
     if await facet._settle_prior(timeout):
+        # Whatever settled may have been an earlier inception, so a retry is not repeated: it
+        # would leave the caller one registry it knows of and one it does not. It is drained
+        # first, so the settled registry reads as settled in registries().
         lockbox._drain()
-        found = _settled_act(lockbox, facet.aid)
-        if found is not None and found.ilk == Ilks.rip and found.sad["i"] == facet.aid:
-            return Registry(lockbox=lockbox, aid=facet.aid, regid=found.said)
         raise errors.PRIOR_SETTLED(aid=facet.aid)
-
-    serder = messaging.regcept(israid=facet.aid, uuid=nonce or Salter().qb64,
-                               stamp=nowIso8601())
-    lockbox._ingest(serder)
-    if alias is not None:
-        lockbox._set_alias(serder.said, alias)
-    await facet.anchor(seals=({"s": serder.sad["n"], "d": serder.said},), timeout=timeout)
+    rip = messaging.regcept(israid=facet.aid, uuid=blinding.mint(), stamp=nowIso8601())
+    blinding.keep(lockbox=lockbox, aid=facet.aid, regid=rip.said, salt=blinding.mint())
+    lockbox._ingest(rip)
+    await facet.anchor(seals=(_tel_seal(rip),), timeout=timeout)
+    _demand_sealed(lockbox, facet.aid, rip.said)
     lockbox._drain()
-    return Registry(lockbox=lockbox, aid=facet.aid, regid=serder.said)
+    return Registry(lockbox=lockbox, aid=facet.aid, regid=rip.said)
 
 
-def owned(*, lockbox, aid: str, member=None) -> tuple[Registry, ...]:
+def _demand_own(lockbox, aid: str, regid) -> str:
+    """``regid``, refused unless it names a registry inception ``aid`` made in this lockbox.
+
+    One refusal for another facet's registry and for one never seen here, so the answer does not
+    tell a caller holding one facet what another facet owns (@3v6pr7st).
+    """
+    if not isinstance(regid, str):
+        raise TypeError(f"registry is a registry's SAID, a str, not {type(regid).__name__}")
+    rip = lockbox._reger.evts.get(keys=regid) if regid else None
+    if rip is None or rip.ilk != Ilks.rip or rip.sad.get("i") != aid:
+        raise errors.FOREIGN_REGISTRY(aid=aid, regid=regid)
+    return regid
+
+
+def _demand_empty(lockbox, regid: str):
+    """The settled inception of ``regid``, refused unless nothing has been committed after it.
+
+    Read once prior acts have settled and any interrupted issue has been recorded, so an update
+    still short of toad has already either landed or refused the caller.
+    """
+    reger = lockbox._reger
+    accepted = reger.tels.get(keys=regid, on=0)
+    if accepted is None:
+        raise errors.UNSETTLED_REGISTRY(regid=regid)
+    if reger.tels.get(keys=regid, on=1) is not None:
+        raise errors.USED_REGISTRY(regid=regid)
+    return reger.evts.get(keys=accepted.qb64)
+
+
+def owned(*, lockbox, aid: str) -> tuple[Registry, ...]:
     """The body of :meth:`OwnFacet.registries`: this facet's registries, from the store.
 
     Read off the event store rather than the acceptance markers, so a registry whose anchor is
@@ -1094,7 +861,7 @@ def owned(*, lockbox, aid: str, member=None) -> tuple[Registry, ...]:
     """
     lockbox._open_or_raise()
     return tuple(
-        Registry(lockbox=lockbox, aid=aid, regid=regid, member=member)
+        Registry(lockbox=lockbox, aid=aid, regid=regid)
         for regid in lockbox._rips(aid=aid)
     )
 
@@ -1110,10 +877,12 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocatio
 
     lockbox = facet._lockbox
     lockbox._open_or_raise()
+    if not isinstance(said, str):
+        raise TypeError(f"said must be a str, not {type(said).__name__}")
     kept = credentials.retained(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED,
                                 said=said)
     if kept is None:
-        raise errors.NOT_ISSUED(regid="any registry of this facet's", said=said)
+        raise errors.NOT_RETAINED(aid=facet.aid, said=said)
     regid = credentials._read(kept).sad.get("rd")
     if not regid:
         # A direct credential is sealed in the issuer's KEL and has no state to change.
@@ -1146,7 +915,7 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocatio
     bup = messaging.blindate(regid=regid, prior=head.said, blid=blinder.said, sn=sn,
                              stamp=nowIso8601())
     lockbox._ingest(bup)
-    await facet.anchor(seals=({"s": bup.sad["n"], "d": bup.said},), timeout=timeout)
+    await facet.anchor(seals=(_tel_seal(bup),), timeout=timeout)
     _demand_sealed(lockbox, facet.aid, bup.said)
     lockbox._drain()
     chain = registry.chain()
@@ -1210,6 +979,11 @@ def _reconcile(lockbox, aid: str) -> bool:
         return False
     lockbox._drain()
     kept = credentials.retained(lockbox=lockbox, aid=aid, role=credentials.ISSUED, said=said)
+    if kept is None:
+        # Forgotten while in flight. The kept copy was the only record of the update, so there
+        # is nothing to ingest or record; the marker goes, or every later act would trip on it.
+        blinding.finish(lockbox=lockbox, aid=aid)
+        return False
     tel = lockbox._kept.tels.get(keys=(aid, credentials.ISSUED, said))
     rip, updates = verifying._chain(tel)
     if credentials._read(kept).sad["rd"] != rip.said:
@@ -1228,57 +1002,46 @@ def _reconcile(lockbox, aid: str) -> bool:
     return True
 
 
-def _settled_act(lockbox, aid: str):
-    """The registry event whose couple the facet's just-settled latest act carries, if any.
+def committed_state(lockbox, aid: str, regid: str, said: str) -> str | None:
+    """The state ``regid``'s settled chain leaves ``said`` in, read through the salt ``aid`` holds.
 
-    How a retry is recognised as a *resume*: the mutator that fell short left the anchoring
-    interaction event as the facet's latest, so once that settles, the seal digests say which
-    registry event the caller was in the middle of committing. Anything else pending — a
-    rotation, an anchor of somebody else's digest — matches nothing here and the caller's new
-    act is refused by name instead of stacked (@0jqunqv7).
+    A registry carries one credential and commits its state only blinded (@7dcltme4), so the
+    state is whatever the latest non-vacuous update reproduces from the salt, read through any
+    churn after it. ``None`` where the chain binds nothing to ``said``, and where ``aid`` holds no
+    salt for the registry, since without one the chain says nothing ``aid`` can read.
     """
-    serder = lockbox._hab(aid).kever.serder
-    if serder.ked["t"] != "ixn":
+    from . import blinding, verifying
+
+    salt = blinding.held(lockbox=lockbox, aid=aid, regid=regid)
+    if salt is None or lockbox._reger.tels.get(keys=regid, on=0) is None:
         return None
-    for seal in serder.ked.get("a") or ():
-        if "d" in seal and (found := lockbox._reger.evts.get(keys=seal["d"])) is not None:
-            return found
-    return None
+    _, updates = verifying._chain(Registry(lockbox=lockbox, aid=aid, regid=regid).chain())
+    return blinding.standing(salt=salt, said=said, updates=updates)
 
 
-def committed_state(lockbox, regid: str, said: str) -> str | None:
-    """The transaction state this registry's settled chain leaves one credential in.
-
-    **Walked, not read off the head**, and the difference is not academic: one registry commits
-    MANY credentials on ONE chain, so its head names only the most recent act. Asking the head
-    whether a credential is issued answers about the wrong credential the moment a second one is
-    issued — measured 2026-08-19, where a group that had issued two could propose granting,
-    revoking, or (single-signature) revoke only the later of them. The last update naming the
-    credential is its state, which is the latest-state rule the ACDC spec pins. ``None`` where the
-    chain never mentions it at all.
-    """
-    reger = lockbox._reger
-    state, on = None, 0
-    while (accepted := reger.tels.get(keys=regid, on=on)) is not None:
-        event = reger.evts.get(keys=accepted.qb64)
-        if event.ilk == Ilks.upd and event.sad.get("td") == said:
-            state = event.sad.get("ts")
-        on += 1
-    return state
-
-
-def _demand_revocable(lockbox, regid: str, said: str) -> None:
-    """A credential can be revoked only while this registry's chain leaves it issued.
+def _demand_revocable(lockbox, aid: str, regid: str, said: str) -> None:
+    """A credential can be revoked only while its registry's chain leaves it issued.
 
     A chain-valid revocation of something never issued would attest a state nothing established,
     and revoking twice gains the chain nothing (Y8). Asked by the single-signature ``revoke`` and
     by the group ceremony from both of its ends, so the three cannot drift apart.
     """
-    state = committed_state(lockbox, regid, said)
+    state = committed_state(lockbox, aid, regid, said)
     if state == REVOKED:
         raise errors.ALREADY_REVOKED(regid=regid, said=said)
     if state != ISSUED:
         raise errors.NOT_ISSUED(regid=regid, said=said)
+
+
+def _tel_seal(event) -> dict:
+    """The ``{i, s, d}`` seal anchoring one registry event, ``i`` its registry (@7xcwp495).
+
+    The full triple because keripy's issuer engine finds and verifies an anchor by nothing less,
+    on discovery and on an explicit couple alike; a verifier matches the digest alone, so chains
+    heti sealed with the ``{s, d}`` couple before still verify.
+    """
+    regid = event.said if event.ilk == Ilks.rip else event.sad["rd"]
+    return {"i": regid, "s": event.sad["n"], "d": event.said}
 
 
 def _following(head) -> int:

@@ -7,6 +7,7 @@ from keri.core import Blinder, Salter
 from heti.anchored import produce
 from heti.anchored.produce import errors
 
+from . import issuing
 from .test_registries import ATTRS, GENUS, SCHEMA_RAW
 
 
@@ -24,14 +25,14 @@ async def blind_issue(box):
     issuer = await box.mint(witnesses=(), toad=0)
     recipient = await box.mint(witnesses=(), toad=0)
     schema = box.learn_schema(raw=SCHEMA_RAW)
-    registry = await issuer.create_registry()
-    acdc = messaging.acdcmap(israid=issuer.aid, regid=registry.regid,
+    rip = await issuing.raw_registry(issuer)
+    acdc = messaging.acdcmap(israid=issuer.aid, regid=rip.said,
                              schema=schema, attribute=dict(ATTRS, i=recipient.aid))
     blinder = Blinder.blind(acdc=acdc.said, state="issued", sn=1, salt=SALT)
-    bup = messaging.blindate(regid=registry.regid, prior=registry.regid,
+    bup = messaging.blindate(regid=rip.said, prior=rip.said,
                              blid=blinder.said, sn=1)
-    await issuer.anchor(seals=({"s": bup.sad["n"], "d": bup.said},))
-    return issuer, recipient, GENUS + acdc.raw, registry.chain() + bup.raw, blinder
+    await issuer.anchor(seals=(issuing.tel_seal(bup),))
+    return issuer, recipient, GENUS + acdc.raw, GENUS + rip.raw + bup.raw, blinder
 
 
 async def test_disclosed_blind_verifies_and_missing_or_wrong_blind_refuses(
@@ -116,8 +117,7 @@ async def test_a_blinder_with_no_blinded_registry_head_is_refused(box, blind_iss
     with raises_code(errors.UNVERIFIED_BLIND):
         await box.verify_acdc(acdc=acdc, recency=60, blinders=blinder)
     schema = box.learn_schema(raw=SCHEMA_RAW)
-    registry = await issuer.create_registry()
-    issued = await registry.issue(schema=schema, attributes=ATTRS)
+    issued = await issuer.issue(schema=schema, attributes=ATTRS)
     with raises_code(errors.UNVERIFIED_BLIND):
         await box.verify_acdc(acdc=issued.acdc, tel=issued.chain,
                               recency=60, blinders=blinder)
@@ -137,30 +137,15 @@ async def test_a_fork_record_without_disclosed_blinded_state_is_refused(
         await box.verify_acdc(acdc=acdc, tel=tel, recency=60, blinders=blinder)
 
 
-async def test_a_fork_blinded_record_without_state_or_blinder_is_missing_evidence(
-        box, blind_issue, monkeypatch, raises_code):
-    _, _, acdc, tel, blinder = blind_issue
-    original = regeventing.vet
-
-    def no_state(*args, **kwargs):
-        return original(*args, **dict(kwargs, blinder=blinder))._replace(state=None)
-
-    monkeypatch.setattr(regeventing, "vet", no_state)
-    with raises_code(errors.MISSING_BLINDER):
-        await box.verify_acdc(acdc=acdc, tel=tel, recency=60)
-
-
-async def test_a_public_registry_record_without_state_is_not_a_blind_error(
-        box, monkeypatch, raises_code):
+async def test_disclosures_for_a_registry_with_no_blinded_update_are_refused(box, raises_code):
+    """A bare inception commits no state, so there is nothing a disclosure could read: offering
+    one is refused as unverifiable rather than passed to keripy to fail some other way."""
     issuer = await box.mint(witnesses=(), toad=0)
     schema = box.learn_schema(raw=SCHEMA_RAW)
-    registry = await issuer.create_registry()
-    issued = await registry.issue(schema=schema, attributes=ATTRS)
-    original = regeventing.vet
-
-    def no_state(*args, **kwargs):
-        return original(*args, **kwargs)._replace(state=None)
-
-    monkeypatch.setattr(regeventing, "vet", no_state)
-    with raises_code(errors.MALFORMED_REGISTRY):
-        await box.verify_acdc(acdc=issued.acdc, tel=issued.chain, recency=60)
+    rip = await issuing.raw_registry(issuer)
+    acdc = messaging.acdcmap(israid=issuer.aid, regid=rip.said, schema=schema, attribute=ATTRS)
+    blinder = Blinder.blind(acdc=acdc.said, state="issued", sn=1, salt=SALT)
+    with raises_code(errors.UNVERIFIED_BLIND) as caught:
+        await box.verify_acdc(acdc=GENUS + acdc.raw, tel=GENUS + rip.raw, recency=60,
+                              blinders=blinder)
+    assert "no blinded update" in caught.value.detail

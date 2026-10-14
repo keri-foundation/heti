@@ -53,9 +53,11 @@ async def world(tmp_path, passcode, recovery, observer):  # noqa: F811
             schema = issuing.learn_schema(raw=SCHEMA_RAW)
             holding.learn_schema(raw=SCHEMA_RAW)
             await holding.add_other(oobi=witness_oobi(issuer.aid, issuer_witnesses[0]))
-            registry = await issuer.create_registry(timeout=8.0)
-            issuance = await registry.issue(schema=schema, attributes=ATTRS,
-                                            issuee=holder.aid, timeout=8.0)
+            # The issuer seals the registry's salt to the holder's current keys in its grant
+            # (@0ky6uwqz), so it has to have gathered the holder's KEL first.
+            await issuing.add_other(oobi=witness_oobi(holder.aid, holder_witnesses[0]))
+            issuance = await issuer.issue(schema=schema, attributes=ATTRS,
+                                          issuee=holder.aid, timeout=8.0)
             held = await holder.admit(grant=issuer.grant(issuance=issuance,
                                                          recipient=holder.aid),
                                       recency=60, timeout=8.0)
@@ -65,12 +67,12 @@ async def world(tmp_path, passcode, recovery, observer):  # noqa: F811
             # heard of the holder, which is the face-to-face case.
             verifying.learn_schema(raw=SCHEMA_RAW)
             await verifying.add_other(oobi=witness_oobi(issuer.aid, issuer_witnesses[0]))
-            _serve(registry.regid, issuance.chain)
+            _serve(issuance.regid, issuance.chain)
 
             yield SimpleNamespace(
                 pool=pool, issuing=issuing, holding=holding, verifying=verifying,
                 issuer=issuer, holder=holder, verifier=verifier, schema=schema,
-                registry=registry, issuance=issuance, held=held,
+                issuance=issuance, held=held,
                 source=_source(observer), observer=observer,
             )
     finally:
@@ -131,10 +133,11 @@ async def test_admit_and_reverify_never_query_issuer_for_credential_state(
     result = await _admit(world, engagement, _present(world, offer))
     assert result.verdict.state == "issued"
     reverdict = await world.verifying.verify_current_acdc(
-        acdc=result.acdc, source=world.source, freshness=30, recency=600, timeout=2.0)
+        acdc=result.acdc, source=world.source, freshness=30, recency=600, timeout=2.0,
+        blinders=world.issuance.blinder)
     assert reverdict.state == "issued"
 
-    observer_read = f"{world.observer}/v1/observer/registry/{world.registry.regid}"
+    observer_read = f"{world.observer}/v1/observer/registry/{world.issuance.regid}"
     # Issuer KEL gathers are deliberate (@5j6lwe52); their timing leak is tracked by tick 5dja.
     witness_reads = {
         f"{world.pool.relays[aid].url}oobi/{world.issuer.aid}/witness/{aid}"
@@ -143,7 +146,7 @@ async def test_admit_and_reverify_never_query_issuer_for_credential_state(
     assert sum(url.split("?", 1)[0] == observer_read for _, url in requests) == 2
     assert any(url in witness_reads for _, url in requests), requests
     assert all(_said(world.issuance) not in url for _, url in requests), requests
-    assert all(world.registry.regid not in url for _, url in requests
+    assert all(world.issuance.regid not in url for _, url in requests
                if url.split("?", 1)[0] != observer_read), requests
     assert all(method == "GET" and (url.split("?", 1)[0] == observer_read or
                                      url in witness_reads)
@@ -193,7 +196,7 @@ async def test_a_tampered_presentation_is_refused(world, go_offline, raises_code
 async def test_registry_state_older_than_the_bound_is_reported_stale(world, go_offline,
                                                                     raises_code):
     go_offline().allow(world.observer)
-    _serve(world.registry.regid, world.issuance.chain, arrived=time.time() - 3600)
+    _serve(world.issuance.regid, world.issuance.chain, arrived=time.time() - 3600)
     engagement, offer = _engaged(world)
     with raises_code(errors.OBSERVER_STALE) as caught:
         await _admit(world, engagement, _present(world, offer), freshness=600)
@@ -298,15 +301,25 @@ async def test_a_grant_signed_over_another_challenge_is_refused(world, go_offlin
 
 async def test_a_revocation_the_holder_withholds_is_refused_offline(world, go_offline,
                                                                    raises_code):
-    revoked = await world.registry.revoke(said=_said(world.issuance), timeout=8.0)
+    """The registry's state is blinded, so withholding a revocation now has two halves: the
+    holder presents the issuance-era chain, and its grant discloses only the update that chain
+    ends at. The verifier's Observer holds the revocation as the head, which none of the
+    disclosures reproduce, so the state cannot be established and the credential is refused —
+    never accepted on the older head. A holder that does disclose the head, from the salt it
+    opened on admit, is refused as revoked."""
+    revoked = await world.issuer.revoke(said=_said(world.issuance), timeout=8.0)
     # The verifier's last sync before going offline: its Observer took the revocation, and it
     # re-gathered the issuer's KEL, which now anchors it.
-    _serve(world.registry.regid, revoked.chain)
+    _serve(world.issuance.regid, revoked.chain)
     await world.verifying.facet(aid=world.issuer.aid).refresh(timeout=8.0)
     go_offline().allow(world.observer)
     engagement, offer = _engaged(world)
-    with raises_code(errors.ACDC_REVOKED):
+    with raises_code(errors.UNVERIFIED_BLIND):
         await _admit(world, engagement, _present(world, offer))  # issuance-era TEL
+
+    engagement, offer = _engaged(world)
+    with raises_code(errors.ACDC_REVOKED):
+        await _admit(world, engagement, _present(world, offer, tel=revoked.chain))
 
 
 async def test_an_observer_ahead_of_the_verifiers_issuer_kel_refuses_rather_than_accepts(
@@ -314,8 +327,8 @@ async def test_an_observer_ahead_of_the_verifiers_issuer_kel_refuses_rather_than
     """The Observer holds a revocation whose anchor the verifier's last KEL gather predates.
     Offline nothing can close that gap, so it is a retryable refusal, never an acceptance on the
     older state the KEL still supports."""
-    revoked = await world.registry.revoke(said=_said(world.issuance), timeout=8.0)
-    _serve(world.registry.regid, revoked.chain)
+    revoked = await world.issuer.revoke(said=_said(world.issuance), timeout=8.0)
+    _serve(world.issuance.regid, revoked.chain)
     go_offline().allow(world.observer)
     engagement, offer = _engaged(world)
     with raises_code(errors.UNANCHORED) as caught:

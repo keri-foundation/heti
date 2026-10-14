@@ -94,7 +94,6 @@ from collections.abc import Mapping
 from keri.acdc import ipexing, messaging
 from keri.app.grouping import multisigInceptExn, multisigRotateExn
 from keri.core import Counter, Number, coring, eventing, exchange, parsing, serdering
-from keri.core.signing import Salter
 from keri.help import nowIso8601
 from keri.kering import Ilks, Kinds, MissingSignatureError, Version
 from keri.peer.exchanging import serializeParsedSubstream
@@ -103,9 +102,9 @@ from . import designation, errors, fitness
 from .facets import OtherFacet, OwnFacet, _demand_live
 
 __all__ = ["GroupFacet", "GroupGrant", "GroupIssuance", "GroupMember", "GroupProposal",
-           "GroupRegistry", "GroupRevocation", "GroupRotation", "JointGrant", "Membership",
+           "GroupRevocation", "GroupRotation", "JointGrant", "Membership",
            "assemble", "join", "own_facet", "propose", "propose_grant",
-           "propose_issuance", "propose_registry", "propose_revocation", "propose_rotation",
+           "propose_issuance", "propose_revocation", "propose_rotation",
            "review"]
 
 
@@ -135,8 +134,8 @@ class Rite:
        both rather than a tidied history (the same courtesy `@9m5urzxh` extended one node up).
 
        What changed the answer is the measurement it could not have had. A v2 TEL event is
-       **never signed** — ``Rever`` calls them "unsigned, anchor-authenticated events"
-       (`keri/acdc/regeventing.py:515`) — so no member ever signs a ``rip`` or an ``upd``. What
+       **never signed** — keripy's TEL events are unsigned and anchor-authenticated — so no
+       member ever signs a ``rip`` or a ``bup``. What
        members sign is the group's **anchoring interaction event**, which is an ordinary KEL
        event under the group's own AID. Ordering the artifact's nested substreams anchor-first
        therefore leaves ``_fold``, :func:`_signed_by_me` and :func:`_artifact` reading exactly
@@ -235,14 +234,13 @@ class Rite:
 
 INCEPTION = "/multisig/icp"
 ROTATION = "/multisig/rot"
-REGISTRY = "/multisig/rip"
 ISSUANCE = "/multisig/iss"
 REVOCATION = "/multisig/rev"
-"""The three TEL routes. Distinct from keripy's own ``/multisig/vcp``, ``/multisig/iss`` and
+"""The two TEL routes. Distinct from keripy's own ``/multisig/vcp``, ``/multisig/iss`` and
 ``/multisig/rev`` handlers in everything but spelling: those builders are **v1 only** — they
 hardcode ``version=Vrsn_1_0`` into ``specialExchange`` and have no v2 branch at all, unlike
 ``multisigInceptExn`` which does (`app/grouping.py:345`) — and they embed ``vcp``/``iss``/``rev``,
-the v1 TEL ilks. heti is on the v2 ACDC TEL (``rip``/``upd``), so it builds its own envelope the
+the v1 TEL ilks. heti is on the v2 ACDC TEL (``rip``/``bup``), so it builds its own envelope the
 way :mod:`~heti.anchored.produce.ipex` already does and reads nothing keripy would emit here."""
 
 
@@ -652,25 +650,40 @@ class Membership:
             return propose_rotation(facet=actor, members=members, isith=isith, nsith=nsith,
                                     departing=departing, cuts=cuts, adds=adds, toad=toad)
 
-    def propose_registry(self, *, nonce: str | None = None, stamp: str | None = None,
-                         alias: str | None = None) -> bytes:
-        """Propose opening a registry under this group, as the bytes a courier would carry.
+    def propose_issuance(self, *, schema: str, attributes, issuee: str | None = None,
+                         rules=None, compact_rules: bool = False,
+                         stamp: str | None = None) -> bytes:
+        """Propose issuing a credential under this group, in a registry of its own (@8phxpyt7).
 
-        Lives here rather than on ``OwnFacet`` for :meth:`propose_rotation`'s reason: the
-        configuration is *about* a group that already exists, and a group still collecting its
-        inception signatures has no key history to anchor a registry into — which is why this
-        refuses with ``e.state.pending.signatures.r`` rather than deriving something unusable.
+        ``OwnFacet.issue``'s ceremony form: the credential, its registry's inception and the
+        blinded update binding it ``issued`` are built here and anchored by one interaction
+        event, so the registry and its first state land together or not at all. The registry's
+        salt is minted here and travels sealed to every member's current keys, because any
+        member may later propose revoking it and every blinder on the registry derives from that
+        one salt. A group still collecting its inception signatures has no key history to anchor
+        into, which is why this refuses with ``e.state.pending.signatures.r``.
 
-        **``nonce`` and ``stamp`` are both the pin, and heti mints both when they are omitted.**
-        A registry identifier is the SAID of its ``rip``, and the spec's field order puts ``dt``
-        inside it alongside ``u`` (`kswg-acdc-specification` spec/spec-body.md:1985) — so agreement
-        between members comes from this proposal carrying the event, never from two callers
-        choosing the same nonce. ``stamp`` exists so a caller can reproduce a derivation
-        deliberately; it is not something a ceremony needs.
+        Synchronous, because proposing is building and signing: heti carries no transport, so
+        conveying the bytes is the caller's (@8vhr5458).
         """
         actor = self._actor(needs="signing")
         with _as_member(actor, actor.aid):
-            return propose_registry(facet=actor, nonce=nonce, stamp=stamp, alias=alias)
+            return propose_issuance(facet=actor, schema=schema, attributes=attributes,
+                                    issuee=issuee, rules=rules, compact_rules=compact_rules,
+                                    stamp=stamp)
+
+    def propose_revocation(self, *, said: str, stamp: str | None = None) -> bytes:
+        """Propose revoking a credential this group issued, by its SAID.
+
+        :meth:`OwnFacet.revoke`'s ceremony form, refusing what it refuses — a credential the
+        group never issued and one already revoked — one artifact earlier, so a group never
+        circulates a proposal its own members would have to reject. The registry is read off the
+        group's own retained copy of the credential and its state off the chain through the salt
+        the group holds here.
+        """
+        actor = self._actor(needs="signing")
+        with _as_member(actor, actor.aid):
+            return propose_revocation(facet=actor, said=said, stamp=stamp)
 
     def propose_grant(self, *, recipient: str, said: str, message: str = "") -> bytes:
         """Propose handing a credential this group issued to somebody outside it.
@@ -688,12 +701,10 @@ class Membership:
             return propose_grant(facet=actor, recipient=recipient, said=said, message=message)
 
     def registries(self) -> tuple:
-        """The group's registries, as handles that propose issuances and revocations as this
-        member. Listing needs no authority; proposing through a handle does."""
+        """The group's registries, one per credential it issued. Listing needs no authority."""
         from . import registries
 
-        return registries.owned(lockbox=self.member._lockbox, aid=self.group.aid,
-                                member=self.member)
+        return registries.owned(lockbox=self.member._lockbox, aid=self.group.aid)
 
     def credentials(self, *, role: str | None = None) -> tuple:
         """What the group issued and holds, as far as this lockbox keeps it."""
@@ -1762,17 +1773,7 @@ async def assemble(*, facet, proposal, signatures, alias=None, timeout=None):
         if swapped:
             described, body, rite = _described(facet, proposal)
         rite.demanded(facet, described, body)
-        result = await rite.assembled(rite, facet, described, body, signatures, alias, timeout)
-    # A group registry handle remembers the member that assembled it, so a proposal through it
-    # contributes as that member (the hostile pass and Copilot on bakobo/heti#34).
-    from .registries import Registry
-
-    acting = getattr(facet, "_member", None) or facet
-    if (isinstance(result, Registry) and result._member is None and acting.aid != result._aid
-            and _is_group(facet._lockbox, result._aid)):
-        return Registry(lockbox=facet._lockbox, aid=result._aid, regid=result.regid,
-                        member=acting)
-    return result
+        return await rite.assembled(rite, facet, described, body, signatures, alias, timeout)
 
 
 async def _assembled_event(rite, facet, described, body, signatures, alias, timeout) -> GroupFacet:
@@ -1934,36 +1935,24 @@ class _TelAct:
 
 
 @dataclasses.dataclass(frozen=True)
-class GroupRegistry(_TelAct):
-    """What opening a registry under this group would commit this member to.
-
-    The sibling of :class:`GroupProposal` for a TEL, and it names no members at all. A registry
-    ceremony is not *about* the roster — the group already has one, and the act's signatures are
-    indexed against whatever it holds — so a roster on the wire would be a second copy of a fact
-    that could then disagree with the first.
-    """
-
-    nonce: str = ""
-    stamp: str = ""
-    """The ``u`` and ``dt`` the registry identifier derives from — **both** of them.
-
-    ``dt`` is in the SAID by the spec's own field order (`kswg-acdc-specification`
-    spec/spec-body.md:1985), so a nonce alone does not make two members agree. Reported as a pair
-    because they *are* the pin, and a screen showing only the nonce would imply the wrong thing.
-    """
-
-
-@dataclasses.dataclass(frozen=True)
 class GroupIssuance(_TelAct):
-    """What issuing this credential jointly would commit this member to."""
+    """What issuing this credential jointly would commit this member to: the credential, and a
+    registry of its own incepted and blinded ``issued`` at one anchor (@8phxpyt7)."""
 
     said_acdc: str = ""
-    """The credential's own SAID — the ``acm``'s ``d``, and what the update commits to."""
+    """The credential's own SAID — the ``acm``'s ``d``, and what the blinded update commits to."""
 
     schema: str = ""
     attributes: dict = dataclasses.field(default_factory=dict)
-    upd: str = ""
-    """The registry update event's SAID."""
+    rip: str = ""
+    """The registry inception's SAID, which is the registry's identifier."""
+
+    bup: str = ""
+    """The blinded update's SAID. It names no credential in the clear; what binds it to this one
+    is that the salt reproduces its ``b`` for this credential and ``issued``."""
+
+    salts: tuple[str, ...] = ()
+    """The registry's salt sealed to each member's current keys, one cipher per key."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1971,12 +1960,13 @@ class GroupRevocation(_TelAct):
     """What revoking this credential jointly would commit this member to.
 
     No ``attributes`` and no ``schema``, for :class:`Revocation`'s reason one artifact along:
-    revoking re-states nothing about the credential's content. The chain's head names its SAID and
-    whoever holds it already has the bytes.
+    revoking re-states nothing about the credential's content, and whoever holds it already has
+    the bytes. The credential is named by the payload, because a blinded update names nothing in
+    the clear; the salt each member holds is what checks the two agree.
     """
 
     said_acdc: str = ""
-    upd: str = ""
+    bup: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -2026,32 +2016,38 @@ def _shared(facet, envelope, payload, body, *, regid, events) -> dict:
     )
 
 
-def _described_registry(facet, envelope, payload, body) -> GroupRegistry:
-    """A registry-inception proposal as data. Reads only, and refuses nothing (@9m5urzxh)."""
-    rip = _nested(envelope, 1)
-    return GroupRegistry(
-        **_shared(facet, envelope, payload, body, regid=rip.said, events=[rip]),
-        nonce=rip.sad["u"], stamp=rip.sad["dt"],
-    )
-
-
 def _described_issuance(facet, envelope, payload, body) -> GroupIssuance:
-    """An issuance proposal as data: the credential, the update, and the anchor over them."""
-    acdc, upd = _nested(envelope, 1), _nested(envelope, 2)
+    """An issuance proposal as data: the credential, its registry's two events, the anchor over
+    them, and the sealed salt. Malformed salts refuse here, since nothing past this reads them."""
+    acdc, rip, bup = _nested(envelope, 1), _nested(envelope, 2), _nested(envelope, 3)
+    salts = payload.get("salts", [])
+    if not isinstance(salts, list) or not all(isinstance(each, str) for each in salts):
+        raise errors.MALFORMED_PROPOSAL(cause="salts is not a list of sealed salts")
+    if len(salts) > SALTS_LIMIT:
+        raise errors.MALFORMED_PROPOSAL(
+            cause=f"{len(salts)} sealed copies of a salt where the limit is {SALTS_LIMIT}")
     return GroupIssuance(
-        **_shared(facet, envelope, payload, body, regid=upd.sad["rd"], events=[acdc, upd]),
+        **_shared(facet, envelope, payload, body, regid=rip.said, events=[acdc, rip, bup]),
         said_acdc=acdc.said, schema=acdc.sad["s"],
-        attributes=dict(acdc.sad.get("a") or {}), upd=upd.said,
+        attributes=dict(acdc.sad.get("a") or {}), rip=rip.said, bup=bup.said,
+        salts=tuple(salts),
     )
 
 
 def _described_revocation(facet, envelope, payload, body) -> GroupRevocation:
-    """A revocation proposal as data. No credential rides along; the chain names its SAID."""
-    upd = _nested(envelope, 1)
+    """A revocation proposal as data. No credential rides along; the payload names its SAID."""
+    bup = _nested(envelope, 1)
+    acdc = payload.get("acdc")
     return GroupRevocation(
-        **_shared(facet, envelope, payload, body, regid=upd.sad["rd"], events=[upd]),
-        said_acdc=upd.sad["td"], upd=upd.said,
+        **_shared(facet, envelope, payload, body, regid=bup.sad["rd"], events=[bup]),
+        said_acdc=acdc if isinstance(acdc, str) else "", bup=bup.said,
     )
+
+
+SALTS_LIMIT = 64
+"""The most sealed copies of a salt one issuance proposal may carry: one per member key. The same
+bound a grant's ``a.sealed`` has, for the same reason — every copy costs a decryption attempt per
+key of the member reading it, and nothing hostile gets to choose how many."""
 
 
 # --- what has to be true before this member signs a TEL act ---
@@ -2195,47 +2191,114 @@ def _resuming(lockbox, described) -> bool:
     return kever is not None and kever.serder.said == described.said
 
 
-def _demand_registry(facet, described: GroupRegistry, body) -> None:
-    """A registry inception's own preconditions, cheapest and most decisive first."""
-    _demand_group_member(facet, described)
-    _demand_one_registry(described)
-    _demand_sealed(described, described.regid)
-    if _resuming(facet._lockbox, described):
-        return
-    _demand_anchorable(facet._lockbox, described)
-    _demand_fresh_registry(facet._lockbox, described.gid, described.regid)
-
-
 def _demand_issuance(facet, described: GroupIssuance, body) -> None:
-    """An issuance's preconditions, including the one that is genuinely local.
+    """An issuance's preconditions, including the two that are genuinely local.
 
     A member that has not learned the schema cannot check that the credential fits the shape it
     claims, and an issuer's endorsement of a credential it could not validate is exactly what
-    @7wd9j4m4 forbids. The remedy is local and the refusal says so, which is why this is
-    ``UNKNOWN_SCHEMA`` rather than something about the proposal.
+    @7wd9j4m4 forbids; the remedy is local, which is why that is ``UNKNOWN_SCHEMA``. And a member
+    that cannot open the salt cannot tell what the blinded update commits to, so it signs nothing
+    (@8phxpyt7).
     """
+    from .registries import ISSUED
+
     lockbox = facet._lockbox
     _demand_group_member(facet, described)
     _demand_one_registry(described)
-    _demand_sealed(described, described.upd)
-    _demand_anchorable(lockbox, described)
-    _demand_issuers_registry(lockbox, described)
+    acdc, rip, bup = described.events
+    for named in (bup.sad.get("rd"), acdc.sad.get("rd")):
+        if named != described.regid:
+            raise errors.WRONG_REGISTRY(named=described.regid, found=named)
+    for issuer in (rip.sad.get("i"), acdc.sad.get("i")):
+        if issuer != described.gid:
+            raise errors.WRONG_GROUP(gid=described.gid, named=issuer)
+    _demand_sealed(described, described.rip)
+    _demand_sealed(described, described.bup)
+    if not _resuming(lockbox, described):
+        _demand_anchorable(lockbox, described)
+        _demand_fresh_registry(lockbox, described.gid, described.regid)
     schemer = lockbox._schema(described.schema)
     try:
-        fitness.fit(schemer, described.events[0].raw)
+        fitness.fit(schemer, acdc.raw)
     except Exception as failure:
         raise errors.SCHEMA_MISMATCH(said=described.schema, cause=str(failure)) from failure
+    _demand_blinded(described, bup, salt=_salt_of(facet, described), prior=rip, state=ISSUED)
 
 
 def _demand_revocation(facet, described: GroupRevocation, body) -> None:
-    """A revocation's preconditions: the chain must actually attest what is being revoked."""
+    """A revocation's preconditions: the chain must leave the credential issued, and the blinded
+    update must commit to revoking exactly it."""
+    from . import blinding
+    from .registries import REVOKED
+
     lockbox = facet._lockbox
     _demand_group_member(facet, described)
     _demand_one_registry(described)
-    _demand_sealed(described, described.upd)
+    _demand_sealed(described, described.bup)
     _demand_anchorable(lockbox, described)
     _demand_issuers_registry(lockbox, described)
-    _demand_revocable(lockbox, described.regid, described.said_acdc)
+    salt = blinding.salt(lockbox=lockbox, aid=described.gid, regid=described.regid)
+    (bup,) = described.events
+    if _resuming(lockbox, described):
+        # Landed, so the chain already says revoked and no fresh-act refusal applies
+        # (@7eqlgph8). Which credential it revoked still does: the payload names that credential
+        # and the update does not, so a replay naming another would report it revoked and renew
+        # its retained chain with this one (codex on #56). The prior is the update's own, since
+        # the head has moved onto the update itself, and it has to be an accepted event of this
+        # registry: an update following another chain, or nothing here, commits to nothing.
+        _demand_blinded(described, bup, salt=salt,
+                        prior=_accepted_prior(lockbox, described.regid, bup), state=REVOKED)
+        return
+    _demand_revocable(lockbox, described.gid, described.regid, described.said_acdc)
+    _demand_blinded(described, bup, salt=salt, prior=_head_of(lockbox, described.regid),
+                    state=REVOKED)
+
+
+def _salt_of(facet, described: GroupIssuance) -> str:
+    """The registry's salt, opened from the proposal with this member's own current keys.
+
+    Already held when this lockbox proposed the act, or joined it before. Otherwise one of the
+    sealed copies has to open, or this member cannot read what it is being asked to commit to.
+    """
+    from . import blinding
+
+    lockbox = facet._lockbox
+    held = blinding.held(lockbox=lockbox, aid=described.gid, regid=described.regid)
+    if held is not None:
+        return held
+    acting = getattr(facet, "_member", None) or facet
+    salt = blinding.opened(lockbox=lockbox, aid=acting.aid, sealed=described.salts)
+    if salt is None:
+        raise errors.UNOPENED_SALT(member=acting.aid, regid=described.regid)
+    return salt
+
+
+def _demand_blinded(described, bup, *, salt: str, prior, state: str) -> None:
+    """The blinded update has to follow ``prior`` and commit this credential to ``state``.
+
+    A public update named its credential in the clear, so a member saw what it was signing for
+    free. A blinded one names nothing, and this is what restores that sight: the salt reproduces
+    the update's ``b`` for this credential and this state, or the update commits to something
+    the proposal never showed (@8phxpyt7).
+    """
+    from . import blinding
+
+    if prior is None:
+        raise errors.MISBLINDED_PROPOSAL(bup=bup.said, said=described.said_acdc, state=state)
+    sn = _after(prior)
+    expected = blinding.blind(salt=salt, sn=sn, acdc=described.said_acdc, state=state).said
+    if (bup.sad.get("p") != prior.said or Number(numh=bup.sad["n"]).num != sn
+            or bup.sad.get("b") != expected):
+        raise errors.MISBLINDED_PROPOSAL(bup=bup.said, said=described.said_acdc, state=state)
+
+
+def _accepted_prior(lockbox, regid: str, update):
+    """The event ``update`` follows, if it is the one ``regid``'s settled chain holds at that
+    sequence number; ``None`` for a prior this lockbox never saw or one from another chain."""
+    reger = lockbox._reger
+    prior = reger.evts.get(keys=update.sad["p"])
+    accepted = None if prior is None else reger.tels.get(keys=regid, on=_after(prior) - 1)
+    return prior if accepted is not None and accepted.qb64 == prior.said else None
 
 
 def _demand_issuers_registry(lockbox, described) -> None:
@@ -2256,11 +2319,11 @@ def _demand_ours(lockbox, gid: str, regid: str) -> None:
         raise errors.WRONG_REGISTRY(named=regid, found=gid)
 
 
-def _demand_revocable(lockbox, regid: str, said: str) -> None:
+def _demand_revocable(lockbox, gid: str, regid: str, said: str) -> None:
     """What the single-signature ``revoke`` demands, asked one artifact earlier."""
     from .registries import _demand_revocable as demand
 
-    demand(lockbox, regid, said)
+    demand(lockbox, gid, regid, said)
 
 
 def _head_of(lockbox, regid: str):
@@ -2302,8 +2365,10 @@ def _anchored(lockbox, gid: str, seals, proposed: str | None):
 
 
 def _seal(serder) -> dict:
-    """The ``{s, d}`` transaction event couple, in the spec's own field order (KERI :452)."""
-    return {"s": serder.sad["n"], "d": serder.said}
+    """The ``{i, s, d}`` seal keripy's issuer engine anchors a registry event by (@7xcwp495)."""
+    from .registries import _tel_seal
+
+    return _tel_seal(serder)
 
 
 def _drafted(lockbox, gid: str, route: str, payload: dict, carried, anchored,
@@ -2316,10 +2381,9 @@ def _drafted(lockbox, gid: str, route: str, payload: dict, carried, anchored,
     escrow, and :meth:`Lockbox._drain` accepts them once the anchor has settled.
 
     ``carried`` and ``anchored`` are two lists because an issuance's are not the same list. The
-    **credential** is carried and neither ingested nor sealed: it is not a registry event at all —
-    ``Rever`` refuses an ``acm`` outright — and the single-signature path seals only the update
-    too, because the update is what commits the registry to a state. What binds the credential to
-    the act is the update naming its SAID, which the update's own seal then covers.
+    **credential** is carried and neither ingested nor sealed: it is not a registry event at all,
+    and keripy's engine refuses anything but ``rip`` and ``bup``. What binds the credential to the
+    act is the blinded update committing to its SAID, which the update's own seal then covers.
     """
     for event in anchored:
         lockbox._ingest(event)
@@ -2328,41 +2392,34 @@ def _drafted(lockbox, gid: str, route: str, payload: dict, carried, anchored,
                   events=tuple(carried))
 
 
-def _derived_registry(facet, described: GroupRegistry, body):
-    """Rebuild the registry inception from the pins, then anchor it.
-
-    Deriving rather than adopting is @7eqlgph8's symmetry applied to a TEL: the nonce and the
-    stamp are the whole pin, so a member rebuilding from them reaches the same event or learns
-    that it was handed something inconsistent.
-    """
-    rip = messaging.regcept(israid=described.gid, uuid=described.nonce, stamp=described.stamp)
-    return _drafted(facet._lockbox, described.gid, REGISTRY,
-                    {"gid": described.gid, "rd": rip.said,
-                     "u": described.nonce, "dt": described.stamp}, [rip], [rip],
-                    described.said)
-
-
 def _derived_issuance(facet, described: GroupIssuance, body):
-    """Adopt the credential and its update as the artifact carries them, then anchor.
+    """Adopt the credential and its registry's events as the artifact carries them, keep the
+    salt, then anchor.
 
-    Adopted rather than rebuilt, and the difference from :func:`_derived_registry` is worth
-    naming: an ``upd`` carries a ``dt`` this member has no way to derive, so rebuilding would
-    produce a different event every time. What makes adopting safe is the seal — the anchor this
-    member is about to sign commits to these exact digests, and :func:`_demand_sealed` has already
-    established that they are the digests the artifact carries.
+    Adopted rather than rebuilt: the events carry ``dt`` stamps this member has no way to derive,
+    and the update a salt this member did not choose. What makes adopting safe is the seal and
+    the salt — the anchor this member is about to sign commits to these exact digests, and
+    :func:`_demand_issuance` has already established that they are the digests the artifact
+    carries and that the update commits to this credential. The salt is kept under the group's
+    identifier, encrypted, so this member can propose the revocation later.
     """
-    acdc, upd = described.events
+    from . import blinding
+
+    acdc, rip, bup = described.events
+    blinding.keep(lockbox=facet._lockbox, aid=described.gid, regid=described.regid,
+                  salt=_salt_of(facet, described))
     return _drafted(facet._lockbox, described.gid, ISSUANCE,
                     {"gid": described.gid, "rd": described.regid, "acdc": acdc.said,
-                     "upd": upd.said}, [acdc, upd], [upd], described.said)
+                     "rip": rip.said, "bup": bup.said, "salts": list(described.salts)},
+                    [acdc, rip, bup], [rip, bup], described.said)
 
 
 def _derived_revocation(facet, described: GroupRevocation, body):
-    """The revocation's update, adopted and anchored. No credential rides along."""
-    (upd,) = described.events
+    """The revocation's blinded update, adopted and anchored. No credential rides along."""
+    (bup,) = described.events
     return _drafted(facet._lockbox, described.gid, REVOCATION,
                     {"gid": described.gid, "rd": described.regid,
-                     "acdc": described.said_acdc, "upd": upd.said}, [upd], [upd],
+                     "acdc": described.said_acdc, "bup": bup.said}, [bup], [bup],
                     described.said)
 
 
@@ -2395,38 +2452,20 @@ def _envelope_tel(draft: _Draft, roster, rotators, sn):
 
 
 def _landed_tel(lockbox, described) -> bool:
-    """Two stores, in order: the anchor into the key history, then the event out of escrow.
+    """Whether the anchor is in the group's key history: the KEL's half of the act.
 
-    The order is forced rather than chosen. ``vetAnchor`` reads the issuer's KEL for the seal
-    (`regeventing.py:139`), so a registry event cannot be accepted before its anchor is, and asking
-    the TEL first would report "not yet" for a reason that says nothing about why.
-
-    Not a pure predicate, which puts it in :attr:`Rite.landed`'s established company rather than
-    breaking new ground: draining is how the second question gets asked at all, exactly as
-    ``_landed_rotation`` writes the roster in the act of learning the rotation was accepted.
+    The TEL's half follows and cannot be asked here. keripy's issuer engine accepts a registry
+    event only once its anchoring event is fully witnessed (``_verifyAnchorCouple``, @7xcwp495),
+    and witnessing is what :func:`_assembled_event` does *after* this answers — so a predicate
+    that waited for the TEL would never see it and would stop every assembly short of its
+    witnesses. Acceptance is drained once the anchor settles at toad, and what a member keeps is
+    gated on the TEL separately, by :func:`_committed`.
     """
     kever = lockbox._hby.kevers.get(described.gid)
-    if kever is None or kever.serder.said != described.said:
-        return False
-    lockbox._drain()
-    return lockbox._reger.tels.get(keys=described.regid, on=0) is not None
+    return kever is not None and kever.serder.said == described.said
 
 
 # --- what each ceremony hands back ---
-
-
-def _yielded_registry(lockbox, described: GroupRegistry, alias):
-    """The registry — and the alias names *it* rather than the group.
-
-    Which identifier an alias names is a per-kind question, which is why it lives here: applying a
-    registry's alias to the group would quietly rename the group instead, and the caller would
-    have no way to tell from the return value.
-    """
-    from .registries import Registry
-
-    if alias is not None:
-        lockbox._set_alias(described.regid, alias)
-    return Registry(lockbox=lockbox, aid=described.gid, regid=described.regid)
 
 
 def _committed(lockbox, described, state: str) -> bool:
@@ -2439,11 +2478,11 @@ def _committed(lockbox, described, state: str) -> bool:
     would be listed as issued by a group that has committed to nothing, attested by a chain that
     does not carry it, since :meth:`Registry.chain` returns settled events only (@8qjtuw68).
 
-    A ``rip`` head answers ``False`` without a check of its own: it carries no ``td`` at all.
+    Read through the salt the group holds here, since the chain commits state only blinded.
     """
-    head = _head_of(lockbox, described.regid)
-    return (head is not None and head.sad.get("td") == described.said_acdc
-            and head.sad.get("ts") == state)
+    from .registries import committed_state
+
+    return committed_state(lockbox, described.gid, described.regid, described.said_acdc) == state
 
 
 def _yielded_issuance(lockbox, described: GroupIssuance, alias):
@@ -2456,17 +2495,20 @@ def _yielded_issuance(lockbox, described: GroupIssuance, alias):
     what an identifier issued. A member's own listing is what facet isolation keeps separate
     (@3v6pr7st). Each member therefore ends up with its own copy under the one shared identifier.
     """
-    from . import credentials
+    from . import blinding, credentials
     from .registries import ISSUED, Issuance, Registry
 
     del alias
     registry = Registry(lockbox=lockbox, aid=described.gid, regid=described.regid)
     facet = OwnFacet(lockbox=lockbox, aid=described.gid)
+    salt = blinding.salt(lockbox=lockbox, aid=described.gid, regid=described.regid)
+    blinder = blinding.blind(salt=salt, sn=1, acdc=described.said_acdc, state=ISSUED)
     issuance = Issuance(acdc=_pinned(described.events[0].raw), chain=registry.chain(),
-                        kel=facet.kel(), said=described.events[0].said)
+                        kel=facet.kel(), said=described.said_acdc, regid=described.regid,
+                        blinder=blinder.qb64)
     if _committed(lockbox, described, ISSUED):
         credentials.keep(lockbox=lockbox, aid=described.gid, role=credentials.ISSUED,
-                         acdc=issuance.acdc, tel=issuance.chain)
+                         acdc=issuance.acdc, tel=issuance.chain, blinders=[blinder])
     return issuance
 
 
@@ -2506,109 +2548,44 @@ def _pinned(raw: bytes) -> bytes:
 # --- propose, the three TEL instantiations ---
 
 
-def propose_registry(*, facet, nonce, stamp, alias) -> bytes:
-    """Build this member's copy of a registry inception, anchor it, and return the bytes."""
+def propose_issuance(*, facet, schema, attributes, issuee, rules, compact_rules,
+                     stamp) -> bytes:
+    """Build this member's copy of a joint issuance, anchor it, and return the bytes.
+
+    ~5nto — ``attributes`` only. A group cannot jointly issue the ``acg`` a single issuer now
+    can (@3fp05p2f), because this path never took an ``aggregate`` and does not take an ``edge``.
+
+    The envelope this member fills comes from ``_minted``, the same function the lone issuer's
+    path uses (@9qlhzd30), so schema-directed nonces reach a group too (@8znj834r). Only the
+    PROPOSER mints — nonces, the registry's ``u`` and its salt — and that is what keeps the
+    ceremony reproducible: :func:`_derived_issuance` adopts what the artifact carries rather than
+    rebuilding it, so nothing random ever has to be derived twice by two members.
+    """
+    # Imported here rather than at module scope because `registries` reaches back into this module
+    # from inside its own methods, and the deferral is what keeps that from being a cycle.
+    from . import blinding
+    from .registries import _demand_compact_flag, _minted, _ruled
+
     lockbox = facet._lockbox
     lockbox._open_or_raise()
     facet._kever()  # PENDING_SIGNATURES while the group is still collecting signatures
     _demand_live(facet.key_state)
     facet._demand_approved()
-    # NO `EO` GUARD HERE, deliberately, and the single-signature `create` does have one. heti
-    # cannot originate an `EO` group — `propose` hardcodes establishment_only=False — so a guard
-    # here would be a branch no test could ever reach, and "no branch you cannot exercise" is the
-    # rule that keeps the 100% gate meaningful rather than decorative. The gap that remains is a
-    # `kli`-proposed `EO` group joined through `_local_group`, which is commented there and
-    # ticketed; reaching it needs a hand-rolled inception, which @4zqk7d forbids.
-    if nonce is not None and not isinstance(nonce, str):
-        raise TypeError(f"nonce must be a str or None, not {type(nonce).__name__}")
-    if stamp is not None and not isinstance(stamp, str):
-        raise TypeError(f"stamp must be a str or None, not {type(stamp).__name__}")
-
-    rip = messaging.regcept(israid=facet.aid, uuid=nonce or Salter().qb64,
-                            stamp=stamp or nowIso8601())
-    _demand_fresh_registry(lockbox, facet.aid, rip.said)
-    _demand_one_act(lockbox, facet.aid, _prospective(lockbox, facet.aid, [_seal(rip)]).said)
-    draft = _drafted(lockbox, facet.aid, REGISTRY,
-                     {"gid": facet.aid, "rd": rip.said,
-                      "u": rip.sad["u"], "dt": rip.sad["dt"]}, [rip], [rip], None)
-    if alias is not None:
-        lockbox._set_alias(rip.said, alias)
-    return _artifact(RITES[REGISTRY], draft, roster=(), rotators=(), sn=draft.sn)
-
-
-def propose_issuance(*, registry, schema, attributes, issuee, rules, compact_rules,
-                     stamp) -> bytes:
-    """Propose a joint issuance through ``registry``, as the member the handle carries."""
-    with _registry_member(registry):
-        return _propose_issuance(registry=registry, schema=schema, attributes=attributes,
-                                 issuee=issuee, rules=rules, compact_rules=compact_rules,
-                                 stamp=stamp)
-
-
-def propose_revocation(*, registry, said, stamp) -> bytes:
-    """Propose a joint revocation through ``registry``, as the member the handle carries."""
-    with _registry_member(registry):
-        return _propose_revocation(registry=registry, said=said, stamp=stamp)
-
-
-@contextlib.contextmanager
-def _registry_member(registry):
-    """Act as the member a group registry handle carries, refusing a former member by name."""
-    member = getattr(registry, "_member", None)
-    group = _is_group(registry._lockbox, registry._aid)
-    if group and member is None:
-        raise TypeError("a group's registry contributes through a member: take the handle from "
-                        "a Membership's registries(), or from assembling the registry")
-    if not group:
-        yield  # a single signer's registry, refused by name inside
-    else:
-        actor = Membership(member=member,
-                           group=GroupFacet(lockbox=registry._lockbox, aid=registry._aid)
-                           )._actor(needs="signing")
-        with _as_member(actor, actor.aid):
-            yield
-
-
-def _propose_issuance(*, registry, schema, attributes, issuee, rules, compact_rules,
-                      stamp) -> bytes:
-    """Build this member's copy of a joint issuance, anchor it, and return the bytes.
-
-    ~5nto — ``attributes`` only. A group cannot jointly issue the ``acg`` a single issuer now
-    can (@3fp05p2f), because this path never took an ``aggregate`` and does not take an ``edge``.
-    Same shape as the half @6lqnrpkh widened for ``rules``, arrived at by omission again.
-
-    The envelope this member fills comes from ``_minted``, the same function the lone issuer's
-    path uses (@9qlhzd30). It had not, and the gap that hid there was wider than the missing
-    block SAID: calling ``acdcmap`` directly meant a jointly issued credential received no nonces
-    AT ALL, so @8znj834r's schema-directed rule had never reached a group and nothing said so.
-
-    Only the PROPOSER mints, and that is what keeps the ceremony reproducible.
-    :func:`_derived_issuance` adopts the credential as the artifact carries it rather than
-    rebuilding it, so a random nonce never has to be derived twice by two members and never has
-    to agree — the seal the joining member signs commits to these exact digests.
-    """
-    # Imported here rather than at module scope because `registries` reaches back into this module
-    # from inside its own methods, and the deferral is what keeps that from being a cycle.
-    from .registries import _demand_compact_flag, _minted, _ruled
-
-    lockbox = registry._lockbox
-    lockbox._open_or_raise()
-    facet = _group_or_raise(lockbox, registry, verb="propose_issuance")
-    facet._demand_approved()
-    _demand_ours(lockbox, facet.aid, registry.regid)
     if not isinstance(attributes, Mapping):
         raise TypeError(f"attributes must be a mapping, not {type(attributes).__name__}")
-    # Both rules doors, resolved by the same function the solo path uses (@6lqnrpkh). A group that
-    # could not jointly issue what a single issuer can is the gap @9fnfvyhh names, and one copy of
-    # the resolution is what keeps the two verbs from drifting apart over it.
+    if stamp is not None and not isinstance(stamp, str):
+        raise TypeError(f"stamp must be a str or None, not {type(stamp).__name__}")
+    # Both rules doors, resolved by the same function the solo path uses (@6lqnrpkh).
     _demand_compact_flag(compact_rules)
     rule = _ruled(rules, compact_rules)
     schemer = lockbox._schema(schema)
 
+    stamp = stamp or nowIso8601()
+    rip = messaging.regcept(israid=facet.aid, uuid=blinding.mint(), stamp=stamp)
     # ~3yuq — the third return is the `nonced` account, dropped because a ceremony verb
     # returns bytes and has nowhere to carry it; no member learns which slots were filled.
     uuid, attrs, _ = _minted(schemer, dict(attributes), None, None, issuee)
-    acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema, uuid=uuid,
+    acdc = messaging.acdcmap(israid=facet.aid, regid=rip.said, schema=schema, uuid=uuid,
                              attribute=attrs, iseaid=issuee, rule=rule)
     try:
         # Before anything is ingested or anchored: an issuer that cannot validate its own
@@ -2617,52 +2594,68 @@ def _propose_issuance(*, registry, schema, attributes, issuee, rules, compact_ru
     except Exception as failure:
         raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
 
-    head = _head_of(lockbox, registry.regid)
-    upd = messaging.update(regid=registry.regid, prior=head.said, acdc=acdc.said,
-                           state=_issued(), sn=_after(head), stamp=stamp or nowIso8601())
-    _demand_one_act(lockbox, facet.aid, _prospective(lockbox, facet.aid, [_seal(upd)]).said)
+    salt = blinding.mint()
+    blinder = blinding.blind(salt=salt, sn=1, acdc=acdc.said, state=_issued())
+    bup = messaging.blindate(regid=rip.said, prior=rip.said, blid=blinder.said, sn=1,
+                             stamp=stamp)
+    salts = _sealed_to_members(lockbox, facet.aid, salt)
+    _demand_one_act(lockbox, facet.aid,
+                    _prospective(lockbox, facet.aid, [_seal(rip), _seal(bup)]).said)
+    blinding.keep(lockbox=lockbox, aid=facet.aid, regid=rip.said, salt=salt)
     draft = _drafted(lockbox, facet.aid, ISSUANCE,
-                     {"gid": facet.aid, "rd": registry.regid, "acdc": acdc.said,
-                      "upd": upd.said}, [acdc, upd], [upd], None)
+                     {"gid": facet.aid, "rd": rip.said, "acdc": acdc.said, "rip": rip.said,
+                      "bup": bup.said, "salts": list(salts)}, [acdc, rip, bup], [rip, bup], None)
     return _artifact(RITES[ISSUANCE], draft, roster=(), rotators=(), sn=draft.sn)
 
 
-def _propose_revocation(*, registry, said, stamp) -> bytes:
+def propose_revocation(*, facet, said, stamp) -> bytes:
     """Build this member's copy of a joint revocation, anchor it, and return the bytes."""
-    lockbox = registry._lockbox
+    from . import blinding, credentials
+
+    lockbox = facet._lockbox
     lockbox._open_or_raise()
-    facet = _group_or_raise(lockbox, registry, verb="propose_revocation")
     facet._demand_approved()
-    _demand_ours(lockbox, facet.aid, registry.regid)
     if not isinstance(said, str):
         raise TypeError(f"said must be a str, not {type(said).__name__}")
-
-    _demand_revocable(lockbox, registry.regid, said)
-    head = _head_of(lockbox, registry.regid)
-    upd = messaging.update(regid=registry.regid, prior=head.said, acdc=said,
-                           state=_revoked(), sn=_after(head), stamp=stamp or nowIso8601())
-    _demand_one_act(lockbox, facet.aid, _prospective(lockbox, facet.aid, [_seal(upd)]).said)
+    if stamp is not None and not isinstance(stamp, str):
+        raise TypeError(f"stamp must be a str or None, not {type(stamp).__name__}")
+    kept = credentials.retained(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED,
+                                said=said)
+    if kept is None:
+        raise errors.NOT_RETAINED(aid=facet.aid, said=said)
+    regid = credentials._read(kept).sad.get("rd")
+    if not regid:
+        # A direct credential is sealed in the issuer's KEL and has no state to change.
+        raise errors.NO_REGISTRY(said=said)
+    _demand_ours(lockbox, facet.aid, regid)
+    salt = blinding.salt(lockbox=lockbox, aid=facet.aid, regid=regid)
+    _demand_revocable(lockbox, facet.aid, regid, said)
+    head = _head_of(lockbox, regid)
+    sn = _after(head)
+    blinder = blinding.blind(salt=salt, sn=sn, acdc=said, state=_revoked())
+    bup = messaging.blindate(regid=regid, prior=head.said, blid=blinder.said, sn=sn,
+                             stamp=stamp or nowIso8601())
+    _demand_one_act(lockbox, facet.aid, _prospective(lockbox, facet.aid, [_seal(bup)]).said)
     draft = _drafted(lockbox, facet.aid, REVOCATION,
-                     {"gid": facet.aid, "rd": registry.regid, "acdc": said,
-                      "upd": upd.said}, [upd], [upd], None)
+                     {"gid": facet.aid, "rd": regid, "acdc": said, "bup": bup.said},
+                     [bup], [bup], None)
     return _artifact(RITES[REVOCATION], draft, roster=(), rotators=(), sn=draft.sn)
 
 
-def _group_or_raise(lockbox, registry, *, verb: str) -> "_GroupActor":
-    """The registry's own facet, refused by name when the ceremony does not apply to it.
+def _sealed_to_members(lockbox, gid: str, salt: str) -> tuple[str, ...]:
+    """The salt sealed to every current key of every member on the group's signing list.
 
-    ``Registry`` is one type for a group and a single signer alike, because every existing
-    question it answers — what its identifier is, what its chain holds, whose it is — answers the
-    same way whoever controls the issuer. What differs is the *act*, so the refusal names the verb
-    that does apply rather than only reporting that this one does not.
+    Each member then opens its own copy, and nobody outside the roster can. A member key with no
+    X25519 form is refused by name before anything is anchored, as an issuee's is.
     """
-    if not _is_group(lockbox, registry._aid):
-        raise errors.SINGLY_CONTROLLED(
-            regid=registry.regid, aid=registry._aid,
-            verb="issue" if verb == "propose_issuance" else "revoke",
-        )
-    return _GroupActor(lockbox=lockbox, aid=registry._aid,
-                       member=getattr(registry, "_member", None))
+    from . import blinding
+
+    members = _GroupActor(lockbox=lockbox, aid=gid).members
+    keys = [verfer.qb64 for member in members for verfer in lockbox._hby.kevers[member].verfers]
+    if len(keys) > SALTS_LIMIT:
+        raise errors.MALFORMED_PROPOSAL(
+            cause=f"{len(keys)} member keys where a proposal carries at most {SALTS_LIMIT}")
+    return blinding.sealed(keys=keys, salt=salt)
 
 
 def _issued() -> str:
@@ -2683,12 +2676,6 @@ def _after(head) -> int:
 
 
 RITES.update({
-    REGISTRY: Rite(
-        route=REGISTRY, embed="ixn", opened=_opened_event, assembled=_assembled_event,
-        described=_described_registry,
-        demanded=_demand_registry, derived=_derived_registry,
-        enveloped=_envelope_tel, landed=_landed_tel, yielded=_yielded_registry,
-    ),
     ISSUANCE: Rite(
         route=ISSUANCE, embed="ixn", opened=_opened_event, assembled=_assembled_event,
         described=_described_issuance,
@@ -2702,7 +2689,7 @@ RITES.update({
         enveloped=_envelope_tel, landed=_landed_tel, yielded=_yielded_revocation,
     ),
 })
-"""``embed`` is ``ixn`` for all three, and that is the honest answer rather than a placeholder: a
+"""``embed`` is ``ixn`` for both, and that is the honest answer rather than a placeholder: a
 TEL rite's *signed* event really is an interaction event under the group's own AID. The registry
 events ride behind it, bound by its seal and by nothing else."""
 
@@ -2899,7 +2886,7 @@ def _demand_conveyable(lockbox, described: GroupGrant) -> None:
     regid = described.regid
     rip = lockbox._reger.evts.get(keys=regid)
     if (rip is None or rip.sad["i"] != described.gid
-            or committed_state(lockbox, regid, described.said_acdc) != _issued()):
+            or committed_state(lockbox, described.gid, regid, described.said_acdc) != _issued()):
         raise errors.NOT_ISSUED(regid=regid, said=described.said_acdc)
 
 

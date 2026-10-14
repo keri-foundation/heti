@@ -71,7 +71,6 @@ def granted(box, console_factory, parties, tmp_path):
     session = _session(console_factory, box, answers=("distinction", "yes"))
     session.active = box.facet(alias="alice")
     said = box.learn_schema(raw=_schema())
-    assert run_line("registry create", session) == 0
     assert run_line(f"issue {said} --to bob", session) == 0, session.console.err.getvalue()
     (kept,) = session.active.credentials(role=produce.ISSUED)
     target = tmp_path / "granted"
@@ -178,7 +177,6 @@ def test_a_grant_admit_would_refuse_is_spurned_just_the_same(
     alice = _session(console_factory, box, answers=("distinction", "yes"))
     alice.active = box.facet(alias="alice")
     said = box.learn_schema(raw=_schema())
-    assert run_line("registry create", alice) == 0
     assert run_line(f"issue {said} --to bob", alice) == 0, alice.console.err.getvalue()
     (kept,) = alice.active.credentials(role=produce.ISSUED)
     assert run_line(f"revoke {kept.said}", alice) == 0, alice.console.err.getvalue()

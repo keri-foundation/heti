@@ -168,7 +168,7 @@ async def test_revoking_or_churning_a_credential_this_facet_never_issued_is_refu
     issuer, holder, schema = await _issuer_and_holder(box)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     for verb in ("revoke", "churn"):
-        with raises_code(errors.NOT_ISSUED):
+        with raises_code(errors.NOT_RETAINED):
             await getattr(holder, verb)(said=issuance.said)
 
 
@@ -689,3 +689,18 @@ def test_an_anchor_that_seals_only_the_inception_is_not_an_issuance(box, raises_
     with raises_code(errors.PRIOR_SETTLED):
         registries._demand_sealed(lockbox, "Eaid", "Erip", "Ebup")
     registries._demand_sealed(lockbox, "Eaid", "Erip")
+
+
+async def test_an_issuer_holding_no_salt_hands_none_over(box):
+    """The handoff seals the salt this facet holds and nothing else: a retained credential
+    whose salt is gone — lost, or never held — is granted with the disclosures the caller
+    supplies and no a.sealed, rather than with a salt heti would have had to invent."""
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    blinding.store(reger=box._reger).salts.rem(keys=(issuer.aid, issuance.regid))
+    attributes = _attributes(issuer.grant(recipient=holder.aid, issuance=issuance,
+                                          blinders=issuance.blinder))
+    assert "sealed" not in attributes
+    assert attributes["blinders"] == [issuance.blinder]

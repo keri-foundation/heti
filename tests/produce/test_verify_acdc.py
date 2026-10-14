@@ -17,14 +17,16 @@ import json
 
 import pytest
 from keri.acdc import messaging
-from keri.core import serdering
+from keri.core import Blinder, serdering
 from keri.core.mapping import Compactor
+from keri.core.signing import Salter
 from keri.help import nowIso8601
 from keri.kering import Kinds, MisbindingError
 
 from heti.anchored import produce
 from heti.anchored.produce import errors
 
+from . import issuing
 from .test_compaction import _raw as _nested_schema_raw
 from .test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw, _events
 from .witnesses import DROP, PASS, Pool
@@ -78,8 +80,7 @@ def schema(box):
 
 @pytest.fixture
 async def issuance(box, facet, schema):
-    registry = await facet.create_registry()
-    return await registry.issue(schema=schema, attributes=ATTRS)
+    return await facet.issue(schema=schema, attributes=ATTRS)
 
 
 async def _issuing_party(box, pool, *, toad=None):
@@ -97,13 +98,16 @@ def _said(issuance) -> str:
     return serdering.SerderACDC(raw=_acdc_raw(issuance)).said
 
 
-async def _manual_issue(box, facet, registry, acdc, *, state="issued", sn=1, prior=None):
-    """Anchor an update for an ACDC the public `issue` verb cannot build (CBOR, rd-less,
-    rules-bearing, foreign states) — keripy's own builders throughout, nothing hand-rolled."""
-    upd = messaging.update(regid=registry.regid, prior=prior or registry.regid,
-                           acdc=acdc.said, state=state, sn=sn, stamp=nowIso8601())
-    await facet.anchor(seals=({"s": upd.sad["n"], "d": upd.said},))
-    return upd
+async def _manual_issue(facet, rip, acdc, *, state="issued", sn=1, prior=None, salt=None):
+    """Anchor a blinded update for an ACDC heti's own `issue` will not build (CBOR, rd-less,
+    rules-bearing, foreign states), and return it with the disclosure that reads it — keripy's
+    own builders throughout, nothing hand-rolled. ``rip`` comes from ``issuing.raw_registry``,
+    so the ACDC can name it in ``rd`` before this commits to the ACDC's SAID."""
+    blinder = Blinder.blind(salt=salt or Salter().qb64, sn=sn, acdc=acdc.said, state=state)
+    bup = messaging.blindate(regid=rip.said, prior=prior or rip.said, blid=blinder.said, sn=sn,
+                             stamp=nowIso8601())
+    await facet.anchor(seals=(issuing.tel_seal(bup),))
+    return bup, blinder
 
 
 # --- F3, F7, F12: the refusals that come before any gather ---
@@ -221,11 +225,11 @@ async def test_an_e1e_edge_is_accepted_and_surfaced_unwalked(box, facet, schema)
     ISSUEE rather than the issuer, so surfacing one unwalked asserts no authority; the section
     rides the verdict as text heti never interprets, the posture @3pszqp already established for
     rules."""
-    registry = await facet.create_registry()
-    issuance = await registry.issue(schema=schema, attributes=ATTRS,
-                                    edge={"identity": {"n": E, "s": E, "o": "E1E"}})
+    issuance = await facet.issue(schema=schema, attributes=ATTRS,
+                                 edge={"identity": {"n": E, "s": E, "o": "E1E"}})
 
-    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=issuance.blinder)
 
     assert json.loads(verdict.unwalked_edges)["identity"]["o"] == "E1E"
     assert verdict.said == serdering.SerderACDC(raw=_acdc_raw(issuance)).said
@@ -235,11 +239,11 @@ async def test_an_e1e_edge_is_accepted_and_surfaced_unwalked(box, facet, schema)
 async def test_sams_e1e_with_ni2i_pair_is_surfaced_unwalked(box, facet, schema, operator):
     """Sam Smith's Age edges to Core with this pair. NI2I suppresses the default I2I and asserts
     no authority, so the pair claims less than a bare E1E and is surfaced as one is."""
-    registry = await facet.create_registry()
-    issuance = await registry.issue(schema=schema, attributes=ATTRS,
-                                    edge={"identity": {"n": E, "s": E, "o": operator}})
+    issuance = await facet.issue(schema=schema, attributes=ATTRS,
+                                 edge={"identity": {"n": E, "s": E, "o": operator}})
 
-    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=issuance.blinder)
 
     assert json.loads(verdict.unwalked_edges)["identity"]["o"] == operator
 
@@ -258,7 +262,8 @@ async def test_a_credential_with_no_edges_surfaces_none_rather_than_an_empty_sec
     """An ``acm`` with no edges carries no ``e``; an ``acg`` carries it as an empty map. Neither
     is an edge, and both report ``None`` — presence was the wrong question for this section once
     already (@4czy0v2y) and the verdict must not re-introduce it."""
-    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=issuance.blinder)
 
     assert verdict.unwalked_edges is None
 
@@ -273,10 +278,10 @@ async def test_the_verdict_does_not_claim_a_chain_it_never_walked(box, facet, sc
 
     The field is ``unwalked_edges`` and deliberately not ``edges``, because the name is what
     carries the caveat to a caller who never reads the docstring."""
-    registry = await facet.create_registry()
-    issuance = await registry.issue(schema=schema, attributes=ATTRS, edge=NOWHERE)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS, edge=NOWHERE)
 
-    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=issuance.blinder)
 
     assert json.loads(verdict.unwalked_edges)["identity"]["n"] == NOWHERE["identity"]["n"]
     assert not hasattr(verdict, "edges"), "the unqualified name would invite the belief"
@@ -385,11 +390,11 @@ async def test_verify_acdc_on_a_closed_lockbox_raises(home, passcode, raises_cod
     box = produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery)
     facet = await box.mint(**NONE)
     schema = box.learn_schema(raw=SCHEMA_RAW)
-    registry = await facet.create_registry()
-    issuance = await registry.issue(schema=schema, attributes=ATTRS)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS)
     box.close()
     with raises_code(errors.LOCKBOX_CLOSED):
-        await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+        await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=issuance.blinder)
 
 
 # --- F1, F4: the two-party rows, with real witnesses ---
@@ -402,19 +407,19 @@ async def test_f1_a_real_issuance_verifies_to_issued_for_a_second_party(
     issuer KEL's as-of (@5j6lwe52)."""
     facet, witnesses = await _issuing_party(box, pool)
     schema = box.learn_schema(raw=SCHEMA_RAW)
-    registry = await facet.create_registry(timeout=8.0)
-    issuance = await registry.issue(schema=schema, attributes=ATTRS, timeout=8.0)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS, timeout=8.0)
 
     verifier.learn_schema(raw=SCHEMA_RAW)
     await verifier.add_other(oobi=_witness_oobi(pool, facet.aid, witnesses[0]))
 
-    verdict = await verifier.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+    verdict = await verifier.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=issuance.blinder)
 
     assert dataclasses.is_dataclass(verdict) and verdict.__dataclass_params__.frozen
     assert verdict.said == _said(issuance)
     assert verdict.schema == schema
     assert verdict.state == "issued"
-    assert verdict.registry == registry.regid
+    assert verdict.registry == issuance.regid
     assert verdict.head_sn == 1
     assert verdict.head_said == serdering.SerderACDC(raw=_events(issuance.chain)[1]).said
     assert verdict.binding == "mutual"
@@ -435,8 +440,7 @@ async def test_f4_kel_evidence_older_than_recency_refuses_retryably(
 
     facet, witnesses = await _issuing_party(box, pool)
     schema = box.learn_schema(raw=SCHEMA_RAW)
-    registry = await facet.create_registry(timeout=8.0)
-    issuance = await registry.issue(schema=schema, attributes=ATTRS, timeout=8.0)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS, timeout=8.0)
 
     verifier.learn_schema(raw=SCHEMA_RAW)
     await verifier.add_other(oobi=_witness_oobi(pool, facet.aid, witnesses[0]))
@@ -447,13 +451,14 @@ async def test_f4_kel_evidence_older_than_recency_refuses_retryably(
 
     with raises_code(errors.STALE_OBSERVATION) as caught:
         await verifier.verify_acdc(acdc=issuance.acdc, tel=issuance.chain,
-                                   recency=0.1, timeout=2.0)
+                                   recency=0.1, timeout=2.0, blinders=issuance.blinder)
     assert caught.value.retryable is True
     assert "0.1" in caught.value.detail, "the refusal names the bound the caller set"
 
     for witness in witnesses:
         pool.set(witness, PASS)
-    verdict = await verifier.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=0.1)
+    verdict = await verifier.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=0.1,
+                                         blinders=issuance.blinder)
     assert verdict.state == "issued", "a fresh gather clears it"
 
 
@@ -464,8 +469,7 @@ async def test_evidence_within_recency_serves_when_the_gather_fails_and_the_age_
     and the verdict reports the true age rather than pretending freshness."""
     facet, witnesses = await _issuing_party(box, pool)
     schema = box.learn_schema(raw=SCHEMA_RAW)
-    registry = await facet.create_registry(timeout=8.0)
-    issuance = await registry.issue(schema=schema, attributes=ATTRS, timeout=8.0)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS, timeout=8.0)
 
     verifier.learn_schema(raw=SCHEMA_RAW)
     await verifier.add_other(oobi=_witness_oobi(pool, facet.aid, witnesses[0]))
@@ -473,7 +477,7 @@ async def test_evidence_within_recency_serves_when_the_gather_fails_and_the_age_
     for witness in witnesses:
         pool.set(witness, DROP)
     verdict = await verifier.verify_acdc(acdc=issuance.acdc, tel=issuance.chain,
-                                         recency=3600, timeout=2.0)
+                                         recency=3600, timeout=2.0, blinders=issuance.blinder)
     assert verdict.state == "issued"
     assert verdict.observed[0].age > 0.0, "the as-of is the stored observation's, honestly"
 
@@ -485,8 +489,7 @@ async def test_a_reopened_lockbox_has_no_observation_to_lean_on(
     within any bound and the gather's own error surfaces."""
     facet, witnesses = await _issuing_party(box, pool)
     schema = box.learn_schema(raw=SCHEMA_RAW)
-    registry = await facet.create_registry(timeout=8.0)
-    issuance = await registry.issue(schema=schema, attributes=ATTRS, timeout=8.0)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS, timeout=8.0)
 
     where = str(tmp_path / "reopening")
     verifier = produce.Lockbox.create(path=where, passcode=passcode, timeout=8.0, recovery=recovery)
@@ -499,7 +502,7 @@ async def test_a_reopened_lockbox_has_no_observation_to_lean_on(
     with produce.Lockbox.open(path=where, passcode=passcode, timeout=8.0) as reopened:
         with raises_code(errors.OOBI_UNANSWERED):
             await reopened.verify_acdc(acdc=issuance.acdc, tel=issuance.chain,
-                                       recency=3600, timeout=2.0)
+                                       recency=3600, timeout=2.0, blinders=issuance.blinder)
 
 
 async def test_the_silence_caveat_names_a_witness_that_was_asked_and_gave_nothing(
@@ -509,14 +512,14 @@ async def test_the_silence_caveat_names_a_witness_that_was_asked_and_gave_nothin
     as Agreement.silent."""
     facet, witnesses = await _issuing_party(box, pool3, toad=2)
     schema = box.learn_schema(raw=SCHEMA_RAW)
-    registry = await facet.create_registry(timeout=8.0)
-    issuance = await registry.issue(schema=schema, attributes=ATTRS, timeout=8.0)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS, timeout=8.0)
 
     verifier.learn_schema(raw=SCHEMA_RAW)
     pool3.set(witnesses[0], DROP)
     await verifier.add_other(oobi=_witness_oobi(pool3, facet.aid, witnesses[2]))
 
-    verdict = await verifier.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+    verdict = await verifier.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=issuance.blinder)
     assert verdict.state == "issued", "one silent witness is what the others are for"
     assert verdict.observed[0].silent == (witnesses[0],)
 
@@ -527,7 +530,8 @@ async def test_an_issuer_this_lockbox_never_met_cannot_be_gathered(
     gather — the retryable missing-KEL condition, and add_other is the remedy."""
     verifier.learn_schema(raw=SCHEMA_RAW)
     with raises_code(errors.MISSING_KEL) as caught:
-        await verifier.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+        await verifier.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=issuance.blinder)
     assert caught.value.retryable is True
 
 
@@ -543,7 +547,8 @@ async def test_a_permanent_gather_failure_is_never_dressed_as_staleness(
 
     monkeypatch.setattr(verifier, "_resolve_other", forked)
     with raises_code(errors.DUPLICITY):
-        await verifier.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=3600)
+        await verifier.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=3600,
+                                   blinders=issuance.blinder)
 
 
 # --- F2, F5, F6 and the registry judgments, routed through vet() ---
@@ -551,41 +556,41 @@ async def test_a_permanent_gather_failure_is_never_dressed_as_staleness(
 
 async def test_f2_a_revoked_credential_is_refused_by_name(box, facet, schema, raises_code):
     """F2. Revoked is a refusal, never a warning — the anti-keripy-L3 row."""
-    registry = await facet.create_registry()
-    issuance = await registry.issue(schema=schema, attributes=ATTRS)
-    revocation = await registry.revoke(said=_said(issuance))
+    issuance = await facet.issue(schema=schema, attributes=ATTRS)
+    revocation = await facet.revoke(said=issuance.said)
 
     with raises_code(errors.ACDC_REVOKED) as caught:
-        await box.verify_acdc(acdc=issuance.acdc, tel=revocation.chain, recency=60)
+        await box.verify_acdc(acdc=issuance.acdc, tel=revocation.chain, recency=60,
+                              blinders=issuing.disclosures(facet, issuance.said))
     assert caught.value.retryable is False
-    assert registry.regid in caught.value.detail
+    assert issuance.regid in caught.value.detail
 
 
 async def test_f5_the_substitution_is_refused_through_the_wire_path(
         box, facet, schema, raises_code):
-    """F5. V14 re-taken through verify_acdc: revoked ACDC-A presented with sibling registry
-    RB's genuine issued chain, same issuer — refused because td != acdc.d."""
-    ra = await facet.create_registry()
-    rb = await facet.create_registry()
-    issued_a = await ra.issue(schema=schema, attributes=ATTRS)
-    await ra.revoke(said=_said(issued_a))
-    await rb.issue(schema=schema, attributes={"name": "Mordor"})
+    """F5. V14 re-taken through verify_acdc: revoked ACDC-A presented with credential B's
+    genuine issued chain and B's own disclosure, same issuer — refused because A's ``rd`` names
+    A's registry, not the one presented, so nothing in B's chain binds A."""
+    issued_a = await facet.issue(schema=schema, attributes=ATTRS)
+    await facet.revoke(said=issued_a.said)
+    issued_b = await facet.issue(schema=schema, attributes={"name": "Mordor"})
 
     with raises_code(errors.MISBOUND):
-        await box.verify_acdc(acdc=issued_a.acdc, tel=rb.chain(), recency=60)
+        await box.verify_acdc(acdc=issued_a.acdc, tel=issued_b.chain, recency=60,
+                              blinders=issued_b.blinder)
 
 
 async def test_f6_an_rd_less_acdc_verifies_and_the_verdict_names_the_weaker_binding(
         box, facet, schema):
     """F6. An ACDC carrying no rd has only the registry→ACDC commitment, and the verdict
     names the one-directional basis so the caller's policy can care (@89kk7cft, PRV-F4)."""
-    registry = await facet.create_registry()
+    rip = await issuing.raw_registry(facet)
     acdc = messaging.acdcmap(israid=facet.aid, schema=schema, attribute=dict(ATTRS))
     assert "rd" not in acdc.sad
-    upd = await _manual_issue(box, facet, registry, acdc)
+    bup, blinder = await _manual_issue(facet, rip, acdc)
 
-    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw,
-                                    tel=registry.chain() + upd.raw, recency=60)
+    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, tel=GENUS + rip.raw + bup.raw,
+                                    recency=60, blinders=blinder)
     assert verdict.state == "issued"
     assert verdict.binding == "oneway"
 
@@ -594,29 +599,31 @@ async def test_an_update_whose_anchor_is_not_in_evidence_establishes_nothing_ret
         box, facet, schema, raises_code):
     """The maes posture through the wire path: a presented update never anchored in the KEL
     heti holds establishes nothing, retryably — the anchor may be in flight."""
-    registry = await facet.create_registry()
-    issuance = await registry.issue(schema=schema, attributes=ATTRS)
+    from heti.anchored.produce import blinding
+
+    issuance = await facet.issue(schema=schema, attributes=ATTRS)
     head = serdering.SerderACDC(raw=_events(issuance.chain)[1])
-    unanchored = messaging.update(regid=registry.regid, prior=head.said,
-                                  acdc=_said(issuance), state="revoked", sn=2,
-                                  stamp=nowIso8601())
+    salt = blinding.salt(lockbox=box, aid=facet.aid, regid=issuance.regid)
+    revoked = blinding.blind(salt=salt, sn=2, acdc=issuance.said, state="revoked")
+    unanchored = messaging.blindate(regid=issuance.regid, prior=head.said, blid=revoked.said,
+                                    sn=2, stamp=nowIso8601())
 
     with raises_code(errors.UNANCHORED) as caught:
         await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain + unanchored.raw,
-                              recency=60)
+                              recency=60, blinders=[issuance.blinder, revoked])
     assert caught.value.retryable is True
 
 
 async def test_a_gapped_chain_is_refused_as_malformed(box, facet, schema, raises_code):
     """n = prior + 1 exactly (@89kk7cft): a chain missing its middle is malformed, not an
     escrow candidate, and the fork's own sentence rides the refusal."""
-    registry = await facet.create_registry()
-    issuance = await registry.issue(schema=schema, attributes=ATTRS)
-    revocation = await registry.revoke(said=_said(issuance))
+    issuance = await facet.issue(schema=schema, attributes=ATTRS)
+    revocation = await facet.revoke(said=issuance.said)
     rip, _, revoked = _events(revocation.chain)
 
     with raises_code(errors.MALFORMED_REGISTRY):
-        await box.verify_acdc(acdc=issuance.acdc, tel=GENUS + rip + revoked, recency=60)
+        await box.verify_acdc(acdc=issuance.acdc, tel=GENUS + rip + revoked, recency=60,
+                              blinders=issuing.disclosures(facet, issuance.said))
 
 
 async def test_a_chain_with_no_registry_inception_is_refused(box, issuance, raises_code):
@@ -630,17 +637,18 @@ async def test_two_anchored_events_at_one_n_are_registry_duplicity(
         box, facet, schema, raises_code):
     """V18's discipline reaching the wire path: two verifying events at equal n, both
     anchored, refuse as a conflict — in both evidence orders (@d6gxvs applied to TELs)."""
-    registry = await facet.create_registry()
-    acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema,
+    rip = await issuing.raw_registry(facet)
+    acdc = messaging.acdcmap(israid=facet.aid, regid=rip.said, schema=schema,
                              attribute=dict(ATTRS))
-    first = await _manual_issue(box, facet, registry, acdc, state="issued")
-    second = await _manual_issue(box, facet, registry, acdc, state="revoked")
+    first = await _manual_issue(facet, rip, acdc, state="issued")
+    second = await _manual_issue(facet, rip, acdc, state="revoked")
 
     for order in ((first, second), (second, first)):
         with raises_code(errors.REGISTRY_CONFLICT):
             await box.verify_acdc(
                 acdc=GENUS + acdc.raw,
-                tel=registry.chain() + b"".join(upd.raw for upd in order), recency=60)
+                tel=GENUS + rip.raw + b"".join(bup.raw for bup, _ in order), recency=60,
+                blinders=[blinder for _, blinder in order])
 
 
 async def test_a_registry_anchored_in_somebody_elses_kel_is_refused(
@@ -649,7 +657,7 @@ async def test_a_registry_anchored_in_somebody_elses_kel_is_refused(
     other than its issuer's refuses permanently, through the fork's own discrimination."""
     other = await box.mint(**NONE)
     rip = messaging.regcept(israid=facet.aid, stamp=nowIso8601())
-    await other.anchor(seals=({"s": "0", "d": rip.said},))
+    await other.anchor(seals=(issuing.tel_seal(rip),))
     acdc = messaging.acdcmap(israid=facet.aid, regid=rip.said, schema=schema,
                              attribute=dict(ATTRS))
 
@@ -661,29 +669,34 @@ async def test_a_transaction_state_heti_does_not_recognize_is_surfaced_not_judge
         box, facet, schema):
     """heti holds no policy seam (@3pszqp): only `revoked` refuses; any other transaction
     state the chain verifies to is reported as-is for the caller's policy to weigh."""
-    registry = await facet.create_registry()
-    acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema,
+    rip = await issuing.raw_registry(facet)
+    acdc = messaging.acdcmap(israid=facet.aid, regid=rip.said, schema=schema,
                              attribute=dict(ATTRS))
-    upd = await _manual_issue(box, facet, registry, acdc, state="suspended")
+    bup, blinder = await _manual_issue(facet, rip, acdc, state="suspended")
 
-    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw,
-                                    tel=registry.chain() + upd.raw, recency=60)
+    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, tel=GENUS + rip.raw + bup.raw,
+                                    recency=60, blinders=blinder)
     assert verdict.state == "suspended"
 
 
 async def test_registry_judgment_routes_through_the_forks_vet(
         box, issuance, monkeypatch, raises_code):
     """The standing oracle, checked structurally: the registry judgment is the fork's
-    verifier, not a reimplementation — what vet() raises is what heti translates."""
+    verifier, not a reimplementation — what the fork raises is what heti translates. With a
+    disclosure the judgment is ``vetBinds``, which reads the blinded head; without one it is
+    ``vet``, which leaves the head unread."""
     from heti.anchored.produce import verifying
 
     def routed(*args, **kwargs):
         raise MisbindingError("routed through the fork")
 
     monkeypatch.setattr(verifying.regeventing, "vet", routed)
-    with raises_code(errors.MISBOUND) as caught:
-        await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
-    assert "routed through the fork" in caught.value.detail
+    monkeypatch.setattr(verifying.regeventing, "vetBinds", routed)
+    for blinders in (issuance.blinder, None):
+        with raises_code(errors.MISBOUND) as caught:
+            await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                  blinders=blinders)
+        assert "routed through the fork" in caught.value.detail
 
 
 # --- F9, F10: direct versus indirect ---
@@ -728,13 +741,13 @@ async def test_f10_direct_seal_plus_registry_evidence_is_refused_as_a_conflict(
         box, facet, schema, raises_code):
     """F10. Evidence of both a direct seal and a registry for one SAID is duplicity one
     level up, refused by name (@89kk7cft)."""
-    registry = await facet.create_registry()
-    issuance = await registry.issue(schema=schema, attributes=ATTRS)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS)
     await facet.anchor(seals=({"d": _said(issuance)},))
 
     with raises_code(errors.DIRECT_REGISTRY_CONFLICT) as caught:
-        await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
-    assert registry.regid in caught.value.detail
+        await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                              blinders=issuance.blinder)
+    assert issuance.regid in caught.value.detail
 
 
 async def test_somebody_elses_endorsement_does_not_conflict_with_the_registry(
@@ -742,11 +755,11 @@ async def test_somebody_elses_endorsement_does_not_conflict_with_the_registry(
     """A third party sealing the ACDC's SAID in its own KEL is an endorsement; it neither
     verifies the ACDC nor poisons the registry path."""
     other = await box.mint(**NONE)
-    registry = await facet.create_registry()
-    issuance = await registry.issue(schema=schema, attributes=ATTRS)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS)
     await other.anchor(seals=({"d": _said(issuance)},))
 
-    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=issuance.blinder)
     assert verdict.state == "issued" and verdict.binding == "mutual"
 
 
@@ -759,14 +772,14 @@ async def test_f8_the_same_credential_in_each_kind_verifies_identically(box, fac
     """F8. The verify path is wider than the mint choice (@2ce9tr0y): a CBOR ACDC issued
     through the same registry machinery verifies to the same verdict shape — and the genus
     pin is accepted but not demanded, since the presenter chooses the wire form."""
-    registry = await facet.create_registry()
-    acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema,
+    rip = await issuing.raw_registry(facet)
+    acdc = messaging.acdcmap(israid=facet.aid, regid=rip.said, schema=schema,
                              attribute=dict(ATTRS), kind=kind)
-    upd = await _manual_issue(box, facet, registry, acdc)
-    tel = registry.chain() + upd.raw
+    bup, blinder = await _manual_issue(facet, rip, acdc)
+    tel = GENUS + rip.raw + bup.raw
 
     for presented in (GENUS + acdc.raw, acdc.raw):
-        verdict = await box.verify_acdc(acdc=presented, tel=tel, recency=60)
+        verdict = await box.verify_acdc(acdc=presented, tel=tel, recency=60, blinders=blinder)
         assert verdict.said == acdc.said
         assert verdict.state == "issued"
         assert verdict.binding == "mutual"
@@ -776,11 +789,11 @@ async def test_f8_the_same_credential_in_each_kind_verifies_identically(box, fac
 
 @pytest.mark.parametrize("kind", (Kinds.cbor, Kinds.mgpk))
 async def test_nested_said_credential_issued_in_own_kind_verifies(box, facet, kind):
-    """The verifier accepts nested block SAIDs derived in the wire kind. The public
-    ``Registry.issue`` builds JSON only, so anchor keripy's CBOR/MGPK output directly.
+    """The verifier accepts nested block SAIDs derived in the wire kind. heti's own
+    ``OwnFacet.issue`` builds JSON only, so anchor keripy's CBOR/MGPK output directly.
     """
     schema = box.learn_schema(raw=_nested_schema_raw(nested=True))
-    registry = await facet.create_registry()
+    rip = await issuing.raw_registry(facet)
     details = {"d": "", "u": "0AAAAAAAAAAAAAAAAAAAAAAA", "recipientName": "Ada Lovelace",
                "citation": "for the first algorithm"}
     nested = Compactor(mad=dict(details), makify=True, kind=kind)
@@ -794,11 +807,11 @@ async def test_nested_said_credential_issued_in_own_kind_verifies(box, facet, ki
     section.compact()
     attributes["d"] = section.said
 
-    acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema,
+    acdc = messaging.acdcmap(israid=facet.aid, regid=rip.said, schema=schema,
                              attribute=attributes, kind=kind)
-    update = await _manual_issue(box, facet, registry, acdc)
-    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw,
-                                    tel=registry.chain() + update.raw, recency=60)
+    bup, blinder = await _manual_issue(facet, rip, acdc)
+    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, tel=GENUS + rip.raw + bup.raw,
+                                    recency=60, blinders=blinder)
 
     assert verdict.state == "issued"
     assert verdict.claims == {
@@ -813,10 +826,10 @@ async def test_f11_the_verdict_carries_no_presenter_binding_field_at_all(
     """F11. A bytes call has no presenter, so the field is absent rather than false
     (@8wgrc4ld, @5j6lwe52) — checked against the exact field sets."""
     holder = await box.mint(**NONE)
-    registry = await facet.create_registry()
-    issuance = await registry.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    issuance = await facet.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
 
-    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60)
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=issuance.blinder)
 
     fields = {field.name for field in dataclasses.fields(verdict)}
     assert fields == {"said", "schema", "state", "registry", "head_sn", "head_said",
@@ -835,18 +848,18 @@ async def test_f13_rules_are_said_verified_and_surfaced_never_interpreted(
         box, facet, schema):
     """F13. The rules section rides the ACDC's own SAID discipline — a tampered rule text
     fails the parse — and the verdict surfaces the text without reading it (@3pszqp)."""
-    registry = await facet.create_registry()
+    rip = await issuing.raw_registry(facet)
     rule = {"d": "", "usage": "Not transferable. The text is binding."}
     from keri.core.mapping import Compactor
     derived = Compactor(mad=rule, makify=True, kind=Kinds.json)
     derived.compact()
     rule["d"] = derived.said
-    acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema,
+    acdc = messaging.acdcmap(israid=facet.aid, regid=rip.said, schema=schema,
                              attribute=dict(ATTRS), rule=rule)
-    upd = await _manual_issue(box, facet, registry, acdc)
+    bup, blinder = await _manual_issue(facet, rip, acdc)
 
-    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw,
-                                    tel=registry.chain() + upd.raw, recency=60)
+    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, tel=GENUS + rip.raw + bup.raw,
+                                    recency=60, blinders=blinder)
     assert verdict.rules == json.dumps(acdc.sad["r"])
     assert "The text is binding." in verdict.rules
 
@@ -858,21 +871,21 @@ async def test_f13_rules_are_said_verified_and_surfaced_never_interpreted(
 ))
 async def test_expanded_edge_and_rule_blocks_refuse_false_saids(
         box, facet, schema, section, path, expected):
-    registry = await facet.create_registry()
     if section == "e":
-        issued = await registry.issue(schema=schema, attributes=ATTRS,
-                                      edge={"identity": {"n": E, "s": E, "o": "E1E"}})
-        raw, tel = issued.acdc, issued.chain
+        issued = await facet.issue(schema=schema, attributes=ATTRS,
+                                   edge={"identity": {"n": E, "s": E, "o": "E1E"}})
+        raw, tel, blinders = issued.acdc, issued.chain, issued.blinder
     else:
         rule = {"d": "", "usage": "A named rule."}
         from keri.core.mapping import Compactor
         derived = Compactor(mad=rule, makify=True, kind=Kinds.json)
         derived.compact()
         rule["d"] = derived.said
-        acdc = messaging.acdcmap(israid=facet.aid, regid=registry.regid, schema=schema,
+        rip = await issuing.raw_registry(facet)
+        acdc = messaging.acdcmap(israid=facet.aid, regid=rip.said, schema=schema,
                                  attribute=dict(ATTRS), rule=rule)
-        upd = await _manual_issue(box, facet, registry, acdc)
-        raw, tel = GENUS + acdc.raw, registry.chain() + upd.raw
+        bup, blinders = await _manual_issue(facet, rip, acdc)
+        raw, tel = GENUS + acdc.raw, GENUS + rip.raw + bup.raw
     sad = serdering.SerderACDC(raw=raw[len(GENUS):]).sad
     target = sad
     for key in path[:-1]:
@@ -881,7 +894,7 @@ async def test_expanded_edge_and_rule_blocks_refuse_false_saids(
     forged = GENUS + json.dumps(sad, separators=(",", ":")).encode()
     assert serdering.SerderACDC(raw=forged[len(GENUS):]).said == sad["d"]
     with pytest.raises(errors.BakoboError) as failure:
-        await box.verify_acdc(acdc=forged, tel=tel, recency=60)
+        await box.verify_acdc(acdc=forged, tel=tel, recency=60, blinders=blinders)
     assert failure.value.code == expected.code
 
 
