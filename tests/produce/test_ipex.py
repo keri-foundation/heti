@@ -295,7 +295,7 @@ async def test_a_core_grant_carries_and_verifies_its_far_evidence(box):
     """The far node is blinded like every registry heti issues, so it travels with its own
     disclosure in ``a.far`` (@2esspycr), and the holder regrants from what admit handed back."""
     sedi = await Sedi.issue(box)
-    pair = (*_pair(sedi.agent), sedi.agent.blinder)
+    pair = _pair(sedi.agent)
     wire = sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid, far=[pair])
     dom = _parsed(wire)
     far_said = serdering.SerderACDC(raw=_acdc_raw(sedi.agent)).said
@@ -317,7 +317,8 @@ async def test_a_blinded_far_node_without_its_disclosure_is_refused_on_admit(box
     """A grant whose far node carries no disclosure, from a granter holding no salt for it,
     leaves the recipient nothing to read the far registry's state with, so admit refuses."""
     sedi = await Sedi.issue(box)
-    wire = sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid, far=[_pair(sedi.agent)])
+    wire = sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid,
+                          far=[_pair(sedi.agent)[:2]])
     assert "blinders" not in _parsed(wire).serder.ked["a"]["far"][0]
     with raises_code(errors.MISSING_BLINDER):
         await sedi.guy.admit(grant=wire, recency=60)

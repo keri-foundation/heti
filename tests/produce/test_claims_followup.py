@@ -133,7 +133,6 @@ async def test_typeless_aggregate_block_still_hides_its_concealed_child(box):
     assert verdict.claims == {"A": {"1": {"u": blocks[1]["u"]}}}
 
 
-# BLOCKED: needs test_county_presentation._graph (not this worker's file) migrated off create_registry.
 @pytest.mark.parametrize("path", (("a", "d"), ("a", "givenName", "d")))
 async def test_far_node_with_a_false_attribute_said_is_refused(box, path):
     verifier = await box.mint(**NONE)
@@ -147,8 +146,9 @@ async def test_far_node_with_a_false_attribute_said_is_refused(box, path):
     tampered = GENUS + json.dumps(forged,
                                   separators=(",", ":")).encode()
     assert serdering.SerderACDC(raw=tampered[len(GENUS):]).said == original.said
-    far = ((graph.residence_county, graph.residence.chain),
-           (graph.agent.acdc, graph.agent.chain), (tampered, graph.core.chain))
+    far = ((graph.residence_county, graph.residence.chain, graph.residence.blinder),
+           (graph.agent.acdc, graph.agent.chain, graph.agent.blinder),
+           (tampered, graph.core.chain, graph.core.blinder))
 
     with pytest.raises(errors.BakoboError) as caught:
         await box.verify_acdc(acdc=graph.presentation.acdc,
@@ -186,7 +186,6 @@ async def test_anchored_claims_agree_across_json_cbor_and_mgpk(box):
                                    "citation": "first algorithm"}}] * 3
 
 
-# BLOCKED on src: verifying.py:1132-1141 `_standing` vets far nodes' blinded chains with no disclosures; also needs test_county_presentation._graph migrated.
 async def test_current_sedi_age_with_expanded_rules_issues_and_verifies(box):
     verifier = await box.mint(**NONE)
     graph = await _graph(box, verifier.aid)
@@ -203,8 +202,8 @@ async def test_current_sedi_age_with_expanded_rules_issues_and_verifies(box):
 
     verdict = await box.verify_acdc(
         acdc=issued.acdc, tel=issued.chain, recency=60, blinders=issued.blinder,
-        far=((graph.core.acdc, graph.core.chain),
-             (graph.agent.acdc, graph.agent.chain)))
+        far=((graph.core.acdc, graph.core.chain, graph.core.blinder),
+             (graph.agent.acdc, graph.agent.chain, graph.agent.blinder)))
     assert verdict.state == "issued"
     assert verdict.claims["A"]["4"]["over21"] is True
     assert json.loads(verdict.rules) == RULES

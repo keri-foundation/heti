@@ -10,7 +10,7 @@ from heti.anchored import produce
 from heti.anchored.produce import errors, verifying
 
 from .test_county_presentation import (AGE_RAW, CORE_RAW, CORE_VALUES, NONE, RESIDENCE_RAW,
-                                       _graph)
+                                       _graph, _present)
 from .test_sam_credential_vectors import RULES, _attributes
 from .test_verify_chain import AGENCY_RAW
 
@@ -53,7 +53,6 @@ def test_an_age_that_leaves_its_identity_open_is_refused(raises_code, changes, c
     assert cause in caught.value.detail
 
 
-# BLOCKED: needs test_county_presentation._graph (not this worker's file) migrated off create_registry.
 async def test_a_far_age_naming_another_schema_refuses_the_presentation(home, passcode,
                                                                         raises_code, recovery):
     with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
@@ -69,14 +68,15 @@ async def test_a_far_age_naming_another_schema_refuses_the_presentation(home, pa
         with raises_code(errors.SEDI_AGE_UNBOUND) as caught:
             await box.verify_acdc(acdc=unbound.acdc, tel=unbound.chain, recency=60,
                                   blinders=unbound.blinder,
-                                  far=((graph.residence.acdc, graph.residence.chain),
-                                       (graph.core.acdc, graph.core.chain),
-                                       (graph.agent.acdc, graph.agent.chain)))
+                                  far=((graph.residence.acdc, graph.residence.chain,
+                                        graph.residence.blinder),
+                                       (graph.core.acdc, graph.core.chain, graph.core.blinder),
+                                       (graph.agent.acdc, graph.agent.chain,
+                                        graph.agent.blinder)))
         assert unbound.said in caught.value.detail
         assert box.learn_schema(raw=CORE_RAW) == SAM_CORE
 
 
-# BLOCKED on src: verifying.py:1132-1141 `_standing` vets far nodes' blinded chains with no disclosures; also needs test_county_presentation._graph (not this worker's file) migrated.
 async def test_a_far_core_issued_under_another_schema_cannot_satisfy_coreidentity(
         home, passcode, raises_code, recovery):
     """Codex on heti#28: the fork checks a far node's shape against the edge's s, not its own s."""
@@ -88,7 +88,7 @@ async def test_a_far_core_issued_under_another_schema_cannot_satisfy_coreidentit
         lookalike_schema = box.learn_schema(raw=scheming.Schemer(sed=lookalike).raw)
         assert lookalike_schema != SAM_CORE
         ues = [Noncer().qb64 for _ in range(16)]
-        attrs = _attributes(graph.holder.aid, graph.presentation_registry.regid, ues,
+        attrs = _attributes(graph.holder.aid, graph.presentation_regid, ues,
                             (1, tuple(CORE_VALUES.items())), primary=False)
         fake = await graph.sue.issue(
             schema=lookalike_schema, attributes=attrs, issuee=graph.holder.aid,
@@ -103,12 +103,12 @@ async def test_a_far_core_issued_under_another_schema_cannot_satisfy_coreidentit
         with raises_code(errors.EDGE_UNSATISFIED) as caught:  # @2zf2zue9, for every edge
             await box.verify_acdc(acdc=age.acdc, tel=age.chain, recency=60,
                                   blinders=age.blinder,
-                                  far=((fake.acdc, fake.chain),
-                                       (graph.agent.acdc, graph.agent.chain)))
+                                  far=((fake.acdc, fake.chain, fake.blinder),
+                                       (graph.agent.acdc, graph.agent.chain,
+                                        graph.agent.blinder)))
         assert fake.said in caught.value.detail
 
 
-# BLOCKED on src: verifying.py:1132-1141 `_standing` vets far nodes' blinded chains with no disclosures; also needs test_county_presentation._graph (not this worker's file) migrated.
 async def test_a_lookalike_age_cannot_back_an_age_portrait_claim(home, passcode, raises_code, recovery):
     """Codex on heti#28 (@2zf2zue9): the presentation's age edge names Sam's Age, the far node is
     issued under a lookalike schema, so @3njsju7c's checks would never run on it."""
@@ -116,7 +116,7 @@ async def test_a_lookalike_age_cannot_back_an_age_portrait_claim(home, passcode,
 
     with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         verifier = await box.mint(**NONE)
-        graph = await _graph(box, verifier.aid)
+        graph = await _graph(box, verifier.aid, county=False)
         lookalike = json.loads(AGE_RAW)
         lookalike["$id"], lookalike["title"] = "", "Not SEDI Age"
         lookalike_schema = box.learn_schema(raw=scheming.Schemer(sed=lookalike).raw)
@@ -126,19 +126,22 @@ async def test_a_lookalike_age_cannot_back_an_age_portrait_claim(home, passcode,
             edge={"coreIdentity": {"n": graph.residence.said,
                                    "s": box.learn_schema(raw=RESIDENCE_RAW), "o": ["NI2I"]}},
             rules=RULES["d"])
-        portrait = await graph.presentation_registry.issue(
+        portrait = await _present(
+            box, graph.holder, graph.presentation_rip,
             schema=box.learn_schema(raw=AGE_PORTRAIT_RAW), attributes={"ageOver21": True},
             issuee=verifier.aid,
             edge={"identity": {"n": graph.core.said, "s": SAM_CORE, "o": "I2I"},
-                  "age": {"n": unbound.said, "s": SAM_AGE, "o": "I2I"}},
-            rules=RULES["d"])
+                  "age": {"n": unbound.said, "s": SAM_AGE, "o": "I2I"}})
         with raises_code(errors.EDGE_UNSATISFIED) as caught:
             await box.verify_acdc(acdc=portrait.acdc, tel=portrait.chain, recency=60,
                                   blinders=portrait.blinder,
-                                  far=((unbound.acdc, unbound.chain),
-                                       (graph.residence.acdc, graph.residence.chain),
-                                       (graph.core_hidden, graph.core.chain),
-                                       (graph.agent.acdc, graph.agent.chain)))
+                                  far=((unbound.acdc, unbound.chain, unbound.blinder),
+                                       (graph.residence.acdc, graph.residence.chain,
+                                        graph.residence.blinder),
+                                       (graph.core_hidden, graph.core.chain,
+                                        graph.core.blinder),
+                                       (graph.agent.acdc, graph.agent.chain,
+                                        graph.agent.blinder)))
         assert unbound.said in caught.value.detail
         assert lookalike_schema in caught.value.detail
 
