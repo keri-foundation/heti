@@ -120,7 +120,7 @@ async def admit_offline(*, facet, grant, kel, challenge, source, freshness, rece
     regid = credential.sad.get("rd")
     if not regid:
         raise errors.NO_REGISTRY(said=credential.said)
-    observed = await source.read(regid)
+    observed = await source.read(regid=regid)
     if observed.gap:
         raise errors.OBSERVER_GAP()
     age = current_age(observed, freshness=freshness, now=now(), url=source.url)

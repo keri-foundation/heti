@@ -41,8 +41,9 @@ from heti.anchored.errors import UNWATCHED, WATCHER_TIMEOUT
 from . import errors, fitness, keystate, observed, schemas
 from .registries import REVOKED, _demand_strict_direct
 
-__all__ = ["AT_ACT", "CURRENT", "HEAD", "AcdcVerdict", "LinkStanding", "Observation",
-           "SignedAcdcVerdict", "WardAuthorizationEvidence"]
+__all__ = ["AT_ACT", "CURRENT", "FAR_BYTES_LIMIT", "FAR_LIMIT", "HEAD", "AcdcVerdict",
+           "LinkStanding", "Observation", "SignedAcdcVerdict", "WardAuthorizationEvidence",
+           "read_acdc"]
 
 SIGNED_ACDC_BYTES_LIMIT = 256 * 1024
 _RFC3339 = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$")
@@ -1388,6 +1389,19 @@ def _judged(serder, verdict) -> None:
                                  for cause in verdict.causes):
         raise errors.DELEGATION_PENDING(said=serder.said, cause=verdict.reason)
     raise errors.EDGE_UNDECIDABLE(said=serder.said, cause=verdict.reason)
+
+
+def read_acdc(*, raw: bytes) -> dict:
+    """The body of one ACDC, as a plain mapping the caller owns (@4z85jxhl).
+
+    The same parse every verify starts with, so it refuses what they refuse, with
+    :data:`errors.NOT_AN_ACDC`: bytes that are not one ACDC, bytes trailing it, a message whose
+    ilk is not an ACDC's, and a credential that does not name its schema by SAID. It reads; it
+    does not verify. Nothing here checks a signature, an anchor or a registry, so the body is what
+    the bytes claim and no more — a caller that needs the claim to be true asks
+    :meth:`Lockbox.verify_acdc`. Each call parses afresh, so the mapping is the caller's to change.
+    """
+    return _acdc(raw).sad
 
 
 def _acdc(raw: bytes):

@@ -820,7 +820,7 @@ async def served(world):
 
 
 def _source(server, store):
-    return RegistrySource(server.url, aid=store.key().aid)
+    return RegistrySource(url=server.url, aid=store.key().aid)
 
 
 async def _post_batch(server, key, batch, *, sign=True, raw=None, wait=True, created=None):
@@ -1357,7 +1357,7 @@ async def test_a_read_pinned_to_another_observer_is_refused(served, raises_code)
                                                               issuance.chain)], full=True))
     with raises_code(errors.OBSERVER_UNAUTHENTICATED):
         await box.verify_current_acdc(
-            acdc=issuance.acdc, source=RegistrySource(server.url, aid=fiki.Key.generate().aid),
+            acdc=issuance.acdc, source=RegistrySource(url=server.url, aid=fiki.Key.generate().aid),
             freshness=30, recency=60)
 
 
@@ -1373,7 +1373,7 @@ async def test_the_read_takes_chain_and_freshness_in_one_snapshot(served, monkey
 
     monkeypatch.setattr(store, "held", separately)
     monkeypatch.setattr(store, "sequence", separately)
-    observed = await _source(server, store).read(regid)
+    observed = await _source(server, store).read(regid=regid)
     assert (observed.chain, observed.gap) == (issuance.chain, False)
 
 

@@ -29,15 +29,17 @@ from .keystate import (DEFAULT_KEY_STATE, AskWatcher, AskWitnesses, Consult, Key
 from .offline import OfflineAdmitResult
 from .lockbox import Lockbox
 from .notifying import Anchored
+from .observed import ObservedTel, RegistrySource
 from .pending import Pending
 from .registries import DirectIssuance, Issuance, Registry, Revocation
 from .schemas import SchemaEntry, SchemaField
 from .sealing import new_recovery_code
 from .signers import ExternalSigner, HsmProfile, SignerKeys, SoftwareSigner, ThrottledSigner
-from .verifying import (AT_ACT, CURRENT, HEAD, AcdcVerdict, LinkStanding, Observation,
-                        SignedAcdcVerdict, WardAuthorizationEvidence)
+from .verifying import (AT_ACT, CURRENT, FAR_BYTES_LIMIT, FAR_LIMIT, HEAD, AcdcVerdict,
+                        LinkStanding, Observation, SignedAcdcVerdict, WardAuthorizationEvidence,
+                        read_acdc)
 
-__all__ = ["AT_ACT", "CURRENT", "HEAD", "LinkStanding",
+__all__ = ["AT_ACT", "CURRENT", "FAR_BYTES_LIMIT", "FAR_LIMIT", "HEAD", "LinkStanding",
            "AskWatcher", "AskWitnesses", "Consult", "DEFAULT_KEY_STATE", "KeyStatePolicy",
            "UseHeld",
            "AcdcVerdict", "AdmitResult", "Anchored", "OfflineAdmitResult", "Algorithm", "Backup", "CONTACT",
@@ -45,11 +47,11 @@ __all__ = ["AT_ACT", "CURRENT", "HEAD", "LinkStanding",
            "CredentialEntry", "DELEGATE", "Delivery", "DirectIssuance", "Exchange", "Facet", "disclose",
            "GroupFacet", "GroupGrant", "GroupMember", "GroupProposal", "GroupRotation",
            "HELD", "HeldGrant", "ISSUED", "Inherited", "JointGrant",
-           "Issuance", "Lockbox", "MULTISIG", "Membership", "Observation", "OtherFacet", "OwnFacet", "Pending",
-           "Registry", "Reresolution", "Restoration", "Revocation", "SchemaEntry", "SchemaField",
+           "Issuance", "Lockbox", "MULTISIG", "Membership", "Observation", "ObservedTel", "OtherFacet", "OwnFacet", "Pending",
+           "Registry", "RegistrySource", "Reresolution", "Restoration", "Revocation", "SchemaEntry", "SchemaField",
            "ExternalSigner", "HsmProfile", "SignerKeys", "SoftwareSigner", "ThrottledSigner",
            "TESTNET", "WITNESS", "SignedAcdcVerdict", "WardAuthorizationEvidence",
-           "new_recovery_code", "ONE_TIME", "Presentation"]
+           "new_recovery_code", "ONE_TIME", "Presentation", "read_acdc"]
 
 # A store error keripy caught and re-raised as one of its own reaches a caller by its own name
 # (@023sxlw5). Wrapped here, over everything published and the heti classes beneath it, so a verb

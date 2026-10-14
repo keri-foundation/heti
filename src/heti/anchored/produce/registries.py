@@ -297,6 +297,12 @@ class Registry:
     is true now.
     """
 
+    ISSUED = ISSUED
+    """What :meth:`state` answers for a credential this registry's chain leaves issued."""
+
+    REVOKED = REVOKED
+    """And for one it leaves revoked. Terminal: the chain gains nothing after it."""
+
     def __init__(self, *, lockbox, aid: str, regid: str) -> None:
         self._lockbox = lockbox
         self._aid = aid
@@ -330,6 +336,17 @@ class Registry:
             events.append(reger.evts.get(keys=accepted.qb64).raw)
             on += 1
         return _pinned(b"".join(events))
+
+    def state(self, *, said: str) -> str | None:
+        """The transaction state this registry's settled chain leaves one credential in.
+
+        :data:`ISSUED`, :data:`REVOKED`, or ``None`` where the chain binds nothing to ``said`` or
+        this lockbox holds no salt for the registry. Read through the salt rather than off the
+        head, because the chain commits its state only blinded (@7dcltme4, @4z85jxhl). Settled,
+        like :meth:`chain`: an act still short of its receipts does not count yet.
+        """
+        self._lockbox._open_or_raise()
+        return committed_state(self._lockbox, self._aid, self._regid, said)
 
     async def _issue_blinded(self, *, facet, salt, rip, schema, attributes, aggregate, issuee,
                              edge, rules, compact_rules, nonce, timeout) -> Issuance:

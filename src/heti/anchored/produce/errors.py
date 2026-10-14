@@ -1892,6 +1892,14 @@ OBSERVER_GAP = ErrorCode(
          "keeps it open until the issuer publishes another.",
 )
 
+OBSERVER_NOT_LOCAL = ErrorCode(
+    "e.input.format.observer.url.f",
+    "An Observer is a process you run beside the verifier, so I only read one over loopback.",
+    detail="{url} is not an http URL on 127.0.0.1, localhost or ::1.",
+    args=("url",),
+    hint="Run the Observer on the same machine as the verifier and point the source at it there.",
+)
+
 OBSERVER_UNAUTHENTICATED = ErrorCode(
     "e.id.invalid.observer.f",
     "The answer did not come from the Observer I am pinned to, so I will not use it.",

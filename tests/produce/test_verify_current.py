@@ -36,7 +36,7 @@ def _signed(answer: bytes, *, key=OBSERVER_KEY) -> bytes:
 
 
 def _source(url):
-    return RegistrySource(url, aid=OBSERVER_KEY.aid)
+    return RegistrySource(url=url, aid=OBSERVER_KEY.aid)
 
 
 class _Stub(BaseHTTPRequestHandler):
@@ -201,7 +201,7 @@ async def test_an_observer_answer_past_the_bound_is_refused_while_it_is_read(
                                                          "arrived": 1.0, "gap": False})
     monkeypatch.setattr(observed, "MAX_ANSWER", 64)
     with raises_code(errors.OBSERVER_UNAVAILABLE) as caught:
-        await _source(observer).read("Ereg")
+        await _source(observer).read(regid="Ereg")
     assert "64" in caught.value.detail
 
 
@@ -211,7 +211,7 @@ async def test_an_observer_answer_that_is_not_identity_encoded_is_refused(observ
                                                          "arrived": 1.0, "gap": False})
     _Stub.headers_out = {"Content-Encoding": "gzip"}
     with raises_code(errors.OBSERVER_UNAVAILABLE) as caught:
-        await _source(observer).read("Ereg")
+        await _source(observer).read(regid="Ereg")
     assert "DecodingError" in caught.value.detail
 
 
@@ -240,14 +240,14 @@ async def test_the_freshness_bound_is_the_callers_and_has_no_default(issued, obs
                                       freshness=freshness, recency=60)
 
 
-def test_a_registry_source_takes_only_a_loopback_http_url_and_a_pinned_aid():
+def test_a_registry_source_takes_only_a_loopback_http_url_and_a_pinned_aid(raises_code):
     for url in ("https://observer.example", "ftp://127.0.0.1:1", "http://10.0.0.1:1"):
-        with pytest.raises(ValueError, match="loopback"):
+        with raises_code(errors.OBSERVER_NOT_LOCAL):
             _source(url)
     assert _source("http://127.0.0.1:9/").url == "http://127.0.0.1:9"
     assert _source("http://localhost:9").url == "http://localhost:9"
     with pytest.raises(fiki.FikiError):
-        RegistrySource("http://127.0.0.1:9", aid="not an AID")
+        RegistrySource(url="http://127.0.0.1:9", aid="not an AID")
 
 
 def _answer(regid, chain, nonce, **changes):

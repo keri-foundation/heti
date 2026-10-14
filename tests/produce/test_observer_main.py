@@ -90,7 +90,7 @@ async def test_it_announces_itself_and_subscribes_its_callback(tmp_path):
                                   authorities=None)
     assert verdict.aid == shown["aid"]
     with pytest.raises(BakoboError) as caught:
-        await RegistrySource(shown["url"], aid=shown["aid"]).read("Eunknown")
+        await RegistrySource(url=shown["url"], aid=shown["aid"]).read(regid="Eunknown")
     assert caught.value.code == errors.OBSERVED_REGISTRY_UNKNOWN.code
     stop.set()
     await task
@@ -318,10 +318,10 @@ async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path, monkeypatch, rec
             signed = fiki.sign_request(key=key, method="POST", url=shown["callback"], body=body)
             assert (await client.post(shown["callback"], content=body,
                                       headers=signed)).status_code == 204
-        source = RegistrySource(shown["url"], aid=shown["aid"])
+        source = RegistrySource(url=shown["url"], aid=shown["aid"])
         for _ in range(100):
             try:
-                observed = await source.read(issuance.regid)
+                observed = await source.read(regid=issuance.regid)
                 break
             except BakoboError as failure:
                 assert failure.code == errors.OBSERVED_REGISTRY_UNKNOWN.code
