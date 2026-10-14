@@ -506,14 +506,14 @@ async def test_a_tel_ceremony_short_of_signatures_says_what_it_is_waiting_for(
         box, stranger, pool, tmp_path, console_factory):
     """The ordinary middle of a ceremony, which one lockbox cannot produce.
 
-    A registry, an issuance and a revocation each ride on an entry in the group's key history,
-    and until enough members have signed that entry nothing has happened at all: no registry,
-    no credential, no revocation. Two real lockboxes are what makes that state reachable — with
-    a two-of-two group, one member's own signature never meets the threshold — and the screen
+    An issuance and a revocation each ride on an entry in the group's key history, and until
+    enough members have signed that entry nothing has happened at all: no registry, no
+    credential, no revocation. Two real lockboxes are what makes that state reachable — with a
+    two-of-two group, one member's own signature never meets the threshold — and the screen
     owes a person the difference between "in flight" and "done", per act.
 
-    Run as one story rather than three, because each act needs the one before it to have
-    settled: you cannot issue in a registry that is not open, or revoke what was never issued.
+    Run as one story rather than several, because each act needs the one before it to have
+    settled: you cannot grant or revoke what was never issued.
     """
     from keri.core import scheming
 
@@ -592,24 +592,21 @@ async def test_a_tel_ceremony_short_of_signatures_says_what_it_is_waiting_for(
             assert (status, err) == (0, ""), out
         return alone, out
 
-    waiting, settled = await as_the_group(
-        "registry", "multisig registry create {file} --alias 9-membership", "9-membership",
-    )
-    assert "That registry is not open yet" in waiting
-    assert "9-the-board owns a new registry" in settled
-
+    # No registry act first: the joint issuance incepts the credential's own registry, and the
+    # other member, in a lockbox of their own, can join only because the salt it carries sealed
+    # to their keys opens there (`this.i` @8phxpyt7).
     waiting, settled = await as_the_group(
         "issuance", f"multisig issue {said} {{file}} --to 9-tomas-as-cfo", "9-the-board",
     )
     assert "Nothing is issued yet" in waiting
     assert "9-the-board issued a credential jointly" in settled
-    credential = board.registries()[0]
+    (credential,) = board.registries()
 
     said_acdc = board.review(
         proposal=open(str(tmp_path / "issuance.cesr"), "rb").read(),
     ).said_acdc
-    # The fifth act, and the one `as_the_group` cannot carry: a grant's product is the only one
-    # that leaves this lockbox, so assembling it takes `--out` and the other four refuse that
+    # The grant, and the one act `as_the_group` cannot carry: a grant's product is the only one
+    # that leaves this lockbox, so assembling it takes `--out` and the other kinds refuse that
     # flag by name. Before the revocation, because a group cannot hand over what it has taken
     # back — and this is the only place the incomplete half of the grant screen is reachable,
     # since one lockbox can never produce a second member's endorsement (tick `6vtg`).
@@ -637,4 +634,4 @@ async def test_a_tel_ceremony_short_of_signatures_says_what_it_is_waiting_for(
     )
     assert "Nothing is revoked yet" in waiting
     assert "revoked that credential in" in settled
-    assert credential.regid in settled or "9-membership" in settled
+    assert credential.regid in settled

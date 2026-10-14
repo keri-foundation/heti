@@ -160,7 +160,9 @@ async def test_the_transcript_shows_the_whole_story(performance):
     shown = performance.scrubbed
     assert "is its issuee, so it is kept here" in shown
     assert "is not its issuee, so nothing about it is kept" in shown
-    assert "owns more than one registry, so I won't choose" in shown
+    # A registry is made by issuing, one per credential, so the story shows there being none
+    # before Alice issues rather than a choice between several (`this.i` @7dcltme4).
+    assert "owns no registries. Each credential it issues gets one of its own." in shown
     assert "grade: gold" in shown
     assert "Passcode: •" in shown, "a secret is shown as typed, never as itself"
     # The nested wizard actually walked something nested, asked a list its length, and

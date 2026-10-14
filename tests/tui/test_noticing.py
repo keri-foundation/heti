@@ -124,8 +124,7 @@ def test_granting_to_a_flagged_contact_says_so_and_still_grants(box, tmp_path,
     session = _session(console_factory, box, answers=("issuer", "", "gold", "yes"))
     _run("mint --no-witnesses", session)
     _run("use me-issuer", session)
-    _run("registry create --alias r", session)
-    _run(f"issue {said} --registry r --to wanda-witness,0", session)
+    _run(f"issue {said} --to wanda-witness,0", session)
     kept, = session.active.credentials()
     handed = str(tmp_path / "grant.cesr")
 
@@ -154,8 +153,7 @@ def test_granting_to_an_unflagged_contact_says_nothing_extra(box, tmp_path, cons
     session = _session(console_factory, box, answers=("issuer", "", "gold", "yes"))
     _run("mint --no-witnesses", session)
     _run("use me-issuer", session)
-    _run("registry create --alias r", session)
-    _run(f"issue {said} --registry r --to wanda-witness", session)
+    _run(f"issue {said} --to wanda-witness", session)
     kept, = session.active.credentials()
 
     before = session.console.out.getvalue()

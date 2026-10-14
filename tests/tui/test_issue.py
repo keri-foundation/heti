@@ -1,13 +1,15 @@
 """U15.3: `issue` — the wizard, and the refusals in front of it.
 
 The screen a person issues a credential from. It asks once per field the schema declares, in
-the order the schema declares them, and hands the answers to `Registry.issue`, which validates
+the order the schema declares them, and hands the answers to `OwnFacet.issue`, which validates
 against that schema **before anything anchors** — an issuer that cannot validate its own
-credential must not commit to it (`registries.py:145`).
+credential must not commit to it. Each credential is issued in a registry of its own, made by
+the issuing itself (`this.i` @7dcltme4), so there is no registry for a person to make first or to
+choose between.
 
 The asking itself lives in `heti.tui.wizard` and is tested there, without a lockbox — recursion,
 paths, counts, macros and the advisory checks (`this.i` @29fgxphv). What this module owns is the
-command around it: which registry, which schema, who it is for, and the review step that stands
+command around it: which schema, who it is for, and the review step that stands
 between the last answer and anything anchoring.
 
 The AID a credential needs is the **issuee**, and it is not an attribute field — it is
@@ -67,10 +69,9 @@ def grade(box):
 
 @pytest.fixture
 def issuer(box, console_factory):
-    """An identifier of this lockbox's own, acting, owning exactly one registry."""
+    """An identifier of this lockbox's own, acting, and owning no registry yet."""
     session = _session(console_factory, box)
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
-    assert run_line("registry create --alias payroll", session) == 0
     return session
 
 
@@ -95,35 +96,41 @@ def test_issue_names_the_schema_it_needs(issuer):
     assert MALFORMED in err
 
 
-def test_issuing_with_no_registry_names_the_command_that_makes_one(
-    box, console_factory, grade
-):
-    """Fail closed, and actionably: heti never defaults a capacity, and a registry is one."""
-    session = _session(console_factory, box)
-    session.active = asyncio.run(box.mint(alias="alice", **NONE))
-    status, _, err = _run(f"issue {grade}", session)
-    assert status == 2
-    assert "registry create" in err
-
-
-def test_issuing_with_several_registries_refuses_and_lists_them(issuer, grade):
-    assert run_line("registry create --alias expenses", issuer) == 0
-    status, _, err = _run(f"issue {grade}", issuer)
-    assert status == 2
-    assert "payroll" in err and "expenses" in err
-    assert "--registry" in err
-
-
-def test_a_named_registry_settles_the_choice(box, console_factory, grade):
+def test_issuing_needs_no_registry_made_first(box, console_factory, grade):
+    """An identifier that owns nothing yet can issue: the credential's registry is made by
+    the issuing, so there is no earlier step a person could have forgotten."""
     session = _session(console_factory, box, answers=("first", "", "yes"))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
-    assert run_line("registry create --alias payroll", session) == 0
-    assert run_line("registry create --alias expenses", session) == 0
+    assert session.active.registries() == ()
 
-    status, out, err = _run(f"issue {grade} --registry payroll", session)
+    status, _, err = _run(f"issue {grade}", session)
 
     assert status == 0, err
     assert len(session.active.credentials(role=produce.ISSUED)) == 1
+    assert len(session.active.registries()) == 1
+
+
+def test_each_credential_issued_gets_a_registry_of_its_own(box, console_factory, grade):
+    """Two issuances, two registries. A registry shared between credentials would let the
+    state of one be read against the other, which is what giving each its own prevents."""
+    session = _session(console_factory, box, answers=("first", "", "yes", "second", "", "yes"))
+    session.active = asyncio.run(box.mint(alias="alice", **NONE))
+
+    assert run_line(f"issue {grade}", session) == 0, session.console.err.getvalue()
+    assert run_line(f"issue {grade}", session) == 0, session.console.err.getvalue()
+
+    assert len(session.active.credentials(role=produce.ISSUED)) == 2
+    assert len(session.active.registries()) == 2
+
+
+def test_a_registry_flag_is_refused_because_there_is_nothing_to_choose(issuer, grade):
+    """`--registry` named which of a person's registries to issue in. Nothing is chosen any
+    more, so the flag is refused as one `issue` does not take, before anything is asked."""
+    status, _, err = _run(f"issue {grade} --registry payroll", issuer)
+    assert status == 2
+    assert MALFORMED in err
+    assert "--registry" in err
+    assert issuer.active.credentials(role=produce.ISSUED) == ()
 
 
 def test_a_schema_this_lockbox_does_not_hold_is_refused_and_never_fetched(issuer):
@@ -168,37 +175,6 @@ def test_a_schema_only_pointed_at_is_refused_because_nothing_has_been_fetched(is
     assert "learn" in err
 
 
-def test_a_named_registry_that_matches_nothing_is_refused(issuer, grade):
-    status, _, err = _run(f"issue {grade} --registry nosuchthing", issuer)
-    assert status == 2
-    assert "nosuchthing" in err
-
-
-def test_a_named_registry_that_matches_several_is_refused_rather_than_guessed(
-    issuer, grade
-):
-    """A SAID prefix short enough to match two registries is exactly as ambiguous as
-    giving no name at all, and is refused the same way."""
-    assert run_line("registry create --alias expenses", issuer) == 0
-    shared = _common_prefix([registry.regid for registry in issuer.active.registries()])
-
-    status, _, err = _run(f"issue {grade} --registry {shared}", issuer)
-
-    assert status == 2
-    assert "payroll" in err and "expenses" in err
-
-
-def _common_prefix(saids) -> str:
-    """The front that every one of these SAIDs shares — never empty in practice, since
-    every registry SAID here carries the same derivation code."""
-    shared = ""
-    for characters in zip(*saids):
-        if len(set(characters)) > 1:
-            break
-        shared += characters[0]
-    return shared
-
-
 # --- the wizard itself --------------------------------------------------------
 
 
@@ -210,7 +186,6 @@ def test_the_wizard_asks_once_per_field_in_the_schemas_own_order(
     prompts = []
     session = _session(console_factory, box, answers=("A", "B", "yes"), prompts=prompts)
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
-    assert run_line("registry create", session) == 0
 
     assert run_line(f"issue {grade}", session) == 0, session.console.err.getvalue()
 
@@ -222,10 +197,9 @@ def test_the_wizard_asks_once_per_field_in_the_schemas_own_order(
 
 def test_nothing_is_issued_when_the_review_is_abandoned(box, console_factory, grade):
     """The review is what makes a wrong answer cost nothing: blank abandons, and nothing
-    anchored because `Registry.issue` was never reached."""
+    anchored because `OwnFacet.issue` was never reached."""
     session = _session(console_factory, box, answers=("A", "B", ""))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
-    assert run_line("registry create", session) == 0
 
     status, out, err = _run(f"issue {grade}", session)
 
@@ -237,7 +211,6 @@ def test_nothing_is_issued_when_the_review_is_abandoned(box, console_factory, gr
 def test_the_review_shows_what_is_about_to_be_committed(box, console_factory, grade):
     session = _session(console_factory, box, answers=("gold", "since then", "yes"))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
-    assert run_line("registry create", session) == 0
 
     assert run_line(f"issue {grade}", session) == 0, session.console.err.getvalue()
 
@@ -249,7 +222,6 @@ def test_the_review_shows_what_is_about_to_be_committed(box, console_factory, gr
 def test_an_empty_answer_omits_the_field(box, console_factory, grade):
     session = _session(console_factory, box, answers=("A", "", "yes"))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
-    assert run_line("registry create", session) == 0
 
     assert run_line(f"issue {grade}", session) == 0, session.console.err.getvalue()
 
@@ -265,7 +237,6 @@ def test_what_was_issued_is_retained_under_the_issued_role(box, console_factory,
     and not the attributes."""
     session = _session(console_factory, box, answers=("A", "B", "yes"))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
-    assert run_line("registry create", session) == 0
 
     assert run_line(f"issue {grade}", session) == 0, session.console.err.getvalue()
 
@@ -279,7 +250,6 @@ def test_the_issued_credential_names_its_issuee_when_one_was_given(
     session = _session(console_factory, box, answers=("A", "B", "yes"))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
     bob = asyncio.run(box.mint(alias="bob", **NONE))
-    assert run_line("registry create", session) == 0
 
     assert run_line(f"issue {grade} --to bob", session) == 0, \
         session.console.err.getvalue()
@@ -291,7 +261,6 @@ def test_the_issued_credential_names_its_issuee_when_one_was_given(
 def test_the_screen_echoes_the_capacity_it_issued_in(box, console_factory, grade):
     session = _session(console_factory, box, answers=("A", "B", "yes"))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
-    assert run_line("registry create", session) == 0
 
     assert run_line(f"issue {grade}", session) == 0
     assert "alice" in session.console.out.getvalue()
@@ -303,7 +272,6 @@ def test_the_review_says_so_when_a_schema_asked_for_nothing(box, console_factory
     bare = box.learn_schema(raw=_schema(title="Bare"))
     session = _session(console_factory, box, answers=("yes",))
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
-    assert run_line("registry create", session) == 0
 
     assert run_line(f"issue {bare}", session) == 0, session.console.err.getvalue()
 

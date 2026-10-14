@@ -1,20 +1,26 @@
-"""U16: the ceremony over every other act — rotation, departure, registry, issuance, revocation.
+"""U16: the ceremony over every other act — rotation, departure, issuance, revocation, grant.
 
 The four verbs are the ones `test_multisig.py` already covers for an inception (`@7eqlgph8`):
 propose, review, join, assemble, with no lead among them. What this module owns is that
 **`review`, `join` and `assemble` serve every kind**, because the library's do — a person hands
 `review` a file without knowing what is in it, and that is the design rather than a convenience —
-and that the four new proposing verbs exist at all:
+and that the new proposing verbs exist at all:
 
     multisig rotate <alias> <file>          a rotation, including a departure
-    multisig registry create <file>         a registry under the group
-    multisig issue <schema> <file>          a credential issued jointly
+    multisig issue <schema> <file>          a credential issued jointly, in a registry of its own
     multisig revoke <said> <file>           a revocation, jointly
 
 Each takes what its single-signer counterpart takes plus the file the proposal is written to,
-file last. `rotate` names its target because `rotate <alias>` does; the other three act as the
-identifier `use` chose, because `registry create`, `issue` and `revoke` do — and because the
-refusal a person arrives from is printed while they are already acting as the group.
+file last. `rotate` names its target because `rotate <alias>` does; the other two act as the
+identifier `use` chose, because `issue` and `revoke` do — and because the refusal a person
+arrives from is printed while they are already acting as the group.
+
+There is no registry ceremony. A joint issuance incepts the credential's own registry and blinds
+its `issued` state in the one anchor the members sign (`this.i` @8phxpyt7), so nothing has to be
+opened before the first credential, and the registry's salt travels in the proposal sealed to
+every member's keys. That salt is what lets a member check the blinded update commits to the
+credential on screen, which is why `multisig join` refuses a file whose sealed copies it cannot
+open or whose update says something else.
 
 **Two screens carry the weight**, and they get golden rows rather than substring checks:
 
@@ -174,43 +180,12 @@ def departure(board, parties, session, tmp_path):
 
 
 @pytest.fixture
-def registry(board, parties, session, tmp_path):
-    """One registry, opened under the group by the same four verbs."""
-    path = tmp_path / "registry.cesr"
-    live = session(board)
-    assert run_line(f"multisig registry create {path} --alias 9-membership", live) == 0
-    # Assembling is what DRAINS the escrow, so it is needed even here, where one member's own
-    # signature already met the threshold and the anchor was accepted as it was derived. Until
-    # tick 4wur it also cost a second anchor over the same seal, and with a threshold of one that
-    # junk event LANDED: `_anchored` built its prospective event against the head its own first
-    # anchor had already become. Pinned here so the fixture cannot quietly come to rely on it.
-    anchored = board.group.key_state.sn
-    assert run_line(f"multisig assemble 9-membership {path}", session(board)) == 0
-    assert board.group.key_state.sn == anchored, \
-        "assembling a landed registry wrote a second anchor"
-    assert board.registries(), "the registry is open, which is what the issuance rows need"
-    return path
-
-
-@pytest.fixture
-def fresh_registry(board, session, tmp_path):
-    """A registry proposal nobody has assembled yet — what a member is handed to sign.
-
-    Separate from `registry`, which assembles, because a member cannot join an act the key
-    history has already moved past: joining a settled proposal is refused by name, and rightly.
-    """
-    path = tmp_path / "fresh-registry.cesr"
-    assert run_line(f"multisig registry create {path} --alias 9-honours", session(board)) == 0
-    return path
-
-
-@pytest.fixture
 def grade(box):
     return box.learn_schema(raw=_schema("grade", "note", title="Membership"))
 
 
 @pytest.fixture
-def issuance(board, registry, grade, parties, session, tmp_path):
+def issuance(board, grade, parties, session, tmp_path):
     """A proposed issuance: the group attests a grade about carol."""
     path = tmp_path / "issuance.cesr"
     live = session(board, answers=("gold", "steady", "yes"))
@@ -226,16 +201,14 @@ def test_multisig_names_every_ceremony_it_has(console_factory):
     status, _, err = _run("multisig sign a b", Session(console=console_factory()))
     assert status == 2
     assert MALFORMED in err
-    for ceremony in ("propose", "review", "join", "assemble", "rotate", "registry", "issue",
-                     "revoke"):
+    for ceremony in ("propose", "review", "join", "assemble", "rotate", "issue", "revoke",
+                     "grant"):
         assert ceremony in err
 
 
 @pytest.mark.parametrize("line, shape", [
     ("multisig rotate only", "multisig rotate <alias> <file>"),
     ("multisig rotate a b c", "multisig rotate <alias> <file>"),
-    ("multisig registry create", "multisig registry create <file>"),
-    ("multisig registry create a b", "multisig registry create <file>"),
     ("multisig issue only", "multisig issue <schema> <file>"),
     ("multisig issue a b c", "multisig issue <schema> <file>"),
     ("multisig revoke only", "multisig revoke <said> <file>"),
@@ -247,15 +220,18 @@ def test_each_new_ceremony_says_the_shape_it_takes(line, shape, console_factory)
     assert shape in err
 
 
-def test_the_registry_ceremony_names_its_own_act(console_factory):
-    status, _, err = _run("multisig registry open f", Session(console=console_factory()))
+def test_there_is_no_registry_ceremony_any_more(console_factory):
+    """`multisig registry create` is retired with the model it served: a joint issuance makes
+    its own registry. The word is refused the way any act the ceremony lacks is refused, by
+    naming the ones it has."""
+    status, _, err = _run("multisig registry create f", Session(console=console_factory()))
     assert status == 2
-    assert "multisig registry create" in err
+    assert MALFORMED in err
+    assert "issue" in err
 
 
 @pytest.mark.parametrize("line", [
     "multisig rotate 9-the-board f",
-    "multisig registry create f",
     "multisig issue EAAA f",
     "multisig revoke EAAA f",
 ])
@@ -266,18 +242,16 @@ def test_no_new_ceremony_runs_without_a_lockbox(line, console_factory):
 
 
 @pytest.mark.parametrize("line", [
-    "multisig registry create f",
     "multisig issue EAAA f",
     "multisig revoke EAAA f",
 ])
-def test_the_three_capacity_ceremonies_refuse_without_a_capacity(line, parties, session):
+def test_the_capacity_ceremonies_refuse_without_a_capacity(line, parties, session):
     status, _, err = _run(line, session())
     assert status == 2
     assert NO_FACET in err
 
 
 @pytest.mark.parametrize("line, ceremony", [
-    ("multisig registry create f", "registry create"),
     ("multisig issue EAAA f", "issue"),
     ("multisig revoke EAAA f", "revoke"),
 ])
@@ -306,12 +280,12 @@ def test_every_new_verb_is_offered_and_documented():
     from heti.tui.commands import _SURFACE, completions, help_text
 
     offered = completions()["multisig"]
-    for act in ("rotate", "registry", "issue", "revoke"):
+    for act in ("rotate", "issue", "revoke"):
         assert act in offered
-    assert "create" in offered["registry"], "a three-word verb completes all three words"
+    assert "registry" not in offered, "nothing completes to a ceremony that is gone"
     shapes = [usage for usage, _ in _SURFACE]
-    for shape in ("multisig rotate <alias> <file>", "multisig registry create <file>",
-                  "multisig issue <schema> <file>", "multisig revoke <said> <file>"):
+    for shape in ("multisig rotate <alias> <file>", "multisig issue <schema> <file>",
+                  "multisig revoke <said> <file>"):
         assert any(usage.startswith(shape) for usage in shapes), shape
         assert shape in help_text()
 
@@ -630,39 +604,12 @@ def test_a_hostile_member_alias_reaches_the_rotation_screen_as_text(box, board, 
     assert len(rows) == 3, "a member is one row, whatever its alias says"
 
 
-# --- U16.4: the registry ceremony ---
+# --- U16.4: a group that cannot act yet ---
 
-def test_registry_create_writes_a_proposal_and_says_what_pins_it(board, session, tmp_path):
-    target = tmp_path / "registry.cesr"
-    live = session(board)
-
-    status, out, err = _run(f"multisig registry create {target} --alias 9-membership", live)
-
-    assert (status, err) == (0, "")
-    assert out.startswith("Acting as 9-the-board.\n")
-    assert "A multisig registry" in out
-    assert "Send that file to every other member." in out
-    assert f"Wrote {len(target.read_bytes())} bytes to {target}.\n" in out
-
-
-def test_review_of_a_registry_says_both_halves_of_what_it_derives_from(board, registry,
-                                                                       session):
-    """`@69r2r86e`: the identifier is the SAID of the `rip`, and the spec's field order puts the
-    timestamp inside it beside the nonce — so a screen showing only the nonce would imply that
-    sharing one is what makes two members agree, which is exactly the premise that was measured
-    false."""
-    status, out, err = _run(f"multisig review {registry}", session(board))
-
-    assert (status, err) == (0, "")
-    assert "A multisig registry, proposed by" in out
-    assert "The registry this would open:" in out
-    assert "Both of those are what its identifier is computed from" in out
-    assert "The nonce it pins:" in out and "The moment it pins:" in out
-
-
-def test_a_registry_cannot_be_proposed_before_the_group_can_act(box, parties, session,
-                                                                tmp_path):
-    """A group still collecting its inception signatures has no key history to anchor into."""
+def test_an_issuance_cannot_be_proposed_before_the_group_can_act(box, parties, session, grade,
+                                                                 tmp_path):
+    """A group still collecting its inception signatures has no key history to anchor into, so
+    the credential's registry has nowhere to be incepted."""
     marta, tomas, _, _ = parties
     proposal = tmp_path / "pending.cesr"
     assert run_line(
@@ -671,18 +618,19 @@ def test_a_registry_cannot_be_proposed_before_the_group_can_act(box, parties, se
     ) == 0
     group = box.facet(alias="9-the-pending")
     pending = next(m for m in marta.memberships() if m.group.aid == group.aid)
+    live = session(pending, answers=("gold", "steady", "yes"))
 
-    status, _, err = _run(f"multisig registry create {tmp_path / 'r'}", session(pending))
+    status, _, err = _run(f"multisig issue {grade} {tmp_path / 'i'}", live)
 
     assert status == 2
     assert "e.state.pending.signatures.r" in err
+    assert not (tmp_path / "i").exists()
 
 
 # --- U16.5: the issuance screen, which is what the group's name goes on ---
 
-def test_issue_asks_for_each_field_and_shows_what_is_about_to_be_proposed(board, registry,
-                                                                          grade, session,
-                                                                          tmp_path):
+def test_issue_asks_for_each_field_and_shows_what_is_about_to_be_proposed(board, grade,
+                                                                          session, tmp_path):
     target = tmp_path / "issuance.cesr"
     live = session(board, answers=("gold", "steady", "yes"))
 
@@ -695,9 +643,8 @@ def test_issue_asks_for_each_field_and_shows_what_is_about_to_be_proposed(board,
     assert f"Wrote {len(target.read_bytes())} bytes to {target}.\n" in out
 
 
-def test_answering_nothing_at_the_review_proposes_nothing_and_writes_nothing(board, registry,
-                                                                             grade, session,
-                                                                             tmp_path):
+def test_answering_nothing_at_the_review_proposes_nothing_and_writes_nothing(board, grade,
+                                                                             session, tmp_path):
     target = tmp_path / "abandoned.cesr"
     live = session(board, answers=("gold", "steady", ""))
 
@@ -712,10 +659,10 @@ def test_review_of_an_issuance_shows_what_is_attested_and_under_which_schema(
     box, board, parties, issuance, grade, session, assert_plain_parity,
 ):
     """What a member is being asked to put the group's name to. The credential's own SAID, the
-    schema it is under, who it is about, the registry it lands in, and every field it states —
+    schema it is under, who it is about, the registry it would open, and every field it states —
     because a member who cannot see the claim cannot judge it."""
     carol = parties[2]
-    owned = board.registries()[0]
+    regid = board.review(proposal=issuance.read_bytes()).regid
 
     def render(color):
         live = session(board, color=color)
@@ -734,19 +681,19 @@ def test_review_of_an_issuance_shows_what_is_attested_and_under_which_schema(
         "The credential this would issue:\n"
     )
     assert "Under Membership — the schema this lockbox holds" in plain
-    assert f"Issued by 9-the-board  {_pill(board.group.aid)}, in its registry 9-membership" in plain
+    # The registry is the credential's own and opens with it, so nobody has named it: it is
+    # shown by its identifier, whole, and then its pill, rather than by an invented name. It is
+    # already held here because a threshold of one let the anchor land as it was derived.
+    assert (f"Issued by 9-the-board  {_pill(board.group.aid)}, in its registry "
+            f"{regid}  {_pill(regid)}.") in plain
     assert f"Issued to 9-carol-as-clerk  {_pill(carol.aid)}." in plain
     assert "What it says:\n  grade: gold\n  note: steady\n" in plain
-    assert ("What you would actually sign is key event 2 in 9-the-board's key history: an "
+    assert ("What you would actually sign is key event 1 in 9-the-board's key history: an "
             "entry that seals this credential and the registry entry recording it.") in plain
-    # Alias first, pill second, and the bare value nowhere beside it (docs/tui-design.md §4):
-    # the registry is named the way every other party and artifact is named on a screen.
-    assert f"9-membership  {_pill(owned.regid)}" in plain
-    assert owned.regid not in plain
 
 
 def test_an_issuance_under_a_schema_this_lockbox_does_not_hold_says_so_loudly(
-    box, board, registry, grade, issuance, session, tmp_path, passcode,
+    box, board, grade, issuance, session, tmp_path, passcode,
 ):
     """A member signing under a schema they cannot read cannot check the credential at all, so
     the screen says that rather than rendering a title it does not have."""
@@ -762,7 +709,7 @@ def test_an_issuance_under_a_schema_this_lockbox_does_not_hold_says_so_loudly(
 
 
 def test_a_hostile_attribute_value_reaches_the_issuance_screen_capped_and_inert(
-    box, board, registry, session, tmp_path,
+    box, board, session, tmp_path,
 ):
     """An attribute value is the first place in heti where a counterparty writes prose another
     person reads in order to decide something. The cap is asserted rather than assumed: `safe`
@@ -789,9 +736,9 @@ def test_a_hostile_attribute_value_reaches_the_issuance_screen_capped_and_inert(
 # --- U16.6: the revocation ceremony ---
 
 def test_review_of_a_revocation_names_the_credential_and_claims_nothing_about_it(
-    box, board, registry, grade, issuance, session, tmp_path,
+    box, board, grade, issuance, session, tmp_path,
 ):
-    assert run_line(f"multisig assemble 9-membership {issuance}", session(board)) == 0
+    assert run_line(f"multisig assemble 9-the-board {issuance}", session(board)) == 0
     said = board.review(proposal=issuance.read_bytes()).said_acdc
     target = tmp_path / "revocation.cesr"
     assert run_line(f"multisig revoke {said} {target}", session(board)) == 0
@@ -805,9 +752,11 @@ def test_review_of_a_revocation_names_the_credential_and_claims_nothing_about_it
     assert "The holder is not told by this" in out
 
 
-def test_revoking_a_credential_the_registry_does_not_attest_is_refused_by_name(
-    board, registry, session, tmp_path,
+def test_revoking_a_credential_the_group_never_issued_is_refused_by_name(
+    board, session, tmp_path,
 ):
+    """The registry is found through the group's own copy of the credential, so a SAID the group
+    keeps nothing under has no registry to revoke in, and is refused as never issued."""
     status, _, err = _run(
         f"multisig revoke EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z {tmp_path / 'r'}",
         session(board),
@@ -820,7 +769,6 @@ def test_revoking_a_credential_the_registry_does_not_attest_is_refused_by_name(
 
 @pytest.mark.parametrize("kind, expected", [
     ("departure", "you signed this rotation"),
-    ("fresh_registry", "you signed this registry"),
     ("issuance", "you signed this issuance"),
 ])
 def test_join_says_what_kind_of_act_the_signature_went_on(kind, expected, request, board,
@@ -833,6 +781,79 @@ def test_join_says_what_kind_of_act_the_signature_went_on(kind, expected, reques
     assert (status, err) == (0, ""), err
     assert expected in out.lower()
     assert target.exists()
+
+
+def _proposed_with(monkeypatch, board, grade, path, *, sealing):
+    """An issuance proposal whose sealed salts were made by ``sealing`` instead of honestly.
+
+    The two rows below need a file a dishonest or mistaken proposer composed, and one lockbox
+    cannot make one through the verbs. So the proposal is built by the library with two things
+    swapped for the moment it is built: the salts it seals, and the proposer keeping its own copy
+    of the salt. Without the second, every member in this lockbox would read the proposer's
+    copy and never look at what the file carries — which is exactly what a member in a lockbox
+    of their own does.
+    """
+    from heti.anchored.produce import blinding, grouping
+
+    honest = grouping._sealed_to_members
+    with monkeypatch.context() as patched:
+        patched.setattr(grouping, "_sealed_to_members",
+                        lambda lockbox, gid, salt: sealing(honest, lockbox, gid, salt))
+        patched.setattr(blinding, "keep", lambda **_: None)
+        path.write_bytes(board.propose_issuance(schema=grade, attributes={"grade": "gold"}))
+    return path
+
+
+def test_join_refuses_a_proposal_whose_salt_it_cannot_open(monkeypatch, board, grade, parties,
+                                                           session, tmp_path):
+    """The salt travels sealed to every member's keys, and it is what lets a member check the
+    blinded update against the credential on screen. A file whose sealed copies none of this
+    member's keys open is one nobody here can check, so `join` signs nothing and says why in the
+    person's register."""
+    outsider = parties[3]
+    path = _proposed_with(
+        monkeypatch, board, grade, tmp_path / "unopenable.cesr",
+        sealing=lambda honest, lockbox, gid, salt: _sealed_to(outsider, salt),
+    )
+    target = tmp_path / "unopenable-join.cesr"
+
+    status, out, err = _run(f"multisig join {path} {target}", session(board))
+
+    assert status == 2
+    assert "e.state.missing.salt.sealed.f" in err
+    assert "none of the copies opens with yours" in err
+    assert not target.exists()
+
+
+def test_join_refuses_a_proposal_whose_update_commits_to_something_else(
+    monkeypatch, board, grade, session, tmp_path,
+):
+    """Sealed honestly to the members, but a different salt from the one the update was blinded
+    with — so the salt opens, and reproducing the update from it for this credential and
+    `issued` does not give the update the file carries. Signing would put the group's name to a
+    record the screen never showed."""
+    from heti.anchored.produce import blinding
+
+    path = _proposed_with(
+        monkeypatch, board, grade, tmp_path / "misblinded.cesr",
+        sealing=lambda honest, lockbox, gid, salt: honest(lockbox, gid, blinding.mint()),
+    )
+    target = tmp_path / "misblinded-join.cesr"
+
+    status, out, err = _run(f"multisig join {path} {target}", session(board))
+
+    assert status == 2
+    assert "e.state.conflict.blind.proposal.f" in err
+    assert "says one thing and commits to another" in err
+    assert not any(character in err for character in OBEYED)
+    assert not target.exists()
+
+
+def _sealed_to(facet, salt):
+    """``salt`` sealed to ``facet``'s current keys and nobody else's."""
+    from heti.anchored.produce import blinding
+
+    return blinding.sealed(keys=facet.key_state.keys, salt=salt)
 
 
 def test_assemble_reports_a_rotation_that_is_still_short_of_signatures(board, departure,
@@ -895,29 +916,28 @@ def test_no_screen_over_a_gathered_key_history_speaks_of_leaving(box, board, par
     assert found is None, f"a screen over a gathered key history said {found and found.group(0)!r}"
 
 
-def test_assemble_opens_the_registry_and_lists_it(board, box, session, tmp_path):
-    """A registry of its own rather than the fixture's, because assembling one act twice is
-    refused: the key history has moved past the entry that anchored it, which is the library
-    finding this tranche reported rather than worked around."""
-    path = tmp_path / "second.cesr"
-    assert run_line(f"multisig registry create {path} --alias 9-honours", session(board)) == 0
+def test_assembling_an_issuance_opens_the_credentials_own_registry(board, grade, issuance,
+                                                                   session):
+    """The registry arrives with the credential, and it is the one the proposal named — the
+    group owns exactly that registry afterwards, made by the issuance and by nothing before it."""
+    regid = board.review(proposal=issuance.read_bytes()).regid
 
-    status, out, err = _run(f"multisig assemble 9-honours {path}", session(board))
+    assert run_line(f"multisig assemble 9-the-board {issuance}", session(board)) == 0
+    status, out, err = _run("registries", session(board))
 
     assert (status, err) == (0, "")
-    assert "9-the-board owns a new registry" in out
-    assert "9-honours" in out
+    assert [registry.regid for registry in board.registries()] == [regid]
+    assert regid in out
 
 
-def test_assemble_of_an_issuance_shows_the_credential_and_says_where_it_is_kept(board, registry,
-                                                                                grade, issuance,
-                                                                                session):
+def test_assemble_of_an_issuance_shows_the_credential_and_says_where_it_is_kept(board, grade,
+                                                                                issuance, session):
     """The credential is rendered from the artifact and the screen names where the copy went.
 
     Which identifier holds it is the one thing a person cannot see from where they stand, because
     it is the GROUP rather than whoever they are acting as (@8qjtuw68) — so the screen says it
     rather than pointing at a listing and leaving them to find out it is empty here."""
-    status, out, err = _run(f"multisig assemble 9-membership {issuance}", session(board))
+    status, out, err = _run(f"multisig assemble 9-the-board {issuance}", session(board))
 
     assert (status, err) == (0, "")
     assert "9-the-board issued a credential jointly" in out
@@ -928,9 +948,8 @@ def test_assemble_of_an_issuance_shows_the_credential_and_says_where_it_is_kept(
     assert kept.said == board.review(proposal=issuance.read_bytes()).said_acdc
 
 
-def test_assemble_says_plainly_when_the_name_it_was_given_had_nothing_to_name(board, registry,
-                                                                              grade, issuance,
-                                                                              session):
+def test_assemble_says_plainly_when_the_name_it_was_given_had_nothing_to_name(board, grade,
+                                                                              issuance, session):
     """The wart `multisig assemble <alias>` carries: a person is not meant to know the kind
     before handing the file over, so the argument's MEANING depends on the kind, and for an
     issuance there is nothing for it to name. Said out loud rather than silently ignored."""
@@ -975,11 +994,11 @@ def test_a_rotation_in_flight_reads_as_words_in_the_queue(board, departure, sess
     assert "its members' signatures on a key change" in out
 
 
-def test_no_new_screen_speaks_the_theory_register(box, board, registry, grade, issuance,
-                                                  departure, session):
+def test_no_new_screen_speaks_the_theory_register(box, board, grade, issuance, departure,
+                                                  session):
     seen = ""
-    for line in (f"multisig review {departure}", f"multisig review {registry}",
-                 f"multisig review {issuance}", f"multisig assemble 9-membership {issuance}"):
+    for line in (f"multisig review {departure}", f"multisig review {issuance}",
+                 f"multisig assemble 9-the-board {issuance}"):
         live = session(board)
         run_line(line, live)
         seen += live.console.out.getvalue() + live.console.err.getvalue()
@@ -993,16 +1012,14 @@ def test_no_new_screen_speaks_the_theory_register(box, board, registry, grade, i
 
 # --- U16.10: the branches only a file somebody else composed can reach ---
 
-def test_an_issuance_that_dates_itself_says_so_and_attributes_it(box, board, registry, session,
-                                                                 tmp_path):
+def test_an_issuance_that_dates_itself_says_so_and_attributes_it(box, board, session, tmp_path):
     """A credential may state its own issuance time, and the screen attributes it to the
     credential rather than asserting it. Built through the library, because the wizard never
     asks for an envelope field — this is the shape a file from another tool arrives in, which
     is the case `multisig review` exists to render honestly."""
     schema = box.learn_schema(raw=_schema("grade", title="Dated"))
-    owned = board.registries()[0]
     path = tmp_path / "dated.cesr"
-    path.write_bytes(owned.propose_issuance(
+    path.write_bytes(board.propose_issuance(
         schema=schema, attributes={"grade": "gold", "dt": "2026-08-18T00:00:00.000000+00:00"},
     ))
 
@@ -1013,14 +1030,13 @@ def test_an_issuance_that_dates_itself_says_so_and_attributes_it(box, board, reg
 
 
 def test_an_issuance_that_states_nothing_says_that_rather_than_showing_an_empty_list(
-    box, board, registry, session, tmp_path,
+    box, board, session, tmp_path,
 ):
     """A credential whose attribute block carries no claim at all. The screen says so, because
     a heading with nothing under it reads as a rendering that failed."""
     schema = box.learn_schema(raw=_schema(title="Bare"))
-    owned = board.registries()[0]
     path = tmp_path / "bare.cesr"
-    path.write_bytes(owned.propose_issuance(schema=schema, attributes={}))
+    path.write_bytes(board.propose_issuance(schema=schema, attributes={}))
 
     status, out, err = _run(f"multisig review {path}", session(board))
 
@@ -1030,7 +1046,6 @@ def test_an_issuance_that_states_nothing_says_that_rather_than_showing_an_empty_
 
 
 def test_issuing_under_a_schema_this_lockbox_has_only_been_pointed_at_is_refused(box, board,
-                                                                                registry,
                                                                                 session,
                                                                                 tmp_path):
     """Pointed at is not held: nothing here can say what issuing would ask for, let alone check
@@ -1063,13 +1078,13 @@ def test_a_rotation_with_nobody_leaving_reports_only_that_it_landed(box, board, 
 
 
 @pytest.fixture
-def issued(board, registry, grade, issuance, session):
+def issued(board, grade, issuance, session):
     """A credential the group has actually issued, so there is something to hand over.
 
     The proposal fixture stops one step short on purpose — most rows want the artifact rather than
     the act — but a grant conveys what is RETAINED, so this one has to finish the ceremony.
     """
-    assert run_line(f"multisig assemble 9-membership {issuance}", session(board)) == 0
+    assert run_line(f"multisig assemble 9-the-board {issuance}", session(board)) == 0
     (kept,) = board.credentials(role=produce.ISSUED)
     return kept.said
 
@@ -1148,12 +1163,12 @@ def test_assembling_a_grant_without_somewhere_to_put_it_is_refused(board, issued
     assert "--out" in err
 
 
-def test_out_is_refused_for_the_kinds_that_land_in_this_lockbox(board, registry, grade, issuance,
-                                                               session, tmp_path):
+def test_out_is_refused_for_the_kinds_that_land_in_this_lockbox(board, grade, issuance, session,
+                                                               tmp_path):
     """The mirror: `--out` on an act that produces nothing to send says so rather than ignoring
     the flag, because a silently dropped flag is a person believing a file was written."""
     status, out, err = _run(
-        f"multisig assemble 9-membership {issuance} --out {tmp_path / 'nope.cesr'}",
+        f"multisig assemble 9-the-board {issuance} --out {tmp_path / 'nope.cesr'}",
         session(board),
     )
 
@@ -1161,8 +1176,8 @@ def test_out_is_refused_for_the_kinds_that_land_in_this_lockbox(board, registry,
     assert MALFORMED in err
 
 
-def test_granting_a_credential_this_identifier_does_not_hold_is_refused(board, registry, grade,
-                                                                        session, tmp_path):
+def test_granting_a_credential_this_identifier_does_not_hold_is_refused(board, grade, session,
+                                                                        tmp_path):
     """The bytes have to come from what the group retains, so a SAID it never kept refuses."""
     status, out, err = _run(
         f"multisig grant EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z --to 9-carol-as-clerk "

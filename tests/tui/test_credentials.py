@@ -72,13 +72,9 @@ async def member(box):
 
 
 @pytest.fixture
-async def registry(club):
-    return await club.create_registry()
-
-
-@pytest.fixture
-async def issuance(registry, member):
-    return await registry.issue(schema=SCHEMA_SAID, attributes=ATTRS, issuee=member.aid)
+async def issuance(club, member):
+    """One credential the club issued to marta, in the registry the issuing made for it."""
+    return await club.issue(schema=SCHEMA_SAID, attributes=ATTRS, issuee=member.aid)
 
 
 def _said(issuance) -> str:
@@ -173,8 +169,7 @@ async def test_a_credential_under_a_schema_with_no_title_is_named_by_the_schema_
     """The schema is shown by the name it gives itself, and where it gives none its SAID
     stands for it — inventing a name is worse than showing the value."""
     bare = box.learn_schema(raw=BARE_RAW)
-    registry = await club.create_registry()
-    await registry.issue(schema=bare, attributes={})
+    await club.issue(schema=bare, attributes={})
 
     status, out, err = _run("credentials", _session(console_factory, box, club))
 
@@ -246,7 +241,7 @@ async def test_credential_shows_one_whole_with_its_standing_rechecked(box, club,
 
 
 async def test_a_credential_whose_chain_went_unwalked_says_so_on_the_screen(
-        box, club, member, registry, console_factory):
+        box, club, member, console_factory):
     """@8msd40ht. The caveat @7glgxqpp carries in the NAME of `unwalked_edges` reaches a program
     and never reached a person: this screen rendered `verdict.state` alone, so a credential whose
     chain heti deliberately did not follow read exactly like one with no edges.
@@ -255,9 +250,9 @@ async def test_a_credential_whose_chain_went_unwalked_says_so_on_the_screen(
     learned something was beyond what heti handles. A clean standing line was strictly less than
     they had. The sentence states what heti did not do; a caller wanting the edges themselves
     reads the verdict, because a terminal surfaces meaning and not JSON."""
-    chained = await registry.issue(schema=SCHEMA_SAID, attributes=ATTRS, issuee=member.aid,
-                                   edge={"identity": {"n": "E" + "A" * 43, "s": SCHEMA_SAID,
-                                                      "o": "E1E"}})
+    chained = await club.issue(schema=SCHEMA_SAID, attributes=ATTRS, issuee=member.aid,
+                               edge={"identity": {"n": "E" + "A" * 43, "s": SCHEMA_SAID,
+                                                  "o": "E1E"}})
     await _admitted(club, member, chained)
 
     status, out, err = await _typed(f"credential {_said(chained)}",
@@ -299,10 +294,10 @@ async def test_a_credential_is_found_by_the_front_of_its_said(box, club, issuanc
     assert f"\n{uncolored_whois(said)}\n" in out, "the whole SAID, on its whois line"
 
 
-async def test_a_prefix_two_credentials_answer_to_is_never_guessed_between(box, club, registry,
+async def test_a_prefix_two_credentials_answer_to_is_never_guessed_between(box, club,
                                                                            console_factory):
-    await registry.issue(schema=SCHEMA_SAID, attributes={"grade": "gold"})
-    await registry.issue(schema=SCHEMA_SAID, attributes={"grade": "silver"})
+    await club.issue(schema=SCHEMA_SAID, attributes={"grade": "gold"})
+    await club.issue(schema=SCHEMA_SAID, attributes={"grade": "silver"})
 
     status, out, err = await _typed("credential E", _session(console_factory, box, club))
 
@@ -326,9 +321,9 @@ async def test_credential_refuses_a_said_this_identifier_keeps_nothing_under(box
     assert "keeps no copy of that credential" in err
 
 
-async def test_an_untargeted_credential_says_it_names_no_holder(box, club, registry,
+async def test_an_untargeted_credential_says_it_names_no_holder(box, club,
                                                                 console_factory):
-    issuance = await registry.issue(schema=SCHEMA_SAID, attributes=ATTRS)
+    issuance = await club.issue(schema=SCHEMA_SAID, attributes=ATTRS)
 
     status, out, err = await _typed(f"credential {_said(issuance)}",
                                     _session(console_factory, box, club))
@@ -339,8 +334,7 @@ async def test_an_untargeted_credential_says_it_names_no_holder(box, club, regis
 
 async def test_a_credential_that_states_nothing_says_that_too(box, club, console_factory):
     bare = box.learn_schema(raw=BARE_RAW)
-    registry = await club.create_registry()
-    issuance = await registry.issue(schema=bare, attributes={})
+    issuance = await club.issue(schema=bare, attributes={})
 
     status, out, err = await _typed(f"credential {_said(issuance)}",
                                     _session(console_factory, box, club))
@@ -349,11 +343,11 @@ async def test_a_credential_that_states_nothing_says_that_too(box, club, console
     assert "It states no attributes of its own.\n" in out
 
 
-async def test_a_stated_issuance_time_is_shown_as_the_credentials_own_word(box, club, registry,
+async def test_a_stated_issuance_time_is_shown_as_the_credentials_own_word(box, club,
                                                                            console_factory):
     stamped = "2026-08-16T00:00:00.000000+00:00"
-    issuance = await registry.issue(schema=SCHEMA_SAID,
-                                    attributes={"grade": "gold", "dt": stamped})
+    issuance = await club.issue(schema=SCHEMA_SAID,
+                                attributes={"grade": "gold", "dt": stamped})
 
     status, out, _ = await _typed(f"credential {_said(issuance)}",
                                   _session(console_factory, box, club))
@@ -363,12 +357,11 @@ async def test_a_stated_issuance_time_is_shown_as_the_credentials_own_word(box, 
 
 
 async def test_a_revoked_credential_shows_where_it_stands_rather_than_failing(box, club,
-                                                                              registry,
                                                                               issuance,
                                                                               console_factory):
     """A revocation is an answer to the question the screen asked, not a failure of the
     command: the credential is still kept here, and what changed is where it stands."""
-    await registry.revoke(said=_said(issuance))
+    await club.revoke(said=_said(issuance))
 
     status, out, err = await _typed(f"credential {_said(issuance)}",
                                     _session(console_factory, box, club))

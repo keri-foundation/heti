@@ -69,7 +69,6 @@ def issued(box, console_factory):
     session.active = asyncio.run(box.mint(alias="alice", **NONE))
     asyncio.run(box.mint(alias="bob", **NONE))
     said = box.learn_schema(raw=_schema("grade"))
-    assert run_line("registry create", session) == 0
     assert run_line(f"issue {said} --to bob", session) == 0, session.console.err.getvalue()
     return session
 

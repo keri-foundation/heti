@@ -297,20 +297,17 @@ Issuing under it asks for:
   standing
 
 ════════════════════════════════════════════════════════════════════════
-  A registry, and a credential issued in it
+  A credential, in a registry of its own
 ════════════════════════════════════════════════════════════════════════
 
 A registry is where an issuance is recorded, and later where a revocation would
-be. heti will not choose one for you when there is more than one, because which
-registry a credential lives in is part of what a verifier checks.
-
-[alice] heti> registry create --alias membership
-me-secretary,6 owns a new registry, and can issue credentials in it.
-membership  «pill the membership registry»
+be. Alice owns none yet, and there is nothing for her to make first: issuing a
+credential makes a registry for that credential alone, so there is never a choice
+of where it lives, and its state is recorded blinded — readable by whoever is
+handed the credential, and by nobody who merely gathers the registry.
 
 [alice] heti> registries
-The registries me-secretary,6 owns:
-membership  «pill the membership registry»
+me-secretary,6 owns no registries. Each credential it issues gets one of its own.
 
 Issuing asks once per field the schema declares, in the schema's own order — all
 the way down. A nested block is offered before you are walked through it, a list
@@ -346,6 +343,12 @@ What it says:
   standing: {"paidUntil": "2027-01-01", "committees": ["rules", "events"]}
 Standing, checked just now: issued.
 
+And now she owns one, made by the issuing and holding nothing else:
+
+[alice] heti> registries
+The registries me-secretary,6 owns:
+«the gold credential's registry»  «pill the gold credential's registry»
+
 ════════════════════════════════════════════════════════════════════════
   Handing it to Bob, and Bob taking it up
 ════════════════════════════════════════════════════════════════════════
@@ -354,7 +357,7 @@ heti carries nothing between parties. `grant` writes signed bytes into a file,
 and whatever moves that file is your own business — here, the demo moves it.
 
 [alice] heti> grant «the gold credential» --to bob-member,60 «the grant file»
-me-secretary,6 granted a credential to bob-member,60, and I wrote it to «the grant file» (2158 bytes).
+me-secretary,6 granted a credential to bob-member,60, and I wrote it to «the grant file» (2408 bytes).
 heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
 Note that bob-member,60 carries a flag:
   6  Test: this identifier belongs to a throwaway, test or demo setting and has no real-world consequence.
@@ -392,7 +395,7 @@ presentations received would be a correlation store aimed at other people, so
 heti does not keep one — and the screen says which of the two just happened.
 
 [bob] heti> grant «the gold credential» --to carol-auditor,60 «the presentation file»
-me-member,6 granted a credential to carol-auditor,60, and I wrote it to «the presentation file» (2158 bytes).
+me-member,6 granted a credential to carol-auditor,60, and I wrote it to «the presentation file» (2294 bytes).
 heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
 Note that carol-auditor,60 carries a flag:
   6  Test: this identifier belongs to a throwaway, test or demo setting and has no real-world consequence.
@@ -418,7 +421,7 @@ through exactly where it lives. The screen says so rather than letting Alice
 believe her counterparty has been told.
 
 [alice] heti> revoke «the gold credential»
-me-secretary,6 revoked that credential in membership.
+me-secretary,6 revoked that credential.
 The registry says so from now on, so anybody who gathers it — including anyone who has already been shown the credential — reads it as revoked when they next look.
 The holder has NOT been told. Nobody has conveyed the grown chain to them, so their own copy still re-checks as issued until somebody does; heti moves nothing between parties and this act is no exception.
 
@@ -461,7 +464,7 @@ becomes a claim that the thing was invalid. You do not have to be able to verify
 something in order to say no to it.
 
 [alice] heti> grant «the gold credential» --to carol-auditor,60 «the second offer»
-me-secretary,6 granted a credential to carol-auditor,60, and I wrote it to «the second offer» (2633 bytes).
+me-secretary,6 granted a credential to carol-auditor,60, and I wrote it to «the second offer» (2749 bytes).
 heti does not move it for you: send that file however you already reach them, and they take it up with `admit`.
 Note that carol-auditor,60 carries a flag:
   6  Test: this identifier belongs to a throwaway, test or demo setting and has no real-world consequence.
@@ -471,7 +474,7 @@ That is a reminder rather than a verdict, and it changed nothing about what just
 [carol] heti> admit «the second offer»
 ERROR  e.state.conflict.acdc.revoked.f
   That credential has been revoked, so I won't tell you it is good.
-  The registry «the membership registry» records «the gold credential» as revoked, which is the issuer saying in public that it no longer stands behind it.
+  The registry «the gold credential's registry» records «the gold credential» as revoked, which is the issuer saying in public that it no longer stands behind it.
   Retrying will not help: this condition is permanent.
   Nothing you or I can do un-revokes a credential; only its issuer issuing a new one would. What is kept here is untouched, and `credential «the gold credential»` still shows it.
 
@@ -495,7 +498,7 @@ me-secretary,6    «pill alice's identifier»  own
 
 [alice] heti> registries
 The registries me-secretary,6 owns:
-membership  «pill the membership registry»
+«the gold credential's registry»  «pill the gold credential's registry»
 
 [alice] heti> credentials --issued
 The credentials me-secretary,6 issued:
@@ -505,28 +508,15 @@ Club Membership  «pill the gold credential»  issued
 Nothing here is in flight.
 
 ════════════════════════════════════════════════════════════════════════
-  What heti will not guess at
+  A second credential, and a second registry
 ════════════════════════════════════════════════════════════════════════
 
-A demo of a wallet that only ever succeeds teaches you nothing about the moment it
-stops you. Alice makes a second registry, and now `issue` will not choose between
-them: which registry a credential lives in is part of what a verifier checks, so it
-is not heti's to pick. The refusal names both and says how to settle it.
-
-[alice] heti> registry create --alias honours
-me-secretary,6 owns a new registry, and can issue credentials in it.
-honours  «pill the honours registry»
+Issuing again does not put the new credential beside the first one. It gets a
+registry of its own as well, so nothing anybody gathers about one of Alice's
+credentials is read off the same chain as another's, and there is still nothing
+for her to choose.
 
 [alice] heti> issue «the schema» --to bob-member,60
-ERROR  e.state.conflict.registry.choice.f
-  That identifier owns more than one registry, so I won't choose which to issue in.
-  me-secretary,6 owns 2 registries: honours, membership. Which one a credential lives in is part of what a verifier checks, so it is not something to guess at.
-  Retrying will not help: this condition is permanent.
-  Name one with `--registry <alias-or-said>`; `registries` lists them.
-
-Naming one settles it, and the credential is issued in the one you meant.
-
-[alice] heti> issue «the schema» --registry honours --to bob-member,60
 grade (gold/silver/bronze): bronze
 since: <NOW>
 sponsor: 
@@ -567,8 +557,8 @@ The identifier this configuration derives:
 «whois the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  bob-member,60   «pill bob's identifier»  a contact you have not confirmed  keys unchanged
-  2.  me-secretary,6  «pill alice's identifier»  you                               keys unchanged
+  1.  me-secretary,6  «pill alice's identifier»  you                               keys unchanged
+  2.  bob-member,60   «pill bob's identifier»  a contact you have not confirmed  keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -603,8 +593,8 @@ The identifier this configuration derives:
 «whois the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  me-member,6         «pill bob's identifier»  you                               keys unchanged
-  2.  alice-secretary,60  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
+  1.  alice-secretary,60  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
+  2.  me-member,6         «pill bob's identifier»  you                               keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -657,58 +647,13 @@ ERROR  e.state.conflict.facet.multisig.f
 [bob] heti> use the-board,6
 Acting as the-board,6.
 
-[alice] heti> multisig registry create «the board's registry proposal» --alias the-board,6s-registry
-Acting as the-board,6.
-A multisig registry, proposed by me-secretary,6  «pill alice's identifier».
-Opening it gives the-board,6 somewhere to record what it issues, and somewhere a revocation would later be recorded. Reading this commits you to nothing; joining is what signs.
-
-The registry this would open:
-«whois the board's registry»
-
-The nonce it pins: «the registry's nonce»
-The moment it pins: «when»
-Both of those are what its identifier is computed from, so members do not agree on a registry by agreeing on a nonce — they agree by signing this one proposal.
-
-What you would actually sign is key event 1 in the-board,6's key history: an entry that seals this registry into it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
-Wrote 1382 bytes to «the board's registry proposal».
-Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble the-board,6 <file> <signature-file>...`.
-
-[bob] heti> multisig review «the board's registry proposal»
-A multisig registry, proposed by alice-secretary,60  «pill alice's identifier».
-Opening it gives the-board,6 somewhere to record what it issues, and somewhere a revocation would later be recorded. Reading this commits you to nothing; joining is what signs.
-
-The registry this would open:
-«whois the board's registry»
-
-The nonce it pins: «the registry's nonce»
-The moment it pins: «when»
-Both of those are what its identifier is computed from, so members do not agree on a registry by agreeing on a nonce — they agree by signing this one proposal.
-
-What you would actually sign is key event 1 in the-board,6's key history: an entry that seals this registry into it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
-Joining signs this registry as the-board,6. Run `multisig join «the board's registry proposal» <out-file>` when the identifier above is the one you meant to open.
-
-[bob] heti> multisig join «the board's registry proposal» «Bob's registry signature»
-Acting as the-board,6.
-You signed this registry as the-board,6, which commits the identifier it is under to opening it.
-The registry you signed for:
-«whois the board's registry»
-Wrote 1382 bytes to «Bob's registry signature».
-Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
-
-[alice] heti> multisig assemble the-board,6s-registry «the board's registry proposal» «Bob's registry signature»
-Acting as the-board,6.
-the-board,6 owns a new registry, and can issue credentials in it.
-the-board,6s-registry  «pill the board's registry»
-
-[bob] heti> multisig assemble the-board,6s-registry «Bob's registry signature» «the board's registry proposal»
-Acting as the-board,6.
-the-board,6 owns a new registry, and can issue credentials in it.
-the-board,6s-registry  «pill the board's registry»
-
 Issuing jointly asks Alice the same questions issuing alone asks her, and then
-writes a proposal instead of a credential. What Bob reads before he signs is what
-is being attested and under which schema — the group's name goes on it as much as
-hers.
+writes a proposal instead of a credential. Nobody opens a registry first: the one
+entry Bob signs makes the credential's own registry and records it there, and the
+proposal carries that registry's secret sealed to each member's keys, so Bob can
+check that what would be recorded is the credential on his screen. What he reads
+before he signs is what is being attested and under which schema — the group's
+name goes on it as much as hers.
 
 [alice] heti> multisig issue «the schema» «the board's issuance proposal» --to carol-auditor,60
 Acting as the-board,6.
@@ -727,14 +672,14 @@ The credential this would issue:
 «whois the board's credential»
 
 Under Club Membership — the schema this lockbox holds as «the schema».
-Issued by the-board,6  «pill the board's identifier», in its registry the-board,6s-registry  «pill the board's registry».
+Issued by the-board,6  «pill the board's identifier», in its registry «the board's credential's registry»  «pill the board's credential's registry».
 Issued to carol-auditor,60  «pill carol's identifier».
 What it says:
   grade: silver
   since: «when»
 
-What you would actually sign is key event 2 in the-board,6's key history: an entry that seals this credential and the registry entry recording it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
-Wrote 2102 bytes to «the board's issuance proposal».
+What you would actually sign is key event 1 in the-board,6's key history: an entry that seals this credential and the registry entry recording it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
+Wrote 2879 bytes to «the board's issuance proposal».
 Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble the-board,6 <file> <signature-file>...`.
 
 [bob] heti> multisig review «the board's issuance proposal»
@@ -745,13 +690,13 @@ The credential this would issue:
 «whois the board's credential»
 
 Under Club Membership — the schema this lockbox holds as «the schema».
-Issued by the-board,6  «pill the board's identifier», in its registry the-board,6s-registry  «pill the board's registry».
+Issued by the-board,6  «pill the board's identifier», in its registry «the board's credential's registry».
 Issued to carol-auditor,60  «pill carol's identifier».
 What it says:
   grade: silver
   since: «when»
 
-What you would actually sign is key event 2 in the-board,6's key history: an entry that seals this credential and the registry entry recording it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
+What you would actually sign is key event 1 in the-board,6's key history: an entry that seals this credential and the registry entry recording it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
 Joining signs this issuance as the-board,6. Run `multisig join «the board's issuance proposal» <out-file>` when what it says is what you expect.
 
 [bob] heti> multisig join «the board's issuance proposal» «Bob's issuance signature»
@@ -759,7 +704,7 @@ Acting as the-board,6.
 You signed this issuance as the-board,6, which puts the group's name to the credential it carries.
 The credential you signed for:
 «whois the board's credential»
-Wrote 2102 bytes to «Bob's issuance signature».
+Wrote 2879 bytes to «Bob's issuance signature».
 Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
 
 What is in flight is not only inception. A credential act waits the same way, and
@@ -778,7 +723,7 @@ The credential it issued:
 «whois the board's credential»
 
 Under Club Membership — the schema this lockbox holds as «the schema».
-Issued by the-board,6  «pill the board's identifier», in its registry the-board,6s-registry  «pill the board's registry».
+Issued by the-board,6  «pill the board's identifier», in its registry «the board's credential's registry»  «pill the board's credential's registry».
 Issued to carol-auditor,60  «pill carol's identifier».
 What it says:
   grade: silver
@@ -794,7 +739,7 @@ The credential it issued:
 «whois the board's credential»
 
 Under Club Membership — the schema this lockbox holds as «the schema».
-Issued by the-board,6  «pill the board's identifier», in its registry the-board,6s-registry  «pill the board's registry».
+Issued by the-board,6  «pill the board's identifier», in its registry «the board's credential's registry»  «pill the board's credential's registry».
 Issued to carol-auditor,60  «pill carol's identifier».
 What it says:
   grade: silver
@@ -854,14 +799,14 @@ The credential this would hand over:
 «whois the board's credential»
 
 Under Club Membership — the schema this lockbox holds as «the schema».
-Issued by the-board,6  «pill the board's identifier», in its registry the-board,6s-registry  «pill the board's registry».
+Issued by the-board,6  «pill the board's identifier», in its registry «the board's credential's registry»  «pill the board's credential's registry».
 Issued to carol-auditor,60  «pill carol's identifier».
 What it says:
   grade: silver
   since: «when»
 
 1 of the-board,6's members has endorsed this copy. heti moves nothing between parties: once enough of you have, somebody sends the assembled file and the other party takes it up with `admit`.
-Wrote 1990 bytes to «the board's grant proposal».
+Wrote 2240 bytes to «the board's grant proposal».
 Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble the-board,6 <file> <signature-file>...`.
 
 [bob] heti> multisig review «the board's grant proposal»
@@ -872,7 +817,7 @@ The credential this would hand over:
 «whois the board's credential»
 
 Under Club Membership — the schema this lockbox holds as «the schema».
-Issued by the-board,6  «pill the board's identifier», in its registry the-board,6s-registry  «pill the board's registry».
+Issued by the-board,6  «pill the board's identifier», in its registry «the board's credential's registry»  «pill the board's credential's registry».
 Issued to carol-auditor,60  «pill carol's identifier».
 What it says:
   grade: silver
@@ -886,12 +831,12 @@ Acting as the-board,6.
 You signed this grant as the-board,6, which puts the group's name to letting another party hold that credential.
 The credential you signed to hand over:
 «whois the board's credential»
-Wrote 1990 bytes to «Bob's grant signature».
+Wrote 2240 bytes to «Bob's grant signature».
 Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
 
 [alice] heti> multisig assemble the-board,6 «the board's grant proposal» «Bob's grant signature» --out «the file Carol is sent»
 Acting as the-board,6.
-Wrote 2078 bytes to «the file Carol is sent».
+Wrote 2328 bytes to «the file Carol is sent».
 the-board,6 is handing that credential to carol-auditor,60  «pill carol's identifier», and the file is ready to send.
 heti does not move it for you: send it however you already reach them, and they take it up with `admit`.
 
@@ -913,10 +858,11 @@ Club Membership  «pill the board's credential»  held
 ════════════════════════════════════════════════════════════════════════
 
 Revoking jointly is the same four steps again. The shape does not change with the
-kind of act: an inception commits an identifier, a registry and an issuance commit
-registry events, and this commits one more.
+kind of act: an inception commits an identifier, an issuance commits a registry
+and its first entry, and this commits one more entry. Nobody names the registry,
+because the credential has only the one.
 
-[alice] heti> multisig revoke «the board's credential» «the board's revocation proposal» --registry the-board,6s-registry
+[alice] heti> multisig revoke «the board's credential» «the board's revocation proposal»
 Acting as the-board,6.
 A multisig revocation, proposed by me-secretary,6  «pill alice's identifier».
 Signing it is the-board,6 saying in public that it no longer stands behind the credential below. It says nothing about why, and nothing about what the credential claimed. Reading this commits you to nothing; joining is what signs.
@@ -924,11 +870,11 @@ Signing it is the-board,6 saying in public that it no longer stands behind the c
 The credential this would revoke:
 «whois the board's credential»
 
-It is recorded in the registry the-board,6s-registry  «pill the board's registry».
+It is recorded in the registry «the board's credential's registry»  «pill the board's credential's registry».
 The holder is not told by this. Anybody who gathers the registry reads it as revoked from then on, and their own copy re-checks as issued until somebody conveys the grown chain to them — heti moves nothing between parties.
 
-What you would actually sign is key event 3 in the-board,6's key history: an entry that seals this revocation into it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
-Wrote 1534 bytes to «the board's revocation proposal».
+What you would actually sign is key event 2 in the-board,6's key history: an entry that seals this revocation into it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
+Wrote 1582 bytes to «the board's revocation proposal».
 Send that file to every other member. Each of them answers with `multisig join`, and any member folds the answers in with `multisig assemble the-board,6 <file> <signature-file>...`.
 
 [bob] heti> multisig review «the board's revocation proposal»
@@ -938,10 +884,10 @@ Signing it is the-board,6 saying in public that it no longer stands behind the c
 The credential this would revoke:
 «whois the board's credential»
 
-It is recorded in the registry the-board,6s-registry  «pill the board's registry».
+It is recorded in the registry «the board's credential's registry»  «pill the board's credential's registry».
 The holder is not told by this. Anybody who gathers the registry reads it as revoked from then on, and their own copy re-checks as issued until somebody conveys the grown chain to them — heti moves nothing between parties.
 
-What you would actually sign is key event 3 in the-board,6's key history: an entry that seals this revocation into it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
+What you would actually sign is key event 2 in the-board,6's key history: an entry that seals this revocation into it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
 Joining signs this revocation as the-board,6. Run `multisig join «the board's revocation proposal» <out-file>` when the credential above is the one you mean to take back.
 
 [bob] heti> multisig join «the board's revocation proposal» «Bob's revocation signature»
@@ -949,19 +895,19 @@ Acting as the-board,6.
 You signed this revocation as the-board,6, which is the group saying in public that it no longer stands behind that credential.
 The credential you signed to take back:
 «whois the board's credential»
-Wrote 1534 bytes to «Bob's revocation signature».
+Wrote 1582 bytes to «Bob's revocation signature».
 Send that file to whoever is assembling — any member can, with `multisig assemble <alias> <proposal-file> <signature-file>...`.
 
 [alice] heti> multisig assemble the-board,6 «the board's revocation proposal» «Bob's revocation signature»
 Acting as the-board,6.
-the-board,6 revoked that credential in the-board,6s-registry  «pill the board's registry».
+the-board,6 revoked that credential in «the board's credential's registry»  «pill the board's credential's registry».
 The registry says so from now on, so anybody who gathers it — including anyone who has already been shown the credential — reads it as revoked when they next look.
 The holder has NOT been told. Nobody has conveyed the grown chain to them, so their own copy still re-checks as issued until somebody does.
 The name you gave is not used for this kind of act: a revocation is recorded in the registry it names, so there was nothing here to name.
 
 [bob] heti> multisig assemble the-board,6 «Bob's revocation signature» «the board's revocation proposal»
 Acting as the-board,6.
-the-board,6 revoked that credential in the-board,6s-registry  «pill the board's registry».
+the-board,6 revoked that credential in «the board's credential's registry»  «pill the board's credential's registry».
 The registry says so from now on, so anybody who gathers it — including anyone who has already been shown the credential — reads it as revoked when they next look.
 The holder has NOT been told. Nobody has conveyed the grown chain to them, so their own copy still re-checks as issued until somebody does.
 The name you gave is not used for this kind of act: a revocation is recorded in the registry it names, so there was nothing here to name.
@@ -990,7 +936,7 @@ keys its members used to hold.
 
 [alice] heti> rotate me-secretary,6
 Acting as me-secretary,6.
-Rotated me-secretary,6 to sequence number 6.
+Rotated me-secretary,6 to sequence number 4.
 Signing keys: 1, threshold 1
 Witnesses: 2, threshold 2 — carried forward, because silence means as before.
 
@@ -1020,7 +966,7 @@ That identifier designates witnesses that say they belong to a test environment,
 So its name carries COIA's test flag from here on. Nothing clears that — a test identifier does not become a production one — and it stays on the name even if those witnesses later say otherwise.
 
 [bob] heti> refresh alice-secretary,60
-Refreshed alice-secretary,60: sequence number 3 → 6.
+Refreshed alice-secretary,60: sequence number 2 → 4.
 A refresh never changes whether the entry is confirmed: that records who is behind the identifier, not where it lives.
 That identifier designates witnesses that say they belong to a test environment, and an identifier inherits that from any witness that says it:
 «witness 0»
@@ -1035,11 +981,11 @@ It changes who holds the-board,6 and what it takes to act as it. Reading this co
 The identifier this rotation changes:
 «whois the board's identifier»
 
-It is key event 4 in that identifier's key history, and it follows the event «the board's key event 3».
+It is key event 3 in that identifier's key history, and it follows the event «the board's key event 2».
 
 Its members after this rotation, in the order this event fixes — the same members in another order are another event:
-  1.  bob-member,60   «pill bob's identifier»  a contact you have not confirmed  keys unchanged  stays
-  2.  me-secretary,6  «pill alice's identifier»  you                               keys unchanged  stays
+  1.  me-secretary,6  «pill alice's identifier»  you                               keys unchanged  stays
+  2.  bob-member,60   «pill bob's identifier»  a contact you have not confirmed  keys unchanged  stays
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys again takes 2 of the 2 members who keep rotation authority.
@@ -1063,11 +1009,11 @@ It changes who holds the-board,6 and what it takes to act as it. Reading this co
 The identifier this rotation changes:
 «whois the board's identifier»
 
-It is key event 4 in that identifier's key history, and it follows the event «the board's key event 3».
+It is key event 3 in that identifier's key history, and it follows the event «the board's key event 2».
 
 Its members after this rotation, in the order this event fixes — the same members in another order are another event:
-  1.  me-member,6         «pill bob's identifier»  you                               keys unchanged  stays
-  2.  alice-secretary,60  «pill alice's identifier»  a contact you have not confirmed  keys unchanged  stays
+  1.  alice-secretary,60  «pill alice's identifier»  a contact you have not confirmed  keys unchanged  stays
+  2.  me-member,6         «pill bob's identifier»  you                               keys unchanged  stays
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys again takes 2 of the 2 members who keep rotation authority.
@@ -1085,8 +1031,8 @@ Send that file to whoever is assembling — any member can, with `multisig assem
 
 [alice] heti> multisig assemble the-board,6 «the board's rotation proposal» «Bob's rotation signature»
 Acting as the-board,6.
-the-board,6 has moved to key event 4: its members' signatures met the threshold its configuration set.
+the-board,6 has moved to key event 3: its members' signatures met the threshold its configuration set.
 
 [bob] heti> multisig assemble the-board,6 «Bob's rotation signature» «the board's rotation proposal»
 Acting as the-board,6.
-the-board,6 has moved to key event 4: its members' signatures met the threshold its configuration set.
+the-board,6 has moved to key event 3: its members' signatures met the threshold its configuration set.

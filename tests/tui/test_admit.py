@@ -61,8 +61,6 @@ def _granted(box, console_factory, tmp_path, *, to):
     session.active = (box.facet(alias="alice") if _has(box, "alice")
                       else asyncio.run(box.mint(alias="alice", **NONE)))
     said = box.learn_schema(raw=_schema())
-    if not session.active.registries():
-        assert run_line("registry create", session) == 0
     line = f"issue {said}" + (f" --to {to}" if to else "")
     assert run_line(line, session) == 0, session.console.err.getvalue()
     (kept,) = session.active.credentials(role=produce.ISSUED)

@@ -78,7 +78,7 @@ object inside the attribute block, a list inside that, an enum to be advised on,
 whose value is an identifier so `<@alias>` has somewhere to be useful.
 
 Still not the real GCD 3.0.0, and the reason is a different gap rather than this one: GCD
-requires a rules block, `Registry.issue` takes one as `rules=`, and `issue` does not collect
+requires a rules block, `OwnFacet.issue` takes one as `rules=`, and `issue` does not collect
 one. That is what stands between this demo and a real schema now."""
 
 
@@ -240,21 +240,26 @@ class _Demo:
         return self.parties[who].session.lockbox.facet(alias=alias)
 
     def name_holdings(self, who: str) -> None:
-        """Name every registry and credential this party now has, for the scrub.
+        """Name every credential this party has issued, and the registry each one carries.
 
-        Keyed on the registry's own alias and on a credential's `grade` — values the story
-        fixes — rather than on iteration order, which is not promised to be the same twice and
-        would make the placeholders themselves a source of instability.
+        Keyed on a credential's `grade` — a value the story fixes — rather than on iteration
+        order, which is not promised to be the same twice and would make the placeholders
+        themselves a source of instability. A registry has no name of its own any more: it is
+        made by issuing exactly one credential (`this.i` @7dcltme4), so it is named by the
+        credential it carries, read from that credential's own `rd`.
         """
+        from keri.core import serdering
+
         from heti.anchored import produce
+        from heti.anchored.produce.credentials import _GENUS
 
         facet = self.parties[who].session.active
-        for registry in facet.registries():
-            self.scrub.name(registry.regid,
-                            f"the {registry.alias or 'unnamed'} registry", drawn=True)
         for entry in facet.credentials(role=produce.ISSUED):
             grade = dict(entry.attributes).get("grade", "a")
             self.scrub.name(entry.said, f"the {grade} credential", drawn=True)
+            regid = serdering.SerderACDC(raw=entry.acdc[len(_GENUS):]).sad.get("rd")
+            if regid:
+                self.scrub.name(regid, f"the {grade} credential's registry", drawn=True)
 
     # --- the story ---
 
@@ -369,13 +374,14 @@ class _Demo:
             await self.typed(who, f"learn {path}")
 
     async def issue(self) -> None:
-        self.act("A registry, and a credential issued in it")
+        self.act("A credential, in a registry of its own")
         self.says(
             "A registry is where an issuance is recorded, and later where a revocation would\n"
-            "be. heti will not choose one for you when there is more than one, because which\n"
-            "registry a credential lives in is part of what a verifier checks."
+            "be. Alice owns none yet, and there is nothing for her to make first: issuing a\n"
+            "credential makes a registry for that credential alone, so there is never a choice\n"
+            "of where it lives, and its state is recorded blinded — readable by whoever is\n"
+            "handed the credential, and by nobody who merely gathers the registry."
         )
-        await self.typed("alice", "registry create --alias membership")
         await self.typed("alice", "registries")
         self.says(
             "Issuing asks once per field the schema declares, in the schema's own order — all\n"
@@ -403,6 +409,8 @@ class _Demo:
         (kept,) = self.parties["alice"].session.active.credentials(role=produce.ISSUED)
         self.context["said"] = kept.said
         self.name_holdings("alice")
+        self.says("And now she owns one, made by the issuing and holding nothing else:")
+        await self.typed("alice", "registries")
 
     async def hand_over(self) -> None:
         self.act("Handing it to Bob, and Bob taking it up")
@@ -442,25 +450,21 @@ class _Demo:
         )
         await self.typed("carol", "credentials")
 
-    async def refuses_to_guess(self) -> None:
-        self.act("What heti will not guess at")
+    async def issues_again(self) -> None:
+        self.act("A second credential, and a second registry")
         self.says(
-            "A demo of a wallet that only ever succeeds teaches you nothing about the moment it\n"
-            "stops you. Alice makes a second registry, and now `issue` will not choose between\n"
-            "them: which registry a credential lives in is part of what a verifier checks, so it\n"
-            "is not heti's to pick. The refusal names both and says how to settle it."
+            "Issuing again does not put the new credential beside the first one. It gets a\n"
+            "registry of its own as well, so nothing anybody gathers about one of Alice's\n"
+            "credentials is read off the same chain as another's, and there is still nothing\n"
+            "for her to choose."
         )
-        # Last act on purpose (~63dj). Once a second credential exists under the same schema,
-        # `credentials --issued` has two rows whose words tie, and `_listing` breaks that tie
-        # with store order — which is SAID order, and differs every run. That is a real defect
-        # in the listing rather than in this demo, and the transcript should not be the thing
-        # that has to work around it, so the read screens run before it exists.
-        await self.typed("alice", "registry create --alias honours")
-        self.name_holdings("alice")
-        await self.typed("alice", "issue {schema} --to {bob_seen}", refused=True)
-        self.says("Naming one settles it, and the credential is issued in the one you meant.")
+        # Last of Alice's own acts on purpose (~63dj). Once a second credential exists under the
+        # same schema, `credentials --issued` has two rows whose words tie, and `_listing` breaks
+        # that tie with store order — which is SAID order, and differs every run. That is a real
+        # defect in the listing rather than in this demo, and the transcript should not be the
+        # thing that has to work around it, so the read screens run before it exists.
         await self.typed(
-            "alice", "issue {schema} --registry honours --to {bob_seen}",
+            "alice", "issue {schema} --to {bob_seen}",
             answers=("bronze", "<NOW>", "", "", "yes"),
         )
         self.name_holdings("alice")
@@ -507,7 +511,7 @@ class _Demo:
     async def jointly(self) -> None:
         """The multisig act: two people holding one identifier, and issuing as it.
 
-        Last on purpose, like `refuses_to_guess` before it, and for a different reason: it leaves
+        Last on purpose, like `issues_again` before it, and for a different reason: it leaves
         Alice acting as the shared identifier rather than as herself, which every earlier act
         would have to work around.
 
@@ -571,29 +575,7 @@ class _Demo:
         await self.typed("alice", "use the-board,6")
         await self.typed("alice", "issue {schema}", refused=True)
 
-        registry = self.home / "the-boards-registry.cesr"
-        registry_signed = self.home / "bobs-registry-signature.cesr"
-        for path, what in ((registry, "the board's registry proposal"),
-                           (registry_signed, "Bob's registry signature")):
-            self.scrub.name(str(path), what)
         await self.typed("bob", "use the-board,6")
-        await self.typed(
-            "alice", f"multisig registry create {registry} --alias the-board,6s-registry",
-        )
-        proposed = self.parties["alice"].session.active.member.review_group(
-            proposal=registry.read_bytes(),
-        )
-        self.scrub.name(proposed.regid, "the board's registry", drawn=True)
-        self.scrub.name(proposed.nonce, "the registry's nonce")
-        await self.typed("bob", f"multisig review {registry}")
-        await self.typed("bob", f"multisig join {registry} {registry_signed}")
-        await self.typed(
-            "alice",
-            f"multisig assemble the-board,6s-registry {registry} {registry_signed}",
-        )
-        await self.typed(
-            "bob", f"multisig assemble the-board,6s-registry {registry_signed} {registry}",
-        )
 
         issuance = self.home / "the-boards-issuance.cesr"
         issuance_signed = self.home / "bobs-issuance-signature.cesr"
@@ -602,9 +584,12 @@ class _Demo:
             self.scrub.name(str(path), what)
         self.says(
             "Issuing jointly asks Alice the same questions issuing alone asks her, and then\n"
-            "writes a proposal instead of a credential. What Bob reads before he signs is what\n"
-            "is being attested and under which schema — the group's name goes on it as much as\n"
-            "hers."
+            "writes a proposal instead of a credential. Nobody opens a registry first: the one\n"
+            "entry Bob signs makes the credential's own registry and records it there, and the\n"
+            "proposal carries that registry's secret sealed to each member's keys, so Bob can\n"
+            "check that what would be recorded is the credential on his screen. What he reads\n"
+            "before he signs is what is being attested and under which schema — the group's\n"
+            "name goes on it as much as hers."
         )
         await self.typed(
             "alice", f"multisig issue {{schema}} {issuance} --to {{carol_seen}}",
@@ -616,6 +601,7 @@ class _Demo:
             proposal=issuance.read_bytes(),
         )
         self.scrub.name(attested.said_acdc, "the board's credential", drawn=True)
+        self.scrub.name(attested.regid, "the board's credential's registry", drawn=True)
         self.context["board_said"] = attested.said_acdc
         await self.typed("bob", f"multisig review {issuance}")
         await self.typed("bob", f"multisig join {issuance} {issuance_signed}")
@@ -724,8 +710,9 @@ class _Demo:
         """The group revoking what it jointly issued — the same four steps over a third artifact.
 
         Worth showing because it is the ceremony's shape holding across a *different kind* of
-        act: an inception commits an identifier, a registry and an issuance commit TEL events,
-        and a revocation commits one more. Propose, review, join, assemble does all of them.
+        act: an inception commits an identifier, an issuance commits a registry and its first
+        state, and a revocation commits one more registry event. Propose, review, join, assemble
+        does all of them.
 
         What the demo does NOT show is a departure. `--departing` needs a group whose survivors
         can be compared against its prior threshold, which in practice means three members
@@ -735,8 +722,9 @@ class _Demo:
         self.act("Taking it back, together")
         self.says(
             "Revoking jointly is the same four steps again. The shape does not change with the\n"
-            "kind of act: an inception commits an identifier, a registry and an issuance commit\n"
-            "registry events, and this commits one more."
+            "kind of act: an inception commits an identifier, an issuance commits a registry\n"
+            "and its first entry, and this commits one more entry. Nobody names the registry,\n"
+            "because the credential has only the one."
         )
         revocation = self.home / "the-boards-revocation.cesr"
         revocation_signed = self.home / "bobs-revocation-signature.cesr"
@@ -745,8 +733,7 @@ class _Demo:
             self.scrub.name(str(path), what)
         await self.typed(
             "alice",
-            f"multisig revoke {{board_said}} {revocation} "
-            f"--registry the-board,6s-registry",
+            f"multisig revoke {{board_said}} {revocation}",
         )
         await self.typed("bob", f"multisig review {revocation}")
         await self.typed("bob", f"multisig join {revocation} {revocation_signed}")
@@ -850,7 +837,7 @@ class _Demo:
             self.revokes,
             self.declines,
             self.look_around,
-            self.refuses_to_guess,
+            self.issues_again,
             self.jointly,
             self.hands_it_over,
             self.takes_back,
