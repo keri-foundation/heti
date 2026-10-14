@@ -40,7 +40,7 @@ from heti.anchored.produce.egress import Egress
     "::1.2.3.4",                                 # IPv4-compatible, deprecated
 ])
 def test_an_address_off_the_public_internet_is_refused(address):
-    assert not Egress().permits(ipaddress.ip_address(address))
+    assert not Egress().permits(address=ipaddress.ip_address(address))
 
 
 @pytest.mark.parametrize("address", [
@@ -50,20 +50,20 @@ def test_an_address_off_the_public_internet_is_refused(address):
     "64:ff9b::808:808",
 ])
 def test_a_public_address_is_permitted(address):
-    assert Egress().permits(ipaddress.ip_address(address))
+    assert Egress().permits(address=ipaddress.ip_address(address))
 
 
 def test_a_named_range_passes_whatever_it_is_and_nothing_beside_it():
     guard = Egress(allow=["10.0.0.0/8", "fd00::/8"])
-    assert guard.permits(ipaddress.ip_address("10.9.8.7"))
-    assert guard.permits(ipaddress.ip_address("::ffff:10.9.8.7"))
-    assert guard.permits(ipaddress.ip_address("fd12::1"))
-    assert guard.permits(ipaddress.ip_address("8.8.8.8"))
-    assert not guard.permits(ipaddress.ip_address("127.0.0.1"))
-    assert not guard.permits(ipaddress.ip_address("192.168.0.1"))
+    assert guard.permits(address=ipaddress.ip_address("10.9.8.7"))
+    assert guard.permits(address=ipaddress.ip_address("::ffff:10.9.8.7"))
+    assert guard.permits(address=ipaddress.ip_address("fd12::1"))
+    assert guard.permits(address=ipaddress.ip_address("8.8.8.8"))
+    assert not guard.permits(address=ipaddress.ip_address("127.0.0.1"))
+    assert not guard.permits(address=ipaddress.ip_address("192.168.0.1"))
     # The range covers the wrapper, not what it wraps: 6to4 around a private address stays refused
     # unless the address inside it is named too.
-    assert not guard.permits(ipaddress.ip_address("2002:c0a8:1::1"))
+    assert not guard.permits(address=ipaddress.ip_address("2002:c0a8:1::1"))
 
 
 def test_an_allowlist_entry_that_is_not_a_range_is_refused_when_the_guard_is_made():

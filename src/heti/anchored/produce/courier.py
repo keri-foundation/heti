@@ -254,7 +254,8 @@ class Courier:
         stream.extend(_enveloped(lockbox._hab(facet.aid), facet.aid, recipient, topic, artifact))
         accepted, refused, barred = [], ["no address answered"], []
         # heti's own policy pins each connection to the address it checked (@2pzupjyw).
-        async with httpx.AsyncClient(timeout=timeout, **lockbox._pinned()) as client:
+        pinned = lockbox._pinned()
+        async with httpx.AsyncClient(timeout=timeout, **pinned) as client:
             for witness, url in mailboxes:
                 # This URL comes from a loc-scheme reply the witness signed for itself, so the host
                 # is chosen by whoever controls that witness AID and never by heti, and a send puts
@@ -329,8 +330,8 @@ class Courier:
                    "Accept-Encoding": "identity"}
 
         lockbox._permit(mailboxes[chosen])
-        async with httpx.AsyncClient(timeout=httpx.Timeout(bound, read=bound),
-                                     **lockbox._pinned()) as client:
+        pinned = lockbox._pinned()
+        async with httpx.AsyncClient(timeout=httpx.Timeout(bound, read=bound), **pinned) as client:
             try:
                 # The bracket the witness stamped its clock inside, closed the moment the headers
                 # land rather than when the body finishes — the answer is a stream that never ends,

@@ -93,7 +93,7 @@ class Egress:
     def __repr__(self) -> str:
         return f"Egress(allow={[str(network) for network in self._allow]!r})"
 
-    def permits(self, address: Address) -> bool:
+    def permits(self, *, address: Address) -> bool:
         """Whether heti may connect to ``address``: every form of it public or in a named range."""
         return all(self._named(part) or _public(part) for part in _unwrapped(address))
 
@@ -123,7 +123,7 @@ class Egress:
                                            socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)))
             except OSError:
                 return False
-        return bool(found) and all(self.permits(address) for address in found)
+        return bool(found) and all(self.permits(address=address) for address in found)
 
     def transport(self) -> httpx.AsyncBaseTransport:
         """An httpx transport that checks at connect time and connects to what it checked."""
@@ -157,7 +157,7 @@ class _Guarded(httpx.AsyncBaseTransport):
         except ValueError:
             found = await self._lookup(request, host, url.port or (443 if url.scheme == "https"
                                                                    else 80))
-        refused = [address for address in found if not self._egress.permits(address)]
+        refused = [address for address in found if not self._egress.permits(address=address)]
         if refused:
             raise errors.EGRESS_ADDRESS(url=str(url), address=str(refused[0]))
         request.url = url.copy_with(host=str(found[0]))
