@@ -90,3 +90,63 @@ def test_a_watcher_answer_that_does_not_establish_the_aid_is_unavailable(
     with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         with raises_code(SimpleNamespace(code="e.env.watcher.unavailable.r")):
             box._take_watched("E" + "A" * 43, segment)
+
+
+class _Scripted:
+    """A watcher that answers after ``delay`` seconds with ``segment``, counting reads."""
+
+    aid = "Bscripted"
+
+    def __init__(self, segment, delay=0.0):
+        self.segment, self.delay, self.reads = segment, delay, 0
+
+    async def key_state(self, *, aid):
+        import asyncio
+
+        self.reads += 1
+        await asyncio.sleep(self.delay)
+        return self.segment
+
+
+def _contact(box, aid):
+    from heti.anchored.produce.lockbox import OOBI_FIELD
+
+    box._contacts.set(pre=aid, field=OOBI_FIELD, val="http://127.0.0.1:1/oobi")
+
+
+def _unestablishing(age):
+    from heti.anchored.consume import Segment, Source
+
+    return Segment(stream=b"", source=Source(aid="Bscripted", first_hand=True, fn=0,
+                                             observed_at=""), age=age, attempt_age=age)
+
+
+async def test_a_watcher_answer_past_recency_is_not_absorbed(
+        home, passcode, recovery, raises_code):
+    """Checked before it is replayed, so a later UseHeld cannot date it by another instant
+    (hostile pass on heti#57). The answer here would refuse as unavailable if it were replayed."""
+    from heti.anchored.produce import errors
+
+    aid = "E" + "A" * 43
+    watcher = _Scripted(_unestablishing(age=120.0))
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery,
+                                key_state=Consult(AskWatcher(watcher))) as box:
+        _contact(box, aid)
+        with raises_code(errors.STALE_OBSERVATION):
+            await produce.verifying._observe(box, aid, 60, 1.0)
+        assert aid not in box._observed
+    assert watcher.reads == 1
+
+
+async def test_a_watcher_slower_than_the_verify_timeout_is_a_timeout(
+        home, passcode, recovery, raises_code):
+    from types import SimpleNamespace
+
+    aid = "E" + "A" * 43
+    watcher = _Scripted(_unestablishing(age=0.0), delay=5.0)
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery,
+                                key_state=Consult(AskWatcher(watcher))) as box:
+        _contact(box, aid)
+        with raises_code(SimpleNamespace(code="e.env.watcher.timeout.r")) as caught:
+            await produce.verifying._observe(box, aid, 60, 0.05)
+    assert caught.value.retryable is True

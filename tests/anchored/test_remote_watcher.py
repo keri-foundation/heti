@@ -265,3 +265,13 @@ async def test_an_answer_past_the_bound_is_refused_while_it_arrives(
     async with _signed_by(watcher_key, 200, b"x" * 64) as client:
         with raises_code(UNAVAILABLE):
             await _through(client, client_key, watcher_key).key_state(aid=kel.aid)
+
+
+async def test_a_signed_refusal_whose_code_is_not_text_is_unavailable(
+        client_key, kel, raises_code):
+    """Signed by the pinned watcher, but not a code: a failing watcher, never a crash (hostile
+    pass on heti#57)."""
+    watcher_key = fiki.Key.generate()
+    async with _signed_by(watcher_key, 500, b'{"code": []}') as client:
+        with raises_code(UNAVAILABLE):
+            await _through(client, client_key, watcher_key).key_state(aid=kel.aid)

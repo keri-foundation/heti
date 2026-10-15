@@ -16,6 +16,7 @@ reported for the caller's policy to weigh, because heti holds no policy seam.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import re
@@ -34,7 +35,7 @@ from keri.kering import Ilks, Version, Vrsn_2_0
 
 from heti.anchored.consume.resolve import (_reject_time_addressing, meets_threshold,
                                            read_key_state, satisfied_by)
-from heti.anchored.errors import UNWATCHED
+from heti.anchored.errors import UNWATCHED, WATCHER_TIMEOUT
 
 from . import errors, fitness, keystate, observed, schemas
 from .registries import REVOKED
@@ -1475,9 +1476,18 @@ async def _step(lockbox, step, aid, recency, timeout, last) -> Observation:
         await lockbox._resolve_other(aid=aid, timeout=10.0 if timeout is None else timeout)
         return Observation(aid=aid, age=0.0, silent=lockbox._silence.get(aid, ()), fresh=True)
     if isinstance(step, keystate.AskWatcher):
-        segment = await step.watcher.key_state(aid=aid)
-        lockbox._take_watched(aid, segment)
+        limit = 10.0 if timeout is None else timeout
+        try:
+            # The caller's deadline bounds the whole read, not each socket operation: a watcher
+            # that keeps trickling bytes would otherwise hold the verify past it.
+            segment = await asyncio.wait_for(step.watcher.key_state(aid=aid), timeout=limit)
+        except TimeoutError:
+            raise WATCHER_TIMEOUT(source=step.watcher.aid, timeout=limit) from None
+        # Checked before anything is absorbed: an answer this verify will not use must not change
+        # what the lockbox holds, or a later UseHeld would date it by some other observation's
+        # instant (hostile pass on heti#57).
         _within(aid, segment.age, recency)
+        lockbox._take_watched(aid, segment)
         # Fresh enough to refuse permanently only when the watcher's latest attempt succeeded:
         # an attempt newer than the success means a poll has failed since (@79mnwny6 redrawn).
         return Observation(aid=aid, age=segment.age, silent=(),

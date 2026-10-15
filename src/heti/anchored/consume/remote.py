@@ -122,6 +122,8 @@ class RemoteWatcher:
             code = json.loads(body).get("code")
         except (ValueError, AttributeError):
             code = None
+        if not isinstance(code, str):
+            code = None  # signed, but not a code: the watcher failing, never a key to look up
         if code == errors.DUPLICITY.code:
             # The watcher holds two valid versions of one event: the same fact heti names.
             return errors.DUPLICITY(aid=aid, sn="unknown")
