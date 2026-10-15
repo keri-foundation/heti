@@ -273,6 +273,21 @@ def test_a_superseding_recovery_still_returns_a_verdict(trunk):
     assert verdict.key_state.sn == 2, "the verdict is on the recovered trunk"
 
 
+def test_a_sequence_number_uses_the_recovery_not_the_displaced_event(trunk):
+    recovery = trunk.rotate().interact()
+    recovered = trunk.interact().forked_with(recovery)
+    evidence = recovered.evidence()
+
+    at_recovery = resolve_key_state(aid=trunk.aid, evidence=evidence, as_of=2).key_state
+    after_recovery = resolve_key_state(aid=trunk.aid, evidence=evidence, as_of=3).key_state
+    before_recovery = resolve_key_state(aid=trunk.aid, evidence=evidence, as_of=1).key_state
+
+    assert (at_recovery.sn, at_recovery.latest_ilk) == (2, "rot")
+    assert at_recovery.keys == after_recovery.keys
+    assert before_recovery.keys != at_recovery.keys
+    assert (after_recovery.sn, after_recovery.latest_ilk) == (3, "ixn")
+
+
 def test_a_recovery_is_not_a_fork_whichever_source_answered_first(trunk):
     """keripy reconciles a recovery only when the superseded event is seen first, so read naively
     its escrow would call a lawful recovery duplicitous whenever the sources answered the other way
