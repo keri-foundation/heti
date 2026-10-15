@@ -158,6 +158,10 @@ pytest_add_cli_args = [
     "--deselect=tests/test_input_doors.py::test_every_http_read_in_heti_is_bounded",
     "--deselect=tests/tui/test_untrusted.py::test_a_prompt_built_from_somebody_elses_words_goes_through_the_filter",
     "--deselect=tests/tui/test_untrusted.py::test_every_untrusted_field_a_screen_shows_goes_through_the_filter",
+    # Also left out: the fiki drift alarm, which compares the vendored vectors with a sibling fiki
+    # checkout. No mutant of src/ can change its verdict, and on a box where fiki has moved it
+    # fails the unmutated run, which stops mutmut before it tests anything.
+    "--deselect=tests/ephemeral/test_fiki_vectors.py::test_the_vendored_vectors_match_fikis_when_fiki_is_checked_out",
 ]
 # mutmut runs the suite inside a copy of the tree under mutants/, which holds only src/ and
 # tests/ unless told otherwise; the demo test compares against docs/demo-transcript.txt.
