@@ -22,6 +22,8 @@ from .facets import Facet, OtherFacet, OwnFacet
 from .grouping import (GroupFacet, GroupGrant, GroupMember, GroupProposal,
                        GroupRotation, JointGrant, Membership)
 from .ipex import AdmitResult, HeldGrant
+from .keystate import (DEFAULT_KEY_STATE, AskWatcher, AskWitnesses, Consult, KeyStatePolicy,
+                       UseHeld)
 from .offline import OfflineAdmitResult
 from .lockbox import Lockbox
 from .pending import Pending
@@ -32,6 +34,8 @@ from .verifying import (AT_ACT, CURRENT, HEAD, AcdcVerdict, LinkStanding, Observ
                         SignedAcdcVerdict, WardAuthorizationEvidence)
 
 __all__ = ["AT_ACT", "CURRENT", "HEAD", "LinkStanding",
+           "AskWatcher", "AskWitnesses", "Consult", "DEFAULT_KEY_STATE", "KeyStatePolicy",
+           "UseHeld",
            "AcdcVerdict", "AdmitResult", "OfflineAdmitResult", "Algorithm", "Backup", "CONTACT",
            "CREDENTIAL", "Courier",
            "CredentialEntry", "DELEGATE", "Delivery", "DirectIssuance", "Facet", "disclose",

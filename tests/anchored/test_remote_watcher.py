@@ -194,3 +194,74 @@ def test_a_malformed_pinned_aid_fails_at_construction(double, client_key):
     """At construction rather than at the first read, as RegistrySource does."""
     with pytest.raises((ValueError, fiki.FikiError)):
         consume.RemoteWatcher(url=double.url, aid="not-an-aid", key=client_key)
+
+
+# --- what arrives malformed, through a client the caller supplied ---
+
+def _signed_by(key, status, body, headers=None):
+    """A transport answering every read with ``body``, signed by ``key`` over that very read."""
+    import httpx
+
+    def answer(request):
+        out = dict(headers or {})
+        out |= fiki.sign_response(
+            key=key, status=status, headers=dict(out), body=body,
+            request=fiki.Request(method="GET", url=str(request.url),
+                                 headers=dict(request.headers)),
+            minimum=fiki.RESPONSE_MINIMUM)
+        return httpx.Response(status, headers=out, stream=httpx.ByteStream(body))
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(answer))
+
+
+def _through(client, client_key, watcher_key):
+    return consume.RemoteWatcher(url="http://watcher.example", aid=watcher_key.aid,
+                                 key=client_key, client=client)
+
+
+async def test_a_supplied_client_is_used_and_its_answer_still_verified(client_key, kel):
+    import base64
+    import json
+
+    watcher_key = fiki.Key.generate()
+    body = json.dumps({"aid": kel.aid, "kel": base64.b64encode(kel.stream()).decode(),
+                       "state": {}, "age": 1.0, "attempt_age": 1.0, "witnesses": {}}).encode()
+    async with _signed_by(watcher_key, 200, body) as client:
+        segment = await _through(client, client_key, watcher_key).key_state(aid=kel.aid)
+    assert segment.stream == genusify(kel.stream())
+
+
+async def test_a_signed_answer_that_is_not_the_documented_shape_is_unavailable(
+        client_key, kel, raises_code):
+    watcher_key = fiki.Key.generate()
+    async with _signed_by(watcher_key, 200, b'{"aid": "nope"}') as client:
+        with raises_code(UNAVAILABLE):
+            await _through(client, client_key, watcher_key).key_state(aid=kel.aid)
+
+
+async def test_a_signed_refusal_whose_body_is_not_json_is_unavailable(
+        client_key, kel, raises_code):
+    watcher_key = fiki.Key.generate()
+    async with _signed_by(watcher_key, 500, b"upstream fell over") as client:
+        with raises_code(UNAVAILABLE) as caught:
+            await _through(client, client_key, watcher_key).key_state(aid=kel.aid)
+    assert caught.value.retryable is True
+
+
+async def test_a_compressed_answer_is_refused_unread(client_key, kel, raises_code):
+    watcher_key = fiki.Key.generate()
+    async with _signed_by(watcher_key, 200, b"\x1f\x8b",
+                          {"Content-Encoding": "gzip"}) as client:
+        with raises_code(UNAVAILABLE):
+            await _through(client, client_key, watcher_key).key_state(aid=kel.aid)
+
+
+async def test_an_answer_past_the_bound_is_refused_while_it_arrives(
+        client_key, kel, raises_code, monkeypatch):
+    from heti.anchored.consume import remote
+
+    monkeypatch.setattr(remote, "BODY_CAP", 16)
+    watcher_key = fiki.Key.generate()
+    async with _signed_by(watcher_key, 200, b"x" * 64) as client:
+        with raises_code(UNAVAILABLE):
+            await _through(client, client_key, watcher_key).key_state(aid=kel.aid)

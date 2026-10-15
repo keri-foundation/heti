@@ -73,3 +73,20 @@ async def test_a_plan_returned_at_verify_time_that_heti_cannot_walk_refuses(
                                 key_state=Wrong()) as box:
         with pytest.raises(TypeError):
             await produce.verifying._observe(box, "E" + "A" * 43, 60, 1.0)
+
+
+def test_a_watcher_answer_that_does_not_establish_the_aid_is_unavailable(
+        home, passcode, recovery, raises_code):
+    """Signed by the watcher, but about something else: the watcher is failing, not forging."""
+    from types import SimpleNamespace
+
+    from heti.anchored.consume import Segment, Source
+    from heti.anchored.consume.resolve import genusify
+    from heti.testing import Baseline
+
+    other = Baseline.inception(witnesses=0, tally=0)
+    segment = Segment(stream=genusify(other.stream()),
+                      source=Source(aid="Bwatcher", first_hand=True, fn=0, observed_at=""))
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        with raises_code(SimpleNamespace(code="e.env.watcher.unavailable.r")):
+            box._take_watched("E" + "A" * 43, segment)

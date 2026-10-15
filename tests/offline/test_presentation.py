@@ -13,6 +13,7 @@ import base64
 import contextlib
 import time
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import fiki
 import httpx
@@ -137,21 +138,40 @@ async def test_admit_and_reverify_never_query_issuer_for_credential_state(
     assert reverdict.state == "issued"
 
     observer_read = f"{world.observer}/v1/observer/registry/{world.issuance.regid}"
-    # No verify gathers the issuer's KEL (@58m9nwx0, tick 5dja): the Observer is the only host
-    # either call reaches, and nothing at all is refused, over httpx or any other socket.
+    # Under the default key-state plan the online re-verify gathers the issuer's KEL, as it did
+    # before @58m9nwx0; the offline admit plans what is held alone and asks nobody. A deployment
+    # that must not tell the issuer's witnesses chooses a plan with no witness step (next row).
+    witness_reads = {
+        f"{world.pool.relays[aid].url}oobi/{world.issuer.aid}/witness/{aid}"
+        for aid in world.pool.aids
+    }
     assert sum(url.split("?", 1)[0] == observer_read for _, url in requests) == 2
-    assert all(method == "GET" and url.split("?", 1)[0] == observer_read
+    assert any(url in witness_reads for _, url in requests), requests
+    assert all(_said(world.issuance) not in url for _, url in requests), requests
+    assert all(world.issuance.regid not in url for _, url in requests
+               if url.split("?", 1)[0] != observer_read), requests
+    assert all(method == "GET" and (url.split("?", 1)[0] == observer_read or
+                                     url in witness_reads)
                for method, url in requests), requests
-    assert network.refused == [], network.refused
+    witness_addresses = {(urlsplit(world.pool.relays[aid].url).hostname,
+                          urlsplit(world.pool.relays[aid].url).port)
+                         for aid in world.pool.aids}
+    assert set(network.refused) <= witness_addresses, network.refused
+    # Every refused connect must be one of the recorded witness OOBI GETs. Content is checked only
+    # for httpx requests, so a non-httpx query to a witness (a TEL query over TCP, as KERIA's
+    # Admitter sends) would otherwise pass as an innocent refused address.
+    attempts = sorted((urlsplit(url).hostname, urlsplit(url).port) for _, url in requests
+                      if url in witness_reads)
+    assert sorted(network.refused) == attempts, (network.refused, attempts)
 
 
 async def test_no_issuer_witness_hears_of_an_admit_or_a_reverify_through_a_watcher(
         world, go_offline, tmp_path, passcode):
     """The G8 closing row (@58m9nwx0, tick 5dja), observed at the witnesses themselves.
 
-    The verifier reopens under sedi's G8 plan, its enterprise watcher then what it holds, its network refusing everything
-    but its Observer and its watcher. The re-verify asks the watcher and nobody else; the offline
-    admit asks not even the watcher.
+    The verifier reopens under sedi's G8 plan, its enterprise watcher then what it holds, its
+    network refusing everything but its Observer and its watcher. The re-verify asks the watcher
+    and nobody else; the offline admit asks not even the watcher.
 
     Each witness's relay counts every connection it accepts, so a request heti made by any route,
     httpx or not, would show up there rather than in heti's own account of itself.

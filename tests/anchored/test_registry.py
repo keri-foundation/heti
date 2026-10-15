@@ -40,7 +40,7 @@ def _placeholders(template):
 
 
 def test_the_registry_was_discovered():
-    assert len(_REGISTRY) == 18
+    assert len(_REGISTRY) == 22
 
 
 @pytest.mark.parametrize("name,entry", _REGISTRY, ids=_IDS)
@@ -109,6 +109,8 @@ def test_more_evidence_is_the_remedy_for_everything_retryable():
         "e.state.pending.witness.r",
         "e.state.pending.agreement.r",
         "e.env.watcher.timeout.r",
+        "e.env.watcher.unavailable.r",
+        "e.state.pending.poll.r",
     }
 
 

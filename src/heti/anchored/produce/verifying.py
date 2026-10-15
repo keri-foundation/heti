@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+from contextvars import ContextVar
 from dataclasses import replace
 from datetime import date, datetime
 from collections.abc import Mapping
@@ -33,8 +34,9 @@ from keri.kering import Ilks, Version, Vrsn_2_0
 
 from heti.anchored.consume.resolve import (_reject_time_addressing, meets_threshold,
                                            read_key_state, satisfied_by)
+from heti.anchored.errors import UNWATCHED
 
-from . import errors, fitness, observed, schemas
+from . import errors, fitness, keystate, observed, schemas
 from .registries import REVOKED
 
 __all__ = ["AT_ACT", "CURRENT", "HEAD", "AcdcVerdict", "LinkStanding", "Observation",
@@ -389,15 +391,23 @@ class Observation:
     """Whose key history this observation is of."""
 
     age: float
-    """Seconds since heti itself last observed this KEL through a corroborated gather, measured
-    on the lockbox's own monotonic clock at verdict time. ``0.0`` when the gather that backs this
-    verdict succeeded fresh, and for the lockbox's own facets, whose KEL is its own store."""
+    """Seconds since this KEL was last learned first-hand, measured on the lockbox's own clock at
+    verdict time: from heti's own corroborated gather, or from the poll a watcher answered with,
+    dated by the age the watcher signed plus heti's round trip (@58m9nwx0). ``0.0`` when a gather
+    backing this verdict succeeded just now, and for the lockbox's own facets, whose KEL is its
+    own store."""
 
     silent: tuple[str, ...]
     """Designated witnesses that were asked during that gather and contributed nothing — the
     omission caveat, carried as data the way ``Agreement.silent`` carries it (@oiuds2). What a
     silent witness might be withholding is exactly what heti cannot see, so it is named rather
     than smoothed over."""
+
+    fresh: bool = False
+    """Whether this verify learned the KEL first-hand just now: a gather that succeeded, or a
+    watcher that answered within recency with its latest poll succeeded (@58m9nwx0). Only a fresh
+    observation can refuse a superseded anchor permanently (@79mnwny6); from stored evidence the
+    issuer may since have anchored again."""
 
 
 @dataclass(frozen=True)
@@ -734,7 +744,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=Non
                 cause="a direct credential has no blinded registry head")
         if couple is None:
             raise _unanchored(database, issuer, serder, [serder.said],
-                              fresh=observation.age == 0.0)
+                              fresh=observation.fresh)
         walked, observed, ward, links = await _walked(lockbox, serder, prepared, observation,
                                                       recency=recency, timeout=timeout,
                                                       entries=entries, rule=chosen)
@@ -752,7 +762,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=Non
     judged = _positioned(serder.said, True, chain, entries, chosen,
                          bound=_names_registry(serder))
     record = _vetted(rip, judged, database=database, acdc=serder,
-                     fresh=observation.age == 0.0, blinders=blinders)
+                     fresh=observation.fresh, blinders=blinders)
     if record.state == REVOKED:  # a state neither issued nor revoked still passes: ~2lbg
         raise errors.ACDC_REVOKED(said=serder.said, regid=record.regid)
     walked, observed, ward, far_links = await _walked(lockbox, serder, prepared, observation,
@@ -765,7 +775,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=Non
         unwalked_edges=edges, walked=walked, ward_authorization=ward,
         claims=_verified_claims(serder, schemer),
         links=(_link(serder, record, chain, database=database,
-                     fresh=observation.age == 0.0), *far_links), rule=chosen,
+                     fresh=observation.fresh), *far_links), rule=chosen,
     )
 
 
@@ -941,7 +951,7 @@ async def _walked(lockbox, serder, prepared, observation, *, recency, timeout,
         aid = far.sad["i"]
         if aid not in {seen.aid for seen in observed}:
             observed.append(await _observe(lockbox, aid, recency, timeout))
-        fresh = next(seen for seen in observed if seen.aid == aid).age == 0.0
+        fresh = next(seen for seen in observed if seen.aid == aid).fresh
         standing, link = _standing(database, far, evidence, blinders, entries=entries,
                                    rule=rule, fresh=fresh)
         standings[said] = standing
@@ -1424,37 +1434,71 @@ def _chain(pinned: bytes):
     return inceptions[0], [serder for serder in events if serder is not inceptions[0]]
 
 
-async def _observe(lockbox, aid: str, recency, timeout) -> Observation:
-    """Gather ``aid``'s KEL through the lockbox's own machinery, bounded by ``recency``.
+_PLANNED: ContextVar = ContextVar("heti_key_state_plan", default=None)
+"""A plan that overrides the lockbox's policy for the verifies under it. Only the offline admit
+sets it, to :class:`~.keystate.UseHeld` alone, because offline nothing may be asked (@4y3slxc2)."""
 
-    Every verify pays a gather (@5j6lwe52). When the gather fails retryably and heti's last
-    successful observation of this KEL is within the caller's bound, the stored evidence serves
-    and the verdict reports its true age; older refuses retryably, naming the bound (F4). A
-    failure that more gathering cannot clear — duplicity above all — surfaces unchanged, because
-    dressing it as staleness would fail open. The instants are heti's own, from this process's
-    own corroborated gathers: a caller-asserted observation time is provenance, never a claim.
+
+async def _observe(lockbox, aid: str, recency, timeout) -> Observation:
+    """Learn ``aid``'s key state as the lockbox's key-state policy plans, bounded by ``recency``.
+
+    The policy chooses where to look and heti does the looking (@58m9nwx0): each step either
+    yields an observation within recency or ends, and how it ends decides whether the plan goes
+    on. A step that cannot help with this identifier, or fails in a way more asking may clear,
+    passes to the next; a plan that runs out raises the last refusal. A failure that no other
+    source can clear, duplicity or a forged watcher answer above all, surfaces unchanged, because
+    trying another source past it, or dressing it as staleness, would fail open. The instants are
+    heti's own: a caller-asserted observation time is provenance, never a claim (@3t2th0fp).
     """
     if aid in lockbox._hby.habs:
-        return Observation(aid=aid, age=0.0, silent=())
+        return Observation(aid=aid, age=0.0, silent=(), fresh=True)
+    planned = _PLANNED.get()
+    steps = keystate.checked(lockbox._key_state.plan(aid=aid) if planned is None else planned)
     from .lockbox import OOBI_FIELD
 
     if not lockbox._contacts.get(aid, OOBI_FIELD):
         raise errors.MISSING_KEL(aid=aid)
-    try:
+    last = None
+    for step in steps:
+        try:
+            return await _step(lockbox, step, aid, recency, timeout, last)
+        except errors.BakoboError as failure:
+            if not (failure.retryable or failure.code == UNWATCHED.code):
+                raise
+            last = failure
+    raise last
+
+
+async def _step(lockbox, step, aid, recency, timeout, last) -> Observation:
+    """One step of a plan: an observation within ``recency``, or a refusal saying why not."""
+    if isinstance(step, keystate.AskWitnesses):
         await lockbox._resolve_other(aid=aid, timeout=10.0 if timeout is None else timeout)
-    except errors.BakoboError as failure:
-        if not failure.retryable:
-            raise
-        instant = lockbox._observed.get(aid)
-        if instant is None:
-            raise
-        age = lockbox._now() - instant
-        if age > recency:
-            raise errors.STALE_OBSERVATION(
-                aid=aid, age=round(age, 3), recency=recency,
-            ) from failure
-        return Observation(aid=aid, age=age, silent=lockbox._silence.get(aid, ()))
-    return Observation(aid=aid, age=0.0, silent=lockbox._silence.get(aid, ()))
+        return Observation(aid=aid, age=0.0, silent=lockbox._silence.get(aid, ()), fresh=True)
+    if isinstance(step, keystate.AskWatcher):
+        segment = await step.watcher.key_state(aid=aid)
+        lockbox._take_watched(aid, segment)
+        _within(aid, segment.age, recency)
+        # Fresh enough to refuse permanently only when the watcher's latest attempt succeeded:
+        # an attempt newer than the success means a poll has failed since (@79mnwny6 redrawn).
+        return Observation(aid=aid, age=segment.age, silent=(),
+                           fresh=segment.attempt_age >= segment.age)
+    instant = lockbox._observed.get(aid)
+    if instant is None:
+        # Nothing held was ever dated, so there is nothing to judge: the step before says why.
+        raise last if last is not None else errors.MISSING_KEL(aid=aid)
+    age = lockbox._now() - instant
+    try:
+        _within(aid, age, recency)
+    except errors.BakoboError as stale:
+        if last is not None:
+            raise stale from last
+        raise
+    return Observation(aid=aid, age=age, silent=lockbox._silence.get(aid, ()))
+
+
+def _within(aid, age, recency) -> None:
+    if age > recency:
+        raise errors.STALE_OBSERVATION(aid=aid, age=round(age, 3), recency=recency)
 
 
 def _direct_couple(database, serder, issuer: str, *, presented: bool):

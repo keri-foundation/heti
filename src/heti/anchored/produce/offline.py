@@ -10,9 +10,9 @@ engagement showed, so a recorded presentation cannot be replayed.
 
 Everything else is the online path's own code, called rather than copied: the grant parse and
 substream matching (``ipex._exn``, ``ipex._carried``), the signature check against the sender's
-current key state, the verify itself, and the presenter-binding check. The issuer's KEL is the
-verifier's last gather within ``recency``, through the fallback ``verifying._observe`` already
-takes when a gather fails retryably, which is what a gather does with the network off.
+current key state, the verify itself, and the presenter-binding check. The issuer's KEL is what
+the verifier last learned within ``recency``, from a gather or its watcher: whatever the lockbox's
+key-state policy says, the offline admit plans ``UseHeld`` alone, so it asks nobody (@58m9nwx0).
 
 Nothing is retained. A verifier is not the issuee, and a log of presentations received is the
 correlation store the online admit declines to keep for the same reason.
@@ -30,7 +30,7 @@ from keri.kering import Ilks, Vrsn_2_0
 
 from heti.anchored.consume.resolve import meets_threshold, read_key_state, satisfied_by
 
-from . import errors, ipex, verifying
+from . import errors, ipex, keystate, verifying
 from . import lockbox as boxing
 from .observed import current_age
 
@@ -122,9 +122,13 @@ async def admit_offline(*, facet, grant, kel, challenge, source, freshness, rece
     age = current_age(observed, freshness=freshness, now=now(), url=source.url)
 
     _, blinders = ipex._blinding(dom, facet=facet, credential=credential, tel=tel, blinders=None)
-    verdict = await verifying.verify(lockbox=lockbox, acdc=acdc, tel=observed.chain,
-                                     recency=recency, timeout=timeout, far=far,
-                                     blinders=verifying._disclosures(blinders))
+    held = verifying._PLANNED.set((keystate.UseHeld(),))
+    try:
+        verdict = await verifying.verify(lockbox=lockbox, acdc=acdc, tel=observed.chain,
+                                         recency=recency, timeout=timeout, far=far,
+                                         blinders=verifying._disclosures(blinders))
+    finally:
+        verifying._PLANNED.reset(held)
     issuer, issuee = credential.sad["i"], credential.iseaid
     if issuee is not None and sender not in (issuee, issuer):
         raise errors.STRANGER_PRESENTER(presenter=sender, issuee=issuee, issuer=issuer)

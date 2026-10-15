@@ -41,11 +41,12 @@ from keri.core.counting import Counter
 from keri.db import basing, dbing
 from keri.help import helping
 
+from heti.anchored import errors as anchored_errors
 from heti.anchored.consume.resolve import establishes, forked_at, genusify, read_key_state
 
 from . import archive as archiving
-from . import (algorithms, credentials, declaring, designation, errors, escrow, grouping, pending,
-               schemas, sealing, witnessing)
+from . import (algorithms, credentials, declaring, designation, errors, escrow, grouping, keystate,
+               pending, schemas, sealing, witnessing)
 from .algorithms import Algorithm
 from .bridge import Bridge
 from .facets import OtherFacet, OwnFacet
@@ -122,9 +123,12 @@ class Lockbox:
 
     def __init__(self, *, path: str, hby, locks: Locks, bridge: Bridge, claim: Claim,
                  timeout: float, now=time.monotonic,
-                 retention: float = escrow.RETENTION) -> None:
+                 retention: float = escrow.RETENTION,
+                 key_state: keystate.KeyStatePolicy = keystate.DEFAULT_KEY_STATE) -> None:
         """Private. Use :meth:`create` or :meth:`open`, which is what owns the lifetime."""
         self._path = path
+        self._key_state = key_state
+        """Where a verify looks for another identifier's key state (@58m9nwx0)."""
         self._hby = hby
         sealing.install_switches(self)
         self._retention = retention
@@ -147,8 +151,8 @@ class Lockbox:
         self._closed = False
         self._sealing_key: bytes | None = None
         self._observed: dict[str, float] = {}
-        """When this process last completed a corroborated gather of each contact's KEL, on
-        this lockbox's own clock — the instants recency is measured against (@3t2th0fp,
+        """When this process last learned each contact's KEL first-hand, from a corroborated
+        gather or from a watcher's poll as the watcher dated it, on this lockbox's own clock — the instants recency is measured against (@3t2th0fp,
         @5j6lwe52). In memory deliberately: heti's own observations, never a persisted
         assertion a restarted process would inherit without having observed anything."""
         self._silence: dict[str, tuple[str, ...]] = {}
@@ -158,13 +162,20 @@ class Lockbox:
     @classmethod
     def create(cls, *, path, passcode: str, recovery: str, now=time.monotonic,
                timeout: float = witnessing.DEFAULT_TIMEOUT,
-               retention: float = escrow.RETENTION) -> Lockbox:
+               retention: float = escrow.RETENTION,
+               key_state: keystate.KeyStatePolicy = keystate.DEFAULT_KEY_STATE) -> Lockbox:
         """Build a lockbox at ``path``, refusing anything already there.
 
         The passcode floor is checked here and nowhere else. On create it is a refusal to build
         something weak, which is a decision still worth making; on open it is only a passcode that
         does not work, and saying which way it failed helps whoever is guessing (@60sgyvuq).
+
+        ``key_state`` is the policy every verify follows for another identifier's key state
+        (@58m9nwx0). The default gathers from that identifier's own witnesses, then falls back to
+        what is held; sedi's G8 configuration asks the enterprise's watcher instead, and never the
+        witnesses.
         """
+        _check_policy(key_state)
         _check_passcode(passcode)
         if len(passcode) < PASSCODE_FLOOR:
             raise errors.SHORT_PASSCODE(floor=PASSCODE_FLOOR, length=len(passcode))
@@ -181,7 +192,8 @@ class Lockbox:
         claim = Claim(home)
         with claim:
             box = cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
-                      bridge=Bridge(now=now), timeout=timeout, now=now, retention=retention)
+                      bridge=Bridge(now=now), timeout=timeout, now=now, retention=retention,
+                      key_state=key_state)
             try:
                 sealing.install(box, recovery)
             except BaseException:
@@ -192,8 +204,13 @@ class Lockbox:
     @classmethod
     def open(cls, *, path, passcode: str, recovery: str | None = None, now=time.monotonic,
              timeout: float = witnessing.DEFAULT_TIMEOUT,
-             retention: float = escrow.RETENTION) -> Lockbox:
-        """Open the lockbox at ``path``, refusing if there is none or the passcode does not fit."""
+             retention: float = escrow.RETENTION,
+             key_state: keystate.KeyStatePolicy = keystate.DEFAULT_KEY_STATE) -> Lockbox:
+        """Open the lockbox at ``path``, refusing if there is none or the passcode does not fit.
+
+        ``key_state`` is as for :meth:`create`: a policy is configuration, never stored, so a
+        reopened lockbox follows whatever policy it is opened with."""
+        _check_policy(key_state)
         _check_passcode(passcode)
         home = _resolve(path)
         if not _keystore(home).exists():
@@ -203,7 +220,8 @@ class Lockbox:
         claim = Claim(home)
         with claim:
             box = cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
-                      bridge=Bridge(now=now), timeout=timeout, now=now, retention=retention)
+                      bridge=Bridge(now=now), timeout=timeout, now=now, retention=retention,
+                      key_state=key_state)
             try:
                 if recovery is not None:
                     box._sealing_key = sealing.resolve(box, recovery)
@@ -650,6 +668,25 @@ class Lockbox:
             credited={introducer} if introducer else set(),
             timeout=remaining,
         )
+
+    def _take_watched(self, aid: str, segment) -> None:
+        """Replay a watcher's answer about ``aid`` as a gathered KEL is replayed, then date it.
+
+        keripy checks every signature and the receipt threshold, and duplicity is read exactly as
+        after a gather (@lg5q7y, @d6gxvs): the watcher is trusted for when it last looked, never
+        for what the key state is. The instant is the watcher's poll, on this lockbox's clock, so
+        stored evidence a later verify falls back to is dated no newer than it is (@58m9nwx0).
+        """
+        if not establishes(aid=aid, stream=segment.stream):
+            raise anchored_errors.WATCHER_UNAVAILABLE(
+                url=segment.source.aid, cause=f"its answer does not establish {aid}")
+        with self._locks.environment:
+            _absorb_replies(self._hby.db, segment.stream)
+            self._established(aid)
+        instant = self._now() - segment.age
+        if instant > self._observed.get(aid, float("-inf")):
+            self._observed[aid] = instant
+            self._silence[aid] = ()
 
     def _established(self, aid: str):
         """What the lockbox's database now holds for ``aid``, or why it holds nothing usable.
@@ -1383,6 +1420,13 @@ class Lockbox:
 
 
 # --- module-level helpers, kept out of the class so the public surface stays the surface ---
+
+
+def _check_policy(key_state) -> None:
+    """Refused before anything is built: a lockbox whose verifies could not plan is no lockbox."""
+    if not isinstance(key_state, keystate.KeyStatePolicy):
+        raise TypeError(f"key_state must be a key-state policy with plan(*, aid), not "
+                        f"{type(key_state).__name__}")
 
 
 def _check_passcode(passcode) -> None:

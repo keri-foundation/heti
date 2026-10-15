@@ -4,6 +4,7 @@ heti always verifies. A watcher amortizes *fetching*, never judgment, so there i
 and no path that accepts someone else's verdict (``this.i`` @lg5q7y).
 """
 
+from .remote import RemoteWatcher
 from .resolve import resolve_key_state, verify, verify_request
 from .saids import saidify
 from .session import Verifier
@@ -17,6 +18,7 @@ __all__ = [
     "AnchoredVerdict",
     "Evidence",
     "KeyState",
+    "RemoteWatcher",
     "Segment",
     "Source",
     "Verifier",

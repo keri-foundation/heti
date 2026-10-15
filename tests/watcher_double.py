@@ -145,11 +145,11 @@ class WatcherDouble:
         out = {"Content-Type": "application/json" if status == 200
                else "application/problem+json"}
         if self.tamper != "unsigned":
-            covered = None
-            if self.tamper == "no-digest":
-                covered = fiki.RESPONSE_MINIMUM
+            # A signature that leaves the body out: fiki will not sign a body it is not told to
+            # digest, so the forger signs as though there were none and sends one anyway.
+            signed = None if self.tamper == "no-digest" else body
             out |= fiki.sign_response(
-                key=signer, status=status, headers=dict(out), body=body, covered=covered,
+                key=signer, status=status, headers=dict(out), body=signed,
                 request=fiki.Request(method="GET", url=nonce_url, headers=headers),
                 minimum=fiki.RESPONSE_MINIMUM)
         handler.send_response(status)
