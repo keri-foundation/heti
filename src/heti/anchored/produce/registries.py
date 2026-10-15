@@ -195,10 +195,7 @@ async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
         return acdc, nonced + edged
 
     acdc, nonced = built()
-    try:
-        fitness.fit(schemer, acdc.raw)
-    except Exception as failure:
-        raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
+    fitness.fit(schemer, acdc.raw, misfit=errors.SCHEMA_MISMATCH)
     hab = lockbox._hab(facet.aid)
     if await facet._settle_prior(timeout):
         prior_said = _direct_seal_said(hab.kever.serder)
@@ -321,10 +318,7 @@ class Registry:
         acdc, nonced = self._built(schema=schema, schemer=schemer, attributes=attributes,
                                    aggregate=aggregate, issuee=issuee, edge=edge, rule=rule,
                                    nonce=nonce)
-        try:
-            fitness.fit(schemer, acdc.raw)
-        except Exception as failure:
-            raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
+        fitness.fit(schemer, acdc.raw, misfit=errors.SCHEMA_MISMATCH)
         known = None if issuee is None else _known_keys(lockbox, issuee)
         if known is not None:
             # Sealed and discarded: an issuee the salt cannot be handed to is refused before

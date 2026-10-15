@@ -1228,3 +1228,16 @@ async def test_a_jointly_issued_credential_gets_the_envelope_a_lone_issuer_fills
     block = serdering.SerderACDC(raw=_bare(issuance.acdc)).sad["a"]
     assert block["u"], "the nonce the schema offers a slot for"
     assert block["d"] and _derives(block), "and the block SAID, derived from its contents"
+
+
+async def test_a_group_refuses_to_propose_under_a_draft_07_schema(first, second, pool,
+                                                                  raises_code):
+    """@5ygc8ygm at the group door: the proposer refuses before circulating anything."""
+    from .test_schema_dialect import DRAFT_07, _schemer
+
+    ga, _, _ = await grouped(pool, first, second)
+    raw = _schemer(**{"$schema": DRAFT_07}).raw
+    schema = [lockbox.learn_schema(raw=raw) for lockbox in (first, second)][0]
+
+    with raises_code(errors.SCHEMA_DIALECT):
+        ga.propose_issuance(schema=schema, attributes=ATTRS)

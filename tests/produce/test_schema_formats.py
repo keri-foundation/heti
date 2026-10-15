@@ -87,5 +87,7 @@ def test_format_check_follows_a_schema_reference():
             return registry
 
     outer.typ = scheming.JSONSchema(resolver=Resolver())
-    with pytest.raises(exceptions.ValidationError, match="date-time"):
-        fitness.fit(outer, json.dumps({"a": OFFSETLESS}).encode())
+    with pytest.raises(errors.BakoboError, match="date-time") as caught:
+        fitness.fit(outer, json.dumps({"a": OFFSETLESS}).encode(), misfit=errors.MISFIT_ACDC)
+    assert caught.value.code == errors.MISFIT_ACDC.code
+    assert isinstance(caught.value.__cause__, exceptions.ValidationError)

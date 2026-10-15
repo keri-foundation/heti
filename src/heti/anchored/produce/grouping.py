@@ -2218,10 +2218,7 @@ def _demand_issuance(facet, described: GroupIssuance, body) -> None:
         _demand_anchorable(lockbox, described)
         _demand_fresh_registry(lockbox, described.gid, described.regid)
     schemer = lockbox._schema(described.schema)
-    try:
-        fitness.fit(schemer, acdc.raw)
-    except Exception as failure:
-        raise errors.SCHEMA_MISMATCH(said=described.schema, cause=str(failure)) from failure
+    fitness.fit(schemer, acdc.raw, misfit=errors.SCHEMA_MISMATCH)
     _demand_blinded(described, bup, salt=_salt_of(facet, described), prior=rip, state=ISSUED)
 
 
@@ -2587,12 +2584,9 @@ def propose_issuance(*, facet, schema, attributes, issuee, rules, compact_rules,
     uuid, attrs, _ = _minted(schemer, dict(attributes), None, None, issuee)
     acdc = messaging.acdcmap(israid=facet.aid, regid=rip.said, schema=schema, uuid=uuid,
                              attribute=attrs, iseaid=issuee, rule=rule)
-    try:
-        # Before anything is ingested or anchored: an issuer that cannot validate its own
-        # credential must not commit to it, and must not ask anybody else to (@7wd9j4m4).
-        fitness.fit(schemer, acdc.raw)
-    except Exception as failure:
-        raise errors.SCHEMA_MISMATCH(said=schema, cause=str(failure)) from failure
+    # Before anything is ingested or anchored: an issuer that cannot validate its own
+    # credential must not commit to it, and must not ask anybody else to (@7wd9j4m4).
+    fitness.fit(schemer, acdc.raw, misfit=errors.SCHEMA_MISMATCH)
 
     salt = blinding.mint()
     blinder = blinding.blind(salt=salt, sn=1, acdc=acdc.said, state=_issued())

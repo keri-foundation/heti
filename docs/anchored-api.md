@@ -777,6 +777,7 @@ cause, so nothing established is flattened into "something went wrong":
 | Code | Obstacle |
 |---|---|
 | `e.input.format.schema.f` | A schema that does not address itself; `learn_schema` refuses to store it. |
+| `e.input.format.schema.dialect.f` | The schema declares a `$schema` other than JSON Schema 2020-12; every issuer and verifier door refuses before weighing the credential (`@5ygc8ygm`). An absent `$schema` is 2020-12. |
 | `e.state.missing.schema.f` | The named schema is not in the lockbox — an issuer refuses before anything anchors, a verifier before anything is gathered. |
 | `e.input.format.acdc.f` | The ACDC built from the caller's attributes fails its own schema; nothing was issued. |
 | `e.state.missing.issuance.f` | Revoking what this registry's chain does not record as issued. |

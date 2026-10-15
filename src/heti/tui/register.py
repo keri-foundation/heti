@@ -546,6 +546,15 @@ REGISTER: dict[str, Wording] = {
         hint="Nothing un-revokes a credential; only issuing a new one would. `credential {said}` "
              "shows where this one stands.",
     ),
+    "e.input.format.schema.dialect.f": Wording(
+        title="That schema is written for an older JSON Schema, so I won't check credentials "
+              "against it.",
+        detail="The schema {said} declares $schema {dialect}, and credentials may only use JSON "
+               "Schema 2020-12.",
+        hint="Whoever published the schema is the one who can fix this, by publishing it again "
+             "for JSON Schema 2020-12. Its name is computed from its bytes, so this copy cannot "
+             "be edited into a good one.",
+    ),
     "e.input.format.acdc.f": Wording(
         title="What you answered doesn't fit the schema you named, so nothing was issued.",
         detail="The credential built from your answers fails against the schema {said}: {cause}.",

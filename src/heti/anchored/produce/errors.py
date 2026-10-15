@@ -531,6 +531,22 @@ MISNAMED_SCHEMA = ErrorCode(
          "that was asked for. Fetch that other schema by its own SAID if it is the one wanted.",
 )
 
+SCHEMA_DIALECT = ErrorCode(
+    # Under MALFORMED_SCHEMA's `e.input.format.schema.`, and the dot passes @jqffos's IS-A test:
+    # a schema in the wrong dialect IS-A schema heti cannot use as given. Not a SCHEMA_MISMATCH or
+    # a MISFIT_ACDC, which say a credential does not fit; here the credential is never weighed,
+    # and the remedy is the schema publisher's (@5ygc8ygm).
+    "e.input.format.schema.dialect.f",
+    "That schema is not JSON Schema 2020-12, so I won't check a credential against it.",
+    detail="The schema {said} declares $schema {dialect}. ACDC 1.0 allows only "
+           "\"https://json-schema.org/draft/2020-12/schema\", and the validator, not the schema, "
+           "decides which rules a credential is checked by.",
+    args=("said", "dialect"),
+    hint="Whoever published the schema has to publish it again declaring "
+         "https://json-schema.org/draft/2020-12/schema, or declaring no $schema at all. Its SAID "
+         "covers $schema, so this one cannot be corrected in place.",
+)
+
 SCHEMA_MISMATCH = ErrorCode(
     "e.input.format.acdc.f",
     "The credential you asked for does not fit the schema you named, so nothing was issued.",
