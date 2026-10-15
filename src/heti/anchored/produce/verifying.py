@@ -1485,14 +1485,20 @@ async def _step(lockbox, step, aid, recency, timeout, last) -> Observation:
             # scratch replay that does not outlive this check (hostile passes on heti#57).
             lockbox._refuse_if_forked(aid, segment)
             _within(aid, segment.age, recency)
-        lockbox._take_watched(aid, segment, received=received)
-        # Judged again after replay, so the time replay took counts against the bound too.
-        age = segment.age + (lockbox._now() - received)
+        vouches = lockbox._take_watched(aid, segment, received=received)
+        # The age of what is now held, judged after replay so the time it took counts too. An
+        # answer that ended before the held head leaves that head its own, older instant.
+        instant = lockbox._observed.get(aid)
+        if instant is None:
+            # A head held from before this process, which nothing here has dated.
+            raise errors.STALE_OBSERVATION(aid=aid, age="unknown", recency=recency)
+        age = lockbox._now() - instant
         _within(aid, age, recency)
-        # Fresh enough to refuse permanently only when the watcher's latest attempt succeeded:
-        # an attempt newer than the success means a poll has failed since (@79mnwny6 redrawn).
+        # Fresh enough to refuse permanently only when this answer reached the held head and the
+        # watcher's latest attempt succeeded: an attempt newer than the success means a poll has
+        # failed since (@79mnwny6 redrawn).
         return Observation(aid=aid, age=age, silent=(),
-                           fresh=segment.attempt_age >= segment.age)
+                           fresh=vouches and segment.attempt_age >= segment.age)
     instant = lockbox._observed.get(aid)
     if instant is None:
         # Nothing held was ever dated, so there is nothing to judge: the step before says why.
@@ -1516,12 +1522,17 @@ async def _read_watcher(watcher, aid, limit):
     hand back the answer it produced late (hostile passes on heti#57).
     """
     task = asyncio.ensure_future(watcher.key_state(aid=aid))
-    done, _ = await asyncio.wait({task}, timeout=limit)
+    try:
+        done, _ = await asyncio.wait({task}, timeout=limit)
+    finally:
+        if not task.done():
+            # At the deadline, or because the verify itself was cancelled: either way the read
+            # is nobody's now, so it is cancelled rather than left running.
+            task.cancel()
+        # Whatever it ended or ends with is retrieved, so a read that failed in the same pass as
+        # the verify's cancellation is never reported as an exception that went unread.
+        task.add_done_callback(lambda read: read.cancelled() or read.exception())
     if not done:
-        task.cancel()
-        # Whatever it ends with is nobody's to read now; retrieved so it is never reported as
-        # an exception that went unread.
-        task.add_done_callback(lambda late: late.cancelled() or late.exception())
         raise WATCHER_TIMEOUT(source=watcher.aid, timeout=limit)
     return task.result()
 

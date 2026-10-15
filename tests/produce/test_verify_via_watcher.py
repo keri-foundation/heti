@@ -119,6 +119,9 @@ async def test_the_verdicts_age_is_the_watchers_age(
         scene = await _scene(box, verifier, pool, double)
         double.records[scene.facet.aid].polled -= 20
         double.records[scene.facet.aid].attempted -= 20
+        # The verdict's age is that of what is held, dated by whoever saw it last: so the
+        # provisioning gather has to be older than the watcher's poll for the poll to date it.
+        skew.ahead = 30
         verdict = await verifier.verify_acdc(acdc=scene.issued.acdc, tel=scene.issued.chain,
                                              blinders=scene.issued.blinder,
                                              recency=60)

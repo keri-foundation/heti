@@ -670,7 +670,7 @@ class Lockbox:
             timeout=remaining,
         )
 
-    def _take_watched(self, aid: str, segment, *, received: float) -> None:
+    def _take_watched(self, aid: str, segment, *, received: float) -> bool:
         """Replay a watcher's answer about ``aid`` as a gathered KEL is replayed, then date it.
 
         keripy checks every signature and the receipt threshold, and duplicity is read exactly as
@@ -681,20 +681,29 @@ class Lockbox:
         The held instant dates what is held, so it may never be newer than the newest part of it
         (@58m9nwx0). An answer that moved the head is dated by its own poll even when an older
         observation was dated later, since those events were seen only then; one that moved
-        nothing can only confirm what is held, and the later instant stands.
+        nothing can only confirm what is held, and the later instant stands. Returns whether the
+        answer vouches for the head the lockbox now holds.
         """
         if not establishes(aid=aid, stream=segment.stream):
             raise anchored_errors.WATCHER_UNAVAILABLE(
                 url=segment.source.aid, cause=f"its answer does not establish {aid}")
+        own = resolve_key_state(aid=aid, evidence=Evidence(parts=(segment,))).key_state.said
         with self._locks.environment:
             before = self._head(aid)
             _absorb_replies(self._hby.db, segment.stream)
             self._established(aid)
-            moved = self._head(aid) != before
+            after = self._head(aid)
+        # An answer vouches for the head only if its own replay reaches it. One that ends before
+        # a head this lockbox learned elsewhere saw nothing of that head, so it dates nothing
+        # (hostile pass on heti#57).
+        # Its replay alone, so an event the lockbox's escrow completes is not counted: fails
+        # closed, and an honest watcher serves full clones (~6f4u).
+        vouches = own == after[1]
         instant = received - segment.age
-        if moved or instant > self._observed.get(aid, float("-inf")):
+        if vouches and (after != before or instant > self._observed.get(aid, float("-inf"))):
             self._observed[aid] = instant
             self._silence[aid] = ()
+        return vouches
 
     def _head(self, aid: str):
         kever = self._hby.kevers.get(aid)

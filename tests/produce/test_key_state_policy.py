@@ -283,3 +283,88 @@ async def test_a_stale_answer_that_resolves_to_nothing_is_only_stale(
         with raises_code(errors.STALE_OBSERVATION):
             await produce.verifying._observe(box, aid, 60, 1.0)
         assert aid not in box._observed
+
+
+async def test_an_answer_that_ends_before_the_held_head_dates_nothing(
+        home, passcode, recovery, trunk):
+    """It saw nothing of the newer head, so that head keeps its own instant and is not fresh."""
+    ahead = trunk.rotate()
+    watcher = _Sequence(_answer(ahead, 50.0), _answer(trunk, 1.0))
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery,
+                                key_state=Consult(AskWatcher(watcher))) as box:
+        _contact(box, trunk.aid)
+        await produce.verifying._observe(box, trunk.aid, 60, 1.0)
+        seen = await produce.verifying._observe(box, trunk.aid, 60, 1.0)
+        assert box._head(trunk.aid)[0] == 2
+    assert seen.age >= 50.0 and seen.fresh is False
+
+
+async def test_a_head_held_from_before_this_process_is_not_dated_by_an_older_answer(
+        home, passcode, recovery, raises_code, trunk):
+    from heti.anchored.produce import errors
+
+    ahead = trunk.rotate()
+    watcher = _Sequence(_answer(ahead, 1.0), _answer(trunk, 1.0))
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery,
+                                key_state=Consult(AskWatcher(watcher))) as box:
+        _contact(box, trunk.aid)
+        await produce.verifying._observe(box, trunk.aid, 60, 1.0)
+    with produce.Lockbox.open(path=home, passcode=passcode,
+                              key_state=Consult(AskWatcher(watcher))) as reopened:
+        with raises_code(errors.STALE_OBSERVATION):
+            await produce.verifying._observe(reopened, trunk.aid, 60, 1.0)
+
+
+async def test_cancelling_the_verify_cancels_the_watcher_read(home, passcode, recovery):
+    import asyncio
+
+    started, stopped = asyncio.Event(), asyncio.Event()
+
+    class Hanging(_Scripted):
+        async def key_state(self, *, aid):
+            started.set()
+            try:
+                await asyncio.sleep(30)
+            finally:
+                stopped.set()
+
+    aid = "E" + "A" * 43
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery,
+                                key_state=Consult(AskWatcher(Hanging(None)))) as box:
+        _contact(box, aid)
+        verify = asyncio.ensure_future(produce.verifying._observe(box, aid, 60, 20.0))
+        await started.wait()
+        verify.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await verify
+        await asyncio.wait_for(stopped.wait(), timeout=1.0)
+
+
+async def test_a_read_that_failed_as_the_verify_was_cancelled_is_still_retrieved(
+        home, passcode, recovery):
+    """Its exception is read, so asyncio never reports it as one that went unread."""
+    import asyncio
+
+    class Failing(_Scripted):
+        async def key_state(self, *, aid):
+            raise RuntimeError("boom")
+
+    reported = []
+    loop = asyncio.get_running_loop()
+    previous = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _, context: reported.append(context))
+    try:
+        verify = asyncio.ensure_future(
+            produce.verifying._read_watcher(Failing(None), "E" + "A" * 43, 60))
+        await asyncio.sleep(0)
+        verify.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await verify
+        import gc
+
+        gc.collect()
+        await asyncio.sleep(0)
+    finally:
+        loop.set_exception_handler(previous)
+    assert not [context for context in reported
+                if "never retrieved" in str(context.get("message", ""))]
