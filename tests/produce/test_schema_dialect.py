@@ -12,6 +12,8 @@ import pytest
 from jsonschema import Draft7Validator, exceptions, validators
 from keri.acdc import messaging
 from keri.core import scheming
+from referencing import Registry
+from referencing.jsonschema import DRAFT7
 
 from heti.anchored.produce import errors, fitness
 
@@ -96,6 +98,83 @@ def test_an_absent_dialect_is_2020_12_whatever_the_library_default(monkeypatch, 
     with raises_code(errors.MISFIT_ACDC) as caught:
         fitness.fit(schemer, body, misfit=errors.MISFIT_ACDC)
     assert isinstance(caught.value.__cause__, exceptions.ValidationError)
+
+
+# --- a dialect declared below the top (codex's hostile pass on #59) ---
+
+_NICKNAMED = {"type": "object",
+              "properties": {"name": {"type": "string"}, "nick": {"type": "string"}},
+              "dependentRequired": {"nick": ["name"]}}
+"""Refuses ``{"nick": ...}`` without ``name`` under 2020-12; draft-07 ignores the keyword."""
+
+
+def test_a_nested_schema_cannot_switch_the_dialect(raises_code):
+    """jsonschema re-reads ``$schema`` in every subschema it descends into, so one nested
+    declaration would check that branch under draft-07 rules."""
+    schemer = _without_dialect(properties={"a": dict(_NICKNAMED, **{"$schema": DRAFT_07})})
+
+    with raises_code(errors.SCHEMA_DIALECT) as caught:
+        fitness.fit(schemer, _body({"nick": "Z"}), misfit=errors.MISFIT_ACDC)
+    assert caught.value.code_args == (schemer.said, json.dumps(DRAFT_07))
+
+
+def test_a_nested_2020_12_declaration_is_no_defect(raises_code):
+    schemer = _without_dialect(properties={"a": dict(_NICKNAMED, **{"$schema": DIALECT})})
+
+    fitness.fit(schemer, _body({"name": "Zork", "nick": "Z"}), misfit=errors.MISFIT_ACDC)
+    with raises_code(errors.MISFIT_ACDC):
+        fitness.fit(schemer, _body({"nick": "Z"}), misfit=errors.MISFIT_ACDC)
+
+
+def test_a_property_named_dollar_schema_is_not_a_declaration():
+    """Under ``properties`` the key is a field name and its value a subschema, never a dialect."""
+    schemer = _without_dialect(properties={"a": {
+        "type": "object", "properties": {"$schema": {"type": "string"}}}})
+
+    fitness.fit(schemer, _body({"$schema": DRAFT_07}), misfit=errors.MISFIT_ACDC)
+
+
+def _referencing(referenced: scheming.Schemer) -> scheming.Schemer:
+    """A schema whose ``a`` is the referenced one, resolved as keripy's cache resolver does."""
+    uri = f"did:keri:{referenced.said}"
+    outer = _without_dialect(properties={"a": {"$ref": uri}})
+    registry = Registry().with_resource(uri, DRAFT7.create_resource(referenced.sed))
+
+    class Resolver:
+        def resolver(self, scer):
+            return registry
+
+    outer.typ = scheming.JSONSchema(resolver=Resolver())
+    return outer
+
+
+def test_a_referenced_schema_cannot_switch_the_dialect(raises_code):
+    referenced = scheming.Schemer(sed=dict(_NICKNAMED, **{"$id": "", "$schema": DRAFT_07}))
+
+    with raises_code(errors.SCHEMA_DIALECT) as caught:
+        fitness.fit(_referencing(referenced), _body({"nick": "Z"}), misfit=errors.MISFIT_ACDC)
+    assert caught.value.code_args == (referenced.said, json.dumps(DRAFT_07))
+
+
+def test_a_referenced_2020_12_schema_validates_as_2020_12(raises_code):
+    referenced = scheming.Schemer(sed=dict(_NICKNAMED, **{"$id": "", "$schema": DIALECT}))
+    outer = _referencing(referenced)
+
+    fitness.fit(outer, _body({"name": "Zork", "nick": "Z"}), misfit=errors.MISFIT_ACDC)
+    with raises_code(errors.MISFIT_ACDC):
+        fitness.fit(outer, _body({"nick": "Z"}), misfit=errors.MISFIT_ACDC)
+
+
+def test_an_unresolvable_reference_is_still_a_misfit(raises_code):
+    outer = _without_dialect(properties={"a": {"$ref": "did:keri:Enothing"}})
+
+    class Resolver:
+        def resolver(self, scer):
+            return Registry()
+
+    outer.typ = scheming.JSONSchema(resolver=Resolver())
+    with raises_code(errors.MISFIT_ACDC):
+        fitness.fit(outer, _body(ATTRS), misfit=errors.MISFIT_ACDC)
 
 
 # --- the doors ---

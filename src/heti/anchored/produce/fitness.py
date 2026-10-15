@@ -6,6 +6,7 @@ Not :mod:`heti.tui.fitness`, which judges whether an identifier is built well en
 import json
 
 import jsonschema
+import referencing
 from jsonschema import Draft202012Validator
 
 from . import errors
@@ -17,21 +18,79 @@ DIALECT = "https://json-schema.org/draft/2020-12/schema"
 def fit(schemer, raw: bytes, *, misfit) -> None:
     """Check the same JSON body with keripy's verifier and enabled format validation.
 
-    A schema declaring any dialect but 2020-12 is refused before either check runs, and the
-    second check names 2020-12 itself, so an absent ``$schema`` never falls to the library's
-    default (@5ygc8ygm). A credential that does not fit raises ``misfit``, the code the calling
+    A schema declaring any dialect but 2020-12, at any depth or in any schema it references, is
+    refused rather than validated, and the second check names 2020-12 itself, so an absent
+    ``$schema`` never falls to the library's default (@5ygc8ygm). A credential that does not fit raises ``misfit``, the code the calling
     door gives that.
     """
-    declared = schemer.sed.get("$schema", DIALECT)
-    if declared != DIALECT:
-        raise errors.SCHEMA_DIALECT(said=schemer.said, dialect=json.dumps(declared))
+    _refuse_foreign(schemer.said, schemer.sed)
     try:
         schemer.verify(raw=raw)
         kwargs = {}
         if schemer.typ.resolver is not None:
-            kwargs["registry"] = schemer.typ.resolver.resolver(scer=raw)
+            kwargs["registry"] = _checked(schemer.typ.resolver.resolver(scer=raw))
         jsonschema.validate(instance=json.loads(raw), schema=schemer.sed,
                             cls=Draft202012Validator,
                             format_checker=Draft202012Validator.FORMAT_CHECKER, **kwargs)
     except Exception as failure:
+        refusal = _dialect_refusal(failure)
+        if refusal is not None:
+            raise refusal from None
         raise misfit(said=schemer.said, cause=str(failure)) from failure
+
+
+def _declared(node):
+    """Every ``$schema`` string in a schema, at any depth.
+
+    jsonschema re-reads ``$schema`` in each subschema it descends into, so a declaration below
+    the top switches that branch's dialect as surely as one at the top. A value that is not a
+    string is a subschema under ``properties`` (a field named ``$schema``), never a dialect. This
+    also reads data under ``const``, ``enum`` or ``default``, where such a string would be refused
+    too; that is the closed side to fail on.
+    """
+    if isinstance(node, dict):
+        if isinstance(node.get("$schema"), str):
+            yield node["$schema"]
+        for child in node.values():
+            yield from _declared(child)
+    elif isinstance(node, list):
+        for child in node:
+            yield from _declared(child)
+
+
+def _refuse_foreign(said, sed) -> None:
+    for declared in _declared(sed):
+        if declared != DIALECT:
+            raise errors.SCHEMA_DIALECT(said=said, dialect=json.dumps(declared))
+
+
+def _checked(registry):
+    """keripy's resolver registry, refusing a referenced schema in a foreign dialect.
+
+    A schema reached through ``$ref`` is checked under its own ``$schema`` just as a nested one
+    is, and it is only known when validation follows the reference.
+    """
+    def retrieve(uri):
+        resource = registry.get_or_retrieve(uri).value
+        contents = resource.contents
+        _refuse_foreign(contents.get("$id", uri) if isinstance(contents, dict) else uri,
+                        contents)
+        return resource
+
+    return referencing.Registry(retrieve=retrieve)
+
+
+def _dialect_refusal(failure):
+    """The dialect refusal a referencing error is carrying, if it is carrying one.
+
+    referencing wraps whatever a retrieve raises, and jsonschema wraps that in turn, so the
+    refusal arrives some links down the exception chain rather than as itself.
+    """
+    seen = set()
+    while failure is not None and id(failure) not in seen:
+        seen.add(id(failure))
+        if isinstance(failure, errors.BakoboError) and failure.code == errors.SCHEMA_DIALECT.code:
+            return failure
+        failure = (failure.__cause__ or failure.__context__
+                   or getattr(failure, "_wrapped", None))
+    return None
