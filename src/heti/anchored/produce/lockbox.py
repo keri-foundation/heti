@@ -42,6 +42,7 @@ from keri.db import basing, dbing
 from keri.help import helping
 
 from heti.anchored import errors as anchored_errors
+from heti.anchored.consume import Evidence, Segment, resolve_key_state
 from heti.anchored.consume.resolve import establishes, forked_at, genusify, read_key_state
 
 from . import archive as archiving
@@ -669,24 +670,53 @@ class Lockbox:
             timeout=remaining,
         )
 
-    def _take_watched(self, aid: str, segment) -> None:
+    def _take_watched(self, aid: str, segment, *, received: float) -> None:
         """Replay a watcher's answer about ``aid`` as a gathered KEL is replayed, then date it.
 
         keripy checks every signature and the receipt threshold, and duplicity is read exactly as
         after a gather (@lg5q7y, @d6gxvs): the watcher is trusted for when it last looked, never
-        for what the key state is. The instant is the watcher's poll, on this lockbox's clock, so
-        stored evidence a later verify falls back to is dated no newer than it is (@58m9nwx0).
+        for what the key state is. ``received`` is when the answer arrived, so the time replay
+        takes is not credited to it.
+
+        The held instant dates what is held, so it may never be newer than the newest part of it
+        (@58m9nwx0). An answer that moved the head is dated by its own poll even when an older
+        observation was dated later, since those events were seen only then; one that moved
+        nothing can only confirm what is held, and the later instant stands.
         """
         if not establishes(aid=aid, stream=segment.stream):
             raise anchored_errors.WATCHER_UNAVAILABLE(
                 url=segment.source.aid, cause=f"its answer does not establish {aid}")
         with self._locks.environment:
+            before = self._head(aid)
             _absorb_replies(self._hby.db, segment.stream)
             self._established(aid)
-        instant = self._now() - segment.age
-        if instant > self._observed.get(aid, float("-inf")):
+            moved = self._head(aid) != before
+        instant = received - segment.age
+        if moved or instant > self._observed.get(aid, float("-inf")):
             self._observed[aid] = instant
             self._silence[aid] = ()
+
+    def _head(self, aid: str):
+        kever = self._hby.kevers.get(aid)
+        return None if kever is None else (kever.sn, kever.serder.said)
+
+    def _refuse_if_forked(self, aid: str, segment) -> None:
+        """Raise DUPLICITY if ``segment`` and what is held for ``aid`` fork, holding nothing new.
+
+        The scratch replay of the consume half, over what this lockbox holds plus the answer, so a
+        fork across the two is found the way the consume half finds one across sources (@d6gxvs).
+        Any other reason the two do not resolve is not this check's to report.
+        """
+        held = b""
+        with self._locks.environment:
+            if aid in self._hby.kevers:
+                held = b"".join(bytes(message) for message in self._hby.db.clonePreIter(pre=aid))
+        parts = (segment,) + ((Segment(stream=genusify(held), source=None),) if held else ())
+        try:
+            resolve_key_state(aid=aid, evidence=Evidence(parts=parts))
+        except anchored_errors.BakoboError as failure:
+            if failure.code == errors.DUPLICITY.code:
+                raise
 
     def _established(self, aid: str):
         """What the lockbox's database now holds for ``aid``, or why it holds nothing usable.

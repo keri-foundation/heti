@@ -1476,21 +1476,22 @@ async def _step(lockbox, step, aid, recency, timeout, last) -> Observation:
         await lockbox._resolve_other(aid=aid, timeout=10.0 if timeout is None else timeout)
         return Observation(aid=aid, age=0.0, silent=lockbox._silence.get(aid, ()), fresh=True)
     if isinstance(step, keystate.AskWatcher):
-        limit = 10.0 if timeout is None else timeout
-        try:
-            # The caller's deadline bounds the whole read, not each socket operation: a watcher
-            # that keeps trickling bytes would otherwise hold the verify past it.
-            segment = await asyncio.wait_for(step.watcher.key_state(aid=aid), timeout=limit)
-        except TimeoutError:
-            raise WATCHER_TIMEOUT(source=step.watcher.aid, timeout=limit) from None
-        # Checked before anything is absorbed: an answer this verify will not use must not change
-        # what the lockbox holds, or a later UseHeld would date it by some other observation's
-        # instant (hostile pass on heti#57).
-        _within(aid, segment.age, recency)
-        lockbox._take_watched(aid, segment)
+        segment = await _read_watcher(step.watcher, aid, 10.0 if timeout is None else timeout)
+        received = lockbox._now()
+        if segment.age > recency:
+            # Refused, so it must not change what the lockbox holds: absorbed, its events would
+            # be dated by some other observation's instant when a later step falls back to them.
+            # A fork it proves is still a fork, so it is checked against what is held in a
+            # scratch replay that does not outlive this check (hostile passes on heti#57).
+            lockbox._refuse_if_forked(aid, segment)
+            _within(aid, segment.age, recency)
+        lockbox._take_watched(aid, segment, received=received)
+        # Judged again after replay, so the time replay took counts against the bound too.
+        age = segment.age + (lockbox._now() - received)
+        _within(aid, age, recency)
         # Fresh enough to refuse permanently only when the watcher's latest attempt succeeded:
         # an attempt newer than the success means a poll has failed since (@79mnwny6 redrawn).
-        return Observation(aid=aid, age=segment.age, silent=(),
+        return Observation(aid=aid, age=age, silent=(),
                            fresh=segment.attempt_age >= segment.age)
     instant = lockbox._observed.get(aid)
     if instant is None:
@@ -1504,6 +1505,25 @@ async def _step(lockbox, step, aid, recency, timeout, last) -> Observation:
             raise stale from last
         raise
     return Observation(aid=aid, age=age, silent=lockbox._silence.get(aid, ()))
+
+
+async def _read_watcher(watcher, aid, limit):
+    """One watcher's answer within ``limit`` seconds of asking, or WATCHER_TIMEOUT.
+
+    The deadline bounds the whole read, not each socket operation, and it is kept even against a
+    watcher that swallows its cancellation: ``asyncio.wait`` returns at the deadline without
+    waiting for the cancelled read to finish, where ``wait_for`` would wait for it and could then
+    hand back the answer it produced late (hostile passes on heti#57).
+    """
+    task = asyncio.ensure_future(watcher.key_state(aid=aid))
+    done, _ = await asyncio.wait({task}, timeout=limit)
+    if not done:
+        task.cancel()
+        # Whatever it ends with is nobody's to read now; retrieved so it is never reported as
+        # an exception that went unread.
+        task.add_done_callback(lambda late: late.cancelled() or late.exception())
+        raise WATCHER_TIMEOUT(source=watcher.aid, timeout=limit)
+    return task.result()
 
 
 def _within(aid, age, recency) -> None:

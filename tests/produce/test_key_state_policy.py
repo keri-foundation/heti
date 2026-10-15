@@ -6,6 +6,8 @@ a plan heti knows how to walk is refused rather than guessed at.
 """
 
 import dataclasses
+import time
+from types import SimpleNamespace
 
 import fiki
 import pytest
@@ -89,7 +91,7 @@ def test_a_watcher_answer_that_does_not_establish_the_aid_is_unavailable(
                       source=Source(aid="Bwatcher", first_hand=True, fn=0, observed_at=""))
     with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         with raises_code(SimpleNamespace(code="e.env.watcher.unavailable.r")):
-            box._take_watched("E" + "A" * 43, segment)
+            box._take_watched("E" + "A" * 43, segment, received=box._now())
 
 
 class _Scripted:
@@ -121,21 +123,136 @@ def _unestablishing(age):
                                              observed_at=""), age=age, attempt_age=age)
 
 
-async def test_a_watcher_answer_past_recency_is_not_absorbed(
-        home, passcode, recovery, raises_code):
-    """Checked before it is replayed, so a later UseHeld cannot date it by another instant
-    (hostile pass on heti#57). The answer here would refuse as unavailable if it were replayed."""
+class _Sequence(_Scripted):
+    """A watcher whose answers are the given segments, one per read."""
+
+    def __init__(self, *segments):
+        super().__init__(None)
+        self.segments = list(segments)
+
+    async def key_state(self, *, aid):
+        self.reads += 1
+        return self.segments.pop(0)
+
+
+def _answer(material, age):
+    from heti.anchored.consume import Segment, Source
+
+    return Segment(stream=material.stream(), age=age, attempt_age=age,
+                   source=Source(aid="Bscripted", first_hand=True, fn=0, observed_at=""))
+
+
+@pytest.fixture(scope="module")
+def trunk():
+    from heti.testing import Baseline
+
+    return Baseline.inception(witnesses=1, tally=1).interact()
+
+
+async def test_a_stale_watcher_answer_is_not_absorbed(
+        home, passcode, recovery, raises_code, trunk):
+    """Refused, so it changes nothing held: absorbed, a later UseHeld would date its events by
+    another observation's instant (hostile passes on heti#57)."""
     from heti.anchored.produce import errors
 
-    aid = "E" + "A" * 43
-    watcher = _Scripted(_unestablishing(age=120.0))
+    ahead = trunk.rotate()
+    watcher = _Sequence(_answer(trunk, 1.0), _answer(ahead, 120.0))
     with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery,
                                 key_state=Consult(AskWatcher(watcher))) as box:
-        _contact(box, aid)
+        _contact(box, trunk.aid)
+        await produce.verifying._observe(box, trunk.aid, 60, 1.0)
+        held, instant = box._head(trunk.aid), box._observed[trunk.aid]
         with raises_code(errors.STALE_OBSERVATION):
-            await produce.verifying._observe(box, aid, 60, 1.0)
-        assert aid not in box._observed
-    assert watcher.reads == 1
+            await produce.verifying._observe(box, trunk.aid, 60, 1.0)
+        assert box._head(trunk.aid) == held
+        assert box._observed[trunk.aid] == instant
+
+
+async def test_a_stale_watcher_answer_that_forks_what_is_held_is_duplicity(
+        home, passcode, recovery, raises_code, trunk):
+    """Not absorbed, but a fork it proves is still a fork: no held evidence covers for it."""
+    from heti.anchored.produce import errors
+
+    one, other = trunk.rotate(), trunk.rotate(data=[{"fork": "elsewhere"}])
+    watcher = _Sequence(_answer(one, 1.0), _answer(other, 120.0))
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery,
+                                key_state=Consult(AskWatcher(watcher), UseHeld())) as box:
+        _contact(box, trunk.aid)
+        await produce.verifying._observe(box, trunk.aid, 60, 1.0)
+        with raises_code(errors.DUPLICITY) as caught:
+            await produce.verifying._observe(box, trunk.aid, 60, 1.0)
+    assert caught.value.retryable is False
+
+
+async def test_an_answer_that_moves_the_head_is_dated_by_its_own_poll(
+        home, passcode, recovery, trunk):
+    """Its events were seen only then, however recently something older was confirmed."""
+    ahead = trunk.rotate()
+    watcher = _Sequence(_answer(trunk, 1.0), _answer(ahead, 30.0))
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery,
+                                key_state=Consult(AskWatcher(watcher))) as box:
+        _contact(box, trunk.aid)
+        await produce.verifying._observe(box, trunk.aid, 60, 1.0)
+        seen = await produce.verifying._observe(box, trunk.aid, 60, 1.0)
+        assert box._head(trunk.aid)[0] == 2
+        assert 30.0 <= box._now() - box._observed[trunk.aid] < 31.0
+    assert 30.0 <= seen.age < 31.0
+
+
+async def test_an_answer_that_confirms_what_is_held_keeps_the_later_instant(
+        home, passcode, recovery, trunk):
+    watcher = _Sequence(_answer(trunk, 1.0), _answer(trunk, 30.0))
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery,
+                                key_state=Consult(AskWatcher(watcher))) as box:
+        _contact(box, trunk.aid)
+        await produce.verifying._observe(box, trunk.aid, 60, 1.0)
+        instant = box._observed[trunk.aid]
+        await produce.verifying._observe(box, trunk.aid, 60, 1.0)
+        assert box._observed[trunk.aid] == instant
+
+
+async def test_replay_time_counts_against_recency(
+        home, passcode, recovery, raises_code, trunk, monkeypatch):
+    """The age is judged after replay, so a slow replay cannot carry an answer past the bound."""
+    from heti.anchored.produce import errors, lockbox
+
+    absorb = lockbox._absorb_replies
+
+    def slow(*args, **kwargs):
+        time.sleep(0.08)
+        return absorb(*args, **kwargs)
+
+    monkeypatch.setattr(lockbox, "_absorb_replies", slow)
+    watcher = _Sequence(_answer(trunk, 0.05))
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery,
+                                key_state=Consult(AskWatcher(watcher))) as box:
+        _contact(box, trunk.aid)
+        with raises_code(errors.STALE_OBSERVATION):
+            await produce.verifying._observe(box, trunk.aid, 0.1, 1.0)
+
+
+async def test_a_watcher_that_swallows_its_cancellation_cannot_hold_the_verify(
+        home, passcode, recovery, raises_code):
+    """The deadline is kept, not merely relabelled after a watcher that kept running finishes."""
+    import asyncio
+
+    class Stubborn(_Scripted):
+        async def key_state(self, *, aid):
+            try:
+                await asyncio.sleep(0.2)
+            except asyncio.CancelledError:
+                await asyncio.sleep(2.0)
+            return self.segment
+
+    aid = "E" + "A" * 43
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery,
+                                key_state=Consult(AskWatcher(Stubborn(
+                                    _unestablishing(age=0.0))))) as box:
+        _contact(box, aid)
+        started = time.monotonic()
+        with raises_code(SimpleNamespace(code="e.env.watcher.timeout.r")):
+            await produce.verifying._observe(box, aid, 60, 0.01)
+        assert time.monotonic() - started < 1.0
 
 
 async def test_a_watcher_slower_than_the_verify_timeout_is_a_timeout(
@@ -150,3 +267,19 @@ async def test_a_watcher_slower_than_the_verify_timeout_is_a_timeout(
         with raises_code(SimpleNamespace(code="e.env.watcher.timeout.r")) as caught:
             await produce.verifying._observe(box, aid, 60, 0.05)
     assert caught.value.retryable is True
+
+
+async def test_a_stale_answer_that_resolves_to_nothing_is_only_stale(
+        home, passcode, recovery, raises_code):
+    """The fork check reports forks and nothing else: an answer it cannot resolve at all, over a
+    lockbox holding nothing, is refused for its age as any stale answer is."""
+    from heti.anchored.produce import errors
+
+    aid = "E" + "A" * 43
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery,
+                                key_state=Consult(AskWatcher(_Scripted(
+                                    _unestablishing(age=120.0))))) as box:
+        _contact(box, aid)
+        with raises_code(errors.STALE_OBSERVATION):
+            await produce.verifying._observe(box, aid, 60, 1.0)
+        assert aid not in box._observed
