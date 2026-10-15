@@ -1260,10 +1260,7 @@ def _fitted(schemer, serder) -> None:
     map — the same fields the SAID committed to, checked by the same checker (@2ce9tr0y).
     """
     raw = serder.raw if serder.kind == kering.Kinds.json else json.dumps(serder.sad).encode()
-    try:
-        fitness.fit(schemer, raw)
-    except Exception as failure:
-        raise errors.MISFIT_ACDC(said=schemer.said, cause=str(failure)) from failure
+    fitness.fit(schemer, raw, misfit=errors.MISFIT_ACDC)
     _said_blocks(serder)
 
 
