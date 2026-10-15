@@ -25,13 +25,16 @@ def fit(schemer, raw: bytes, *, misfit) -> None:
     """
     _refuse_foreign(schemer.said, schemer.sed)
     try:
-        schemer.verify(raw=raw)
+        # heti's own pass goes first: it is the one that checks each referenced schema's dialect,
+        # and keripy's, which follows a reference under that schema's own $schema, could otherwise
+        # refuse the credential first and report the schema's defect as the credential's.
         kwargs = {}
         if schemer.typ.resolver is not None:
             kwargs["registry"] = _checked(schemer.typ.resolver.resolver(scer=raw))
         jsonschema.validate(instance=json.loads(raw), schema=schemer.sed,
                             cls=Draft202012Validator,
                             format_checker=Draft202012Validator.FORMAT_CHECKER, **kwargs)
+        schemer.verify(raw=raw)
     except Exception as failure:
         refusal = _dialect_refusal(failure)
         if refusal is not None:
@@ -46,7 +49,7 @@ def _declared(node):
     the top switches that branch's dialect as surely as one at the top. A value that is not a
     string is a subschema under ``properties`` (a field named ``$schema``), never a dialect. This
     also reads data under ``const``, ``enum`` or ``default``, where such a string would be refused
-    too; that is the closed side to fail on.
+    too; that is the closed side to fail on (~5m7r).
     """
     if isinstance(node, dict):
         if isinstance(node.get("$schema"), str):

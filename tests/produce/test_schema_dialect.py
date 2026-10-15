@@ -156,6 +156,17 @@ def test_a_referenced_schema_cannot_switch_the_dialect(raises_code):
     assert caught.value.code_args == (referenced.said, json.dumps(DRAFT_07))
 
 
+def test_a_referenced_foreign_dialect_is_refused_even_when_the_credential_misfits_it(
+        raises_code):
+    """The dialect is the schema's defect and comes first, whatever keripy's pass, which follows
+    the reference under draft-07, would have said about the credential (codex's fix pass)."""
+    referenced = scheming.Schemer(sed={"$id": "", "$schema": DRAFT_07, "type": "object",
+                                       "dependencies": {"nick": ["name"]}})
+
+    with raises_code(errors.SCHEMA_DIALECT):
+        fitness.fit(_referencing(referenced), _body({"nick": "Z"}), misfit=errors.MISFIT_ACDC)
+
+
 def test_a_referenced_2020_12_schema_validates_as_2020_12(raises_code):
     referenced = scheming.Schemer(sed=dict(_NICKNAMED, **{"$id": "", "$schema": DIALECT}))
     outer = _referencing(referenced)
