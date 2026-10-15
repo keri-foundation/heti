@@ -7,6 +7,7 @@ import json
 
 import jsonschema
 import referencing
+import referencing.exceptions
 from jsonschema import Draft202012Validator
 
 from . import errors
@@ -23,14 +24,15 @@ def fit(schemer, raw: bytes, *, misfit) -> None:
     ``$schema`` never falls to the library's default (@5ygc8ygm). A credential that does not fit raises ``misfit``, the code the calling
     door gives that.
     """
-    _refuse_foreign(schemer.said, schemer.sed)
     try:
+        _refuse_foreign(schemer.said, schemer.sed)
         # heti's own pass goes first: it is the one that checks each referenced schema's dialect,
         # and keripy's, which follows a reference under that schema's own $schema, could otherwise
         # refuse the credential first and report the schema's defect as the credential's.
         kwargs = {}
         if schemer.typ.resolver is not None:
             kwargs["registry"] = _checked(schemer.typ.resolver.resolver(scer=raw))
+            _refuse_referenced(kwargs["registry"], schemer.sed)
         jsonschema.validate(instance=json.loads(raw), schema=schemer.sed,
                             cls=Draft202012Validator,
                             format_checker=Draft202012Validator.FORMAT_CHECKER, **kwargs)
@@ -65,6 +67,47 @@ def _refuse_foreign(said, sed) -> None:
     for declared in _declared(sed):
         if declared != DIALECT:
             raise errors.SCHEMA_DIALECT(said=said, dialect=json.dumps(declared))
+
+
+def _references(node):
+    """The document part of every ``$ref`` and ``$dynamicRef`` in a schema, at any depth; a
+    fragment-only one names the schema it sits in, which is already being checked."""
+    if isinstance(node, dict):
+        for keyword in ("$ref", "$dynamicRef"):
+            if isinstance(node.get(keyword), str):
+                uri = node[keyword].partition("#")[0]
+                if uri:
+                    yield uri
+        for child in node.values():
+            yield from _references(child)
+    elif isinstance(node, list):
+        for child in node:
+            yield from _references(child)
+
+
+def _refuse_referenced(registry, sed) -> None:
+    """Retrieve every schema ``sed`` references, transitively, so each one's dialect is checked
+    whether or not this credential reaches it.
+
+    The parts of a distributed schema make one schema, so a foreign part is the schema's defect,
+    not a property of the credential presented under it. A reference that cannot be retrieved
+    for any other reason is left to validation, which refuses it only if the credential reaches
+    it, as keripy does.
+    """
+    pending, seen = list(_references(sed)), set()
+    while pending:
+        uri = pending.pop()
+        if uri in seen:
+            continue
+        seen.add(uri)
+        try:
+            resource = registry.get_or_retrieve(uri).value
+        except (referencing.exceptions.NoSuchResource,
+                referencing.exceptions.Unretrievable) as failure:
+            if _dialect_refusal(failure) is not None:
+                raise
+            continue
+        pending.extend(_references(resource.contents))
 
 
 def _checked(registry):

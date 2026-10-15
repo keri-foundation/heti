@@ -176,6 +176,77 @@ def test_a_referenced_2020_12_schema_validates_as_2020_12(raises_code):
         fitness.fit(outer, _body({"nick": "Z"}), misfit=errors.MISFIT_ACDC)
 
 
+def _referencing_optionally(*schemers, extra=None) -> scheming.Schemer:
+    """A schema whose ``a`` may carry fields ``f0``, ``f1``... each referencing one schemer, and
+    none of them required, so a credential can leave every reference unused."""
+    uris = [f"did:keri:{schemer.said}" for schemer in schemers]
+    properties = {f"f{index}": {"$ref": uri} for index, uri in enumerate(uris)}
+    properties.update(extra or {})
+    outer = _without_dialect(properties={"a": {"type": "object", "properties": properties}})
+    registry = Registry().with_resources(
+        (uri, DRAFT7.create_resource(schemer.sed)) for uri, schemer in zip(uris, schemers))
+
+    class Resolver:
+        def resolver(self, scer):
+            return registry
+
+    outer.typ = scheming.JSONSchema(resolver=Resolver())
+    return outer
+
+
+def test_an_unused_reference_to_a_foreign_dialect_is_refused_too(raises_code):
+    """Parts of a distributed schema make one schema, so its dialect is not a property of the
+    credential presented under it (codex's second fix pass)."""
+    referenced = scheming.Schemer(sed={"$id": "", "$schema": DRAFT_07, "type": "string"})
+
+    with raises_code(errors.SCHEMA_DIALECT) as caught:
+        fitness.fit(_referencing_optionally(referenced), _body({}), misfit=errors.MISFIT_ACDC)
+    assert caught.value.code_args == (referenced.said, json.dumps(DRAFT_07))
+
+
+def test_a_foreign_dialect_two_references_down_is_refused(raises_code):
+    deepest = scheming.Schemer(sed={"$id": "", "$schema": DRAFT_07, "type": "string"})
+    middle = scheming.Schemer(sed={"$id": "", "$ref": f"did:keri:{deepest.said}"})
+    outer = _referencing_optionally(middle)
+    inner = outer.typ.resolver.resolver(scer=b"")
+    both = inner.with_resource(f"did:keri:{deepest.said}", DRAFT7.create_resource(deepest.sed))
+
+    class Resolver:
+        def resolver(self, scer):
+            return both
+
+    outer.typ = scheming.JSONSchema(resolver=Resolver())
+    with raises_code(errors.SCHEMA_DIALECT):
+        fitness.fit(outer, _body({}), misfit=errors.MISFIT_ACDC)
+
+
+def test_an_unused_dynamic_reference_to_a_foreign_dialect_is_refused(raises_code):
+    """``$dynamicRef`` is 2020-12's other way to reach another schema (gemini, reading the fix)."""
+    referenced = scheming.Schemer(sed={"$id": "", "$schema": DRAFT_07, "type": "string"})
+    outer = _referencing_optionally(referenced)
+    sed = json.loads(outer.raw)
+    field = sed["properties"]["a"]["properties"]
+    field["f0"] = {"$dynamicRef": field["f0"]["$ref"]}
+    dynamic = scheming.Schemer(sed=dict(sed, **{"$id": ""}))
+    dynamic.typ = outer.typ
+
+    with raises_code(errors.SCHEMA_DIALECT):
+        fitness.fit(dynamic, _body({}), misfit=errors.MISFIT_ACDC)
+
+
+def test_unused_references_heti_cannot_resolve_or_has_seen_are_left_to_validation():
+    """An unresolvable reference the credential never reaches is not the schema's dialect, and
+    is left as keripy leaves it; a repeated or fragment-only reference is looked at once."""
+    referenced = scheming.Schemer(sed={"$id": "", "$schema": DIALECT, "type": "string"})
+    outer = _referencing_optionally(referenced, referenced, extra={
+        "lost": {"$ref": "did:keri:Enothing"},
+        "local": {"$ref": "#/properties/a/properties/f0"},
+    })
+
+    fitness.fit(outer, _body({}), misfit=errors.MISFIT_ACDC)
+    fitness.fit(outer, _body({"f0": "x", "f1": "y", "local": "z"}), misfit=errors.MISFIT_ACDC)
+
+
 def test_an_unresolvable_reference_is_still_a_misfit(raises_code):
     outer = _without_dialect(properties={"a": {"$ref": "did:keri:Enothing"}})
 
