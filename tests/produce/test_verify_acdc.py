@@ -839,7 +839,7 @@ async def test_f11_the_verdict_carries_no_presenter_binding_field_at_all(
     assert verdict.claims["name"] == "Zork"
     assert "d" not in verdict.claims
     observed = {field.name for field in dataclasses.fields(verdict.observed[0])}
-    assert observed == {"aid", "age", "silent"}
+    assert observed == {"aid", "age", "silent", "fresh"}
     for name in fields | observed:
         assert "presenter" not in name and "issuee" not in name
 

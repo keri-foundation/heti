@@ -52,6 +52,18 @@ class Segment:
     stream: bytes
     source: Source | None
 
+    age: float = 0.0
+    """Seconds since the source last learned this history first-hand, as of heti receiving it.
+
+    ``0.0`` for a witness's own answer, which is first-hand as it arrives. A watcher answers from
+    what it polled earlier and says how long ago (@58m9nwx0), and heti adds its own round trip, so
+    the age is never smaller than the truth."""
+
+    attempt_age: float = 0.0
+    """Seconds since the source last *tried* to learn it, successfully or not. Smaller than
+    ``age`` means an attempt has failed since the last success, so the history may be missing
+    something the source could not reach (@58m9nwx0 redrawing @79mnwny6)."""
+
 
 @dataclass(frozen=True)
 class Evidence:

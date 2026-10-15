@@ -14,20 +14,22 @@ Measured before any change (tick 5aiq): after the recovery heti refused the thie
 calling the issuer duplicitous, and refused the honest credentials with the same code.
 """
 
+import fiki
 import pytest
 from keri.acdc import messaging
 from keri.core import Blinder, Salter, eventing, serdering
 from keri.help import nowIso8601
 from keri.kering import Kinds
 
-from heti.anchored import produce
-from heti.anchored.produce import errors, sealing
+from heti.anchored import consume, produce
+from heti.anchored.produce import AskWatcher, Consult, UseHeld, errors, sealing
 from heti.testing import Baseline
 
 from . import issuing
 from .test_registries import ATTRS, SCHEMA_RAW
 from .test_verify_acdc import _events, _issuing_party, _said, _witness_oobi, pool  # noqa: F401
 from .witnesses import CANNED, Pool
+from watcher_double import WatcherDouble
 
 
 @pytest.fixture
@@ -38,9 +40,29 @@ def box(home, passcode, recovery):
 
 
 @pytest.fixture
-def verifier(tmp_path, passcode, recovery):
+def watcher():
+    """The verifier's watcher, polling at every read: these rows judge fresh material, and when a
+    recovery reaches a verifier through a real polling schedule is test_verify_via_watcher's
+    question (@58m9nwx0)."""
+    client = fiki.Key.generate()
+    running = WatcherDouble(clients=(client.aid,), poll_on_read=True).start()
+    running.client = client
+    yield running
+    running.stop()
+
+
+@pytest.fixture(params=["gather", "watcher"])
+def verifier(request, tmp_path, passcode, recovery, watcher):
+    """Each row twice: under the default plan, today's gather, and under sedi's G8 plan, the
+    watcher then what is held (@58m9nwx0). A recovery must be caught whichever one the lockbox
+    was given."""
+    extra = {}
+    if request.param == "watcher":
+        remote = consume.RemoteWatcher(url=watcher.url, aid=watcher.aid, key=watcher.client)
+        extra["key_state"] = Consult(AskWatcher(remote), UseHeld())
     with produce.Lockbox.create(path=str(tmp_path / "verifier"), passcode=passcode,
-                                timeout=8.0, recovery=recovery) as opened:
+                                timeout=8.0, recovery=recovery, **extra) as opened:
+        opened.watcher_double = watcher
         yield opened
 
 
@@ -90,6 +112,8 @@ async def _scene(box, verifier, pool):
     honest = await facet.issue(schema=schema, attributes=ATTRS, timeout=8.0)
     verifier.learn_schema(raw=SCHEMA_RAW)
     await verifier.add_other(oobi=_witness_oobi(pool, facet.aid, witnesses[0]))
+    verifier.watcher_double.enrol(
+        facet.aid, [(witness, pool.relays[witness].url) for witness in witnesses])
     return _Scene(facet, schema, honest, facet.key_state.sn + 1)
 
 
@@ -267,8 +291,10 @@ async def test_a_nonce_the_thief_sealed_past_the_recovered_head_no_longer_answer
 
 async def test_a_stale_view_of_the_recovery_refuses_only_retryably(
         box, verifier, pool, raises_code):
-    """Permanent needs a fresh gather. From stored evidence the issuer may since have anchored
-    the event again, which the next gather would find (hostile pass on @79mnwny6)."""
+    """Permanent needs a fresh view: a gather that succeeded, or a watcher that answered with its
+    latest poll succeeded. From stored evidence the issuer may since have anchored the event
+    again, which the next gather or poll would find (hostile pass on @79mnwny6, redrawn by
+    @58m9nwx0)."""
     from .witnesses import DROP
 
     scene = await _scene(box, verifier, pool)

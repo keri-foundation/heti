@@ -187,3 +187,42 @@ WATCHER_TIMEOUT = ErrorCode(
     args=("source", "timeout"),
     hint="A source that stays silent is exactly what a second source is for.",
 )
+
+# --- the verifier's own watcher (@58m9nwx0) ---
+
+WATCHER_UNAVAILABLE = ErrorCode(
+    "e.env.watcher.unavailable.r",
+    "I could not get a usable answer from the watcher, so I learned nothing from it.",
+    detail="The watcher at {url} did not give a usable answer: {cause}.",
+    args=("url", "cause"),
+    hint="Retryable: a watcher that is down, restarting or misconfigured answers again once it "
+         "is fixed. Never read as acceptance.",
+)
+
+WATCHER_UNAUTHENTICATED = ErrorCode(
+    "e.id.invalid.watcher.f",
+    "The answer did not come from the watcher I am pinned to, so I will not use it.",
+    detail="The answer from {url} is not signed by {aid} over the request I sent, so it is "
+           "unsigned, signed by another key, about another identifier, or a replay of an "
+           "earlier read.",
+    args=("url", "aid"),
+    hint="Something other than your watcher may be answering at its address. Trying another "
+         "source past a forged answer would fail open, so I stop here.",
+)
+
+UNWATCHED = ErrorCode(
+    "e.state.missing.watch.f",
+    "The watcher does not follow this identifier, so it has nothing to tell me about it.",
+    detail="The watcher at {url} does not follow {aid}.",
+    args=("url", "aid"),
+    hint="An operator enrols the identifier at the watcher; until then a key-state plan can "
+         "consult another source.",
+)
+
+POLL_PENDING = ErrorCode(
+    "e.state.pending.poll.r",
+    "The watcher follows this identifier but has not yet polled it successfully.",
+    detail="The watcher at {url} has not yet completed a successful poll of {aid}.",
+    args=("url", "aid"),
+    hint="Retryable: the watcher's next successful poll answers it.",
+)

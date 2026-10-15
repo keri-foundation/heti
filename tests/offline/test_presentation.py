@@ -15,16 +15,18 @@ import time
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
+import fiki
 import httpx
 import pytest
 
 from heti import offline
-from heti.anchored import produce
-from heti.anchored.produce import errors
+from heti.anchored import consume, produce
+from heti.anchored.produce import AskWatcher, Consult, UseHeld, errors
 
 from produce.test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw
 from produce.test_verify_current import _serve, _source, observer  # noqa: F401 — a fixture
 from produce.witnesses import Pool
+from watcher_double import WatcherDouble
 
 NONE = dict(witnesses=(), toad=0)
 
@@ -111,9 +113,7 @@ async def test_a_valid_presentation_is_admitted_with_networking_disabled(world, 
     assert result.presenter == world.holder.aid
     assert result.presenter_key_state == "presented", "offline, nothing shows it is current"
     assert 0 <= result.registry_age < 30
-    assert network.refused, "the issuer's KEL gather was attempted and refused"
-    assert all(address[1] != int(world.observer.rsplit(":", 1)[1])
-               for address in network.refused)
+    assert network.refused == [], "the offline admit tried the network (@58m9nwx0)"
 
 
 async def test_admit_and_reverify_never_query_issuer_for_credential_state(
@@ -138,7 +138,9 @@ async def test_admit_and_reverify_never_query_issuer_for_credential_state(
     assert reverdict.state == "issued"
 
     observer_read = f"{world.observer}/v1/observer/registry/{world.issuance.regid}"
-    # Issuer KEL gathers are deliberate (@5j6lwe52); their timing leak is tracked by tick 5dja.
+    # Under the default key-state plan the online re-verify gathers the issuer's KEL, as it did
+    # before @58m9nwx0; the offline admit plans what is held alone and asks nobody. A deployment
+    # that must not tell the issuer's witnesses chooses a plan with no witness step (next row).
     witness_reads = {
         f"{world.pool.relays[aid].url}oobi/{world.issuer.aid}/witness/{aid}"
         for aid in world.pool.aids
@@ -161,6 +163,57 @@ async def test_admit_and_reverify_never_query_issuer_for_credential_state(
     attempts = sorted((urlsplit(url).hostname, urlsplit(url).port) for _, url in requests
                       if url in witness_reads)
     assert sorted(network.refused) == attempts, (network.refused, attempts)
+
+
+async def test_no_issuer_witness_hears_of_an_admit_or_a_reverify_through_a_watcher(
+        world, go_offline, tmp_path, passcode):
+    """The G8 closing row (@58m9nwx0, tick 5dja), observed at the witnesses themselves.
+
+    The verifier reopens under sedi's G8 plan, its enterprise watcher then what it holds, its
+    network refusing everything but its Observer and its watcher. The re-verify asks the watcher
+    and nobody else; the offline admit asks not even the watcher.
+
+    Each witness's relay counts every connection it accepts, so a request heti made by any route,
+    httpx or not, would show up there rather than in heti's own account of itself.
+    """
+    client = fiki.Key.generate()
+    watcher = WatcherDouble(clients=(client.aid,)).start()
+    try:
+        watcher.enrol(world.issuer.aid, [(aid, world.pool.relays[aid].url)
+                                         for aid in world.pool.aids])
+        assert await watcher.poll(world.issuer.aid)
+        world.verifying.close()
+        remote = consume.RemoteWatcher(url=watcher.url, aid=watcher.aid, key=client)
+        with produce.Lockbox.open(path=str(tmp_path / "verifying"), passcode=passcode,
+                                  key_state=Consult(AskWatcher(remote), UseHeld())) as verifying:
+            verifier = verifying.facet(aid=world.verifier.aid)
+            for relay in world.pool.relays.values():
+                relay.served = 0
+            watcher.asked.clear()
+
+            network = go_offline()
+            network.allow(world.observer)
+            network.allow(watcher.url)
+            # A reopened process has observed nothing (@5j6lwe52), so it verifies once online
+            # first, which is what its watcher is for, and is then handed a presentation offline.
+            reverdict = await verifying.verify_current_acdc(
+                acdc=world.held.acdc, source=world.source, freshness=30, recency=600,
+                timeout=2.0, blinders=world.issuance.blinder)
+            assert reverdict.state == "issued"
+            assert watcher.asked == [world.issuer.aid], "the re-verify asks the watcher"
+
+            engagement = offline.Engagement.create(verifier=verifier.aid)
+            offer = offline.Offer.decode(engagement.encode())
+            result = await offline.admit(verifier, presentation=_present(world, offer),
+                                         engagement=engagement, source=world.source,
+                                         freshness=30, recency=600, timeout=2.0)
+            assert result.verdict.state == "issued"
+            assert watcher.asked == [world.issuer.aid], "offline, not even the watcher is asked"
+            assert network.refused == [], "something reached past the Observer and the watcher"
+        assert sum(relay.served for relay in world.pool.relays.values()) == 0, (
+            "an issuer witness heard of the admit or the re-verify")
+    finally:
+        watcher.stop()
 
 
 @pytest.mark.parametrize("where", ["ciphertext", "credential", "kel"])
