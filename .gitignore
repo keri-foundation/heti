@@ -18,6 +18,6 @@ dist/
 htmlcov/
 coverage.xml
 
-# mutmut (the mutation-testing pilot): its working copy and the report tools/mutation writes
+# mutmut's working copy, should anyone run mutmut here directly (bakobo-mutate runs it in
+# .worktrees/mutation instead)
 mutants/
-mutation-out/

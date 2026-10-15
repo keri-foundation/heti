@@ -125,7 +125,7 @@ testpaths = ["tests"]
 # CI runner. Pass `-n0` for a single test during a TDD loop, where worker startup costs more than
 # the test does. A test that reads shared global state rather than its own fixtures will fail here
 # and should — /tmp is a namespace every worker shares.
-addopts = "-n auto --cov=heti --cov=tools/mutation --cov-branch --cov-report=term-missing --cov-fail-under=100"
+addopts = "-n auto --cov=heti --cov-branch --cov-report=term-missing --cov-fail-under=100"
 asyncio_mode = "auto"
 
 [tool.coverage.run]
@@ -133,16 +133,15 @@ branch = true
 source = ["heti"]
 
 [tool.mutmut]
-# A two-week mutation-testing pilot, from 2026-10-05: .github/workflows/mutation.yml runs it
-# nightly over the modules main changed in the last seven days (tools/mutation/mutate.py picks
-# them; mutmut is handed their names). Branch coverage shows a line ran; a surviving mutant shows
-# no test would notice it being wrong.
+# Mutation testing runs on a developer's box, on demand, with bakobo-mutate
+# (https://github.com/bakobo/mutate), which drives the mutmut in this repo's dev group over the
+# modules main changed since they were last mutated. Branch coverage shows a line ran; a surviving
+# mutant shows no test would notice it being wrong.
 source_paths = ["src/heti"]
 # mutmut records which tests reach which function from inside the test process, so the suite
 # must run in one process (-n0) and without the coverage gate, which a mutated copy of the
-# package cannot meet. The tests of the mutation tooling itself are left out: they exercise no
-# heti code, and mutmut's copy of the tree does not include tools/.
-# Also left out: the structural tests that walk the package's own surface or source. mutmut
+# package cannot meet.
+# Left out: the structural tests that walk the package's own surface or source. mutmut
 # adds its trampolines and mutant copies to every module and class it instruments, so those
 # tests see methods and calls no source declares and fail on every run regardless of the
 # mutant. These nine were found by running the whole suite against mutmut's unmutated,
@@ -150,8 +149,6 @@ source_paths = ["src/heti"]
 pytest_add_cli_args = [
     "-n0",
     "--no-cov",
-    "--ignore=tests/test_mutation_tools.py",
-    "--ignore=tests/test_mutation_pilot_review.py",
     "--deselect=tests/produce/test_boundaries.py::test_every_public_method_on_the_produce_surface_is_keyword_only",
     "--deselect=tests/produce/test_boundaries.py::test_no_keripy_or_hio_object_is_ever_actually_handed_back",
     "--deselect=tests/produce/test_boundaries.py::test_no_public_call_enumerates_a_partys_facets",
@@ -161,7 +158,19 @@ pytest_add_cli_args = [
     "--deselect=tests/test_input_doors.py::test_every_http_read_in_heti_is_bounded",
     "--deselect=tests/tui/test_untrusted.py::test_a_prompt_built_from_somebody_elses_words_goes_through_the_filter",
     "--deselect=tests/tui/test_untrusted.py::test_every_untrusted_field_a_screen_shows_goes_through_the_filter",
+    # Also left out: the fiki drift alarm, which compares the vendored vectors with a sibling fiki
+    # checkout. No mutant of src/ can change its verdict, and on a box where fiki has moved it
+    # fails the unmutated run, which stops mutmut before it tests anything.
+    "--deselect=tests/ephemeral/test_fiki_vectors.py::test_the_vendored_vectors_match_fikis_when_fiki_is_checked_out",
 ]
 # mutmut runs the suite inside a copy of the tree under mutants/, which holds only src/ and
 # tests/ unless told otherwise; the demo test compares against docs/demo-transcript.txt.
 also_copy = ["docs/"]
+
+[tool.mutation]
+# Calls whose string arguments are message text, beyond bakobo-mutate's built-in ones (an
+# exception in a raise, print, logging, warnings.warn); a survivor that only changes such text is
+# counted, not ticked. These are the REPL's writes of prose to the terminal: in the 2026-10-12 run
+# most string-literal survivors were text handed to them, and a triage of a sample found that text
+# changes there are cosmetic.
+message_sinks = ["console.out.write()", "session.console.out.write()", "lines.append()"]
