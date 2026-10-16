@@ -76,6 +76,8 @@ class Lanes:
         self._closed = False
         self._guard = threading.RLock()
         self._store = None
+        self._users = 0
+        """Calls under :meth:`using` right now, on whichever loop holds the lanes."""
         _ALL.add(self)
 
     # --- what the lockbox asks of them ---
@@ -84,29 +86,37 @@ class Lanes:
         """Hand this facet's latest event to its lanes and wait for toad, or the deadline.
 
         Returns the receipt count reached rather than raising short of toad, because the caller is
-        the one who knows whether falling short matters. A count already at toad costs no round
-        trip at all (plan row W9), which is what keeps a retry cheap.
+        the one who knows whether falling short matters. A count already at toad, with toad
+        witnesses already told the tally, costs no round trip at all (plan row W9), which is what
+        keeps a retry cheap.
         """
-        # Bound first, even when this call has nothing to ask: a lockbox reopened with no loop
-        # running resumes what it owes here, and a short cut taken before this would leave it owed.
-        self._bind()
         designated = hab.kever.wits
         if not designated:
             return 0  # nothing to ask, and toad 0 is already satisfied (plan row W7)
-        said = hab.kever.serder.saidb
-        if witnessing.receipts(hab, said) >= toad:
-            return witnessing.receipts(hab, said)
-        lanes = [self._lane(hab, witness) for witness in designated]
-        self._owe(hab.pre, said.decode(), lanes)
-        return await self._await(hab, said, toad=toad, timeout=timeout)
+        # Claimed before the short cut below: a lockbox reopened with no loop running resumes what
+        # it owes here, and a short cut taken first would leave it owed.
+        with self.using():
+            said = hab.kever.serder.saidb
+            count = witnessing.receipts(hab, said)
+            if count >= toad and self._established(hab, said, toad) >= toad:
+                return count
+            lanes = [self._lane(hab, witness) for witness in designated]
+            self._owe(hab.pre, said.decode(), lanes)
+            return await self._await(hab, said, toad=toad, timeout=timeout)
 
     def resume(self) -> None:
         """Start on whatever was left owed when this lockbox last closed, if a loop is running."""
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            return  # no loop: the next call that receipts binds and resumes
-        self._bind()
+            return  # no loop: the next call that receipts claims the lanes and resumes
+        self.claim()
+
+    def _in_use(self) -> bool:
+        """Whether the loop holding the lanes has anything of this lockbox's in flight."""
+        held = self._loop
+        return bool(self._users) or not self.idle() or any(
+            queue._loop is held and queue.busy() for queue in self._box._anchorings.values())
 
     def idle(self) -> bool:
         """Nothing owed and nothing in flight, on any lane."""
@@ -132,30 +142,44 @@ class Lanes:
 
     # --- the parts ---
 
-    def elsewhere(self) -> bool:
-        """Whether the lanes have work in flight on a loop other than the caller's, still running.
+    @contextlib.contextmanager
+    def using(self):
+        """Hold the lanes on the calling loop for one witnessed call, from before it writes.
 
-        A lane lives on one loop. Moving it is safe once that loop has finished, which is all a
-        caller running each operation under its own ``asyncio.run`` ever does; moving it while the
-        other loop still waits on it would strand that loop's waiters.
+        Claimed and counted in one step under the guard, so a loop in another thread cannot take
+        the lanes between this call's check and its first event.
+        """
+        with self._guard:
+            self.claim()
+            self._users += 1
+        try:
+            yield
+        finally:
+            with self._guard:
+                self._users -= 1
+
+    def claim(self) -> None:
+        """Run the lanes on the calling loop, or refuse while another thread's loop is using them.
+
+        A lane lives on one loop. Moving it is safe once nothing of that loop's is in flight: no
+        call under :meth:`using`, no lane owed or delivering, no anchor queue busy. That covers a
+        caller running each operation under its own ``asyncio.run``, and one that runs those in a
+        thread beside a loop of its own that is merely alive. Moving lanes a loop is still using
+        would strand its waiters, and a second anchor queue would let a successor reach the KEL
+        before its predecessor reached toad, so that is refused.
         """
         loop = asyncio.get_running_loop()
-        return (self._loop is not None and self._loop is not loop and self._loop.is_running()
-                and not self.idle())
-
-    def _bind(self) -> None:
-        """Run the lanes on the calling loop, restarting them there if they lived on another."""
-        loop = asyncio.get_running_loop()
-        if self._loop is loop:
-            return
-        if self.elsewhere():
-            raise errors.LOCKBOX_LOOP(aid=next(iter(self._owing), "?"))
-        self._loop = loop
-        self._changed = {}
-        for lane in self._lanes.values():
-            lane.start(loop)
-        for keys, _ in list(self._owed().getTopItemIter()):
-            self._resume(keys[0])
+        with self._guard:
+            if self._loop is loop:
+                return
+            if self._loop is not None and self._loop.is_running() and self._in_use():
+                raise errors.LOCKBOX_LOOP()
+            self._loop = loop
+            self._changed = {}
+            for lane in self._lanes.values():
+                lane.start(loop)
+            for keys, _ in list(self._owed().getTopItemIter()):
+                self._resume(keys[0])
 
     def _resume(self, aid: str) -> None:
         """Owe every lane of one AID its latest state again, as it stands now."""
@@ -449,10 +473,10 @@ class _Lane:
                 async with client.stream("POST", urljoin(self._url, path), content=payload,
                                          headers={**headers,
                                                   "Accept-Encoding": "identity"}) as answer:
-                    # A witness answers 204 to what it ingests and 200 to a receipt request, so
-                    # anything outside 2xx is a refusal, and so is a receipt request it escrowed.
-                    if not 200 <= answer.status_code < 300 or (
-                            path == "/receipts" and answer.status_code != 200):
+                    # keripy's witness answers 204 (or 200, for a receipt it has no ilk branch
+                    # for) to what it ingests at "/", and 200 to a receipt request. Anything else,
+                    # a 202 escrow included, is not an answer the lane can count on.
+                    if answer.status_code not in ((200,) if path == "/receipts" else (200, 204)):
                         raise _Unreachable()
                     held = bytearray()
                     async for chunk in answer.aiter_raw():

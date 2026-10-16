@@ -636,13 +636,15 @@ class OwnFacet(Facet):
         hab = self._lockbox._hab(self._aid)
         if not hab.kever.wits:
             return await self._write_interaction(anchored)
-        anchoring = self._lockbox._anchoring(self)
-        if (not anchoring.busy() and witnessing.receipts(hab) < hab.kever.toader.num
-                and _carries(hab.kever.serder, anchored)):
-            sn = hab.kever.sner.num
-            await self._demand_witnessed(timeout)
-            return sn
-        return await anchoring.anchor(anchored, timeout)
+        lanes = self._lockbox._lanes  # a lease, not a lock: nothing is held across the awaits
+        with lanes.using():
+            anchoring = self._lockbox._anchoring(self)
+            if (not anchoring.busy() and witnessing.receipts(hab) < hab.kever.toader.num
+                    and _carries(hab.kever.serder, anchored)):
+                sn = hab.kever.sner.num
+                await self._demand_witnessed(timeout)
+                return sn
+            return await anchoring.anchor(anchored, timeout)
 
     async def _write_interaction(self, anchored) -> int:
         """Write one interaction event carrying ``anchored`` into the local KEL, and return its sn.
@@ -1152,7 +1154,15 @@ class OwnFacet(Facet):
         """
         if not self._lockbox._hab(self._aid).kever.wits:
             return contextlib.nullcontext()
-        return self._lockbox._anchoring(self).turn()
+        return self._held_turn()
+
+    @contextlib.asynccontextmanager
+    async def _held_turn(self):
+        """A witnessed facet's turn, with the lanes held on this loop for the whole act."""
+        lanes, anchoring = self._lockbox._lanes, self._lockbox._anchoring  # a lease, not a lock
+        with lanes.using():
+            async with anchoring(self).turn():
+                yield
 
     async def _settle_prior(self, timeout) -> bool:
         """Wait for this facet's queued anchors, then settle a stale latest event, as below.

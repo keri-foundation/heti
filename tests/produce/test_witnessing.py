@@ -252,11 +252,11 @@ async def test_a_condition_already_true_needs_no_lane(box, pool):
     witnesses = await designate(box, pool)
     facet = await box.mint(witnesses=witnesses, toad=2)
     turns = []
-    lanes = Lanes(box=box, now=lambda: (turns.append(1), 0.0)[1])
+    lanes = box._lanes  # the lanes that told the witnesses the tally, so toad is established
+    lanes._now = lambda: (turns.append(1), 0.0)[1]
     assert await lanes.receipted(box._hab(facet.aid), toad=2, timeout=1.0) >= 2
     assert turns == [], "the clock was read for a condition already met"
-    assert lanes.live() == 0
-    lanes.close()
+    assert lanes.idle(), "a lane was owed work for a condition already met"
 
 
 def test_closing_lanes_that_never_started_is_a_no_op(box):
@@ -375,7 +375,7 @@ async def test_learning_a_witness_on_a_closed_lockbox_raises(home, passcode, rai
 async def test_owed_work_for_an_identifier_that_is_gone_is_dropped(box):
     lanes = Lanes(box=box)
     lanes._owed().pin(keys=("Egone",), val="Esaid")
-    lanes._bind()
+    lanes.claim()
     assert lanes._owed().get(keys=("Egone",)) is None
     lanes.close()
 
@@ -386,7 +386,7 @@ async def test_owed_work_toward_a_witness_whose_address_is_lost_skips_that_witne
     box._hby.db.locs.trim(keys=(witnesses[0], ""))
     lanes = Lanes(box=box)
     lanes._owed().pin(keys=(facet.aid,), val=box._hab(facet.aid).kever.serder.said)
-    lanes._bind()
+    lanes.claim()
     assert witnesses[0] not in lanes._lanes and witnesses[1] in lanes._lanes
     for _ in range(200):
         if lanes.idle():
@@ -521,8 +521,8 @@ async def test_a_witness_refusing_a_tally_has_not_been_told_it(box, pool):
         async with httpx.AsyncClient(transport=transport) as client:
             with pytest.raises(_Unreachable):
                 await lane._post(client, message, "/")
-    for status, path in ((202, "/receipts"),):
-        transport = httpx.MockTransport(lambda request: httpx.Response(status))
+    for status, path in ((202, "/receipts"), (202, "/")):
+        transport = httpx.MockTransport(lambda request, status=status: httpx.Response(status))
         async with httpx.AsyncClient(transport=transport) as client:
             with pytest.raises(_Unreachable):
                 await lane._post(client, message, path)
@@ -557,16 +557,86 @@ async def test_a_call_with_toad_in_hand_still_resumes_what_a_reopen_left_owed(bo
 
 
 class _Running:
-    """A loop in another thread, as far as the guard can tell: running, and not this one."""
+    """A loop in another thread, as far as the claim can tell: running, and not this one."""
 
     def is_running(self):
         return True
 
 
-async def test_witnessed_work_in_flight_on_another_loop_refuses_before_writing(box, pool, raises_code):
+async def test_an_anchor_from_another_threads_loop_is_refused_before_writing(box, pool, raises_code):
+    """Two real loops: this test's, using the lanes, and one a thread runs under asyncio.run."""
     witnesses = await designate(box, pool)
     facet = await box.mint(witnesses=witnesses, toad=2, timeout=8.0)
     sn = facet.key_state.sn
+    seal = {"d": box._hab(facet.aid).kever.serder.said}
+    with box._lanes.using(), raises_code(errors.LOCKBOX_LOOP):  # a witnessed call under way here
+        await asyncio.to_thread(lambda: asyncio.run(facet.anchor(seals=(seal,))))
+    assert facet.key_state.sn == sn, "an event was written despite the refusal"
+    assert (await facet.anchor(seals=(seal,))).sn == sn + 1, "the holding loop is unaffected"
+
+
+async def test_lanes_held_by_another_running_loop_refuse_every_witnessed_entry(box, pool, raises_code):
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2, timeout=8.0)
+    plain = await box.mint(witnesses=(), toad=0)
+    lanes = box._lanes
+    home = lanes._loop
+    lanes._loop = _Running()
+    lanes._users += 1  # a call of that loop's is under way
+    try:
+        with raises_code(errors.LOCKBOX_LOOP):
+            lanes.claim()
+        with raises_code(errors.LOCKBOX_LOOP):
+            with lanes.using():
+                pass
+        with raises_code(errors.LOCKBOX_LOOP):
+            await facet.anchor(seals=({"d": box._hab(facet.aid).kever.serder.said},))
+        with raises_code(errors.LOCKBOX_LOOP):
+            await facet.rotate()
+        before = len(box.facets())
+        with raises_code(errors.LOCKBOX_LOOP):
+            await box.mint(witnesses=witnesses, toad=2, timeout=1.0)
+        assert len(box.facets()) == before, "an inception was written despite the refusal"
+        assert await lanes.receipted(box._hab(plain.aid), toad=0, timeout=1.0) == 0, (
+            "an unwitnessed call was refused for witnessed work it has nothing to do with")
+    finally:
+        lanes._users -= 1
+        lanes._loop = home
+
+
+async def test_receipts_at_toad_with_nobody_told_the_tally_are_not_yet_witnessed(box, pool):
+    """W9's short cut is taken only when toad witnesses can already serve the event."""
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2, timeout=8.0)
+    hab = box._hab(facet.aid)
+    lanes = Lanes(box=box)  # a fresh set, as after a reopen: it has told nobody anything
+    assert lanes._established(hab, hab.kever.serder.saidb, 2) == 0
+    assert await lanes.receipted(hab, toad=2, timeout=8.0) >= 2
+    assert lanes._established(hab, hab.kever.serder.saidb, 2) >= 2
+    lanes.close()
+
+
+async def test_lanes_another_loop_merely_holds_move_to_this_one(box, pool):
+    """A loop that is alive but has nothing of the lockbox's in flight gives the lanes up.
+
+    The shape heti's own demo and TUI tests have: one loop serving, commands run in a thread
+    under ``asyncio.run`` beside it.
+    """
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2, timeout=8.0)
+    seal = {"d": box._hab(facet.aid).kever.serder.said}
+    for _ in range(200):
+        if box._lanes.idle():
+            break
+        await asyncio.sleep(0.02)
+    state = await asyncio.to_thread(lambda: asyncio.run(facet.anchor(seals=(seal,))))
+    assert state.sn == 1
+    assert (await facet.anchor(seals=(seal,))).sn == 2, "and back again once that loop is done"
+
+
+async def test_a_queue_busy_on_the_holding_loop_keeps_the_lanes_there(box, pool, raises_code):
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2, timeout=8.0)
 
     class Busy:
         _loop = _Running()
@@ -574,25 +644,14 @@ async def test_witnessed_work_in_flight_on_another_loop_refuses_before_writing(b
         def busy(self):
             return True
 
-    box._anchorings[facet.aid] = Busy()
-    with raises_code(errors.LOCKBOX_LOOP):
-        await facet.anchor(seals=({"d": box._hab(facet.aid).kever.serder.said},))
-    del box._anchorings[facet.aid]
-    assert facet.key_state.sn == sn, "an event was written despite the refusal"
-
-
-async def test_lanes_busy_on_another_loop_refuse_to_move(box, pool, raises_code):
-    witnesses = await designate(box, pool)
-    facet = await box.mint(witnesses=witnesses, toad=2, timeout=8.0)
     lanes = box._lanes
     home = lanes._loop
-    lanes._loop = _Running()
-    lanes._lanes[witnesses[0]].owe(facet.aid)
+    lanes._loop = Busy._loop
+    box._anchorings["Eother"] = Busy()
     try:
-        assert lanes.elsewhere()
+        assert lanes._in_use()
         with raises_code(errors.LOCKBOX_LOOP):
-            lanes._bind()
-        with raises_code(errors.LOCKBOX_LOOP):
-            box._anchoring(facet)
+            lanes.claim()
     finally:
+        del box._anchorings["Eother"]
         lanes._loop = home

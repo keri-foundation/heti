@@ -22,6 +22,7 @@ entirely by locking per AID instead (@6gd83l6k).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import pathlib
 import secrets
@@ -909,29 +910,33 @@ class Lockbox:
             if not _endpoints(self._hby.db, witness_aid):
                 raise errors.NO_ENDPOINT(aid=witness_aid)
 
-        # Inside the transient span, so neither key keripy creates here is ever written under
-        # the passcode before heti decides where it lives (@7eg285mu).
-        with self._locks.environment, sealing.transient(self, key):
-            hab = self._hby.makeHab(
-                name=secrets.token_urlsafe(9),  # keripy insists this be unique; an alias need not be
-                transferable=True,
-                wits=list(designated),
-                toad=threshold,
-                estOnly=bool(establishment_only),
-                DnD=bool(do_not_delegate),
-                delpre=delegator,
-                algo=keeping.Algos.randy,
-                # Only icode is passed: the fork defaults the next-key commitment to the same
-                # algorithm, and every later rotation recovers it from the current key. Naming
-                # ncode here too would state twice what must never disagree.
-                icode=chosen.seed_code,
-            )
-            sealing.repair(self, hab.pre, key)
-        if alias is not None:
-            self._contacts.set(pre=hab.pre, field=ALIAS_FIELD, val=alias)
+        # Held from before the inception is written, so another thread's loop using the lanes
+        # refuses this mint while nothing exists yet, rather than after (@2895dm2h).
+        with self._lanes.using() if designated else contextlib.nullcontext():
+            # Inside the transient span, so neither key keripy creates here is ever written under
+            # the passcode before heti decides where it lives (@7eg285mu).
+            with self._locks.environment, sealing.transient(self, key):
+                hab = self._hby.makeHab(
+                    # keripy insists this be unique; an alias need not be
+                    name=secrets.token_urlsafe(9),
+                    transferable=True,
+                    wits=list(designated),
+                    toad=threshold,
+                    estOnly=bool(establishment_only),
+                    DnD=bool(do_not_delegate),
+                    delpre=delegator,
+                    algo=keeping.Algos.randy,
+                    # Only icode is passed: the fork defaults the next-key commitment to the same
+                    # algorithm, and every later rotation recovers it from the current key. Naming
+                    # ncode here too would state twice what must never disagree.
+                    icode=chosen.seed_code,
+                )
+                sealing.repair(self, hab.pre, key)
+            if alias is not None:
+                self._contacts.set(pre=hab.pre, field=ALIAS_FIELD, val=alias)
 
-        facet = OwnFacet(lockbox=self, aid=hab.pre)
-        reached = await self._witness(hab.pre, timeout=timeout)
+            facet = OwnFacet(lockbox=self, aid=hab.pre)
+            reached = await self._witness(hab.pre, timeout=timeout)
         if delegator is not None:
             # Approval is not heti's to finish, so its absence is the normal outcome of step one
             # rather than a failure — and an unwitnessed delegated event is expected too, since a
@@ -1289,11 +1294,9 @@ class Lockbox:
         from . import coalescing
 
         loop = asyncio.get_running_loop()
+        # The caller holds the lanes under ``using`` (@2895dm2h), so this loop is the only one
+        # making or reading queues, and one made on a loop the lanes have left is replaced.
         held = self._anchorings.get(facet.aid)
-        if held is not None and held._loop is not loop and held._loop.is_running() and held.busy():
-            raise errors.LOCKBOX_LOOP(aid=facet.aid)  # its predecessor is that loop's to finish
-        if self._lanes.elsewhere():
-            raise errors.LOCKBOX_LOOP(aid=facet.aid)
         if held is None or held._loop is not loop:
             held = self._anchorings[facet.aid] = coalescing.Anchoring(
                 facet_for=lambda: facet, loop=loop)
