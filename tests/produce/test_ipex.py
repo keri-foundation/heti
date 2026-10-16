@@ -242,27 +242,26 @@ async def test_direct_issue_refuses_success_without_a_seal(box, issuer, schema,
 @pytest.mark.asyncio
 async def test_direct_issue_keeps_its_seal_when_another_anchor_advances_the_kel(
         box, issuer, schema, monkeypatch):
-    """The witness await lets another anchor advance the same KEL before issue returns."""
-    written = asyncio.Event()
-    resume = asyncio.Event()
-    original = issuer._demand_witnessed
+    """Another anchor can advance the same KEL between the issue's anchor and its return.
+
+    Once a witness await, which was the window; witnessed anchors now coalesce and an unwitnessed
+    one has no await at all, so the interleaving is made directly: the issue's anchor returns only
+    after a second anchor has been written on top of it.
+    """
+    original = issuer._anchor
     calls = 0
 
-    async def pause_first(timeout):
+    async def then_another(seals, timeout):
         nonlocal calls
         calls += 1
+        sn = await original(seals, timeout)
         if calls == 1:
-            written.set()
-            await resume.wait()
-        else:
-            await original(timeout)
+            await original(({"nd": Noncer().qb64},), None)
+        return sn
 
-    monkeypatch.setattr(issuer, "_demand_witnessed", pause_first)
-    first = asyncio.create_task(issuer.issue_direct(schema=schema, attributes=ATTRS))
-    await written.wait()
-    await issuer.anchor(seals=({"nd": Noncer().qb64},))
-    resume.set()
-    issued = await first
+    monkeypatch.setattr(issuer, "_anchor", then_another)
+    issued = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    assert box._hab(issuer.aid).kever.serder.sad["a"] != [{"d": issued.said}], "nothing advanced"
     assert issuer.credentials(role="issued")[0].said == issued.said
     assert any(event.get("a") == [{"d": issued.said}]
                for event in (serdering.SerderKERI(raw=bytes(message)).sad

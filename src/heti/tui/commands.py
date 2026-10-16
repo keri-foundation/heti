@@ -29,6 +29,7 @@ from heti.anchored import produce
 from heti.anchored.produce import errors as produce_errors
 from heti.anchored.produce import lockbox as boxing
 from heti.anchored.produce import grouping as produce_grouping
+from heti.anchored.produce import lanes as produce_lanes
 from heti.anchored.produce import sealing
 from heti.anchored.produce import pending as produce_pending
 from heti import coia
@@ -4015,8 +4016,19 @@ def _finish(coroutine):
     """The library's network verbs are async; the REPL is a synchronous flow. Each such
     command runs its one coroutine to completion on a fresh loop — the calling thread
     holds none, and holding one open between commands would be state the session model
-    does not grant this layer (docs/tui-design.md §3)."""
-    return asyncio.run(coroutine)
+    does not grant this layer (docs/tui-design.md §3).
+
+    A witnessed verb returns at toad and leaves its stragglers to the lockbox's lanes, which
+    live on this loop and die with it, so the command waits a bounded few seconds for them to
+    settle before the loop ends (@2895dm2h). What is left resumes on the next command."""
+    return asyncio.run(_settled(coroutine))
+
+
+async def _settled(coroutine):
+    try:
+        return await coroutine
+    finally:
+        await produce_lanes.quiesce()
 
 
 # --- composing an alias out of what a person answered (`this.i` @8t5uez4y) ---------------

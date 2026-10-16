@@ -19,7 +19,7 @@ from keri.core import coring
 from heti.anchored import produce
 from heti.anchored.produce import witnessing
 
-from .witnesses import SLOW, Pool
+from .witnesses import DROP, PASS, SLOW, Pool
 
 TOAD = 2
 
@@ -171,3 +171,297 @@ async def test_an_idle_lockbox_with_witnesses_spends_no_cpu(box, pool):
 
 async def _already_stopped() -> None:
     """Stand-in for the fixture's teardown once a test has stopped the pool itself."""
+
+
+async def eventually(condition, *, within: float = 15.0) -> bool:
+    """Poll ``condition`` until it holds or ``within`` seconds pass. The test waits; heti does not."""
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        await asyncio.sleep(0.05)
+    return condition()
+
+
+# --- W12, W13: what happens after the caller has gone ---
+
+async def test_a_late_receipt_is_recorded_with_no_caller_waiting(box, pool):
+    """W12. The slow witness's receipt lands in the lockbox in the background."""
+    facet = await witnessed(box, pool)
+    pool.set(pool.aids[2], SLOW, delay=1.0)
+    await facet.anchor(seals=({"d": digest("late")},))
+    hab = box._hab(facet.aid)
+    assert witnessing.receipts(hab) == TOAD, "the verb waited for the slow witness after all"
+
+    assert await eventually(lambda: witnessing.receipts(hab) == 3)
+
+
+async def test_every_witness_ends_up_holding_every_receipt(box, pool):
+    """W13. Propagation reaches the slow witness, and the slow witness's receipt reaches the rest.
+
+    Asserted in each witness's own database, which is the only evidence from outside heti.
+    """
+    facet = await witnessed(box, pool)
+    pool.set(pool.aids[2], SLOW, delay=1.0)
+    state = await facet.anchor(seals=({"d": digest("tally")},))
+    said = box._hab(facet.aid).kever.serder.said
+
+    assert await eventually(lambda: all(
+        pool.wigs_seen_by(witness, controller=state.aid, said=said) == 3
+        for witness in pool.aids
+    )), "a witness never learned the full tally"
+
+
+# --- W14: a witness that was away ---
+
+async def test_a_witness_back_after_several_events_catches_up_once(box, pool):
+    """W14. Down for five events, then back: it reaches the latest state, and what it was owed
+    stayed one entry per identifier rather than a message per missed event."""
+    facet = await witnessed(box, pool)
+    away = pool.aids[2]
+    pool.set(away, DROP)
+    for each in range(5):
+        await facet.anchor(seals=({"d": digest(f"away {each}")},))
+    lane = box._lanes._lanes[away]
+    assert list(lane._owed) == [facet.aid], "the backlog held more than the latest state"
+
+    pool.relays[away].served = 0
+    pool.set(away, PASS)
+    hab = box._hab(facet.aid)
+    latest = hab.kever.sner.num
+    assert await eventually(lambda: pool.receipts_seen_by(away, controller=facet.aid) == latest + 1)
+    assert await eventually(lambda: pool.wigs_seen_by(
+        away, controller=facet.aid, said=hab.kever.serder.said) == 3)
+    # Four missed events, the latest for its receipt, its tally, and one spare for timing.
+    assert pool.relays[away].served <= 7, "the catch-up replayed more than the missing history"
+
+
+# --- W15: close and reopen ---
+
+async def test_close_is_prompt_and_a_reopen_resumes(home, passcode, recovery, pool):
+    """W15. Close with a delivery in flight: it returns at once, writes nothing more, and a reopen
+    picks up exactly what was owed."""
+    box = produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery)
+    facet = await witnessed(box, pool)
+    slow = pool.aids[2]
+    pool.set(slow, SLOW, delay=1.0)
+    await facet.anchor(seals=({"d": digest("reopen")},))
+
+    started = time.monotonic()
+    box.close()
+    assert time.monotonic() - started < 0.5, "close waited on background work"
+    await asyncio.sleep(1.5)  # the slow witness answers now, to a lockbox that is gone
+
+    reopened = produce.Lockbox.open(path=home, passcode=passcode, timeout=8.0)
+    try:
+        hab = reopened._hab(facet.aid)
+        assert witnessing.receipts(hab) == TOAD, "a receipt was written after close"
+        assert await eventually(lambda: witnessing.receipts(hab) == 3)
+        assert await eventually(lambda: pool.wigs_seen_by(
+            slow, controller=facet.aid, said=hab.kever.serder.said) == 3)
+        assert await eventually(reopened._lanes.idle)
+        assert list(reopened._lanes._owed().getTopItemIter()) == [], "owed work was never cleared"
+    finally:
+        reopened.close()
+
+
+# --- P2, P4: cost that must not grow ---
+
+async def test_cpu_per_anchor_stays_flat(box, pool):
+    """P2. Over 400 events the last 50 cost no more than 1.5x the first 50 in process CPU.
+
+    A coarse guard, not a benchmark: the measured leak took the last 50 to nearly 8x the first.
+    """
+    facet = await witnessed(box, pool)
+    spent = []
+    for each in range(400):
+        started = time.process_time()
+        await facet.anchor(seals=({"d": digest(f"p2 {each}")},))
+        spent.append(time.process_time() - started)
+
+    first, last = sum(spent[:50]), sum(spent[-50:])
+    assert last <= 1.5 * first, f"the last 50 cost {last:.2f}s against {first:.2f}s for the first"
+
+
+async def test_waiters_do_not_multiply_the_work(box, pool, monkeypatch):
+    """P4. Sixteen callers waiting on one pending event cost the lanes what one caller does."""
+    from heti.anchored.produce import lanes as laning
+
+    facet = await witnessed(box, pool)
+    for witness in pool.aids:
+        pool.set(witness, DROP)
+    with pytest.raises(produce.errors.BakoboError):
+        await facet.anchor(seals=({"d": digest("p4")},), timeout=0.5)
+
+    deliveries = []
+    original = laning._Lane._deliver
+
+    async def counted(self, client, aid):
+        deliveries.append(aid)
+        return await original(self, client, aid)
+
+    monkeypatch.setattr(laning._Lane, "_deliver", counted)
+
+    async def waiting(count: int) -> int:
+        deliveries.clear()
+        await asyncio.gather(*(facet.publish(timeout=2.0) for _ in range(count)))
+        return len(deliveries)
+
+    alone = await waiting(1)
+    crowded = await waiting(16)
+    assert crowded <= alone + len(pool.aids), f"16 waiters cost {crowded} deliveries, 1 cost {alone}"
+
+
+# --- L11-L18: how coalescing behaves ---
+
+async def held_open(box, pool, facet, *, delay: float = 0.5):
+    """Start an anchor whose event is slow to reach toad, so others queue behind it.
+
+    Two of the three witnesses are slow, so toad 2 waits on one of them; the task is returned
+    with its event already written and being receipted.
+    """
+    for witness in pool.aids[:2]:
+        pool.set(witness, SLOW, delay=delay)
+    first = asyncio.create_task(facet.anchor(seals=({"d": digest("first")},)))
+    for _ in range(100):
+        if carrying(box, facet.aid, digest("first")) is not None:
+            break
+        await asyncio.sleep(0.01)
+    for witness in pool.aids[:2]:
+        pool.set(witness, PASS)
+    return first
+
+
+async def queued(facet, *seal_lists, timeout=None):
+    """Start one anchor per list, in that order, each already queued when the next starts."""
+    tasks = []
+    for seals in seal_lists:
+        tasks.append(asyncio.create_task(facet.anchor(
+            seals=tuple({"d": digest(label)} for label in seals), timeout=timeout)))
+        await asyncio.sleep(0)
+    return tasks
+
+
+def labels_of(box, facet, sn: int):
+    """The seals of the event at ``sn``, as the labels a test gave them."""
+    event = next(box._hab(facet.aid).db.getEvtLastPreIter(pre=facet.aid, sn=sn))
+    return [seal["d"] for seal in event.sad.get("a") or ()]
+
+
+async def test_seals_queued_during_receipting_ride_the_next_event_in_arrival_order(box, pool):
+    """L11. One event for everything queued, in arrival order, each call's seals contiguous."""
+    facet = await witnessed(box, pool)
+    first = await held_open(box, pool, facet)
+    tasks = await queued(facet, ["b1", "b2", "b3"], ["c1"], ["d1", "d2"])
+    await asyncio.gather(first, *tasks)
+
+    assert facet.key_state.sn == 2, "the queued anchors were not coalesced into one event"
+    assert labels_of(box, facet, 2) == [digest(label) for label in
+                                        ("b1", "b2", "b3", "c1", "d1", "d2")]
+
+
+async def test_a_coalesced_event_short_of_toad_fails_every_rider_and_a_retry_resumes(box, pool):
+    """L12. Every caller on the short event is told pending; any one's retry resumes it."""
+    facet = await witnessed(box, pool)
+    first = await held_open(box, pool, facet)
+    tasks = await queued(facet, ["b"], ["c"], timeout=1.0)
+    await first
+    for witness in pool.aids[:2]:
+        pool.set(witness, DROP)
+    outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+
+    assert all(isinstance(outcome, produce.errors.BakoboError)
+               and outcome.code == produce.errors.PENDING_WITNESS.code for outcome in outcomes)
+    assert facet.key_state.sn == 2 and labels_of(box, facet, 2) == [digest("b"), digest("c")]
+
+    for witness in pool.aids[:2]:
+        pool.set(witness, PASS)
+    state = await facet.anchor(seals=({"d": digest("c")},))
+    assert state.sn == 2, "a retry wrote a second event instead of resuming the first"
+    assert witnessing.receipts(box._hab(facet.aid)) >= TOAD
+
+
+async def test_a_caller_cancelled_while_queued_writes_nothing(box, pool):
+    """L13. Its seals never appear; the others' do."""
+    facet = await witnessed(box, pool)
+    first = await held_open(box, pool, facet)
+    kept, dropped = await queued(facet, ["kept"], ["dropped"])
+    dropped.cancel()
+    await asyncio.gather(first, kept)
+    with pytest.raises(asyncio.CancelledError):
+        await dropped
+
+    assert carrying(box, facet.aid, digest("kept")) is not None
+    assert carrying(box, facet.aid, digest("dropped")) is None
+
+
+async def test_a_caller_cancelled_after_its_seals_were_written_leaves_the_event_standing(
+        box, pool):
+    """L14. The event stands, and the callers queued behind it are unaffected."""
+    facet = await witnessed(box, pool)
+    first = await held_open(box, pool, facet)
+    (after,) = await queued(facet, ["after"])
+    first.cancel()
+    await after
+    with pytest.raises(asyncio.CancelledError):
+        await first
+
+    assert carrying(box, facet.aid, digest("first")) is not None
+    assert carrying(box, facet.aid, digest("after")) is not None
+
+
+async def test_a_queue_past_the_cap_splits_across_events(box, pool, monkeypatch):
+    """L15. No event grows past the cap by coalescing; one call is never split."""
+    from heti.anchored.produce import coalescing
+
+    monkeypatch.setattr(coalescing, "SEALS_PER_EVENT", 3)
+    facet = await witnessed(box, pool)
+    first = await held_open(box, pool, facet)
+    tasks = await queued(facet, ["b1", "b2"], ["c1", "c2"], ["d1"], ["e1", "e2", "e3", "e4"])
+    await asyncio.gather(first, *tasks)
+
+    assert labels_of(box, facet, 2) == [digest("b1"), digest("b2")]
+    assert labels_of(box, facet, 3) == [digest("c1"), digest("c2"), digest("d1")]
+    assert labels_of(box, facet, 4) == [digest(label) for label in ("e1", "e2", "e3", "e4")]
+
+
+async def test_a_queued_rotation_is_never_coalesced_or_reordered(box, pool):
+    """L16. Seals queued before the rotation go first, the rotation alone, then the rest."""
+    facet = await witnessed(box, pool)
+    first = await held_open(box, pool, facet)
+    (before,) = await queued(facet, ["before"])
+    rotating = asyncio.create_task(facet.rotate())
+    await asyncio.sleep(0)
+    (after,) = await queued(facet, ["after"])
+    await asyncio.gather(first, before, rotating, after)
+
+    ilks = [event.ked["t"] for event in events(box, facet.aid)]
+    assert ilks == ["ixn", "ixn", "rot", "ixn"]
+    assert labels_of(box, facet, 2) == [digest("before")]
+    assert labels_of(box, facet, 4) == [digest("after")]
+
+
+async def test_concurrent_issues_on_one_facet_all_land(box, pool):
+    """L17. The registries path: every credential's TEL events are sealed and accepted."""
+    from .test_registries import ATTRS, SCHEMA_RAW
+
+    issuer = await witnessed(box, pool)
+    holder = await box.mint(witnesses=(), toad=0)
+    schema = box.learn_schema(raw=SCHEMA_RAW)
+
+    issued = await asyncio.gather(*(issuer.issue(schema=schema, attributes=ATTRS,
+                                                 issuee=holder.aid) for _ in range(4)))
+
+    assert len({issuance.said for issuance in issued}) == 4
+    assert {entry.said for entry in issuer.credentials(role="issued")} >= {
+        issuance.said for issuance in issued}
+
+
+async def test_coalescing_does_not_group_by_caller(box, pool):
+    """L18. Interleaved callers land in arrival order, never regrouped (the interview's Q1 note)."""
+    facet = await witnessed(box, pool)
+    first = await held_open(box, pool, facet)
+    tasks = await queued(facet, ["x1"], ["y1"], ["x2"], ["y2"])
+    await asyncio.gather(first, *tasks)
+
+    assert labels_of(box, facet, 2) == [digest(label) for label in ("x1", "y1", "x2", "y2")]

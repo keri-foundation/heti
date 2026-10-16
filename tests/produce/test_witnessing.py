@@ -1,4 +1,4 @@
-"""The receipting driver and the bridge under it (plan group `W`, plus the witnessed `M` rows).
+"""The receipting driver and the lanes under it (plan group `W`, plus the witnessed `M` rows).
 
 heti writes its own driver because neither of keripy's will do: ``WitnessReceiptor`` pushes its
 completion cue only after *every* witness has answered, with no threshold in it, and
@@ -17,7 +17,7 @@ import pytest
 
 from heti.anchored import produce
 from heti.anchored.produce import errors, witnessing
-from heti.anchored.produce.bridge import Bridge
+from heti.anchored.produce.lanes import Lanes
 
 from .witnesses import DROP, GARBAGE, PASS, REFUSE, SLOW, Pool
 
@@ -184,13 +184,35 @@ async def test_a_witness_receipting_twice_is_counted_once(box, pool):
     assert witnessing.receipts(box._hab(facet.aid)) == settled
 
 
+async def test_a_tally_names_the_event_it_was_asked_about_not_the_latest(box, pool):
+    """Row P2's finding. A tally for an event the KEL has moved past still names that event.
+
+    Labelling one event's receipts with the next event's sequence number sent each witness receipts
+    for an event it did not hold yet, which keripy escrows and never clears once that event arrives.
+    """
+    from keri.core import serdering
+
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2, timeout=8.0)
+    await facet.anchor(seals=({"d": "EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},), timeout=8.0)
+    hab = box._hab(facet.aid)
+    earlier = hab.kever.serder
+    await facet._write_interaction(({"d": "EBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"},))
+    assert hab.kever.sner.num == earlier.sn + 1
+
+    message, told = witnessing.tally(hab, witnesses, earlier.saidb, to=witnesses[0])
+    receipt = serdering.SerderKERI(raw=message)
+    assert (receipt.sn, receipt.said) == (earlier.sn, earlier.said)
+    assert told == frozenset({1})
+
+
 # --- W7, W9: the calls that cost nothing ---
 
 async def test_an_empty_witness_set_returns_without_any_request(box):
-    """W7. Toad 0 is satisfied trivially, so the driver must not even start a scheduler."""
+    """W7. Toad 0 is satisfied trivially, so the driver must not even start a lane."""
     facet = await box.mint(witnesses=(), toad=0)
     assert witnessing.receipts(box._hab(facet.aid)) == 0
-    assert box._bridge._doist is None, "a witnessless lockbox started an hio scheduler"
+    assert box._lanes.live() == 0, "a witnessless lockbox started a lane"
 
 
 async def test_receipts_already_in_hand_cost_no_round_trip(box, pool):
@@ -205,31 +227,43 @@ async def test_receipts_already_in_hand_cost_no_round_trip(box, pool):
 
 # --- W8: the clock ---
 
-async def test_the_timeout_is_injectable_and_nothing_patches_the_clock():
-    """W8. Receipting is bounded by a deadline read from a clock the caller supplies (plan §2.2)."""
-    ticks = iter([0.0, 0.0, 5.0, 5.0, 5.0])
-    bridge = Bridge(now=lambda: next(ticks, 5.0))
-    bridge.enlist([])
+async def test_the_timeout_is_injectable_and_nothing_patches_the_clock(box, pool):
+    """W8. Receipting is bounded by a deadline read from a clock the caller supplies (plan §2.2).
 
-    assert await bridge.until(lambda: False, timeout=1.0) is False
-    bridge.close()
+    The clock jumps past the deadline on its second reading, so the wait ends without a real one.
+    """
+    witnesses = await designate(box, pool)
+    for aid in witnesses:
+        pool.set(aid, DROP)
+    with pytest.raises(errors.BakoboError):
+        await box.mint(witnesses=witnesses, toad=2, timeout=0.5)
+    hab = box._hab(box.facets()[0].aid)
+    ticks = iter([0.0, 5.0])
+    lanes = Lanes(box=box, now=lambda: next(ticks, 5.0))
+
+    started = asyncio.get_running_loop().time()
+    assert await lanes.receipted(hab, toad=2, timeout=1.0) == 0
+    assert asyncio.get_running_loop().time() - started < 0.5, "the deadline waited in real time"
+    lanes.close()
 
 
-async def test_a_condition_already_true_needs_no_scheduler_turn():
-    """The other arm of W8: ``until`` checks before it pumps, so nothing is driven needlessly."""
+async def test_a_condition_already_true_needs_no_lane(box, pool):
+    """The other arm of W8: receipts already at toad return before any lane exists."""
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2)
     turns = []
-    bridge = Bridge(now=lambda: (turns.append(1), 0.0)[1])
-    bridge.enlist([])
-    assert await bridge.until(lambda: True, timeout=1.0) is True
-    assert len(turns) == 1, "the clock was read more than once for a condition already met"
-    bridge.close()
+    lanes = Lanes(box=box, now=lambda: (turns.append(1), 0.0)[1])
+    assert await lanes.receipted(box._hab(facet.aid), toad=2, timeout=1.0) >= 2
+    assert turns == [], "the clock was read for a condition already met"
+    assert lanes.live() == 0
+    lanes.close()
 
 
-def test_closing_a_bridge_that_never_started_is_a_no_op():
-    """A lockbox that only ever signs never starts a scheduler, and closing it must not care."""
-    bridge = Bridge()
-    bridge.close()
-    assert bridge._doist is None
+def test_closing_lanes_that_never_started_is_a_no_op(box):
+    """A lockbox that only ever signs never starts a lane, and closing it must not care."""
+    lanes = Lanes(box=box)
+    lanes.close()
+    assert lanes.live() == 0
 
 
 # --- W10: cancellation ---
@@ -334,3 +368,130 @@ async def test_learning_a_witness_on_a_closed_lockbox_raises(home, passcode, rai
     box.close()
     with raises_code(errors.LOCKBOX_CLOSED):
         await box.learn_witness(oobi="http://example.test/oobi/EAID/controller")
+
+
+# --- the lanes' edges: what a closed lockbox, a lost address or a foreign AID leaves them ---
+
+async def test_owed_work_for_an_identifier_that_is_gone_is_dropped(box):
+    lanes = Lanes(box=box)
+    lanes._owed().pin(keys=("Egone",), val="Esaid")
+    lanes._bind()
+    assert lanes._owed().get(keys=("Egone",)) is None
+    lanes.close()
+
+
+async def test_owed_work_toward_a_witness_whose_address_is_lost_skips_that_witness(box, pool):
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2, timeout=8.0)
+    box._hby.db.locs.trim(keys=(witnesses[0], ""))
+    lanes = Lanes(box=box)
+    lanes._owed().pin(keys=(facet.aid,), val=box._hab(facet.aid).kever.serder.said)
+    lanes._bind()
+    assert witnesses[0] not in lanes._lanes and witnesses[1] in lanes._lanes
+    lanes.close()
+
+
+def test_bookkeeping_after_close_writes_nothing(box):
+    lanes = Lanes(box=box)
+    lanes.close()
+    lanes._owe("Eaid", "Esaid", [])
+    lanes._delivered("Eaid", "Bwit", "Esaid")
+    lanes._receipted("Eaid", "Esaid", [], by="Bwit")
+    assert lanes._owed().get(keys=("Eaid",)) is None
+
+
+def test_bookkeeping_for_an_event_nobody_owes_is_kept_straight(box):
+    lanes = Lanes(box=box)
+    lanes._delivered("Eaid", "Bwit", "Esaid")  # nothing owed at all
+    lanes._owing["Eaid"] = ("Eolder", {"Bwit"})
+    lanes._delivered("Eaid", "Bwit", "Esaid")  # owed, but for another event
+    assert lanes._owing["Eaid"] == ("Eolder", {"Bwit"})
+    lanes._receipted("Eaid", "Esaid", [], by="Bwit")  # a receipt for a newer one starts afresh
+    assert lanes._owing["Eaid"] == ("Esaid", set())
+    assert lanes._owed().get(keys=("Eaid",)) == "Esaid"
+    lanes.close()
+
+
+async def test_a_receipt_from_beyond_the_witness_list_establishes_nothing(box, pool, monkeypatch):
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2, timeout=8.0)
+    hab = box._hab(facet.aid)
+    monkeypatch.setattr(witnessing, "held", lambda hab, said: {0: None, 9: None})
+    assert box._lanes._established(hab, hab.kever.serder.saidb, 1) == 1
+
+
+async def test_closing_the_lanes_releases_a_waiter_with_a_refusal(box, pool):
+    witnesses = await designate(box, pool)
+    for aid in witnesses:
+        pool.set(aid, DROP)
+    with pytest.raises(errors.BakoboError):
+        await box.mint(witnesses=witnesses, toad=2, timeout=0.5)
+    hab = box._hab(box.facets()[0].aid)
+    lanes = Lanes(box=box)
+    waiting = asyncio.create_task(lanes.receipted(hab, toad=2, timeout=20.0))
+    await asyncio.sleep(0.2)
+    lanes.close()
+    with pytest.raises(errors.BakoboError) as caught:
+        await waiting
+    assert caught.value.code == errors.LOCKBOX_CLOSED.code
+
+
+def test_a_lane_that_never_started_can_be_owed_and_stopped(box):
+    from heti.anchored.produce.lanes import _Lane
+
+    lane = _Lane(lanes=Lanes(box=box), witness="Bwit", url="http://127.0.0.1:1/")
+    lane.owe("Eaid")
+    lane.stop()
+    assert not lane.idle() and not lane.running()
+
+
+async def test_a_lane_restarted_elsewhere_lets_its_old_task_go(box, pool):
+    witnesses = await designate(box, pool)
+    await box.mint(witnesses=witnesses, toad=2, timeout=8.0)
+    lane = box._lanes._lanes[witnesses[0]]
+    old, woken = lane._task, lane._wake
+    lane.start(asyncio.get_running_loop())
+    woken.set()
+    await asyncio.wait_for(old, 2.0)
+    assert lane.running()
+
+
+async def test_a_lane_owed_an_identifier_it_does_not_witness_lets_it_go(box, pool):
+    witnesses = await designate(box, pool)
+    await box.mint(witnesses=witnesses, toad=2, timeout=8.0)
+    plain = await box.mint(witnesses=(), toad=0)
+    lane = box._lanes._lanes[witnesses[0]]
+    lane.owe(plain.aid)
+    for _ in range(100):
+        if lane.idle():
+            break
+        await asyncio.sleep(0.02)
+    assert lane.idle()
+
+
+async def test_a_closed_lockbox_gives_a_lane_nothing_to_deliver(box, pool):
+    import httpx
+
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2, timeout=8.0)
+    lane = box._lanes._lanes[witnesses[0]]
+    box._lanes.close()
+    async with httpx.AsyncClient() as client:
+        assert await lane._deliver(client, facet.aid) is None
+    assert lane._latest(facet.aid) is None
+
+
+async def test_an_answer_past_the_cap_counts_as_no_answer(box, pool, monkeypatch):
+    from heti.anchored.produce import lanes as laning
+
+    monkeypatch.setattr(laning, "ANSWER_CAP", 8)
+    witnesses = await designate(box, pool)
+    with pytest.raises(errors.BakoboError):
+        await box.mint(witnesses=witnesses, toad=2, timeout=1.0)
+    assert witnessing.receipts(box._hab(box.facets()[0].aid)) == 0
+
+
+async def test_quiescing_with_no_time_left_returns_at_once():
+    from heti.anchored.produce import lanes as laning
+
+    await laning.quiesce(timeout=0)

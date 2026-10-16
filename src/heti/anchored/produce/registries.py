@@ -352,8 +352,8 @@ class Registry:
         anchored = (rip, bup) if incepting else (bup,)
         if incepting:
             lockbox._ingest(rip)
-        await facet.anchor(seals=tuple(_tel_seal(event) for event in anchored), timeout=timeout)
-        _demand_sealed(lockbox, self._aid, *(event.said for event in anchored))
+        sn = await facet._anchor(tuple(_tel_seal(event) for event in anchored), timeout)
+        _demand_sealed(lockbox, self._aid, sn, *(event.said for event in anchored))
         lockbox._drain()
         # keripy accepts an update only on a registry it has already accepted, so the blinded
         # update is ingested once the shared anchor has settled the inception.
@@ -811,8 +811,8 @@ async def incept(*, facet, timeout) -> Registry:
     rip = messaging.regcept(israid=facet.aid, uuid=blinding.mint(), stamp=nowIso8601())
     blinding.keep(lockbox=lockbox, aid=facet.aid, regid=rip.said, salt=blinding.mint())
     lockbox._ingest(rip)
-    await facet.anchor(seals=(_tel_seal(rip),), timeout=timeout)
-    _demand_sealed(lockbox, facet.aid, rip.said)
+    sn = await facet._anchor((_tel_seal(rip),), timeout)
+    _demand_sealed(lockbox, facet.aid, sn, rip.said)
     lockbox._drain()
     return Registry(lockbox=lockbox, aid=facet.aid, regid=rip.said)
 
@@ -909,8 +909,8 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocatio
     bup = messaging.blindate(regid=regid, prior=head.said, blid=blinder.said, sn=sn,
                              stamp=nowIso8601())
     lockbox._ingest(bup)
-    await facet.anchor(seals=(_tel_seal(bup),), timeout=timeout)
-    _demand_sealed(lockbox, facet.aid, bup.said)
+    sn = await facet._anchor((_tel_seal(bup),), timeout)
+    _demand_sealed(lockbox, facet.aid, sn, bup.said)
     lockbox._drain()
     chain = registry.chain()
     credentials.renew(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED, said=said,
@@ -940,15 +940,17 @@ def _known_keys(lockbox, aid: str):
     return None if kever is None else tuple(verfer.qb64 for verfer in kever.verfers)
 
 
-def _demand_sealed(lockbox, aid: str, *saids: str) -> None:
-    """Refuse unless ``aid``'s latest event seals every one of ``saids``.
+def _demand_sealed(lockbox, aid: str, sn: int, *saids: str) -> None:
+    """Refuse unless ``aid``'s event at ``sn``, the one the anchor reported, seals every ``saids``.
 
-    ``anchor`` resumes rather than acts when it finds an earlier event of this facet's pending,
-    and returns without writing these seals; a concurrent act on the same facet can leave one
-    pending between this verb's own check and its anchor (Copilot on #38). The event this
-    verb ingested then stays unaccepted, and the caller is told to retry.
+    That event and not the latest one: concurrent anchors coalesce (@69ln7vtw), so a later batch
+    may already stand on top of it. The anchor resumes rather than acts only when the pending
+    event carries exactly these seals, so a refusal here means a peer's act left the KEL in a
+    shape this verb did not ask for (Copilot on #38). The event this verb ingested then stays
+    unaccepted, and the caller is told to retry.
     """
-    seals = lockbox._hab(aid).kever.serder.sad.get("a") or []
+    event = next(lockbox._hab(aid).db.getEvtLastPreIter(pre=aid, sn=sn), None)
+    seals = (event.sad.get("a") or []) if event is not None else []
     sealed = {seal.get("d") for seal in seals if isinstance(seal, Mapping)}
     if not set(saids) <= sealed:
         raise errors.PRIOR_SETTLED(aid=aid)

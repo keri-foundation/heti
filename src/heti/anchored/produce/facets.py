@@ -17,6 +17,7 @@ so rather than answering from a stale copy.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 from collections.abc import Mapping
 from urllib.parse import urlsplit
@@ -556,45 +557,46 @@ class OwnFacet(Facet):
             current=current.witnesses, current_toad=current.witness_threshold,
             cuts=cuts, adds=adds, toad=toad,
         )
-        if await self._settle_prior(timeout):
-            return self.key_state
+        async with self._turn():
+            if await self._settle_stale(timeout):
+                return self.key_state
 
-        with self._lockbox._locks.for_aid(self._aid):
-            hab = self._lockbox._hab(self._aid)
-            _demand_committed(hab)
-            # Under this identifier's lock, so no other rotation of it is between unseal and
-            # reseal: anything of its committed next keys still in the clear is a crash's
-            # leftover, and is sealed before the rotation starts.
-            sealing.repair(self._lockbox, self._aid, key)
-            old = sealing.sealed_pubs(self._lockbox, self._aid)
-            params = hab.mgr.ks.prms.get(self._aid)
-            migrated = params is not None and params.algo == keeping.Algos.salty
-            sn = hab.kever.sner.num
-            with sealing.transient(self._lockbox, key) as pair:
-                sealing.unseal_into_keystore(self._lockbox, self._aid, recovery=recovery,
-                                             encrypter=pair.encrypter)
-                try:
-                    if migrated:
-                        hab.mgr.ks.prms.pin(self._aid, keeping.PrePrm(
-                            pidx=params.pidx, algo=keeping.Algos.randy, salt="",
-                            stem=params.stem, tier=params.tier))
-                    hab.rotate(toad=threshold, cuts=list(cuts or ()), adds=list(adds or ()))
-                except BaseException:
-                    if hab.kever.sner.num == sn:
-                        # Nothing was established, so the unsealed keys are still only committed
-                        # next keys and go back to living sealed. Had the event landed they
-                        # would be the current signing keys, and removing them would stop it
-                        # signing.
-                        sealing.clear_unsealed(self._lockbox, old)
-                        if migrated:
-                            hab.mgr.ks.prms.pin(self._aid, params)
-                    else:
-                        sealing.repair(self._lockbox, self._aid, key)
-                        sealing.retire(self._lockbox, old)
-                    raise
+            with self._lockbox._locks.for_aid(self._aid):
+                hab = self._lockbox._hab(self._aid)
+                _demand_committed(hab)
+                # Under this identifier's lock, so no other rotation of it is between unseal and
+                # reseal: anything of its committed next keys still in the clear is a crash's
+                # leftover, and is sealed before the rotation starts.
                 sealing.repair(self._lockbox, self._aid, key)
-            sealing.retire(self._lockbox, old)
-        await self._demand_witnessed(timeout)
+                old = sealing.sealed_pubs(self._lockbox, self._aid)
+                params = hab.mgr.ks.prms.get(self._aid)
+                migrated = params is not None and params.algo == keeping.Algos.salty
+                sn = hab.kever.sner.num
+                with sealing.transient(self._lockbox, key) as pair:
+                    sealing.unseal_into_keystore(self._lockbox, self._aid, recovery=recovery,
+                                                 encrypter=pair.encrypter)
+                    try:
+                        if migrated:
+                            hab.mgr.ks.prms.pin(self._aid, keeping.PrePrm(
+                                pidx=params.pidx, algo=keeping.Algos.randy, salt="",
+                                stem=params.stem, tier=params.tier))
+                        hab.rotate(toad=threshold, cuts=list(cuts or ()), adds=list(adds or ()))
+                    except BaseException:
+                        if hab.kever.sner.num == sn:
+                            # Nothing was established, so the unsealed keys are still only committed
+                            # next keys and go back to living sealed. Had the event landed they
+                            # would be the current signing keys, and removing them would stop it
+                            # signing.
+                            sealing.clear_unsealed(self._lockbox, old)
+                            if migrated:
+                                hab.mgr.ks.prms.pin(self._aid, params)
+                        else:
+                            sealing.repair(self._lockbox, self._aid, key)
+                            sealing.retire(self._lockbox, old)
+                        raise
+                    sealing.repair(self._lockbox, self._aid, key)
+                sealing.retire(self._lockbox, old)
+            await self._demand_witnessed(timeout)
         return self.key_state
 
     async def anchor(self, *, seals, timeout: float | None = None) -> KeyState:
@@ -608,6 +610,22 @@ class OwnFacet(Facet):
         Anchoring changes no keys. It advances the sequence number and nothing else, which is what
         makes it cheap enough to do often.
         """
+        await self._anchor(seals, timeout)
+        return self.key_state
+
+    async def _anchor(self, seals, timeout) -> int:
+        """The body of :meth:`anchor`, returning the sequence number of the event that carried them.
+
+        Not necessarily the latest: on a witnessed facet, concurrent anchors coalesce into the next
+        event (@69ln7vtw), and by the time this caller resumes a later batch may have been written.
+
+        **Retry is resume, decided by content.** A latest event short of toad, with nothing of this
+        facet's in flight, is the remains of an earlier attempt (@0jqunqv7). It is this caller's
+        own retry only if it carries this call's seals, contiguous and in order, and then it is
+        settled and nothing is written. Otherwise this call's seals are queued, the stale event is
+        settled first, and they are written after it — the rule that used to return success here
+        without writing anything is the one that lost seals (tick 6ajo).
+        """
         state = self.key_state
         _demand_live(state)
         self._demand_approved()
@@ -615,13 +633,27 @@ class OwnFacet(Facet):
             raise errors.TRAIT_FORBIDS(aid=self._aid, trait="EO")
         anchored = _sealed(seals)
 
-        if await self._settle_prior(timeout):
-            return self.key_state
+        hab = self._lockbox._hab(self._aid)
+        if not hab.kever.wits:
+            return await self._write_interaction(anchored)
+        anchoring = self._lockbox._anchoring(self)
+        if (not anchoring.busy() and witnessing.receipts(hab) < hab.kever.toader.num
+                and _carries(hab.kever.serder, anchored)):
+            sn = hab.kever.sner.num
+            await self._demand_witnessed(timeout)
+            return sn
+        return await anchoring.anchor(anchored, timeout)
 
+    async def _write_interaction(self, anchored) -> int:
+        """Write one interaction event carrying ``anchored`` into the local KEL, and return its sn.
+
+        Local only: witnessing is the caller's next step. The one place an anchor's event is made,
+        so the coalescing leader and an unwitnessed anchor take the same path.
+        """
         with self._lockbox._locks.for_aid(self._aid):
-            self._lockbox._hab(self._aid).interact(data=list(anchored))
-        await self._demand_witnessed(timeout)
-        return self.key_state
+            hab = self._lockbox._hab(self._aid)
+            hab.interact(data=list(anchored))
+            return hab.kever.sner.num
 
     async def abandon(self, *, timeout: float | None = None,
                       recovery: str | None = None) -> KeyState:
@@ -641,29 +673,30 @@ class OwnFacet(Facet):
         key = sealing.resolve(self._lockbox, recovery)
         _demand_live(self.key_state)
         self._demand_approved()
-        if await self._settle_prior(timeout):
-            return self.key_state
+        async with self._turn():
+            if await self._settle_stale(timeout):
+                return self.key_state
 
-        with self._lockbox._locks.for_aid(self._aid):
-            hab = self._lockbox._hab(self._aid)
-            sealing.repair(self._lockbox, self._aid, key)
-            old = sealing.sealed_pubs(self._lockbox, self._aid)
-            sn = hab.kever.sner.num
-            with sealing.transient(self._lockbox, key) as pair:
-                sealing.unseal_into_keystore(self._lockbox, self._aid, recovery=recovery,
-                                             encrypter=pair.encrypter)
-                try:
-                    hab.rotate(ncount=0, nsith="0")
-                except BaseException:
-                    if hab.kever.sner.num == sn:
-                        sealing.clear_unsealed(self._lockbox, old)
-                    else:
-                        sealing.repair(self._lockbox, self._aid, key)
-                        sealing.retire(self._lockbox, old)
-                    raise
+            with self._lockbox._locks.for_aid(self._aid):
+                hab = self._lockbox._hab(self._aid)
                 sealing.repair(self._lockbox, self._aid, key)
-            sealing.retire(self._lockbox, old)
-        await self._demand_witnessed(timeout)
+                old = sealing.sealed_pubs(self._lockbox, self._aid)
+                sn = hab.kever.sner.num
+                with sealing.transient(self._lockbox, key) as pair:
+                    sealing.unseal_into_keystore(self._lockbox, self._aid, recovery=recovery,
+                                                 encrypter=pair.encrypter)
+                    try:
+                        hab.rotate(ncount=0, nsith="0")
+                    except BaseException:
+                        if hab.kever.sner.num == sn:
+                            sealing.clear_unsealed(self._lockbox, old)
+                        else:
+                            sealing.repair(self._lockbox, self._aid, key)
+                            sealing.retire(self._lockbox, old)
+                        raise
+                    sealing.repair(self._lockbox, self._aid, key)
+                sealing.retire(self._lockbox, old)
+            await self._demand_witnessed(timeout)
         return self.key_state
 
     async def issue(self, *, schema: str, attributes=None, aggregate=None,
@@ -1111,7 +1144,29 @@ class OwnFacet(Facet):
                 aid=self._aid, delegator=self._kever().delpre,
             )
 
+    def _turn(self):
+        """This facet to itself for one act, behind the anchors queued before it (@69ln7vtw).
+
+        An unwitnessed facet has nothing to wait behind and may be driven from several threads,
+        each with its own loop, so it takes no turn: the per-AID lock is the whole story there.
+        """
+        if not self._lockbox._hab(self._aid).kever.wits:
+            return contextlib.nullcontext()
+        return self._lockbox._anchoring(self).turn()
+
     async def _settle_prior(self, timeout) -> bool:
+        """Wait for this facet's queued anchors, then settle a stale latest event, as below.
+
+        An event short of toad that another caller's coalesced anchor is still receipting is not a
+        stale one, and settling it would read a peer's act as this caller's retry. So the verbs that
+        settle first take their turn behind whatever is queued, and only then look.
+        """
+        if not self._lockbox._hab(self._aid).kever.wits:
+            return False  # nothing is ever short of toad 0
+        async with self._turn():
+            return await self._settle_stale(timeout)
+
+    async def _settle_stale(self, timeout) -> bool:
         """Finish this facet's own unreceipted latest event, and say whether there was one.
 
         @0wrjurj0 put the line at toad: an event short of it has not occurred yet, so a successor
@@ -1270,6 +1325,14 @@ the only shape keripy's issuer engine finds an anchor by (@7xcwp495). The ``{s, 
 accepted here: it is what heti anchored registry events with before, and a caller may still mean
 it.
 """
+
+
+def _carries(serder, anchored) -> bool:
+    """Whether an event's seals include ``anchored`` as one contiguous run, in the order given."""
+    carried = list(serder.ked.get("a") or ())
+    wanted = list(anchored)
+    return any(carried[start:start + len(wanted)] == wanted
+               for start in range(len(carried) - len(wanted) + 1))
 
 
 def _sealed(seals):

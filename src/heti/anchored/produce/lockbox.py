@@ -21,6 +21,7 @@ entirely by locking per AID instead (@6gd83l6k).
 
 from __future__ import annotations
 
+import asyncio
 import os
 import pathlib
 import secrets
@@ -49,7 +50,7 @@ from . import archive as archiving
 from . import (algorithms, credentials, declaring, designation, errors, escrow, grouping, keystate,
                pending, schemas, sealing, witnessing)
 from .algorithms import Algorithm
-from .bridge import Bridge
+from .lanes import Lanes
 from .facets import OtherFacet, OwnFacet
 from .naming import Naming
 from .locking import Claim, Locks
@@ -122,7 +123,7 @@ class Lockbox:
 
     # --- construction ---
 
-    def __init__(self, *, path: str, hby, locks: Locks, bridge: Bridge, claim: Claim,
+    def __init__(self, *, path: str, hby, locks: Locks, claim: Claim,
                  timeout: float, now=time.monotonic,
                  retention: float = escrow.RETENTION,
                  key_state: keystate.KeyStatePolicy = keystate.DEFAULT_KEY_STATE) -> None:
@@ -143,9 +144,12 @@ class Lockbox:
         self._locks = locks
         self._claim = claim
         """The home's hold, in this process and on this machine, given back at :meth:`close`."""
-        self._bridge = bridge
         self._timeout = timeout
         self._now = now
+        self._lanes = Lanes(box=self, now=now)
+        self._anchorings: dict = {}
+        """Per witnessed facet, the queue its concurrent anchors coalesce in (@69ln7vtw)."""
+        """One long-lived lane per witness, shared by every AID (@887nwptd)."""
         self._contacts = organizing.Organizer(hby=hby)
         self._registries = None
         self._retained = None
@@ -193,7 +197,7 @@ class Lockbox:
         claim = Claim(home)
         with claim:
             box = cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
-                      bridge=Bridge(now=now), timeout=timeout, now=now, retention=retention,
+                      timeout=timeout, now=now, retention=retention,
                       key_state=key_state)
             try:
                 sealing.install(box, recovery)
@@ -221,7 +225,7 @@ class Lockbox:
         claim = Claim(home)
         with claim:
             box = cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
-                      bridge=Bridge(now=now), timeout=timeout, now=now, retention=retention,
+                      timeout=timeout, now=now, retention=retention,
                       key_state=key_state)
             try:
                 if recovery is not None:
@@ -232,6 +236,7 @@ class Lockbox:
             except BaseException:
                 box._shut()
                 raise
+            box._lanes.resume()
             return box
 
     @property
@@ -283,7 +288,7 @@ class Lockbox:
         claim = Claim(home, refusal=errors.LOCKBOX_BUSY, release=True)
         with claim:
             reader = cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
-                         bridge=Bridge(), timeout=witnessing.DEFAULT_TIMEOUT)
+                         timeout=witnessing.DEFAULT_TIMEOUT)
             try:
                 manifest = archiving.describe(lockbox=reader, created=helping.nowIso8601())
             finally:
@@ -358,7 +363,7 @@ class Lockbox:
         """
         self._closed = True
         self._sealing_key = None
-        self._bridge.close()
+        self._lanes.close()
         if self._registries is not None:
             self._registries.close(clear=False)
         self._hby.close()
@@ -1187,7 +1192,7 @@ class Lockbox:
     def _reger(self):
         """The registry event store, opened the first time a registry needs it.
 
-        Lazy for the same reason the bridge is: most lockboxes hold no registries, and those pay
+        Lazy for the same reason the lanes are: most lockboxes hold no registries, and those pay
         nothing. It lives inside this lockbox's home like every other store (@3qsuwul8), and
         :meth:`close` shuts it with the rest.
         """
@@ -1274,11 +1279,27 @@ class Lockbox:
         self._open_or_raise()
         return self._hby.habs[aid]
 
+    def _anchoring(self, facet):
+        """The queue that coalesces one witnessed facet's anchors, on the calling loop (@69ln7vtw).
+
+        Made on first use and kept for the life of the lockbox. One made on a loop that has since
+        gone is replaced, which is all a caller running each operation under its own
+        ``asyncio.run`` ever sees: nothing of a finished loop's is still queued.
+        """
+        from . import coalescing
+
+        loop = asyncio.get_running_loop()
+        held = self._anchorings.get(facet.aid)
+        if held is None or held._loop is not loop:
+            held = self._anchorings[facet.aid] = coalescing.Anchoring(
+                facet_for=lambda: facet, loop=loop)
+        return held
+
     async def _witness(self, aid: str, *, timeout: float | None) -> int:
         """Drive receipting for one facet's latest event, and report the count reached."""
-        return await witnessing.witness(
-            hab=self._hab(aid), bridge=self._bridge,
-            toad=self._hab(aid).kever.toader.num,
+        hab = self._hab(aid)
+        return await self._lanes.receipted(
+            hab, toad=hab.kever.toader.num,
             timeout=self._timeout if timeout is None else timeout,
         )
 
