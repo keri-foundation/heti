@@ -426,12 +426,17 @@ wheels = [
 
 [[package]]
 name = "fiki"
-version = "0.8.0"
-source = { git = "https://github.com/bakobo/fiki?subdirectory=py&rev=e3173da115bad1e3f45e08096c5991c89ccd0c7b#e3173da115bad1e3f45e08096c5991c89ccd0c7b" }
+version = "0.10.0"
+source = { git = "https://github.com/bakobo/fiki?subdirectory=py&rev=597645739be46b9fbd57172fca37bf4691ddea8c#597645739be46b9fbd57172fca37bf4691ddea8c" }
 dependencies = [
     { name = "cryptography" },
     { name = "http-sfv" },
 ]
+
+[[package]]
+name = "fiki-vectors"
+version = "0.10.0"
+source = { git = "https://github.com/bakobo/fiki?subdirectory=py%2Ffiki-vectors&rev=597645739be46b9fbd57172fca37bf4691ddea8c#597645739be46b9fbd57172fca37bf4691ddea8c" }
 
 [[package]]
 name = "fqdn"
@@ -480,6 +485,7 @@ tui = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "fiki-vectors" },
     { name = "heti", extra = ["ble", "offline", "tui"] },
     { name = "hypothesis" },
     { name = "mutmut" },
@@ -497,7 +503,7 @@ requires-dist = [
     { name = "bleak", marker = "extra == 'ble'", specifier = ">=3.0.2" },
     { name = "bless", marker = "extra == 'ble'", specifier = ">=0.3.0" },
     { name = "entviz", marker = "extra == 'tui'", specifier = ">=0.18.3" },
-    { name = "fiki", git = "https://github.com/bakobo/fiki?subdirectory=py&rev=e3173da115bad1e3f45e08096c5991c89ccd0c7b" },
+    { name = "fiki", git = "https://github.com/bakobo/fiki?subdirectory=py&rev=597645739be46b9fbd57172fca37bf4691ddea8c" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "jsonschema", extras = ["format"], specifier = ">=4.26" },
     { name = "keri", git = "https://github.com/bakobo/keripy?rev=910dcb350e63d3129c91345429c1fa10f2dae5e5" },
@@ -510,6 +516,7 @@ provides-extras = ["tui", "offline", "ble"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "fiki-vectors", git = "https://github.com/bakobo/fiki?subdirectory=py%2Ffiki-vectors&rev=597645739be46b9fbd57172fca37bf4691ddea8c" },
     { name = "heti", extras = ["ble"] },
     { name = "heti", extras = ["offline"] },
     { name = "heti", extras = ["tui"] },

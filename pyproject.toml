@@ -32,8 +32,9 @@ dependencies = [
     # The vanilla RFC-9421 dialect is a translation layer over this now (@4n9m4xfz); heti no
     # longer owns an RFC-9421 implementation of its own. Pinned by commit for the same reason
     # keripy is: fiki is young and @3qewrm0p says its API is not yet stable.
-    # e3173da is the py/v0.8.0 tag.
-    "fiki @ git+https://github.com/bakobo/fiki@e3173da115bad1e3f45e08096c5991c89ccd0c7b#subdirectory=py",
+    # 5976457 is fiki main after bakobo/fiki#29 (py 0.10.0, vectors_format 4). fiki-vectors in the
+    # dev group is pinned to the same commit, and the two move together (@5gs7jyj9).
+    "fiki @ git+https://github.com/bakobo/fiki@597645739be46b9fbd57172fca37bf4691ddea8c#subdirectory=py",
     # The shared error machinery this repo's errors module used to stand in for (@k53atn).
     # Public, so it needs no credential; pinned to a commit for the same reason keripy is.
     "bakobo-errors @ git+https://github.com/bakobo/errors@cec417292463a6a4b9ff5485d2d01fb0eead100c",
@@ -90,6 +91,10 @@ dev = [
     "heti[ble]",
     "zxing-cpp>=3.1.1",
     "numpy>=2.5.4",
+    # fiki's conformance vectors, at the same commit as the fiki pin above, so the vectors
+    # tests/ephemeral/test_fiki_vectors.py runs are the ones that fiki commit satisfies rather than
+    # a vendored copy aging on its own (fiki @58dr3z98). Move the two together, always.
+    "fiki-vectors @ git+https://github.com/bakobo/fiki@597645739be46b9fbd57172fca37bf4691ddea8c#subdirectory=py/fiki-vectors",
 ]
 
 
@@ -158,10 +163,6 @@ pytest_add_cli_args = [
     "--deselect=tests/test_input_doors.py::test_every_http_read_in_heti_is_bounded",
     "--deselect=tests/tui/test_untrusted.py::test_a_prompt_built_from_somebody_elses_words_goes_through_the_filter",
     "--deselect=tests/tui/test_untrusted.py::test_every_untrusted_field_a_screen_shows_goes_through_the_filter",
-    # Also left out: the fiki drift alarm, which compares the vendored vectors with a sibling fiki
-    # checkout. No mutant of src/ can change its verdict, and on a box where fiki has moved it
-    # fails the unmutated run, which stops mutmut before it tests anything.
-    "--deselect=tests/ephemeral/test_fiki_vectors.py::test_the_vendored_vectors_match_fikis_when_fiki_is_checked_out",
 ]
 # mutmut runs the suite inside a copy of the tree under mutants/, which holds only src/ and
 # tests/ unless told otherwise; the demo test compares against docs/demo-transcript.txt.

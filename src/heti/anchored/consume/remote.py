@@ -89,7 +89,12 @@ class RemoteWatcher:
         try:
             fiki.verify_response(status=status, headers=answer, body=body, max_age=60,
                                  request=fiki.Request(method="GET", url=url, headers=headers),
-                                 expected_aid=self.aid, minimum=_DIGESTED)
+                                 expected_aid=self.aid, minimum=_DIGESTED,
+                                 # Declined, and said so (fiki @524c8qgv). expected_aid already
+                                 # binds the signer's key to the pinned AID, and a watcher signs
+                                 # with fiki's default keyid, the raw key, so requiring the AID's
+                                 # spelling would refuse every real watcher (@5gs7jyj9).
+                                 expected_keyid=None)
         except fiki.FikiError:
             raise errors.WATCHER_UNAUTHENTICATED(url=self.url, aid=self.aid) from None
         if status != 200:

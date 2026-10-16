@@ -168,8 +168,9 @@ class WatcherDouble:
         if not _NONCE.fullmatch(nonce):
             return 400, {"code": "e.input.format.nonce.f"}
         try:
+            # A double serves whatever port it was given, so it declines the authority check.
             verdict = fiki.verify_request(method="GET", url=url, headers=headers, max_age=60,
-                                          minimum=fiki.REQUEST_MINIMUM)
+                                          minimum=fiki.REQUEST_MINIMUM, authorities=None)
         except fiki.FikiError:
             return 401, {"code": _PROBLEM[401]}
         if verdict.aid not in self.clients:

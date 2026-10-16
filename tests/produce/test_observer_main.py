@@ -84,7 +84,8 @@ async def test_it_announces_itself_and_subscribes_its_callback(tmp_path):
     assert json.loads(posted.content) == {"callback": shown["callback"],
                                           "nonce": json.loads(posted.content)["nonce"]}
     verdict = fiki.verify_request(method="POST", url=str(posted.url),
-                                  headers=dict(posted.headers), body=posted.content, max_age=60)
+                                  headers=dict(posted.headers), body=posted.content, max_age=60,
+                                  authorities=None)
     assert verdict.aid == shown["aid"]
     with pytest.raises(BakoboError) as caught:
         await RegistrySource(shown["url"], aid=shown["aid"]).read("Eunknown")
