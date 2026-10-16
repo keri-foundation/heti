@@ -224,6 +224,18 @@ class _Bent(SoftwareSigner):
         return self._bend(await super().incept())
 
 
+class _Agreeable(str):
+    """A str that agrees it equals anything, so only its type can give it away."""
+
+    def __eq__(self, other):
+        return True
+
+    def __ne__(self, other):
+        return False
+
+    __hash__ = str.__hash__
+
+
 def _sha256(made):
     from keri.core import Diger, MtrDex
     return signers.SignerKeys(verkey=made.verkey,
@@ -236,7 +248,12 @@ def _sha256(made):
     lambda made: signers.SignerKeys(verkey=made.verkey.encode(), next_digest=made.next_digest),
     lambda made: signers.SignerKeys(verkey=made.verkey, next_digest=made.next_digest.encode()),
     _sha256,
-], ids=["key-trailing", "digest-trailing", "key-bytes", "digest-bytes", "digest-sha256"])
+    lambda made: signers.SignerKeys(verkey=_Agreeable(made.verkey + "AAAA"),
+                                    next_digest=made.next_digest),
+    lambda made: signers.SignerKeys(verkey=made.verkey,
+                                    next_digest=_Agreeable(made.next_digest + "AAAA")),
+], ids=["key-trailing", "digest-trailing", "key-bytes", "digest-bytes", "digest-sha256",
+        "key-str-subclass", "digest-str-subclass"])
 async def test_a_signer_reporting_non_canonical_keys_is_refused(box, raises_code, bend):
     """Accepted, these would commit the identifier to values the signer never reports again."""
     with raises_code(errors.SIGNER_KEYS_MISMATCH):
