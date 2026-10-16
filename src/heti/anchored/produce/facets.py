@@ -1353,7 +1353,10 @@ def _sealed(seals):
             "a reader could recover; pass at least one seal."
         )
     for seal in seals:
-        if not isinstance(seal, dict) or frozenset(seal) not in SEAL_FIELDS:
+        # Every field of every seal shape is text on the wire, so anything else is refused here
+        # rather than stringified into something that only looks like a seal.
+        if (not isinstance(seal, dict) or frozenset(seal) not in SEAL_FIELDS
+                or not all(isinstance(value, str) for value in seal.values())):
             raise errors.MALFORMED_SEAL(seal=repr(seal))
         _demand_said(seal)
     return tuple(seals)

@@ -1290,6 +1290,10 @@ class Lockbox:
 
         loop = asyncio.get_running_loop()
         held = self._anchorings.get(facet.aid)
+        if held is not None and held._loop is not loop and held._loop.is_running() and held.busy():
+            raise errors.LOCKBOX_LOOP(aid=facet.aid)  # its predecessor is that loop's to finish
+        if self._lanes.elsewhere():
+            raise errors.LOCKBOX_LOOP(aid=facet.aid)
         if held is None or held._loop is not loop:
             held = self._anchorings[facet.aid] = coalescing.Anchoring(
                 facet_for=lambda: facet, loop=loop)

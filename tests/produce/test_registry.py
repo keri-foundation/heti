@@ -36,7 +36,7 @@ _GRAMMAR = re.compile(r"^[ew](\.[a-z0-9]+(-[a-z0-9]+)*)+\.[fr]$")
 
 _MINTED_HERE = {
     "BAD_PASSCODE", "SHORT_PASSCODE", "LOCKBOX_EXISTS", "LOCKBOX_OPEN", "LOCKBOX_CLOSED",
-    "LOCKBOX_BUSY", "LOCKBOX_HELD",
+    "LOCKBOX_BUSY", "LOCKBOX_HELD", "LOCKBOX_LOOP",
     "MALFORMED_RECOVERY", "WRONG_RECOVERY", "RECOVERY_REQUIRED", "NO_RECOVERY_SET",
     "RECOVERY_EXISTS", "SEALED_KEY_UNREADABLE",
     "NO_LOCKBOX", "NO_PARENT", "FILESYSTEM_REFUSED", "NO_SUCH_FACET", "AMBIGUOUS_ALIAS",
@@ -195,6 +195,7 @@ RAISED_BY = {
     "WITNESS_CUT_AND_ADDED": "test_designation.py",
     "BAD_TOAD": "test_designation.py",
     "NO_ENDPOINT": "test_witnessing.py",
+    "LOCKBOX_LOOP": "test_witnessing.py",
     "OOBI_UNANSWERED": "test_witnessing.py",
     "PENDING_WITNESS": "test_witnessing.py",
     "ABANDONED": "test_rotate.py",
@@ -410,7 +411,7 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_twenty_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_twenty_one_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
@@ -434,6 +435,7 @@ def test_exactly_twenty_codes_are_retryable_and_each_names_a_remedy():
         "e.state.pending.resync.r",         # the resubscription's full batch 1 closes the gap
         "e.state.pending.batch.backlog.r",  # the worker drains earlier accepted batches
         "e.env.registrar.unavailable.r",    # a Registrar unreachable now may answer later
+        "e.state.conflict.lockbox.loop.r",  # the other loop's witnessed work finishes
     }
 
 

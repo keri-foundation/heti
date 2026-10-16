@@ -150,6 +150,8 @@ async def test_anchoring_nothing_is_a_programmer_error(facet):
     {"nd": A_DIGEST + "x"},
     {"nd": A_DIGEST, "d": A_DIGEST},
     {"nd": 42},
+    {"s": 0, "d": A_DIGEST},
+    {"s": type("Zero", (), {"__str__": lambda self: "0"})(), "d": A_DIGEST},
 ])
 async def test_a_malformed_seal_is_refused_before_any_event_exists(facet, raises_code, bad):
     """A6. Fail closed and fail early: a seal nobody can resolve is worse than no event at all."""

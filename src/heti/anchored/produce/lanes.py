@@ -87,13 +87,15 @@ class Lanes:
         the one who knows whether falling short matters. A count already at toad costs no round
         trip at all (plan row W9), which is what keeps a retry cheap.
         """
+        # Bound first, even when this call has nothing to ask: a lockbox reopened with no loop
+        # running resumes what it owes here, and a short cut taken before this would leave it owed.
+        self._bind()
         designated = hab.kever.wits
         if not designated:
             return 0  # nothing to ask, and toad 0 is already satisfied (plan row W7)
         said = hab.kever.serder.saidb
         if witnessing.receipts(hab, said) >= toad:
             return witnessing.receipts(hab, said)
-        self._bind()
         lanes = [self._lane(hab, witness) for witness in designated]
         self._owe(hab.pre, said.decode(), lanes)
         return await self._await(hab, said, toad=toad, timeout=timeout)
@@ -130,11 +132,24 @@ class Lanes:
 
     # --- the parts ---
 
+    def elsewhere(self) -> bool:
+        """Whether the lanes have work in flight on a loop other than the caller's, still running.
+
+        A lane lives on one loop. Moving it is safe once that loop has finished, which is all a
+        caller running each operation under its own ``asyncio.run`` ever does; moving it while the
+        other loop still waits on it would strand that loop's waiters.
+        """
+        loop = asyncio.get_running_loop()
+        return (self._loop is not None and self._loop is not loop and self._loop.is_running()
+                and not self.idle())
+
     def _bind(self) -> None:
         """Run the lanes on the calling loop, restarting them there if they lived on another."""
         loop = asyncio.get_running_loop()
         if self._loop is loop:
             return
+        if self.elsewhere():
+            raise errors.LOCKBOX_LOOP(aid=next(iter(self._owing), "?"))
         self._loop = loop
         self._changed = {}
         for lane in self._lanes.values():
@@ -150,13 +165,15 @@ class Lanes:
             return
         hab = habs[aid]
         said = hab.kever.serder.said
-        lanes = []
+        lanes, lost = [], set()
         for witness in hab.kever.wits:
             try:
                 lanes.append(self._lane(hab, witness))
             except errors.BakoboError:
-                continue  # an address heti has lost: nothing to resume toward
-        self._owe(aid, said, lanes)
+                # An address heti has lost: nothing to resume toward now, but still owed, so the
+                # store keeps the debt for a reopen that has the address back.
+                lost.add(witness)
+        self._owe(aid, said, lanes, lost=lost)
 
     def _lane(self, hab, witness: str) -> _Lane:
         """The lane for one witness, made on first use, or a refusal naming the unaddressable one.
@@ -180,12 +197,12 @@ class Lanes:
             self._store = subing.Suber(db=self._box._hby.db, subkey="hown.")
         return self._store
 
-    def _owe(self, aid: str, said: str, lanes) -> None:
+    def _owe(self, aid: str, said: str, lanes, *, lost=frozenset()) -> None:
         with self._guard:
             if self._closed:
                 return
             self._owed().pin(keys=(aid,), val=said)
-            self._owing[aid] = (said, {lane.witness for lane in lanes})
+            self._owing[aid] = (said, {lane.witness for lane in lanes} | set(lost))
         for lane in lanes:
             lane.owe(aid)
 
@@ -260,11 +277,14 @@ class Lanes:
                 raise errors.LOCKBOX_CLOSED()
             changed.clear()
             count = witnessing.receipts(hab, said)
-            if count >= toad and self._established(hab, said, toad) >= toad:
+            established = self._established(hab, said, toad) if count >= toad else 0
+            if count >= toad and established >= toad:
                 return count
             remaining = deadline - self._now()
             if remaining <= 0:
-                return count
+                # Short of toad established is short of toad (@2ulflkg3), however many receipts
+                # are in: report the witnesses that can serve the event, never more than toad - 1.
+                return count if count < toad else established
             try:
                 await asyncio.wait_for(changed.wait(), remaining)
             except TimeoutError:
@@ -429,10 +449,11 @@ class _Lane:
                 async with client.stream("POST", urljoin(self._url, path), content=payload,
                                          headers={**headers,
                                                   "Accept-Encoding": "identity"}) as answer:
-                    if answer.status_code != 200:
-                        if path == "/receipts":
-                            raise _Unreachable()
-                        continue
+                    # A witness answers 204 to what it ingests and 200 to a receipt request, so
+                    # anything outside 2xx is a refusal, and so is a receipt request it escrowed.
+                    if not 200 <= answer.status_code < 300 or (
+                            path == "/receipts" and answer.status_code != 200):
+                        raise _Unreachable()
                     held = bytearray()
                     async for chunk in answer.aiter_raw():
                         if len(held) + len(chunk) > ANSWER_CAP:

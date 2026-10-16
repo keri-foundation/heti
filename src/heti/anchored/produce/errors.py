@@ -167,6 +167,19 @@ LOCKBOX_BUSY = ErrorCode(
     hint="Close the lockbox first. A coherent copy is only possible when nobody is inside it.",
 )
 
+LOCKBOX_LOOP = ErrorCode(
+    # Under `e.state.conflict.lockbox.` because the conflict is with the lockbox's own receipting,
+    # which lives on one event loop at a time. Retryable: it clears when the other loop's
+    # witnessed work does, and nothing was written.
+    "e.state.conflict.lockbox.loop.r",
+    "This lockbox's witnessed work is running on another event loop, so I stopped before writing.",
+    detail="Witnessed work for {aid} on this lockbox is in flight on an event loop running in "
+           "another thread. Its queue and its witness lanes live on that loop, so an event written "
+           "from this one could reach the KEL before its predecessor reaches toad.",
+    args=("aid",),
+    hint="Drive one lockbox's witnessed AIDs from one event loop, or retry once the other is done.",
+)
+
 LOCKBOX_HELD = ErrorCode(
     # The fourth leaf under `e.state.conflict.lockbox.`, and one leaf rather than two even though
     # three acts reach it. LOCKBOX_OPEN and LOCKBOX_BUSY are split because their remedies are
