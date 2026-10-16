@@ -57,6 +57,18 @@ async def test_a_last_rotation_commits_to_nothing_and_no_rotation_follows_it():
         await signer.rotate()
 
 
+async def test_a_rotation_naming_a_key_no_longer_current_promotes_nothing():
+    """The compare-and-swap that keeps two promotions from the same state down to one."""
+    signer = SoftwareSigner()
+    first = await signer.incept()
+    second = await signer.rotate(current=first.verkey)
+
+    with pytest.raises(RuntimeError, match="no longer"):
+        await signer.rotate(current=first.verkey)
+
+    assert signer.index == 1 and await signer.keys() == second
+
+
 async def test_a_signer_incepts_once():
     signer = SoftwareSigner()
     await signer.incept()
@@ -140,9 +152,9 @@ class _Recorder:
         self.reached.append(self.time())
         return await self.inner.incept()
 
-    async def rotate(self, *, last=False):
+    async def rotate(self, *, current=None, last=False):
         self.reached.append(self.time())
-        return await self.inner.rotate(last=last)
+        return await self.inner.rotate(current=current, last=last)
 
     async def keys(self):
         return await self.inner.keys()
@@ -175,8 +187,10 @@ class _Loop:
             for _ in range(20):  # everything here is in memory, so this lets every task park
                 await asyncio.sleep(0)
             if self._waiting:
-                self.now, _, woken = heapq.heappop(self._waiting)
-                woken.set_result(None)
+                at, _, woken = heapq.heappop(self._waiting)
+                if not woken.done():  # a sleeper cancelled while it slept wakes nobody
+                    self.now = at
+                    woken.set_result(None)
         return task.result()
 
 
@@ -256,18 +270,36 @@ async def test_signers_sharing_one_hsm_share_its_cap():
                                                                    abs=1e-9)
 
 
+async def test_operations_cancelled_while_they_wait_delay_nobody_after_them():
+    """A thousand callers giving up on a one-per-second HSM leave the next start one second out."""
+    loop = _Loop()
+    recorder = _Recorder(loop.clock)
+    await recorder.inner.incept()
+    throttled = ThrottledSigner(recorder, rate=1.0, clock=loop.clock, sleep=loop.sleep)
+    await loop.run(throttled.sign(data=b"first"))
+    abandoned = [asyncio.ensure_future(throttled.sign(data=b"%d" % n)) for n in range(1000)]
+    await asyncio.sleep(0)
+    for task in abandoned:
+        task.cancel()
+    await asyncio.gather(*abandoned, return_exceptions=True)
+
+    await loop.run(throttled.sign(data=b"next"))
+
+    assert recorder.reached == pytest.approx([0.0, 1.0], abs=1e-9)
+
+
 def test_a_shared_profile_and_a_device_of_its_own_are_a_mistake():
     with pytest.raises(TypeError, match="not both"):
         ThrottledSigner(SoftwareSigner(), profile=signers.HsmProfile(), latency=1.0)
 
 
-@pytest.mark.parametrize("latency", [-0.1, "1", True])
+@pytest.mark.parametrize("latency", [-0.1, "1", True, float("nan"), float("inf")])
 def test_latency_must_be_a_non_negative_number(latency):
     with pytest.raises(ValueError, match="latency"):
         ThrottledSigner(SoftwareSigner(), latency=latency)
 
 
-@pytest.mark.parametrize("rate", [0, -1.0, "5", True])
+@pytest.mark.parametrize("rate", [0, -1.0, "5", True, float("nan"), float("inf")])
 def test_rate_must_be_positive_or_absent(rate):
     with pytest.raises(ValueError, match="rate"):
         ThrottledSigner(SoftwareSigner(), rate=rate)

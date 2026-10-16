@@ -73,8 +73,8 @@ class _Gated:
     async def incept(self):
         return await self.inner.incept()
 
-    async def rotate(self, *, last=False):
-        return await self.inner.rotate(last=last)
+    async def rotate(self, *, current=None, last=False):
+        return await self.inner.rotate(current=current, last=last)
 
     async def keys(self):
         return await self.inner.keys()
@@ -100,8 +100,8 @@ class _Faulty:
     async def incept(self):
         return await self.inner.incept()
 
-    async def rotate(self, *, last=False):
-        return await self.inner.rotate(last=last)
+    async def rotate(self, *, current=None, last=False):
+        return await self.inner.rotate(current=current, last=last)
 
     async def keys(self):
         return await self.inner.keys()
@@ -173,11 +173,42 @@ class _Shaped(SoftwareSigner):
     _Shaped(verkey="not a key"),
     _Shaped(verkey="B" + "A" * 43),  # Ed25519, non-transferable: cannot rotate, so cannot serve
     _Shaped(next_digest=None),
+    _Shaped(next_digest="not a digest"),
 ])
 async def test_a_signer_reporting_keys_heti_cannot_commit_to_is_refused(box, raises_code,
                                                                         shaped):
     with raises_code(errors.SIGNER_KEYS_MISMATCH):
         await box.mint(**NONE, signer=shaped)
+
+    assert box.facets() == ()
+
+
+class _Answering(SoftwareSigner):
+    """A signer whose report of its keys is not a SignerKeys at all."""
+
+    def __init__(self, *, incepted=None, held=None) -> None:
+        super().__init__()
+        self._incepted, self._held = incepted, held
+
+    async def incept(self):
+        made = await super().incept()
+        return made if self._incepted is None else self._incepted
+
+    async def keys(self):
+        held = await super().keys()
+        return held if self._held is None or held is None else self._held
+
+
+@pytest.mark.parametrize("reply", [
+    {"verkey": "B" + "A" * 43, "next_digest": A_DIGEST},
+    "keys",
+    signers.SignerKeys(verkey=None, next_digest=A_DIGEST),
+    signers.SignerKeys(verkey=b"key", next_digest=A_DIGEST),
+])
+async def test_a_signer_answering_inception_with_something_else_is_refused(box, raises_code,
+                                                                          reply):
+    with raises_code(errors.SIGNER_KEYS_MISMATCH):
+        await box.mint(**NONE, signer=_Answering(incepted=reply))
 
     assert box.facets() == ()
 
@@ -397,6 +428,79 @@ async def test_a_rotation_the_signer_promoted_but_never_landed_is_finished_on_re
     assert signer.index == 1, "the retry finished the rotation rather than promoting again"
 
 
+class _ParkedRotation(SoftwareSigner):
+    """A signer that parks every promotion until the test opens the gate."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.gate = asyncio.Event()
+        self.gate.set()
+        self.parked = 0
+
+    async def rotate(self, *, current=None, last=False):
+        self.parked += 1
+        await self.gate.wait()
+        return await super().rotate(current=current, last=last)
+
+
+async def test_two_rotations_at_once_promote_one_key_between_them(box, raises_code):
+    """Both read the same signer state; the promotion names the key it replaces, so one wins."""
+    signer = _ParkedRotation()
+    facet = await box.mint(**NONE, signer=signer)
+    signer.gate.clear()
+    both = [asyncio.ensure_future(facet.rotate()) for _ in range(2)]
+    for _ in range(100):
+        if signer.parked == 2:
+            break
+        await asyncio.sleep(0)
+    assert signer.parked == 2, "both rotations read the signer before either promoted"
+    signer.gate.set()
+
+    results = await asyncio.gather(*both, return_exceptions=True)
+
+    refused = [r for r in results if isinstance(r, BakoboError)]
+    assert [r.code for r in refused] == [errors.SIGNER_UNAVAILABLE.code]
+    assert signer.index == 1 and facet.key_state.sn == 1
+    assert (await facet.rotate()).sn == 2, "the identifier is not stranded"
+
+
+class _Remote(SoftwareSigner):
+    """A signer across a network: a promotion keeps going after its asker stops waiting."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stall_next = False
+        self.released = asyncio.Event()
+        self.inflight: list = []
+
+    async def rotate(self, *, current=None, last=False):
+        stalled, self.stall_next = self.stall_next, False
+        promoting = asyncio.ensure_future(self._promote(current, last, stalled))
+        self.inflight.append(promoting)
+        return await asyncio.shield(promoting)
+
+    async def _promote(self, current, last, stalled):
+        if stalled:
+            await self.released.wait()
+        return await SoftwareSigner.rotate(self, current=current, last=last)
+
+
+async def test_a_retry_racing_a_rotation_its_deadline_abandoned_promotes_once(box, raises_code):
+    signer = _Remote()
+    facet = await box.mint(**NONE, signer=signer, signer_timeout=0.2)
+    signer.stall_next = True
+    with raises_code(errors.SIGNER_TIMEOUT):
+        await facet.rotate()
+
+    state = await facet.rotate()  # while the first promotion is still on its way to the signer
+    signer.released.set()
+
+    with pytest.raises(RuntimeError, match="no longer"):
+        await signer.inflight[0]
+    assert state.sn == 1 and signer.index == 1
+    assert (await facet.rotate()).sn == 2, "the identifier is not stranded"
+
+
 async def test_a_signer_that_wandered_from_the_kel_cannot_rotate(facet, signer, raises_code):
     await signer.rotate()
     await signer.rotate()  # two ahead: nothing the KEL committed to
@@ -409,8 +513,8 @@ async def test_a_signer_that_wandered_from_the_kel_cannot_rotate(facet, signer, 
 
 async def test_a_signer_whose_rotation_reveals_the_wrong_key_is_refused(box, raises_code):
     class Liar(SoftwareSigner):
-        async def rotate(self, *, last=False):
-            await super().rotate(last=last)
+        async def rotate(self, *, current=None, last=False):
+            await super().rotate(current=current, last=last)
             return signers.SignerKeys(verkey=(await SoftwareSigner().incept()).verkey,
                                       next_digest=None)
 
@@ -480,6 +584,15 @@ async def test_attaching_the_wrong_signer_is_refused(box, facet, raises_code):
         await box.attach_signer(aid=facet.aid, signer=stranger)
 
 
+async def test_attaching_a_signer_whose_keys_are_something_else_is_refused(box, raises_code):
+    signer = _Answering()
+    aid = (await box.mint(**NONE, signer=signer)).aid
+    signer._held = {"verkey": (await SoftwareSigner().incept()).verkey}
+
+    with raises_code(errors.SIGNER_KEYS_MISMATCH):
+        await box.attach_signer(aid=aid, signer=signer)
+
+
 async def test_attaching_a_signer_that_never_incepted_is_refused(box, facet, raises_code):
     with raises_code(errors.SIGNER_KEYS_MISMATCH):
         await box.attach_signer(aid=facet.aid, signer=SoftwareSigner())
@@ -536,6 +649,15 @@ async def test_attach_refuses_something_that_is_not_a_signer(box, facet):
 
 
 # --- E6: signing bytes, and the verbs that cannot yet await a signer ---
+
+async def test_opening_a_sealed_salt_is_refused_for_an_external_identifier(
+        box, facet, raises_code):
+    """Never answered from a key the keystore might hold under the identifier's public key."""
+    from heti.anchored.produce import blinding
+
+    with raises_code(errors.EXTERNAL_SIGNER_UNSUPPORTED):
+        blinding.opened(lockbox=box, aid=facet.aid, sealed=())
+
 
 async def test_sign_async_signs_with_the_external_key(facet, signer):
     signature = await facet.sign_async(data=b"payload")

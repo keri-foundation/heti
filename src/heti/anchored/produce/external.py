@@ -18,7 +18,7 @@ import secrets
 from dataclasses import dataclass
 
 from keri.app import habbing
-from keri.core import MtrDex, Siger, Verfer, eventing
+from keri.core import Diger, MtrDex, Siger, Verfer, eventing
 from keri.core.indexing import IdrDex
 from keri.kering import Kinds, TraitDex
 
@@ -97,6 +97,29 @@ def _verfer(verkey) -> Verfer:
     return verfer
 
 
+async def _keys(binding: Binding, call, *, none: bool = False):
+    """One of the signer's reports of its keys, refused unless it is one heti can build on.
+
+    The signer is outside heti, so what it returns is checked as carefully as what it raises: a
+    reply of the wrong shape is a coded refusal, never an ``AttributeError`` from deeper in.
+    ``none`` admits ``keys()``'s answer before inception.
+    """
+    held = await _ask(binding, call)
+    if held is None and none:
+        return None
+    if not isinstance(held, signers.SignerKeys):
+        raise errors.SIGNER_KEYS_MISMATCH(
+            cause=f"it answered with a {type(held).__name__}, not SignerKeys")
+    _verfer(held.verkey)
+    if held.next_digest is not None:
+        try:
+            Diger(qb64=held.next_digest)
+        except Exception:
+            raise errors.SIGNER_KEYS_MISMATCH(
+                cause="its next-key commitment is not a digest") from None
+    return held
+
+
 async def signature(binding: Binding, verkey: str, data: bytes) -> Siger:
     """The signer's signature over ``data``, verified against ``verkey`` before anyone sees it."""
     raw = await _ask(binding, lambda: binding.signer.sign(data=bytes(data)))
@@ -122,11 +145,10 @@ async def incept(box, *, binding: Binding, wits, toad: int, establishment_only: 
     native CESR, which heti's witnesses refuse to read as a message, and every later event of the
     identifier inherits the kind its inception chose.
     """
-    if await _ask(binding, binding.signer.keys) is not None:
+    if await _keys(binding, binding.signer.keys, none=True) is not None:
         raise errors.SIGNER_KEYS_MISMATCH(
             cause="it already holds keys, and a new identifier's keys must be new")
-    made = await _ask(binding, binding.signer.incept)
-    _verfer(made.verkey)
+    made = await _keys(binding, binding.signer.incept)
     if made.next_digest is None:
         raise errors.SIGNER_KEYS_MISMATCH(cause="it committed to no next key")
     cnfg = []
@@ -163,7 +185,7 @@ def _ahead(held, kever) -> bool:
 
 async def demand_matches(hab, binding: Binding) -> None:
     """Refuse a signer that is neither in step with the key history nor one rotation ahead."""
-    held = await _ask(binding, binding.signer.keys)
+    held = await _keys(binding, binding.signer.keys, none=True)
     if held is None:
         raise errors.SIGNER_KEYS_MISMATCH(cause="it holds no keys yet")
     if not (_in_step(held, hab.kever) or _ahead(held, hab.kever)):
@@ -200,23 +222,27 @@ async def rotate(box, aid: str, *, toad: int, cuts=(), adds=(), last: bool = Fal
 
     A signer that promoted but whose event never landed is recognized by its current key hashing
     to the committed digest, and the rotation is finished without promoting again (@5t0f8uuy).
+    The promotion names the key it replaces, so a signer asked twice from the same state (two
+    rotations at once, or a retry racing one a deadline abandoned) promotes once and refuses the
+    other, which then finds the signer one rotation ahead and finishes from there.
     """
     binding = bound(box, aid)
     hab = box._hab(aid)
     kever = hab.kever
     sn, prior = kever.sner.num, kever.serder.said
-    held = await _ask(binding, binding.signer.keys)
+    current = kever.verfers[0].qb64
+    held = await _keys(binding, binding.signer.keys, none=True)
     if held is not None and _ahead(held, kever) and (held.next_digest is None) == last:
         promoted = held
     elif held is not None and _in_step(held, kever):
-        promoted = await _ask(binding, lambda: binding.signer.rotate(last=last))
+        promoted = await _keys(binding,
+                               lambda: binding.signer.rotate(current=current, last=last))
         if not _ahead(promoted, kever) or (promoted.next_digest is None) != last:
             raise errors.SIGNER_KEYS_MISMATCH(
                 cause="the key it promoted is not the one this key history committed to")
     else:
         raise errors.SIGNER_KEYS_MISMATCH(
             cause="it stands neither where this key history does nor one rotation ahead")
-    _verfer(promoted.verkey)
     upcoming = [] if last else [promoted.next_digest]
     serder = eventing.rotate(pre=aid, keys=[promoted.verkey], dig=prior, sn=sn + 1, isith="1",
                              ndigs=upcoming, nsith="0" if last else "1", toad=toad,

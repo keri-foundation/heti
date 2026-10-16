@@ -382,7 +382,7 @@ class OwnFacet(Facet):
 class ExternalSigner(Protocol):
     """What holds a facet's keys when the lockbox does not (`@0kzj6lfu`, `@5t0f8uuy`)."""
     async def incept(self) -> SignerKeys: ...      # a current key, and the next one's digest
-    async def rotate(self, *, last=False) -> SignerKeys: ...
+    async def rotate(self, *, current: str, last=False) -> SignerKeys: ...  # only if still current
     async def keys(self) -> SignerKeys | None: ...
     async def sign(self, *, data: bytes) -> bytes: ...  # raw signature bytes
 

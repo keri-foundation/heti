@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from keri.core import Blinder, BlindState, MtrDex
 from keri.core.signing import Decrypter, Encrypter, Salter
 
-from . import errors
+from . import errors, external
 from .credentials import _Blobs
 
 
@@ -109,8 +109,13 @@ def opened(*, lockbox, aid: str, sealed) -> str | None:
     Every cipher is tried against every current key, because the issuer sealed to the keys it
     saw and the issuee may since have reordered or rotated some of them; a cipher none of them
     opens is simply not this facet's to read.
+
+    An identifier an external signer holds has no private key here, and is refused by name rather
+    than answered from whatever key the keystore might hold under its public key (@0kzj6lfu).
     """
     hab = lockbox._hab(aid)
+    if external.is_external(hab):
+        raise errors.EXTERNAL_SIGNER_UNSUPPORTED(aid=aid, act="opening a sealed registry salt")
     for verfer in hab.kever.verfers:
         signer = hab.ks.pris.get(verfer.qb64, decrypter=hab.mgr.decrypter)
         if signer is None:

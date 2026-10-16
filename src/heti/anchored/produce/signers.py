@@ -21,6 +21,7 @@ without a signer keeps its keys in the lockbox exactly as before (@9pd5q4u5).
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
@@ -59,8 +60,14 @@ class ExternalSigner(Protocol):
     async def incept(self) -> SignerKeys:
         """Make a current key and a next key, and return the one and the other's digest."""
 
-    async def rotate(self, *, last: bool = False) -> SignerKeys:
-        """Promote the next key to current, and make a new next key unless ``last``."""
+    async def rotate(self, *, current: str, last: bool = False) -> SignerKeys:
+        """Promote the next key to current, and make a new next key unless ``last``.
+
+        Only while the current key is still ``current``: a signer whose current key is anything
+        else refuses by raising and promotes nothing. That compare-and-swap is what lets two
+        rotations that read the same state, or a retry racing a rotation a timeout hid, promote
+        one key between them and never two (@5t0f8uuy).
+        """
 
     async def keys(self) -> SignerKeys | None:
         """Where this signer stands now, or ``None`` before it has incepted."""
@@ -128,11 +135,15 @@ class SoftwareSigner:
         self._index = 0
         return self._state()
 
-    async def rotate(self, *, last: bool = False) -> SignerKeys:
+    async def rotate(self, *, current: str | None = None, last: bool = False) -> SignerKeys:
+        """As :meth:`ExternalSigner.rotate`; ``current=None`` promotes unconditionally, which heti
+        never asks for and a test may, to stand in for a call that died after promoting."""
         if self._index is None:
             raise RuntimeError("this signer has no keys to rotate yet")
         if self._last:
             raise RuntimeError("this signer has promoted its last key")
+        if current is not None and current != self._signer(self._index).verfer.qb64:
+            raise RuntimeError("the current key is no longer the one this rotation would replace")
         self._index += 1
         self._last = bool(last)
         return self._state()
@@ -151,20 +162,25 @@ class HsmProfile:
 
     The cap belongs to the device, not to a key, so several :class:`ThrottledSigner` sharing one
     profile share one schedule: a home whose issuer identifiers all sign on one HSM is capped in
-    total, as it would be. Every operation first reserves the next free slot in a schedule spaced
-    ``1/rate`` seconds apart, waits for that slot, and then waits ``latency`` more. Reserving is
+    total, as it would be. Starts are spaced at least ``1/rate`` seconds apart: an operation waits
+    until the next start is allowed, claims it, and then waits ``latency`` more. Claiming is
     synchronous and nothing is held across an await, so concurrent operations overlap their latency
     the way requests to a networked HSM do, while their starts never exceed the cap.
+
+    A start is claimed when the operation starts, not when it begins waiting, so an operation
+    cancelled while it waits (a caller's deadline) has claimed nothing and delays nobody after it.
+    Waiters woken at the same instant take the next start in no promised order.
 
     ``clock`` and ``sleep`` are injected so a test can run the schedule in virtual time.
     """
 
     def __init__(self, *, latency: float = 0.0, rate: float | None = None,
                  clock=time.monotonic, sleep=asyncio.sleep) -> None:
-        if not isinstance(latency, (int, float)) or isinstance(latency, bool) or latency < 0:
+        if (not isinstance(latency, (int, float)) or isinstance(latency, bool)
+                or not math.isfinite(latency) or latency < 0):
             raise ValueError(f"latency must be a non-negative number of seconds, not {latency!r}")
         if rate is not None and (not isinstance(rate, (int, float)) or isinstance(rate, bool)
-                                 or rate <= 0):
+                                 or not math.isfinite(rate) or rate <= 0):
             raise ValueError(f"rate must be a positive number per second or None, not {rate!r}")
         self._latency = float(latency)
         self._spacing = 0.0 if rate is None else 1.0 / rate
@@ -174,11 +190,9 @@ class HsmProfile:
 
     async def wait_turn(self) -> None:
         """Wait until this HSM would start one more operation, and then for it to finish."""
-        now = self._clock()
-        start = max(now, self._free)
-        self._free = start + self._spacing
-        if start > now:
-            await self._sleep(start - now)
+        while (now := self._clock()) < self._free:
+            await self._sleep(self._free - now)
+        self._free = now + self._spacing
         if self._latency:
             await self._sleep(self._latency)
 
@@ -203,9 +217,9 @@ class ThrottledSigner:
         await self._profile.wait_turn()
         return await self._inner.incept()
 
-    async def rotate(self, *, last: bool = False) -> SignerKeys:
+    async def rotate(self, *, current: str | None = None, last: bool = False) -> SignerKeys:
         await self._profile.wait_turn()
-        return await self._inner.rotate(last=last)
+        return await self._inner.rotate(current=current, last=last)
 
     async def keys(self) -> SignerKeys | None:
         return await self._inner.keys()
