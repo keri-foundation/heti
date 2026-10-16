@@ -1826,3 +1826,68 @@ REGISTRAR_REFUSED = ErrorCode(
     detail="The Registrar at {url} answered {status} {code}.",
     args=("url", "status", "code"),
 )
+
+# --- an external signer holds this identifier's keys (@0kzj6lfu, @5t0f8uuy, @57vqcqh6) ---
+
+EXTERNAL_SIGNER_UNSUPPORTED = ErrorCode(
+    "e.feature.unsupported.external-signer.f",
+    "This identifier's keys are held by an external signer, and that act cannot use one yet.",
+    detail="{aid}'s keys are held by an external signer, and {act} cannot await one yet.",
+    args=("aid", "act"),
+    hint="sign_async signs bytes with an external signer; the other verbs are getting awaited "
+         "forms one at a time.",
+)
+
+SIGNER_DETACHED = ErrorCode(
+    "e.state.missing.signer.f",
+    "No external signer is attached for this identifier, so I cannot sign for it.",
+    detail="{aid}'s keys are held by an external signer, and none is attached in this session.",
+    args=("aid",),
+    hint="A signer is bound per session: pass it to Lockbox.attach_signer after opening.",
+)
+
+SIGNER_KEYS_MISMATCH = ErrorCode(
+    "e.state.conflict.signer.keys.f",
+    "That signer's keys cannot serve this identifier.",
+    detail="The signer's keys cannot serve this identifier: {cause}.",
+    args=("cause",),
+)
+
+SIGNER_LOCAL = ErrorCode(
+    "e.state.conflict.signer.local.f",
+    "This identifier's keys are held in this lockbox, so no external signer can be attached.",
+    detail="{aid}'s keys are held in this lockbox, so no external signer can be attached to it.",
+    args=("aid",),
+)
+
+SIGNER_SIGNATURE = ErrorCode(
+    "e.proof.signer.signature.f",
+    "The external signer returned a signature that does not verify, so nothing was written.",
+    detail="The signature does not verify against {verkey}, the key it should have been made "
+           "with, so nothing was written.",
+    args=("verkey",),
+)
+
+SIGNER_TIMEOUT = ErrorCode(
+    "e.env.signer.timeout.r",
+    "The external signer did not answer before its deadline, so nothing was written.",
+    hint="Retryable: nothing was written, and the next attempt builds its event afresh.",
+)
+
+SIGNER_UNAVAILABLE = ErrorCode(
+    "e.env.signer.unavailable.r",
+    "The external signer failed, so nothing was written.",
+    detail="The external signer failed, so nothing was written: {cause}.",
+    args=("cause",),
+    hint="Retryable: nothing was written, and the next attempt builds its event afresh.",
+)
+
+KEL_MOVED = ErrorCode(
+    "e.state.conflict.kel.moved.r",
+    "This identifier's key history moved on while its signer was signing, so the signed event "
+    "was not written.",
+    detail="{aid}'s key history moved past sequence number {sn} while its signer was signing, so "
+           "the signed event was not written.",
+    args=("aid", "sn"),
+    hint="Retryable: the next attempt builds its event on the new latest one.",
+)

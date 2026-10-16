@@ -238,6 +238,7 @@ class Courier:
         """
         lockbox = self._lockbox
         lockbox._open_or_raise()
+        lockbox._demand_held(facet.aid, "a courier send")
         topic, body = _classified(artifact)
         if body.ked["i"] != facet.aid:
             raise NOT_MINE_TO_SEND(aid=facet.aid, named=body.ked["i"])
@@ -290,6 +291,7 @@ class Courier:
         """
         lockbox = self._lockbox
         lockbox._open_or_raise()
+        lockbox._demand_held(facet.aid, "a courier fetch")
         mailboxes = dict(_mailboxes(lockbox, facet.aid))
         chosen = witness if witness is not None else next(iter(mailboxes), None)
         if chosen not in mailboxes:

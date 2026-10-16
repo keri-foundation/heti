@@ -30,7 +30,7 @@ from heti.anchored.consume.resolve import read_key_state
 
 from heti.anchored.consume.types import KelEvent, KeyState
 
-from . import algorithms, declaring, designation, errors, sealing, witnessing
+from . import algorithms, declaring, designation, errors, external, sealing, witnessing
 from .naming import Naming
 
 
@@ -403,9 +403,27 @@ class OwnFacet(Facet):
         """
         if not isinstance(data, bytes):
             raise TypeError(f"data must be bytes, not {type(data).__name__}")
+        self._demand_held("sign")
         self._demand_approved()
         hab = self._lockbox._hab(self._aid)
         return hab.sign(ser=data, indexed=True)[0].qb64b
+
+    async def sign_async(self, *, data: bytes) -> bytes:
+        """:meth:`sign`, awaited, so it works whoever holds the key (@57vqcqh6).
+
+        For a key this lockbox holds it is exactly :meth:`sign`. For one an external signer holds,
+        heti awaits the signer, verifies the signature against the current key before returning
+        it, and holds no lock meanwhile, so a slow signer stops nothing else.
+        """
+        if not isinstance(data, bytes):
+            raise TypeError(f"data must be bytes, not {type(data).__name__}")
+        hab = self._lockbox._hab(self._aid)
+        if not external.is_external(hab):
+            return self.sign(data=data)
+        self._demand_approved()
+        binding = external.bound(self._lockbox, self._aid)
+        siger = await external.signature(binding, hab.kever.verfers[0].qb64, data)
+        return siger.qb64b
 
     def sign_request(self, *, method: str, url: str, headers: Mapping | None = None,
                      body: bytes | None = None) -> dict[str, str]:
@@ -420,6 +438,7 @@ class OwnFacet(Facet):
 
         if isinstance(own_facet(lockbox=self._lockbox, aid=self._aid), GroupFacet):
             raise GROUP_SINGLE_SIGNATURE(aid=self._aid)
+        self._demand_held("sign_request")
         _demand_live(self.key_state)
         self._demand_approved()
         hab = self._lockbox._hab(self._aid)
@@ -463,6 +482,7 @@ class OwnFacet(Facet):
 
         if isinstance(own_facet(lockbox=self._lockbox, aid=self._aid), GroupFacet):
             raise GROUP_SINGLE_SIGNATURE(aid=self._aid)
+        self._demand_held("sign_response")
         _demand_live(self.key_state)
         self._demand_approved()
         if self.algorithm is not algorithms.Algorithm.ED25519:
@@ -495,6 +515,7 @@ class OwnFacet(Facet):
 
         if isinstance(own_facet(lockbox=self._lockbox, aid=self._aid), GroupFacet):
             raise GROUP_SINGLE_SIGNATURE(aid=self._aid)
+        self._demand_held("issue_signed")
         _demand_live(self.key_state)
         self._demand_approved()
         if not isinstance(attributes, Mapping):
@@ -549,7 +570,8 @@ class OwnFacet(Facet):
         events, of which the second outruns the first's receipts. The guarantee here is per call.
         """
         self._lockbox._open_or_raise()
-        key = sealing.resolve(self._lockbox, recovery)
+        outside = self._held_outside(recovery)
+        key = None if outside else sealing.resolve(self._lockbox, recovery)
         current = self.key_state
         _demand_live(current)
         self._demand_approved()
@@ -559,6 +581,12 @@ class OwnFacet(Facet):
         )
         async with self._turn():
             if await self._settle_stale(timeout):
+                return self.key_state
+
+            if outside:
+                await external.rotate(self._lockbox, self._aid, toad=threshold, cuts=cuts or (),
+                                      adds=adds or ())
+                await self._demand_witnessed(timeout)
                 return self.key_state
 
             with self._lockbox._locks.for_aid(self._aid):
@@ -650,10 +678,14 @@ class OwnFacet(Facet):
         """Write one interaction event carrying ``anchored`` into the local KEL, and return its sn.
 
         Local only: witnessing is the caller's next step. The one place an anchor's event is made,
-        so the coalescing leader and an unwitnessed anchor take the same path.
+        so the coalescing leader and an unwitnessed anchor take the same path, whoever holds the
+        key: the keystore under the identifier's lock, or an external signer awaited outside it
+        (@0kzj6lfu).
         """
+        hab = self._lockbox._hab(self._aid)
+        if external.is_external(hab):
+            return await external.interact(self._lockbox, self._aid, anchored)
         with self._lockbox._locks.for_aid(self._aid):
-            hab = self._lockbox._hab(self._aid)
             hab.interact(data=list(anchored))
             return hab.kever.sner.num
 
@@ -672,11 +704,18 @@ class OwnFacet(Facet):
         for a live identity.
         """
         self._lockbox._open_or_raise()
-        key = sealing.resolve(self._lockbox, recovery)
+        outside = self._held_outside(recovery)
+        key = None if outside else sealing.resolve(self._lockbox, recovery)
         _demand_live(self.key_state)
         self._demand_approved()
         async with self._turn():
             if await self._settle_stale(timeout):
+                return self.key_state
+
+            if outside:
+                await external.rotate(self._lockbox, self._aid,
+                                      toad=self.key_state.witness_threshold, last=True)
+                await self._demand_witnessed(timeout)
                 return self.key_state
 
             with self._lockbox._locks.for_aid(self._aid):
@@ -943,6 +982,7 @@ class OwnFacet(Facet):
         """
         from . import ipex
 
+        self._demand_held("grant")
         return ipex.grant(facet=self, recipient=recipient, issuance=issuance, acdc=acdc,
                           tel=tel, far=far, message=message, blinders=blinders,
                           challenge=challenge)
@@ -999,6 +1039,7 @@ class OwnFacet(Facet):
         """
         from . import ipex
 
+        self._demand_held("admit")
         return await ipex.admit(facet=self, grant=grant, recency=recency, timeout=timeout,
                                 message=message, retention=retention, blinders=blinders)
 
@@ -1020,6 +1061,7 @@ class OwnFacet(Facet):
         """
         from . import offline
 
+        self._demand_held("admit_offline")
         return await offline.admit_offline(facet=self, grant=grant, kel=kel, challenge=challenge,
                                            source=source, freshness=freshness, recency=recency,
                                            timeout=timeout, message=message)
@@ -1033,6 +1075,7 @@ class OwnFacet(Facet):
         """
         from . import ipex
 
+        self._demand_held("spurn")
         return ipex.spurn(facet=self, grant=grant, message=message)
 
     # --- the group ceremony: a shared identifier of mine (@7eqlgph8) ---
@@ -1064,6 +1107,7 @@ class OwnFacet(Facet):
         """
         from . import grouping
 
+        self._demand_held("propose_group")
         return grouping.propose(facet=self, members=members, isith=isith, nsith=nsith,
                                 witnesses=witnesses, toad=toad, delegator=delegator)
 
@@ -1095,6 +1139,7 @@ class OwnFacet(Facet):
         """
         from . import grouping
 
+        self._demand_held("join_group")
         return grouping.join(facet=self, proposal=proposal)
 
     async def assemble_group(self, *, proposal: bytes, signatures, alias: str | None = None,
@@ -1113,6 +1158,7 @@ class OwnFacet(Facet):
         """
         from . import grouping
 
+        self._demand_held("assemble_group")
         result = await grouping.assemble(facet=self, proposal=proposal, signatures=signatures,
                                          alias=alias, timeout=timeout)
         # A key event's ceremony yields the group; what this member holds afterwards is its
@@ -1164,6 +1210,27 @@ class OwnFacet(Facet):
             async with anchoring(self).turn():
                 yield
 
+    def _held_outside(self, recovery) -> bool:
+        """Whether an external signer holds this facet's keys, refusing a recovery code if so.
+
+        A recovery code seals next keys this lockbox holds (@7eg285mu); an external signer holds
+        its own, so passing one is a mistake in the caller rather than something to ignore.
+        """
+        outside = external.is_external(self._lockbox._hab(self._aid))
+        if outside and recovery is not None:
+            raise TypeError("a recovery code seals next keys this lockbox holds, and an external "
+                            "signer holds this facet's; drop recovery=")
+        return outside
+
+    def _demand_held(self, act: str) -> None:
+        """Refuse a synchronous signing verb on a facet whose keys an external signer holds.
+
+        Synchronous verbs cannot await a signer, and there is no key in the keystore to reach for
+        instead, so the refusal names the act rather than surfacing keripy's ``SignifyHab.sign``
+        failure underneath it (@57vqcqh6).
+        """
+        demand_held(self._lockbox, self._aid, act)
+
     async def _settle_prior(self, timeout) -> bool:
         """Wait for this facet's queued anchors, then settle a stale latest event, as below.
 
@@ -1201,6 +1268,17 @@ class OwnFacet(Facet):
         toad = hab.kever.toader.num
         if await self._lockbox._witness(self._aid, timeout=timeout) < toad:
             raise errors.PENDING_WITNESS(aid=self._aid)
+
+
+def demand_held(lockbox, aid: str, act: str) -> None:
+    """Refuse ``act`` for an identifier whose keys an external signer holds (@57vqcqh6).
+
+    Each refusal lasts until its verb has an awaited form: grant and sign_response first (~47g6),
+    then the rest (~62oe).
+    """
+    lockbox._open_or_raise()
+    if external.is_external(lockbox._hby.habs.get(aid)):
+        raise errors.EXTERNAL_SIGNER_UNSUPPORTED(aid=aid, act=act)
 
 
 def _carries_signature(request) -> bool:
