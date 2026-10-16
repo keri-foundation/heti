@@ -510,8 +510,13 @@ def _call(loop, callback) -> None:
         running = None
     if running is loop:
         callback()
-    else:
+        return
+    try:
         loop.call_soon_threadsafe(callback)
+    except RuntimeError:
+        # Closed between the check above and this call. A closed loop runs nothing more, and
+        # asyncio.run cancelled its tasks as it closed, so there is nothing left to schedule.
+        pass
 
 
 async def quiesce(timeout: float = QUIESCE) -> None:

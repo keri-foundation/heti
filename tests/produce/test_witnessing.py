@@ -673,3 +673,17 @@ async def test_lanes_moved_off_a_loop_that_lives_on_leave_no_task_behind(box, po
     await asyncio.to_thread(lambda: asyncio.run(take()))
     await asyncio.wait_for(asyncio.gather(*left, return_exceptions=True), 2.0)
     assert all(task.done() for task in left), "a moved lane's task was left running"
+
+
+def test_a_loop_closing_while_lanes_move_off_it_does_not_stop_the_move():
+    """The old loop may close between ``_call``'s check and its scheduling call."""
+    from heti.anchored.produce import lanes as laning
+
+    class Closing:
+        def is_closed(self):
+            return False  # still open when asked
+
+        def call_soon_threadsafe(self, callback):
+            raise RuntimeError("Event loop is closed")  # and closed by the time it is used
+
+    laning._call(Closing(), lambda: None)
