@@ -410,7 +410,7 @@ def _rewind(db, aid, as_of, head, faults=None, chain=()):
                 Parser().parse(ims=bytearray(message), kvy=kevery, local=False)
         _settle(kevery)
         for sn in range(head + 1):
-            # ~4cfk: kels retains superseded digests at a sequence number; the last digest is
+            # kels retains superseded digests at a sequence number; the last digest is
             # the one keripy accepted as authoritative after recovery. fons supplies its original
             # first-seen number for cloneEvtMsg's replay attachment.
             dig = db.kels.getLast(keys=aid, on=sn)
