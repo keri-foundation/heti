@@ -655,3 +655,21 @@ async def test_a_queue_busy_on_the_holding_loop_keeps_the_lanes_there(box, pool,
     finally:
         del box._anchorings["Eother"]
         lanes._loop = home
+
+
+async def test_lanes_moved_off_a_loop_that_lives_on_leave_no_task_behind(box, pool):
+    """Each move ends the lane's task on the loop it left, so moving back and forth cannot leak."""
+    witnesses = await designate(box, pool)
+    await box.mint(witnesses=witnesses, toad=2, timeout=8.0)
+    for _ in range(200):
+        if box._lanes.idle():
+            break
+        await asyncio.sleep(0.02)
+    left = [lane._task for lane in box._lanes._lanes.values()]
+
+    async def take():
+        box._lanes.claim()
+
+    await asyncio.to_thread(lambda: asyncio.run(take()))
+    await asyncio.wait_for(asyncio.gather(*left, return_exceptions=True), 2.0)
+    assert all(task.done() for task in left), "a moved lane's task was left running"

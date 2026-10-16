@@ -177,6 +177,7 @@ class Lanes:
             self._loop = loop
             self._changed = {}
             for lane in self._lanes.values():
+                lane.stop()  # its task on the loop it leaves, which may live on, ends with its client
                 lane.start(loop)
             for keys, _ in list(self._owed().getTopItemIter()):
                 self._resume(keys[0])
