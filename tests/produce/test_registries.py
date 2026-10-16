@@ -18,7 +18,6 @@ and an act that settles somebody else's prior work refuses by name rather than q
 things in one call.
 """
 
-import asyncio
 import dataclasses
 import json
 
@@ -183,30 +182,26 @@ async def test_an_issue_during_anothers_witness_await_refuses_and_the_first_keep
     and refuses by name, retryably, rather than incepting a registry beside an act it has just
     finished somebody else's half of. The first comes back with its own registry, and the retry
     of the second gets one of its own: two credentials never share a chain now."""
-    from heti.anchored.produce import facets
-
-    written = asyncio.Event()
-    resume = asyncio.Event()
-    original = facets.OwnFacet._demand_witnessed
+    original = facet._anchor
     calls = 0
+    refused = []
 
-    async def pause_first(self, timeout):
+    async def then_the_second(seals, timeout):
+        # Once a witness await was the window; an unwitnessed anchor has none now, so the second
+        # issue is made to arrive between the first one's anchor and its return.
         nonlocal calls
         calls += 1
+        sn = await original(seals, timeout)
         if calls == 1:
-            written.set()
-            await resume.wait()
-        else:
-            await original(self, timeout)
+            with raises_code(errors.PRIOR_SETTLED) as caught:
+                await facet.issue(schema=schema, attributes={"name": "second"})
+            refused.append(caught.value)
+        return sn
 
-    monkeypatch.setattr(facets.OwnFacet, "_demand_witnessed", pause_first)
-    first = asyncio.create_task(facet.issue(schema=schema, attributes={"name": "first"}))
-    await written.wait()
-    with raises_code(errors.PRIOR_SETTLED) as caught:
-        await facet.issue(schema=schema, attributes={"name": "second"})
-    assert caught.value.retryable
-    resume.set()
-    issued = await first
+    monkeypatch.setattr(facet, "_anchor", then_the_second)
+    issued = await facet.issue(schema=schema, attributes={"name": "first"})
+    (caught,) = refused
+    assert caught.retryable
     second = await facet.issue(schema=schema, attributes={"name": "second"})
 
     assert issued.said != second.said and issued.regid != second.regid

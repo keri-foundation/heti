@@ -627,10 +627,10 @@ async def test_an_anchor_that_resumed_instead_of_sealing_is_refused(box, monkeyp
     issuer, holder, schema = await _issuer_and_holder(box)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS)
 
-    async def resumed(self, *, seals, timeout=None):
-        return self.key_state
+    async def resumed(self, seals, timeout):
+        return self._lockbox._hab(self._aid).kever.sner.num  # the event that already stood
 
-    monkeypatch.setattr(OwnFacet, "anchor", resumed)
+    monkeypatch.setattr(OwnFacet, "_anchor", resumed)
     with raises_code(errors.PRIOR_SETTLED):
         await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     with raises_code(errors.PRIOR_SETTLED):
@@ -683,12 +683,16 @@ def test_an_anchor_that_seals_only_the_inception_is_not_an_issuance(box, raises_
 
     from heti.anchored.produce import errors, registries
 
-    hab = SimpleNamespace(kever=SimpleNamespace(serder=SimpleNamespace(
-        sad={"a": [{"s": "0", "d": "Erip"}, "not a seal"]})))
+    event = SimpleNamespace(sad={"a": [{"s": "0", "d": "Erip"}, "not a seal"]})
+    events = {1: event}
+    hab = SimpleNamespace(db=SimpleNamespace(
+        getEvtLastPreIter=lambda pre, sn: iter([events[sn]] if sn in events else [])))
     lockbox = SimpleNamespace(_hab=lambda aid: hab)
     with raises_code(errors.PRIOR_SETTLED):
-        registries._demand_sealed(lockbox, "Eaid", "Erip", "Ebup")
-    registries._demand_sealed(lockbox, "Eaid", "Erip")
+        registries._demand_sealed(lockbox, "Eaid", 1, "Erip", "Ebup")
+    registries._demand_sealed(lockbox, "Eaid", 1, "Erip")
+    with raises_code(errors.PRIOR_SETTLED):  # no event at that sn seals nothing
+        registries._demand_sealed(lockbox, "Eaid", 2, "Erip")
 
 
 async def test_an_issuer_holding_no_salt_hands_none_over(box):

@@ -1,4 +1,4 @@
-"""One keripy method, replaced until heti's keripy pin can move (tick 6ftf).
+"""Two keripy methods, replaced until heti's keripy pin can move (ticks 6ftf and the P2 row).
 
 The decision and its reasoning are in ``this.i``, beneath @7z63w6ld. In brief: keripy's
 ``Kever.locallyContributedIndices`` — which ``valSigsWigsDel`` uses to drop a remotely supplied
@@ -14,7 +14,7 @@ that fails once keripy's own method stops raising, which is the signal to delete
 
 from __future__ import annotations
 
-from keri.core import eventing, serdering
+from keri.core import coring, eventing, serdering
 
 ORIGINAL = eventing.Kever.locallyContributedIndices
 """keripy's own method, kept so the guard test can ask whether it is still needed."""
@@ -35,3 +35,26 @@ def contributed(self, verfers) -> list[int]:
 
 
 eventing.Kever.locallyContributedIndices = contributed
+
+
+ORIGINAL_WITNESS_STATE = eventing.Kevery.fetchWitnessState
+"""keripy's own walk, kept for what the replacement does not answer and for the equivalence test."""
+
+
+def witness_state(self, pre, sn):
+    """The witness list in force at ``sn``, read off key state when the walk would end there.
+
+    keripy's ``fetchWitnessState`` walks the KEL backwards from ``sn`` to the last establishment
+    event, and ``processReceipt`` calls it for every receipt — so on an identifier that anchors with
+    interaction events each receipt costs a scan of everything since its last rotation (@3hdhgz66).
+    For any ``sn`` at or after the kever's last establishment event that walk ends at that event,
+    whose stored witness list is the kever's current one, so the answer is read straight off it.
+    Anything earlier, or a prefix with no kever, goes to keripy's own method unchanged.
+    """
+    kever = self.kevers.get(pre)
+    if kever is not None and sn >= kever.lastEst.s:
+        return [coring.Prefixer(qb64=witness) for witness in kever.wits]
+    return ORIGINAL_WITNESS_STATE(self, pre, sn)
+
+
+eventing.Kevery.fetchWitnessState = witness_state
