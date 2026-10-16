@@ -26,6 +26,7 @@ from .keystate import (DEFAULT_KEY_STATE, AskWatcher, AskWitnesses, Consult, Key
                        UseHeld)
 from .offline import OfflineAdmitResult
 from .lockbox import Lockbox
+from .notifying import Anchored
 from .pending import Pending
 from .registries import DirectIssuance, Issuance, Registry, Revocation
 from .schemas import SchemaEntry, SchemaField
@@ -37,7 +38,7 @@ from .verifying import (AT_ACT, CURRENT, HEAD, AcdcVerdict, LinkStanding, Observ
 __all__ = ["AT_ACT", "CURRENT", "HEAD", "LinkStanding",
            "AskWatcher", "AskWitnesses", "Consult", "DEFAULT_KEY_STATE", "KeyStatePolicy",
            "UseHeld",
-           "AcdcVerdict", "AdmitResult", "OfflineAdmitResult", "Algorithm", "Backup", "CONTACT",
+           "AcdcVerdict", "AdmitResult", "Anchored", "OfflineAdmitResult", "Algorithm", "Backup", "CONTACT",
            "CREDENTIAL", "Courier",
            "CredentialEntry", "DELEGATE", "Delivery", "DirectIssuance", "Facet", "disclose",
            "GroupFacet", "GroupGrant", "GroupMember", "GroupProposal", "GroupRotation",

@@ -30,6 +30,7 @@ import shutil
 import threading
 import time
 import urllib.parse
+from collections.abc import Callable
 
 import httpx
 from keri import kering
@@ -49,7 +50,7 @@ from heti.anchored.consume.resolve import establishes, forked_at, genusify, read
 
 from . import archive as archiving
 from . import (algorithms, credentials, declaring, designation, errors, escrow, external, grouping,
-               keystate, pending, schemas, sealing, witnessing)
+               keystate, notifying, pending, schemas, sealing, witnessing)
 from .algorithms import Algorithm
 from .lanes import Lanes
 from .facets import OtherFacet, OwnFacet, demand_held
@@ -148,6 +149,8 @@ class Lockbox:
         self._timeout = timeout
         self._now = now
         self._lanes = Lanes(box=self, now=now)
+        self._announcer = notifying.Announcer()
+        """Who hears of each anchor's local write (@8zd6zygg); see :meth:`on_anchor`."""
         self._anchorings: dict = {}
         """Per witnessed facet, the queue its concurrent anchors coalesce in (@69ln7vtw)."""
         """One long-lived lane per witness, shared by every AID (@887nwptd)."""
@@ -383,6 +386,32 @@ class Lockbox:
         """Every public verb starts here. A closed lockbox never quietly reopens itself."""
         if self._closed:
             raise errors.LOCKBOX_CLOSED()
+
+    def on_anchor(self, *, callback: Callable[[notifying.Anchored], object]) -> Callable[[], None]:
+        """Call ``callback`` with an :class:`Anchored` each time an anchor's event is written here.
+
+        Returns a zero-argument function that unregisters it, and calling that twice is harmless.
+
+        The notice comes once per interaction event an OwnFacet of this lockbox writes into its
+        local KEL — through ``anchor``, ``issue``, ``revoke`` or a registry's inception alike —
+        after the event is signed and stored and before any witness is asked for a receipt. When
+        concurrent anchors coalesce (@69ln7vtw), the one event carrying all their seals is one
+        notice. Establishment events (inception, rotation, abandonment) are not announced, nor are a
+        GroupFacet's interaction events, nor a retry that finds its seals already written, since it
+        writes nothing (@8zd6zygg).
+
+        **Keep it cheap.** The callback runs synchronously on the writing thread, inside the
+        anchoring caller's own call, so whatever it costs every anchor pays. Hand the notice off
+        rather than doing work in it.
+
+        **It cannot change an outcome.** An exception the callback raises is logged on heti's logger
+        and swallowed, and later callbacks still run. Callbacks run in registration order.
+
+        **It is not durable.** A process that dies between the write and the callback, or that
+        registers after the write, never hears of it; the KEL remains the record.
+        """
+        self._open_or_raise()
+        return self._announcer.add(callback)
 
     def prune(self) -> None:
         """Release every held grant whose window has lapsed (@029hw48g).
