@@ -213,6 +213,38 @@ async def test_a_signer_answering_inception_with_something_else_is_refused(box, 
     assert box.facets() == ()
 
 
+class _Bent(SoftwareSigner):
+    """A signer whose inception reports its real keys, bent by ``bend``."""
+
+    def __init__(self, bend) -> None:
+        super().__init__()
+        self._bend = bend
+
+    async def incept(self):
+        return self._bend(await super().incept())
+
+
+def _sha256(made):
+    from keri.core import Diger, MtrDex
+    return signers.SignerKeys(verkey=made.verkey,
+                              next_digest=Diger(ser=b"next", code=MtrDex.SHA2_256).qb64)
+
+
+@pytest.mark.parametrize("bend", [
+    lambda made: signers.SignerKeys(verkey=made.verkey + "AAAA", next_digest=made.next_digest),
+    lambda made: signers.SignerKeys(verkey=made.verkey, next_digest=made.next_digest + "AAAA"),
+    lambda made: signers.SignerKeys(verkey=made.verkey.encode(), next_digest=made.next_digest),
+    lambda made: signers.SignerKeys(verkey=made.verkey, next_digest=made.next_digest.encode()),
+    _sha256,
+], ids=["key-trailing", "digest-trailing", "key-bytes", "digest-bytes", "digest-sha256"])
+async def test_a_signer_reporting_non_canonical_keys_is_refused(box, raises_code, bend):
+    """Accepted, these would commit the identifier to values the signer never reports again."""
+    with raises_code(errors.SIGNER_KEYS_MISMATCH):
+        await box.mint(**NONE, signer=_Bent(bend))
+
+    assert box.facets() == ()
+
+
 async def test_a_signature_that_is_not_bytes_is_refused(box, raises_code):
     async def text(inner, data):
         return "a signature, apparently"

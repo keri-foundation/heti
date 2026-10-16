@@ -110,13 +110,20 @@ async def _keys(binding: Binding, call, *, none: bool = False):
     if not isinstance(held, signers.SignerKeys):
         raise errors.SIGNER_KEYS_MISMATCH(
             cause=f"it answered with a {type(held).__name__}, not SignerKeys")
-    _verfer(held.verkey)
+    # Canonical, and as text: CESR parsing reads a valid prefix and ignores what trails it, and the
+    # key history stores the parsed value, so anything else would commit the identifier to a value
+    # the signer never reports again and strand it at its first rotation.
+    if not isinstance(held.verkey, str) or _verfer(held.verkey).qb64 != held.verkey:
+        raise errors.SIGNER_KEYS_MISMATCH(cause="its current key is not a canonical public key")
     if held.next_digest is not None:
         try:
-            Diger(qb64=held.next_digest)
+            diger = Diger(qb64=held.next_digest) if isinstance(held.next_digest, str) else None
         except Exception:
+            diger = None
+        if (diger is None or diger.qb64 != held.next_digest
+                or diger.code != signers.NEXT_DIGEST_CODE):
             raise errors.SIGNER_KEYS_MISMATCH(
-                cause="its next-key commitment is not a digest") from None
+                cause="its next-key commitment is not a canonical Blake3-256 digest")
     return held
 
 
