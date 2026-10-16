@@ -50,3 +50,45 @@ async def test_every_key_the_member_ever_had_is_found_not_only_its_current_one(f
     assert cached.kever.verfers[0].qb64 != old, "the member's current key has moved"
     index = [verfer.qb64 for verfer in contributed].index(old)
     assert index in kever.locallyContributedIndices(contributed)
+
+
+# --- @3hdhgz66: fetchWitnessState answered from key state ---
+
+
+async def test_the_witness_state_replacement_is_installed():
+    assert eventing.Kevery.fetchWitnessState is keripatch.witness_state
+
+
+async def test_the_witness_state_replacement_agrees_with_keripys_walk_at_every_event(
+        home, passcode, recovery):
+    """Same answer at every sequence number, across rotations that change the witness set, and
+    for a prefix the Kevery has never seen."""
+    from heti.anchored import produce
+    from .witnesses import Pool
+
+    pool = await Pool(count=3).start()
+    try:
+        with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0,
+                                    recovery=recovery) as box:
+            first, second, third = [await box.learn_witness(oobi=pool.oobi(aid))
+                                    for aid in pool.aids]
+            facet = await box.mint(witnesses=(first, second), toad=1)
+            await facet.anchor(seals=({"d": _digest("one")},))
+            await facet.rotate(adds=[third], toad=2)
+            await facet.anchor(seals=({"d": _digest("two")},))
+            await facet.rotate(cuts=[first])
+            await facet.anchor(seals=({"d": _digest("three")},))
+
+            kevery = box._hab(facet.aid).kvy
+            for sn in range(facet.key_state.sn + 2):
+                ours = [prefixer.qb64 for prefixer in kevery.fetchWitnessState(facet.aid, sn)]
+                theirs = [prefixer.qb64 for prefixer in
+                          keripatch.ORIGINAL_WITNESS_STATE(kevery, facet.aid, sn)]
+                assert ours == theirs, f"the answers differ at sn {sn}"
+            assert kevery.fetchWitnessState("Eunknown", 0) == []
+    finally:
+        await pool.stop()
+
+
+def _digest(label: str) -> str:
+    return coring.Diger(ser=label.encode()).qb64
