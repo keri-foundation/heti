@@ -39,6 +39,7 @@ def _verify(signer, status, headers, request, body=BODY, resolve=None):
     return fiki.verify_response(
         status=status, headers=headers, body=body, request=request, max_age=300,
         resolve=resolve or _resolver(signer), minimum=fiki.RESPONSE_MINIMUM,
+        expected_keyid=signer.aid,
     )
 
 
@@ -122,8 +123,10 @@ async def test_a_response_signed_before_rotation_fails_against_the_new_key(signe
 
 async def test_a_response_with_no_request_and_no_body_still_signs(signer):
     headers = signer.sign_response(status=204)
-    verdict = fiki.verify_response(status=204, headers=headers, max_age=300,
-                                   resolve=_resolver(signer))
+    # With no request there are no req components to cover, so the verifier opts out of fiki's
+    # response floor exactly as the signer did; fiki 0.10 applies RESPONSE_MINIMUM otherwise.
+    verdict = fiki.verify_response(status=204, headers=headers, max_age=300, minimum=None,
+                                   resolve=_resolver(signer), expected_keyid=signer.aid)
     assert verdict.covered == ("@status",)
 
 

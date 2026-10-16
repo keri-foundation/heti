@@ -41,7 +41,7 @@ def _client(handler, key=None):
 def _verified(request, key):
     verdict = fiki.verify_request(method=request.method, url=str(request.url),
                                   headers=dict(request.headers), body=request.content or None,
-                                  max_age=60)
+                                  max_age=60, authorities=None)
     assert verdict.aid == key.aid
     return verdict
 

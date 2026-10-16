@@ -112,8 +112,12 @@ def _handler(owner: ObserverServer, loop):
                 return self._refuse(400, errors.BATCH_MALFORMED)
             body = self.rfile.read(length)
             try:
+                # authorities=None, stated rather than omitted (fiki @524c8qgv): the URL verified
+                # is this observer's own configured callback, never the received Host, so the
+                # signed @authority is bound to it by construction and a batch signed for another
+                # service fails the signature (@5gs7jyj9).
                 fiki.verify_request(method="POST", url=owner.callback, headers=dict(self.headers),
-                                    body=body, max_age=owner.max_age,
+                                    body=body, max_age=owner.max_age, authorities=None,
                                     expected_aid=owner.registrar_aid)
             except fiki.FikiError:
                 return self._refuse(401, errors.BATCH_UNAUTHENTICATED)

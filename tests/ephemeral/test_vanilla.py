@@ -79,7 +79,7 @@ def _sign_vanilla(signer, *, method, path, headers, components, keyid, created=1
 # --- conformance & protocol ---
 
 def test_conformance_rfc9421_appendix_b_2_6_ed25519():
-    result = VanillaRfc9421Dialect().verify(
+    result = VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, 
         method="POST", path="/foo", headers=_RFC_HEADERS, expected_key=_RFC_PUB
     )
     assert result.aid == _RFC_AID
@@ -102,7 +102,7 @@ def test_inline_keyid_renders_the_signer_as_a_nontransferable_aid():
         components=["@method", "@path", "@authority", "date"],
         keyid=_inline_keyid(signer),
     )
-    result = VanillaRfc9421Dialect().verify(method="POST", path="/x", headers=headers)
+    result = VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="POST", path="/x", headers=headers)
     assert isinstance(result, EphemeralVerdict)
     assert result.aid == signer.verfer.qb64
     assert result.aid.startswith("B")
@@ -114,7 +114,7 @@ def test_caller_supplied_key_is_authoritative_over_an_opaque_keyid():
         signer, method="GET", path="/a", headers={"Host": "h"},
         components=["@method", "@path", "@authority"], keyid="some-opaque-label",
     )
-    result = VanillaRfc9421Dialect().verify(
+    result = VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, 
         method="GET", path="/a", headers=headers, expected_key=signer.verfer.raw
     )
     assert result.aid == signer.verfer.qb64
@@ -126,7 +126,7 @@ def test_alg_ed25519_is_accepted_when_present():
         signer, method="GET", path="/a", headers={"Host": "h"},
         components=["@method", "@path", "@authority"], keyid=_inline_keyid(signer), alg="ed25519",
     )
-    assert VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers).aid == signer.verfer.qb64
+    assert VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers).aid == signer.verfer.qb64
 
 
 def test_a_signature_whose_own_expiry_is_still_ahead_verifies():
@@ -146,7 +146,7 @@ def test_a_signature_whose_own_expiry_is_still_ahead_verifies():
         components=["@method", "@path", "@authority"], keyid=_inline_keyid(signer),
         created=now, expires=now + 3600,
     )
-    result = VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+    result = VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
     assert result.aid == signer.verfer.qb64
 
 
@@ -161,7 +161,7 @@ def test_a_signature_past_its_own_expiry_is_refused(raises_code):
         created=now - 7200, expires=now - 3600,
     )
     with raises_code(errors.SIG_EXPIRED):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
 
 
 # --- fail-closed unhappy paths ---
@@ -173,7 +173,7 @@ def test_rejects_a_wrong_caller_key(raises_code):
         components=["@method", "@path", "@authority"], keyid="label",
     )
     with raises_code(errors.SIG_MISMATCH):
-        VanillaRfc9421Dialect().verify(
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, 
             method="GET", path="/a", headers=headers, expected_key=other.verfer.raw
         )
 
@@ -185,24 +185,24 @@ def test_rejects_a_tampered_method(raises_code):
         components=["@method", "@path", "@authority"], keyid=_inline_keyid(signer),
     )
     with raises_code(errors.SIG_MISMATCH):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
 
 
 def test_requires_a_signature_input_header(raises_code):
     with raises_code(errors.MISSING_SIG_INPUT):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers={"Signature": "sig=:AA==:"})
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers={"Signature": "sig=:AA==:"})
 
 
 def test_requires_a_signature_header(raises_code):
     with raises_code(errors.MISSING_SIG):
-        VanillaRfc9421Dialect().verify(
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, 
             method="GET", path="/a", headers={"Signature-Input": 'sig=("@method");created=1'}
         )
 
 
 def test_rejects_an_unparseable_signature_input(raises_code):
     with raises_code(errors.MALFORMED_SIG_INPUT):
-        VanillaRfc9421Dialect().verify(
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, 
             method="GET", path="/a",
             headers={"Signature-Input": "((( not sfv", "Signature": "sig=:AA==:"},
         )
@@ -212,7 +212,7 @@ def test_rejects_an_unparseable_signature(raises_code):
     # Which of the two headers didn't parse is its own code, so a sender can be told which one
     # to fix rather than being handed the pair.
     with raises_code(errors.MALFORMED_SIG):
-        VanillaRfc9421Dialect().verify(
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, 
             method="GET", path="/a",
             headers={"Signature-Input": 'sig=("@method");created=1', "Signature": "((( not sfv"},
         )
@@ -228,7 +228,7 @@ def test_rejects_more_than_one_signature_label(raises_code):
     # it counts labels; without it this would test the missing keyid instead.
     headers["Signature-Input"] += f', sig2=("@method");created=1;keyid="{_inline_keyid(signer)}"'
     with raises_code(errors.MALFORMED_SIG_LABEL):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
 
 
 def test_rejects_a_signature_label_that_does_not_match_the_input(raises_code):
@@ -239,7 +239,7 @@ def test_rejects_a_signature_label_that_does_not_match_the_input(raises_code):
     )
     headers["Signature"] = headers["Signature"].replace("sig=", "other=", 1)
     with raises_code(errors.MISSING_SIG_LABEL):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
 
 
 def test_rejects_a_non_bytes_signature_value(raises_code):
@@ -249,8 +249,21 @@ def test_rejects_a_non_bytes_signature_value(raises_code):
         components=["@method"], keyid=_inline_keyid(signer),
     )
     headers["Signature"] = 'sig="not-a-byte-sequence"'
+    # A member that is not a byte sequence at all is the Signature header's shape, so fiki calls it
+    # MalformedSignature (fiki @0zq820dl); the value class is for a byte sequence of the wrong length.
+    with raises_code(errors.MALFORMED_SIG):
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
+
+
+def test_rejects_a_signature_byte_sequence_of_the_wrong_length(raises_code):
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method"], keyid=_inline_keyid(signer),
+    )
+    headers["Signature"] = "sig=:AAAA:"
     with raises_code(errors.MALFORMED_SIG_VALUE):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
 
 
 def test_rejects_an_unsupported_algorithm(raises_code):
@@ -260,7 +273,7 @@ def test_rejects_an_unsupported_algorithm(raises_code):
         components=["@method"], keyid=_inline_keyid(signer), alg="rsa-pss-sha512",
     )
     with raises_code(errors.UNSUPPORTED_ALG):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
 
 
 def test_requires_a_key(raises_code):
@@ -271,7 +284,7 @@ def test_requires_a_key(raises_code):
     )
     # keyid="" serializes to an empty string param; no caller key either.
     with raises_code(errors.MISSING_KEY):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
 
 
 def test_rejects_a_malformed_inline_key(raises_code):
@@ -282,7 +295,7 @@ def test_rejects_a_malformed_inline_key(raises_code):
         components=["@method"], keyid=short,
     )
     with raises_code(errors.MALFORMED_KEY):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
 
 
 def test_a_malformed_caller_key_is_a_programming_error():
@@ -294,7 +307,7 @@ def test_a_malformed_caller_key_is_a_programming_error():
         components=["@method"], keyid="label",
     )
     with pytest.raises(ValueError, match="expected_key"):
-        VanillaRfc9421Dialect().verify(
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, 
             method="GET", path="/a", headers=headers, expected_key=b"too-short"
         )
 
@@ -312,7 +325,7 @@ def test_query_is_now_covered_rather_than_refused():
         components=["@method", "@path", "@query"], keyid=_inline_keyid(signer),
         query="?q=1",
     )
-    result = VanillaRfc9421Dialect().verify(method="GET", path="/a?q=1", headers=headers)
+    result = VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a?q=1", headers=headers)
     assert result.aid == signer.verfer.qb64
     assert "@query" in result.covered
 
@@ -326,7 +339,7 @@ def test_a_tampered_query_is_refused(raises_code):
         query="?limit=1",
     )
     with raises_code(errors.SIG_MISMATCH):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a?limit=1000000", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a?limit=1000000", headers=headers)
 
 
 def test_rejects_an_unsupported_derived_component(raises_code):
@@ -342,7 +355,7 @@ def test_rejects_an_unsupported_derived_component(raises_code):
         '("@method")', '("@method" "@target-uri")', 1
     )
     with raises_code(errors.UNSUPPORTED_COMP):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
 
 
 @pytest.mark.parametrize("first,second", [("Host", "host"), ("Signature", "signature")])
@@ -358,7 +371,7 @@ def test_rejects_one_header_named_twice_in_different_cases(raises_code, first, s
     )
     headers[second] = headers[first]
     with raises_code(errors.DUPLICATE_HEADER) as caught:
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
     assert f'"{second.lower()}"' in caught.value.detail
 
 
@@ -372,7 +385,7 @@ def test_a_header_name_that_is_not_a_string_is_still_fikis_type_error():
     )
     headers[1] = "x"
     with pytest.raises(TypeError):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
 
 
 def test_a_duplicate_before_a_malformed_header_is_still_coded(raises_code):
@@ -386,7 +399,64 @@ def test_a_duplicate_before_a_malformed_header_is_still_coded(raises_code):
     headers["host"] = "h"
     headers["X"] = 123
     with raises_code(errors.DUPLICATE_HEADER):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
+
+
+@pytest.mark.parametrize("lines", [["a", "b"], ("a", "b")])
+def test_a_duplicate_after_a_header_given_as_field_lines_is_still_coded(raises_code, lines):
+    # fiki 0.10 reads a value given as a list or tuple of strings as that field's lines (fiki
+    # @4un2vx4l) and walks on, so it reaches the duplicate and raises its uncoded ValueError. heti
+    # must walk past the lines too, or that ValueError escapes as a crash (@5gs7jyj9).
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method"], keyid=_inline_keyid(signer),
+    )
+    headers["X-Lines"] = lines
+    headers["host"] = "h"
+    with raises_code(errors.DUPLICATE_HEADER):
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
+
+
+def test_a_header_given_as_field_lines_twice_is_coded(raises_code):
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method"], keyid=_inline_keyid(signer),
+    )
+    headers["X-Lines"] = ["a"]
+    headers["x-lines"] = ["b"]
+    with raises_code(errors.DUPLICATE_HEADER):
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
+
+
+@pytest.mark.parametrize("value", [["a", 1], type("Lines", (list,), {})(["a"])])
+def test_field_lines_fiki_would_refuse_stop_the_walk_and_stay_fikis_type_error(value):
+    # A list holding a non-string, or a list subclass, is the calling programmer's mistake to fiki,
+    # so heti leaves it to fiki's TypeError even with a duplicate after it, as for any other value.
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h"},
+        components=["@method"], keyid=_inline_keyid(signer),
+    )
+    headers["X-Lines"] = value
+    headers["host"] = "h"
+    with pytest.raises(TypeError):
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
+
+
+def test_header_names_fold_ascii_only_as_fiki_folds_them():
+    # U+212A KELVIN SIGN lowercases to "k" under str.lower(), so "Key" would be taken for a
+    # second "Key". fiki folds ASCII only and reads it as another field (vector
+    # kelvin-field-beside-the-real-one); heti must not refuse what fiki accepts.
+    signer = _signer()
+    headers = _sign_vanilla(
+        signer, method="GET", path="/a", headers={"Host": "h", "Key": "real"},
+        components=["@method", "key"], keyid=_inline_keyid(signer),
+    )
+    headers["Key"] = "decoy"
+    verdict = VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
+    assert verdict.covered == ("@method", "key")
 
 
 def test_a_header_value_that_is_not_a_string_is_still_fikis_type_error():
@@ -399,7 +469,7 @@ def test_a_header_value_that_is_not_a_string_is_still_fikis_type_error():
     )
     headers["host"] = 123
     with pytest.raises(TypeError):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
 
 
 def test_rejects_a_component_covered_twice(raises_code):
@@ -414,7 +484,7 @@ def test_rejects_a_component_covered_twice(raises_code):
         '("@method")', '("@method" "@method")', 1
     )
     with raises_code(errors.DUPLICATE_COVERED_COMP) as caught:
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
     assert "@method" in caught.value.detail
 
 
@@ -426,7 +496,7 @@ def test_rejects_a_missing_authority_when_covered(raises_code):
     )
     del headers["Host"]
     with raises_code(errors.MISSING_COVERED_COMP):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
 
 
 def test_rejects_a_missing_covered_header(raises_code):
@@ -437,7 +507,7 @@ def test_rejects_a_missing_covered_header(raises_code):
     )
     del headers["Date"]
     with raises_code(errors.MISSING_COVERED_COMP):
-        VanillaRfc9421Dialect().verify(method="GET", path="/a", headers=headers)
+        VanillaRfc9421Dialect().verify(max_age=None, authorities=None, minimum=None, method="GET", path="/a", headers=headers)
 
 
 # --- the fiki boundary (``this.i`` @4n9m4xfz, fiki @8zw78n0v, @0pn495tv) ---
