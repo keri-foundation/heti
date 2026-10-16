@@ -67,7 +67,8 @@ def resolve_key_state(*, aid: str, evidence: Evidence, as_of: int | str | None =
         # every link rather than only the identifier the caller named.
         forks = {link.aid: found for link in (current, *chain) if (found := _forks(db, link.aid))}
         key_state = current if as_of is None else read_key_state(
-            _rewind(db, aid, as_of, faults, chain=tuple(reversed([link.aid for link in chain]))),
+            _rewind(db, aid, as_of, current.sn, faults,
+                    chain=tuple(reversed([link.aid for link in chain]))),
         )
 
     # A duplicitous identifier has no key state heti can report, so this dominates everything
@@ -392,13 +393,12 @@ def _reject_time_addressing(as_of) -> None:
         raise errors.UNSUPPORTED_TIME_ADDRESSING(given=as_of)
 
 
-def _rewind(db, aid, as_of, faults=None, chain=()):
+def _rewind(db, aid, as_of, head, faults=None, chain=()):
     """Re-establish the state as it stood at a place in the identifier's own history.
 
-    Feeds the accepted log back one event at a time into a second environment and stops where
-    asked, so the state returned is the one the events themselves built up to that point. An `int`
-    therefore names the AUTHORITATIVE event at that sequence number after superseding
-    reconciliation, not the first one that happened to be seen (@vky5rj).
+    Feeds the authoritative event at each sequence number into a second environment, through the
+    established head. A recovery may leave a displaced event in the first-seen log, so replaying
+    that log until a requested sequence number would return the wrong state (@vky5rj).
     """
     with scratch() as rewound:
         kevery = _kevery(rewound)
@@ -409,11 +409,17 @@ def _rewind(db, aid, as_of, faults=None, chain=()):
             for message in db.clonePreIter(pre=ancestor):
                 Parser().parse(ims=bytearray(message), kvy=kevery, local=False)
         _settle(kevery)
-        for message in db.clonePreIter(pre=aid):
+        for sn in range(head + 1):
+            # ~4cfk: kels retains superseded digests at a sequence number; the last digest is
+            # the one keripy accepted as authoritative after recovery. fons supplies its original
+            # first-seen number for cloneEvtMsg's replay attachment.
+            dig = db.kels.getLast(keys=aid, on=sn)
+            fn = db.fons.get(keys=(aid, dig)).num
+            message = db.cloneEvtMsg(pre=aid, fn=fn, dig=dig)
             Parser().parse(ims=bytearray(message), kvy=kevery, local=False)
             _settle(kevery)
-            # clonePreIter yields only events the log already accepted, and the caller has been
-            # refused already if they could not be re-accepted alone, so this is established.
+            # The indexed event was accepted by the original replay and its predecessors here are
+            # the authoritative chain, so the second replay establishes it too.
             kever = kevery.kevers[aid]
             if kever.sn == as_of or kever.serder.said == as_of:
                 return kever.state()
