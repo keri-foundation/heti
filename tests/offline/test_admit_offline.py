@@ -216,3 +216,12 @@ async def test_the_verb_returns_the_disclosures_it_verified_for_a_later_check(pa
     with raises_code(errors.MISSING_BLINDER):
         await party.box.verify_current_acdc(acdc=result.acdc, source=party.source,
                                             freshness=30, recency=60)
+
+
+async def test_the_verb_returns_only_disclosures_the_observed_chain_commits_to(party):
+    """@00f7u87n, offline: a disclosure that rode along verified nothing and is not returned."""
+    other = await party.issuer.issue(schema=party.schema, attributes=ATTRS,
+                                     issuee=party.holder.aid)
+    result = await party.admit(grant=party.grant(blinders=party.issuance.blinder + other.blinder))
+    assert result.verdict.state == "issued"
+    assert result.blinders == party.issuance.blinder.encode()
