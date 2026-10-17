@@ -451,7 +451,7 @@ async def test_grant_refuses_by_name_an_exchange_body_one_keri_message_cannot_ca
     with raises_code(errors.GRANT_BODY_OVERSIZE) as caught:
         issuer.grant(issuance=issuance, recipient=holder.aid, message="x" * (64 ** 4))
     assert str(64 ** 4 - 1) in caught.value.detail
-    with raises_code(errors.GRANT_BODY_OVERSIZE):  # the recipient is in the body too
+    with pytest.raises(TypeError, match=r"^recipient is an AID.*\.\.\.'"):  # no AID (@7hhr06c9)
         issuer.grant(issuance=issuance, recipient="E" * (64 ** 4), message="")
 
 
@@ -1060,6 +1060,10 @@ async def test_grant_parameters_are_exclusive_and_typed(box, issuer, holder, iss
         issuer.grant(issuance=issuance, recipient="")
     assert "empty" in str(caught.value), \
         "a grant names who it is for; the fork raises a bare ValueError, heti says why"
+    for garbled in ("E" + "!" * 43, holder.aid + "x", holder.aid[:-1]):
+        # @7hhr06c9: Prefixer reads the length its code declares, so the parse is compared back.
+        with pytest.raises(TypeError, match="does not parse as one"):
+            issuer.grant(issuance=issuance, recipient=garbled)
     with pytest.raises(TypeError):
         issuer.grant(issuance=issuance, recipient=holder.aid, message=42)
 

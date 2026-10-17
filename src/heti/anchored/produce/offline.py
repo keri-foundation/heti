@@ -70,6 +70,10 @@ class OfflineAdmitResult:
     """Seconds since the verifier's Observer last heard from the Registrar, at admit time."""
 
     acdc: bytes
+    blinders: bytes | None
+    """The disclosures the credential was verified with, as one CESR stream, or ``None`` where
+    there were none — the online result's field of the same name (@9zc89rwz)."""
+
     issuer: str
     issuee: str | None
     grant_said: str
@@ -122,11 +126,12 @@ async def admit_offline(*, facet, grant, kel, challenge, source, freshness, rece
     age = current_age(observed, freshness=freshness, now=now(), url=source.url)
 
     _, blinders = ipex._blinding(dom, facet=facet, credential=credential, tel=tel, blinders=None)
+    blinders = verifying._disclosures(blinders)
     held = verifying._PLANNED.set((keystate.UseHeld(),))
     try:
         verdict = await verifying.verify(lockbox=lockbox, acdc=acdc, tel=observed.chain,
                                          recency=recency, timeout=timeout, far=far,
-                                         blinders=verifying._disclosures(blinders))
+                                         blinders=blinders)
     finally:
         verifying._PLANNED.reset(held)
     issuer, issuee = credential.sad["i"], credential.iseaid
@@ -138,7 +143,9 @@ async def admit_offline(*, facet, grant, kel, challenge, source, freshness, rece
     return OfflineAdmitResult(
         admit=ipex._GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
         presenter=sender if issuee is not None else None, presenter_key_state=PRESENTED,
-        registry_age=age, acdc=acdc, issuer=issuer, issuee=issuee,
+        registry_age=age, acdc=acdc,
+        blinders=ipex._streamed(ipex._committed(blinders, observed.chain)),
+        issuer=issuer, issuee=issuee,
         grant_said=dom.serder.said, recipient=recipient,
     )
 

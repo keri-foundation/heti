@@ -202,3 +202,26 @@ async def test_an_observer_batch_stamped_in_the_future_is_refused_not_taken_as_f
         await party.box.verify_current_acdc(acdc=party.issuance.acdc, source=party.source,
                                             freshness=30, recency=60,
                                             blinders=party.issuance.blinder)
+
+
+async def test_the_verb_returns_the_disclosures_it_verified_for_a_later_check(party, raises_code):
+    """@9zc89rwz: nothing is retained offline, so the disclosures come back on the result, and
+    they are what ``verify_current_acdc`` needs to re-read the Observer's state."""
+    result = await party.admit()
+    assert result.blinders == party.issuance.blinder.encode()
+    verdict = await party.box.verify_current_acdc(acdc=result.acdc, source=party.source,
+                                                  freshness=30, recency=60,
+                                                  blinders=result.blinders)
+    assert verdict.state == "issued"
+    with raises_code(errors.MISSING_BLINDER):
+        await party.box.verify_current_acdc(acdc=result.acdc, source=party.source,
+                                            freshness=30, recency=60)
+
+
+async def test_the_verb_returns_only_disclosures_the_observed_chain_commits_to(party):
+    """@00f7u87n, offline: a disclosure that rode along verified nothing and is not returned."""
+    other = await party.issuer.issue(schema=party.schema, attributes=ATTRS,
+                                     issuee=party.holder.aid)
+    result = await party.admit(grant=party.grant(blinders=party.issuance.blinder + other.blinder))
+    assert result.verdict.state == "issued"
+    assert result.blinders == party.issuance.blinder.encode()

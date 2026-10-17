@@ -138,6 +138,13 @@ class AdmitResult:
     """The conveyed credential and its registry chain, if any, exactly as verified —
     what a holder keeps, and what a re-grant takes (@8ht325vx's bytes-are-the-artifact shape)."""
 
+    blinders: bytes | None = None
+    """The disclosures the credential's blinded registry state was verified with, as one CESR
+    stream, or ``None`` where there were none (@9zc89rwz). Hand them to ``verify_acdc`` or
+    ``verify_current_acdc`` as ``blinders=`` to judge the credential again: a verifier is not
+    retained as its holder, so this is the only copy it has. They read the chain admit saw and
+    nothing later, so a newer update needs newer disclosures."""
+
     far: tuple[tuple[bytes, bytes | None, bytes | None], ...] = ()
     """The verified far nodes as ``(acdc, tel, blinders)``, ready for a holder to regrant:
     each node's registry evidence, and the disclosures it was verified with as a CESR stream,
@@ -185,6 +192,10 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=
     if not recipient:
         raise TypeError("recipient is an AID and a grant is addressed to somebody: it cannot "
                         "be the empty string.")
+    # Nothing downstream checks it: keripy's exchange takes any string as `ri` (@7hhr06c9).
+    from .registries import _demand_aid
+
+    _demand_aid(recipient, role="recipient")
     if not isinstance(message, str):
         raise TypeError(f"message must be a str, not {type(message).__name__}")
     if challenge is not None and (not isinstance(challenge, str) or not challenge or
@@ -349,6 +360,9 @@ async def admit(*, facet, grant, recency, timeout, message,
     if all(observation.aid != sender for observation in verdict.observed):
         verdict = dataclasses.replace(verdict, observed=verdict.observed + (observed,))
 
+    # Only what the chain commits to is kept or returned (@00f7u87n), so the retained copy and
+    # the result agree and neither passes on a disclosure that verified nothing.
+    blinders = _committed(blinders, tel)
     facet._demand_approved()
     exn, atc = ipexing.admit(hab=lockbox._hab(facet.aid), message=message, grant=dom.serder)
     if issuee == facet.aid:
@@ -366,8 +380,9 @@ async def admit(*, facet, grant, recency, timeout, message,
                          acdc=acdc, tel=tel, blinders=blinders)
     return AdmitResult(admit=_GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
                        presenter=sender if issuee is not None else None,
-                       acdc=acdc, tel=tel, far=() if far is None else tuple(
-                           (raw, evidence, None if given is None else _stream(given))
+                       acdc=acdc, tel=tel, blinders=_streamed(blinders),
+                       far=() if far is None else tuple(
+                           (raw, evidence, _streamed(_committed(given, evidence)))
                            for raw, evidence, given in far),
                        issuer=issuer, issuee=issuee,
                        grant_said=dom.serder.said, recipient=recipient,
@@ -395,12 +410,12 @@ def _handoff(facet, *, serder, recipient, tel) -> tuple[str, ...]:
     salt = blinding.held(lockbox=lockbox, aid=facet.aid, regid=serder.sad["rd"])
     if salt is None:
         return ()
-    lockbox.facet(aid=recipient)  # NO_SUCH_FACET for a party this lockbox has never met
     kever = lockbox._hby.kevers.get(recipient)
     if kever is None:
-        # A contact this lockbox holds no key history for has no current keys to seal to. The
-        # grant still carries the disclosures, so the issuee can verify and present; the salt
-        # waits for a grant made once its key history is known.
+        # An issuee this lockbox holds no key history for, whether a contact or a party it has
+        # never met, has no current keys to seal to (@24n8tv37). The grant still carries the
+        # disclosures, so the issuee can verify and present; the salt waits for a grant made
+        # once its key history is known. Conveying needs no address-book entry.
         return ()
     return blinding.sealed(keys=tuple(verfer.qb64 for verfer in kever.verfers), salt=salt)
 
@@ -575,6 +590,26 @@ def _carried(dom):
     return (_GENUS + bytes(events[0].raw),
             None if chain is None else
             _GENUS + b"".join(bytes(event.raw) for event in events[1:near_end]), far)
+
+
+def _committed(blinders, tel):
+    """The verified disclosures a blinded update on ``tel`` commits to, in the order given, or
+    ``None`` where there were none or there is no chain to commit to them (@00f7u87n).
+
+    ``vetBinds`` ignores a disclosure it does not need, and a direct credential, near or far,
+    reads none at all, so a disclosure that rode along verified nothing, and a holder regranting
+    from the result or from its retained copy must not pass it on.
+    """
+    if blinders is None or tel is None:
+        return None
+    _, updates = verifying._chain(bytes(tel))
+    committed = {update.sad["b"] for update in updates if update.ilk == Ilks.bup}
+    return [one for one in blinders if one.said in committed]
+
+
+def _streamed(blinders) -> bytes | None:
+    """Disclosures as one CESR stream, or ``None`` for none."""
+    return None if blinders is None else _stream(blinders)
 
 
 def _stream(blinders) -> bytes:

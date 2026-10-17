@@ -323,8 +323,8 @@ class Registry:
         if known is not None:
             # Sealed and discarded: an issuee the salt cannot be handed to is refused before
             # anything commits. The handoff itself is sealed at grant time, to the keys current
-            # then (ipex.grant). An issuee this lockbox has not resolved is issued to as before
-            # and checked when it is granted (Copilot on #38).
+            # then (ipex.grant). An issuee this lockbox has not resolved is issued to as before,
+            # and granted the disclosures with no salt (@24n8tv37).
             blinding.sealed(keys=known, salt=salt)
 
         settled = await facet._settle_prior(timeout)
@@ -918,20 +918,22 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocatio
     return Revocation(chain=chain, kel=facet.kel())
 
 
-def _demand_aid(aid) -> None:
-    """Refuse an issuee that is not an AID, the calling programmer's mistake.
+def _demand_aid(aid, *, role: str = "issuee") -> None:
+    """Refuse an issuee (or a grant's recipient, @7hhr06c9) that is not an AID, the calling
+    programmer's mistake.
 
     ``Prefixer`` reads the length its code declares and ignores what follows, so the parse is
     compared back to the value, as ``lockbox._demand_own_key`` does (codex on #38).
     """
     if not isinstance(aid, str):
-        raise TypeError(f"issuee is an AID, a str, not {type(aid).__name__}")
+        raise TypeError(f"{role} is an AID, a str, not {type(aid).__name__}")
     try:
         parsed = coring.Prefixer(qb64=aid).qb64
     except Exception:
         parsed = None
     if parsed != aid:
-        raise TypeError(f"issuee is an AID, and {aid!r} does not parse as one")
+        shown = aid if len(aid) <= 64 else aid[:64] + "..."
+        raise TypeError(f"{role} is an AID, and {shown!r} does not parse as one")
 
 
 def _known_keys(lockbox, aid: str):

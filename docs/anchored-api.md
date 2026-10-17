@@ -581,7 +581,8 @@ class AdmitResult:
     presenter: str | None            # proven against CURRENT keys; None for an untargeted affidavit
     acdc: bytes
     tel: bytes | None                # None for a direct credential; both forms can be re-granted
-    far: tuple[tuple[bytes, bytes | None], ...]  # verified far nodes, ready to regrant
+    blinders: bytes | None           # the disclosures acdc was verified with, one CESR stream
+    far: tuple[tuple[bytes, bytes | None, bytes | None], ...]  # (acdc, tel, blinders) per far node
     issuer: str                      # the credential's issuer, as admit judged it
     issuee: str | None               # its issuee; None for an untargeted affidavit
     grant_said: str                  # the admitted grant's SAID, from the verified exn
@@ -713,6 +714,13 @@ Six things worth reading twice, each of which cost a design argument:
   reproduces every update on the chain, and from then on derives its own disclosures. Every grant
   carries the disclosures a recipient needs (`a.blinders`) — derived from the granting facet's
   salt when it holds one, else from `blinders=` — and never the salt itself, except to the issuee.
+  An issuee whose key history the granting lockbox does not hold, including one it has never met,
+  is granted the disclosures and no salt; conveying needs no contact (`@24n8tv37`).
+- **Admit returns the disclosures it verified with** (`@9zc89rwz`). `AdmitResult.blinders` and
+  `OfflineAdmitResult.blinders` are the near credential's disclosures as one CESR stream, or `None`
+  where there were none. A verifier is not retained as the credential's holder, so this is its only
+  copy: pass it as `blinders=` to `verify_acdc` or `verify_current_acdc` to judge the credential
+  again. It reads the chain admit saw, so a later churn or revocation needs a fresh presentation.
 
 - **`rules` on `issue` takes either form the section travels in** (`@6lqnrpkh`): a **mapping** is
   the expanded section — its own `d` alongside the legal language — and a **str** is that section
