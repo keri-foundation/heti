@@ -499,6 +499,7 @@ async def test_each_held_grant_keeps_the_window_it_was_taken_in_under(first, sec
     del gb
 
     patient = ga.propose_grant(recipient=carol.aid, said=_said(issuance))
+    # ~6yra: hasty's 0.1s window must outlast patient's admit below, which is timing under load.
     hasty = ga.propose_grant(recipient=carol.aid, said=_said(issuance), message="in a hurry")
 
     assert isinstance(await carol.admit(grant=patient, recency=60), produce.HeldGrant)
