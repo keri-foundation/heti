@@ -260,3 +260,55 @@ async def test_callbacks_get_copies_of_the_seals(box):
     assert seal == {"d": digest("pristine")}
     assert box._hab(facet.aid).kever.serder.ked["a"] == [{"d": digest("pristine")}]
     assert event_at(box, facet.aid, 1).sad["a"] == [{"d": digest("pristine")}]
+
+
+async def test_a_callback_raising_cancelled_error_does_not_fail_the_written_anchor(box, caplog):
+    """Land hostile pass 1, finding 2: the event is written, so the call must not fail."""
+    facet = await box.mint(**NONE)
+    heard = Heard()
+
+    def cancelling(notice):
+        raise asyncio.CancelledError()
+
+    box.on_anchor(callback=cancelling)
+    box.on_anchor(callback=heard)
+    with caplog.at_level(logging.WARNING, logger="heti"):
+        state = await facet.anchor(seals=({"d": digest("once")},))
+    assert state.sn == 1
+    assert len(heard.notices) == 1
+    assert any(record.exc_info for record in caplog.records if record.name.startswith("heti"))
+
+
+async def test_a_coroutine_function_is_refused_at_registration(box):
+    """Land hostile pass 1, finding 3: heti has nowhere to await it."""
+
+    async def eager(notice):
+        pass  # pragma: no cover - refused before it could ever run
+
+    with pytest.raises(TypeError):
+        box.on_anchor(callback=eager)
+
+
+async def test_a_coroutine_returned_by_a_plain_callback_is_closed_and_logged(box, caplog):
+    facet = await box.mint(**NONE)
+    ran = []
+
+    async def body(notice):
+        ran.append(notice)  # pragma: no cover - closed, never awaited
+
+    returned = []
+
+    def sneaky(notice):
+        coroutine = body(notice)
+        returned.append(coroutine)
+        return coroutine
+
+    heard = Heard()
+    box.on_anchor(callback=sneaky)
+    box.on_anchor(callback=heard)
+    with caplog.at_level(logging.WARNING, logger="heti"):
+        await facet.anchor(seals=({"d": digest("sneaky")},))
+    assert ran == [] and len(heard.notices) == 1
+    assert returned[0].cr_frame is None, "the coroutine was left open"
+    assert any("coroutine" in record.getMessage() for record in caplog.records
+               if record.name.startswith("heti"))
