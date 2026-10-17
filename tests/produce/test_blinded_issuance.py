@@ -664,17 +664,36 @@ async def test_a_revoke_that_settles_an_interrupted_issue_keeps_its_update(box, 
         await pool.stop()
 
 
-async def test_an_issuee_this_lockbox_has_not_resolved_is_issued_to_and_checked_at_grant(
-        box, raises_code):
+async def test_an_issuee_this_lockbox_never_met_is_granted_the_disclosures_and_no_salt(box):
+    """@24n8tv37. Conveying needs no address-book entry: a grant to an AID this lockbox has no
+    facet or contact for carries the disclosures, and no salt, since no keys are known to seal
+    it to — the same answer as a contact with no key history."""
     from keri.core.signing import Salter
-
-    from heti.anchored.produce import errors
 
     issuer, _, schema = await _issuer_and_holder(box)
     remote = Salter().signer(transferable=False).verfer.qb64
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=remote)
-    with raises_code(errors.NO_SUCH_FACET):
-        issuer.grant(recipient=remote, issuance=issuance)
+    attributes = _attributes(issuer.grant(recipient=remote, issuance=issuance))
+    assert "sealed" not in attributes
+    assert attributes["blinders"] == [issuance.blinder]
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=attributes["blinders"])
+    assert verdict.state == "issued"
+
+
+async def test_a_transferable_issuee_in_another_lockbox_is_granted_without_being_remembered(
+        box, tmp_path, passcode, recovery):
+    """@24n8tv37, imbu's case: the issuee is a holder's transferable AID the issuer never
+    resolved, so the issuer's lockbox holds neither a contact nor its key history."""
+    issuer, _, schema = await _issuer_and_holder(box)
+    with produce.Lockbox.create(path=str(tmp_path / "holding"), passcode=passcode,
+                                recovery=recovery) as holding:
+        citizen = (await holding.mint(**NONE)).aid
+    assert citizen not in box._hby.kevers
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=citizen)
+    attributes = _attributes(issuer.grant(recipient=citizen, issuance=issuance))
+    assert "sealed" not in attributes
+    assert attributes["blinders"] == [issuance.blinder]
 
 
 def test_an_anchor_that_seals_only_the_inception_is_not_an_issuance(box, raises_code):

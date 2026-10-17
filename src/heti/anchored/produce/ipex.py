@@ -138,6 +138,13 @@ class AdmitResult:
     """The conveyed credential and its registry chain, if any, exactly as verified —
     what a holder keeps, and what a re-grant takes (@8ht325vx's bytes-are-the-artifact shape)."""
 
+    blinders: bytes | None = None
+    """The disclosures the credential's blinded registry state was verified with, as one CESR
+    stream, or ``None`` where there were none (@9zc89rwz). Hand them to ``verify_acdc`` or
+    ``verify_current_acdc`` as ``blinders=`` to judge the credential again: a verifier is not
+    retained as its holder, so this is the only copy it has. They read the chain admit saw and
+    nothing later, so a newer update needs newer disclosures."""
+
     far: tuple[tuple[bytes, bytes | None, bytes | None], ...] = ()
     """The verified far nodes as ``(acdc, tel, blinders)``, ready for a holder to regrant:
     each node's registry evidence, and the disclosures it was verified with as a CESR stream,
@@ -366,7 +373,8 @@ async def admit(*, facet, grant, recency, timeout, message,
                          acdc=acdc, tel=tel, blinders=blinders)
     return AdmitResult(admit=_GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
                        presenter=sender if issuee is not None else None,
-                       acdc=acdc, tel=tel, far=() if far is None else tuple(
+                       acdc=acdc, tel=tel, blinders=None if blinders is None else _stream(blinders),
+                       far=() if far is None else tuple(
                            (raw, evidence, None if given is None else _stream(given))
                            for raw, evidence, given in far),
                        issuer=issuer, issuee=issuee,
@@ -395,12 +403,12 @@ def _handoff(facet, *, serder, recipient, tel) -> tuple[str, ...]:
     salt = blinding.held(lockbox=lockbox, aid=facet.aid, regid=serder.sad["rd"])
     if salt is None:
         return ()
-    lockbox.facet(aid=recipient)  # NO_SUCH_FACET for a party this lockbox has never met
     kever = lockbox._hby.kevers.get(recipient)
     if kever is None:
-        # A contact this lockbox holds no key history for has no current keys to seal to. The
-        # grant still carries the disclosures, so the issuee can verify and present; the salt
-        # waits for a grant made once its key history is known.
+        # An issuee this lockbox holds no key history for, whether a contact or a party it has
+        # never met, has no current keys to seal to (@24n8tv37). The grant still carries the
+        # disclosures, so the issuee can verify and present; the salt waits for a grant made
+        # once its key history is known. Conveying needs no address-book entry.
         return ()
     return blinding.sealed(keys=tuple(verfer.qb64 for verfer in kever.verfers), salt=salt)
 
