@@ -192,6 +192,10 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=
     if not recipient:
         raise TypeError("recipient is an AID and a grant is addressed to somebody: it cannot "
                         "be the empty string.")
+    # Nothing downstream checks it: keripy's exchange takes any string as `ri` (@7hhr06c9).
+    from .registries import _demand_aid
+
+    _demand_aid(recipient, role="recipient")
     if not isinstance(message, str):
         raise TypeError(f"message must be a str, not {type(message).__name__}")
     if challenge is not None and (not isinstance(challenge, str) or not challenge or
@@ -373,9 +377,9 @@ async def admit(*, facet, grant, recency, timeout, message,
                          acdc=acdc, tel=tel, blinders=blinders)
     return AdmitResult(admit=_GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
                        presenter=sender if issuee is not None else None,
-                       acdc=acdc, tel=tel, blinders=None if blinders is None else _stream(blinders),
+                       acdc=acdc, tel=tel, blinders=_committed(blinders, tel),
                        far=() if far is None else tuple(
-                           (raw, evidence, None if given is None else _stream(given))
+                           (raw, evidence, _committed(given, evidence))
                            for raw, evidence, given in far),
                        issuer=issuer, issuee=issuee,
                        grant_said=dom.serder.said, recipient=recipient,
@@ -583,6 +587,21 @@ def _carried(dom):
     return (_GENUS + bytes(events[0].raw),
             None if chain is None else
             _GENUS + b"".join(bytes(event.raw) for event in events[1:near_end]), far)
+
+
+def _committed(blinders, tel) -> bytes | None:
+    """The verified disclosures a blinded update on ``tel`` commits to, as one CESR stream, in
+    the order given, or ``None`` where there were none (@00f7u87n).
+
+    ``vetBinds`` ignores a disclosure it does not need, so one that rode along with the rest
+    verified nothing, and a holder regranting from this must not pass it on. Disclosures only
+    verify against a chain, so ``tel`` is present whenever ``blinders`` are.
+    """
+    if blinders is None:
+        return None
+    _, updates = verifying._chain(bytes(tel))
+    committed = {update.sad["b"] for update in updates if update.ilk == Ilks.bup}
+    return _stream([one for one in blinders if one.said in committed])
 
 
 def _stream(blinders) -> bytes:

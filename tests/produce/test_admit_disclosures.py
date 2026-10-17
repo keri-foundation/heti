@@ -84,3 +84,30 @@ async def test_the_disclosures_are_a_snapshot_and_a_later_update_needs_new_ones(
     with raises_code(errors.UNVERIFIED_BLIND):
         await box.verify_acdc(acdc=result.acdc, tel=churned, recency=60,
                               blinders=result.blinders)
+
+
+async def test_a_disclosure_the_chain_never_committed_to_is_not_returned(box):
+    """@00f7u87n. vetBinds ignores a disclosure it does not need, so one that rode along still
+    verifies; admit returns only those an update on the credential's own chain commits to."""
+    issuer, holder, verifier, schema, issuance = await _parties(box)
+    unrelated = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    grant = issuer.grant(recipient=verifier.aid, acdc=issuance.acdc, tel=issuance.chain)
+    result = await verifier.admit(grant=grant, recency=60,
+                                  blinders=issuance.blinder + unrelated.blinder)
+    assert result.verdict.state == "issued"
+    assert result.blinders == issuance.blinder.encode()
+
+
+async def test_a_far_node_returns_only_the_disclosures_its_own_chain_commits_to(box):
+    from .test_ipex import Sedi, _pair
+
+    sedi = await Sedi.issue(box)
+    pair = _pair(sedi.agent)
+    first = await sedi.guy.admit(grant=sedi.sue.grant(issuance=sedi.core, recipient=sedi.guy.aid,
+                                                       far=[pair]), recency=60)
+    padded = first.far[0][2] + sedi.core.blinder.encode()
+    regranted = sedi.guy.grant(acdc=first.acdc, tel=first.tel, recipient=sedi.gal.aid,
+                               far=[(pair[0], pair[1], padded)])
+    presented = await sedi.gal.admit(grant=regranted, recency=60)
+    assert presented.far == ((pair[0], pair[1], sedi.agent.blinder.encode()),)
+
