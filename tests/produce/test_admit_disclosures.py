@@ -99,7 +99,7 @@ async def test_a_disclosure_the_chain_never_committed_to_is_not_returned(box):
 
 
 async def test_a_far_node_returns_only_the_disclosures_its_own_chain_commits_to(box):
-    from .test_ipex import Sedi, _pair
+    from .test_verify_chain import Sedi, _pair
 
     sedi = await Sedi.issue(box)
     pair = _pair(sedi.agent)
@@ -111,3 +111,36 @@ async def test_a_far_node_returns_only_the_disclosures_its_own_chain_commits_to(
     presented = await sedi.gal.admit(grant=regranted, recency=60)
     assert presented.far == ((pair[0], pair[1], sedi.agent.blinder.encode()),)
 
+
+
+async def test_the_holders_retained_copy_keeps_only_the_committed_disclosures(box):
+    """@00f7u87n: the issuee regrants from what it retained, so the filter applies there too.
+    The grant here carries no salt (the granter holds none), so the holder keeps what came."""
+    issuer, holder, _, schema, _ = await _parties(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    unrelated = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    blinding.store(reger=box._reger).salts.rem(keys=(issuer.aid, issuance.regid))
+    grant = issuer.grant(recipient=holder.aid, issuance=issuance,
+                         blinders=issuance.blinder + unrelated.blinder)
+    result = await holder.admit(grant=grant, recency=60)
+    (kept,) = [held for held in holder.credentials(role="held") if held.said == issuance.said]
+    assert result.blinders == kept.blinders == issuance.blinder.encode()
+
+
+async def test_a_disclosure_on_a_direct_far_node_is_dropped_not_crashed_on(box):
+    """@00f7u87n: a direct far node verifies through its issuer's KEL seal and reads no
+    disclosure, so one supplied for it verified nothing and comes back as None."""
+    from keri.acdc.messaging import acdcmap
+
+    from .test_registries import GENUS
+    from .test_verify_chain import AGENCY, Sedi
+
+    sedi = await Sedi.issue(box)
+    direct = acdcmap(israid=sedi.utah.aid, schema=sedi.agency_schema,
+                     attribute=dict(AGENCY, i=sedi.sue.aid))
+    await sedi.utah.anchor(seals=({"d": direct.said},))
+    core = await sedi.issue_core(sedi.guy.aid, agent=direct.said)
+    wire = sedi.sue.grant(issuance=core, recipient=sedi.guy.aid,
+                          far=[(GENUS + direct.raw, None, sedi.core.blinder)])
+    admitted = await sedi.guy.admit(grant=wire, recency=60)
+    assert admitted.far == ((GENUS + direct.raw, None, None),)

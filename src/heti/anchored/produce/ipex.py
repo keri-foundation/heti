@@ -360,6 +360,9 @@ async def admit(*, facet, grant, recency, timeout, message,
     if all(observation.aid != sender for observation in verdict.observed):
         verdict = dataclasses.replace(verdict, observed=verdict.observed + (observed,))
 
+    # Only what the chain commits to is kept or returned (@00f7u87n), so the retained copy and
+    # the result agree and neither passes on a disclosure that verified nothing.
+    blinders = _committed(blinders, tel)
     facet._demand_approved()
     exn, atc = ipexing.admit(hab=lockbox._hab(facet.aid), message=message, grant=dom.serder)
     if issuee == facet.aid:
@@ -377,9 +380,9 @@ async def admit(*, facet, grant, recency, timeout, message,
                          acdc=acdc, tel=tel, blinders=blinders)
     return AdmitResult(admit=_GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
                        presenter=sender if issuee is not None else None,
-                       acdc=acdc, tel=tel, blinders=_committed(blinders, tel),
+                       acdc=acdc, tel=tel, blinders=_streamed(blinders),
                        far=() if far is None else tuple(
-                           (raw, evidence, _committed(given, evidence))
+                           (raw, evidence, _streamed(_committed(given, evidence)))
                            for raw, evidence, given in far),
                        issuer=issuer, issuee=issuee,
                        grant_said=dom.serder.said, recipient=recipient,
@@ -589,19 +592,24 @@ def _carried(dom):
             _GENUS + b"".join(bytes(event.raw) for event in events[1:near_end]), far)
 
 
-def _committed(blinders, tel) -> bytes | None:
-    """The verified disclosures a blinded update on ``tel`` commits to, as one CESR stream, in
-    the order given, or ``None`` where there were none (@00f7u87n).
+def _committed(blinders, tel):
+    """The verified disclosures a blinded update on ``tel`` commits to, in the order given, or
+    ``None`` where there were none or there is no chain to commit to them (@00f7u87n).
 
-    ``vetBinds`` ignores a disclosure it does not need, so one that rode along with the rest
-    verified nothing, and a holder regranting from this must not pass it on. Disclosures only
-    verify against a chain, so ``tel`` is present whenever ``blinders`` are.
+    ``vetBinds`` ignores a disclosure it does not need, and a direct credential, near or far,
+    reads none at all, so a disclosure that rode along verified nothing, and a holder regranting
+    from the result or from its retained copy must not pass it on.
     """
-    if blinders is None:
+    if blinders is None or tel is None:
         return None
     _, updates = verifying._chain(bytes(tel))
     committed = {update.sad["b"] for update in updates if update.ilk == Ilks.bup}
-    return _stream([one for one in blinders if one.said in committed])
+    return [one for one in blinders if one.said in committed]
+
+
+def _streamed(blinders) -> bytes | None:
+    """Disclosures as one CESR stream, or ``None`` for none."""
+    return None if blinders is None else _stream(blinders)
 
 
 def _stream(blinders) -> bytes:

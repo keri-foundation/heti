@@ -144,7 +144,7 @@ async def admit_offline(*, facet, grant, kel, challenge, source, freshness, rece
         admit=ipex._GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
         presenter=sender if issuee is not None else None, presenter_key_state=PRESENTED,
         registry_age=age, acdc=acdc,
-        blinders=ipex._committed(blinders, observed.chain),
+        blinders=ipex._streamed(ipex._committed(blinders, observed.chain)),
         issuer=issuer, issuee=issuee,
         grant_said=dom.serder.said, recipient=recipient,
     )
