@@ -687,10 +687,15 @@ class OwnFacet(Facet):
         announcer = self._lockbox._announcer
         hab = self._lockbox._hab(self._aid)
         if external.is_external(hab):
-            return await external.interact(self._lockbox, self._aid, anchored)
+            sn = await external.interact(self._lockbox, self._aid, anchored)
+            # Read back by sn rather than off the key state, which another thread may already have
+            # advanced; nothing was awaited since the write, so ``at`` is still the write's instant.
+            announcer.announce(announcer.capture(
+                aid=self._aid, serder=lambda: next(hab.db.getEvtLastPreIter(pre=self._aid, sn=sn))))
+            return sn
         with self._lockbox._locks.for_aid(self._aid):
             hab.interact(data=list(anchored))
-            captured = announcer.capture(aid=self._aid, serder=hab.kever.serder)
+            captured = announcer.capture(aid=self._aid, serder=lambda: hab.kever.serder)
             sn = hab.kever.sner.num
         announcer.announce(captured)
         return sn

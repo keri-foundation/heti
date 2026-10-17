@@ -19,6 +19,7 @@ import pytest
 
 from heti.anchored import produce
 from heti.anchored.produce import Anchored, errors, witnessing
+from heti.anchored.produce.signers import SoftwareSigner
 
 from .test_parallel import TOAD, digest, held_open, queued, witnessed
 from .witnesses import Pool
@@ -119,6 +120,43 @@ async def test_an_unwitnessed_anchor_is_announced(box):
     assert [(notice.aid, notice.sn) for notice in heard.notices] == [(facet.aid, 1),
                                                                      (facet.aid, 2)]
     assert heard.notices[1].said == event_at(box, facet.aid, 2).said
+
+
+async def test_an_external_signer_anchor_is_announced(box):
+    """@0kzj6lfu's path: the event is built, signed outside every lock, then written."""
+    facet = await box.mint(**NONE, signer=SoftwareSigner())
+    heard = Heard()
+    box.on_anchor(callback=heard)
+    seals = ({"d": digest("hsm")},)
+    await facet.anchor(seals=seals)
+
+    assert [(notice.aid, notice.sn) for notice in heard.notices] == [(facet.aid, 1)]
+    assert heard.notices[0].said == event_at(box, facet.aid, 1).said
+    assert heard.notices[0].seals == seals
+
+
+async def test_an_external_signer_that_fails_announces_nothing(box):
+    """No event, no notice: the signature never came, so nothing was written."""
+
+    signer = SoftwareSigner()
+    facet = await box.mint(**NONE, signer=signer)
+    heard = Heard()
+    box.on_anchor(callback=heard)
+
+    async def refuse(*, data):
+        raise RuntimeError("the HSM said no")
+
+    signer.sign = refuse
+    with pytest.raises(Exception):
+        await facet.anchor(seals=({"d": digest("never")},))
+    assert heard.notices == []
+    assert facet.key_state.sn == 0
+
+
+async def test_an_external_signer_anchor_with_nobody_listening_writes_as_before(box):
+    facet = await box.mint(**NONE, signer=SoftwareSigner())
+    state = await facet.anchor(seals=({"d": digest("unheard")},))
+    assert state.sn == 1
 
 
 async def test_establishment_events_are_not_announced(box):

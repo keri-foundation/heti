@@ -71,17 +71,20 @@ class Announcer:
 
         return remove
 
-    def capture(self, *, aid: str, serder) -> tuple | None:
-        """The facts of the event ``serder`` just written, read before anything else can move.
+    def capture(self, *, aid: str, serder: Callable[[], object]) -> tuple | None:
+        """The facts of the event just written, read right after the write.
 
-        Called under the per-AID lock, right after the write, so the facts name the event that
-        was written even if another thread writes the next one an instant later. ``None`` when
-        nobody is listening, so an unobserved anchor pays for nothing but a length check.
+        ``serder`` produces that event, and is called only when somebody is listening, so an
+        unobserved anchor pays for nothing but a length check and gets ``None``. The caller makes
+        sure it names the event written even if another thread writes the next one an instant
+        later: the keystore path calls this under the per-AID lock, and the external-signer path
+        looks the event up by its sn.
         """
         if not self._callbacks:
             return None
         at = datetime.datetime.now(datetime.timezone.utc)
-        return (aid, serder.sn, serder.said, tuple(dict(seal) for seal in serder.ked["a"]), at)
+        event = serder()
+        return (aid, event.sn, event.said, tuple(dict(seal) for seal in event.ked["a"]), at)
 
     def announce(self, captured: tuple | None) -> None:
         """Call every callback with its own notice, in registration order, swallowing failures.
