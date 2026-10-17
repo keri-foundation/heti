@@ -343,7 +343,9 @@ class Lockbox:
 
     async def mint(self, *, witnesses, toad=None, alias=None,
                    establishment_only=False, do_not_delegate=False, delegator=None,
-                   algorithm=None, timeout=None, recovery=None) -> OwnFacet: ...
+                   algorithm=None, timeout=None, recovery=None,
+                   signer=None, signer_timeout=None) -> OwnFacet: ...
+    async def attach_signer(self, *, aid, signer, timeout=None) -> None: ...  # after each reopen
     async def learn_witness(self, *, oobi, timeout=10.0) -> str: ...
     async def add_other(self, *, oobi, alias=None, timeout=10.0) -> OtherFacet: ...
     def remember(self, *, aid, alias) -> OtherFacet: ...     # non-transferable only; no network
@@ -366,6 +368,7 @@ class OwnFacet(Facet):
     @property
     def split(self) -> bool: ...                   # its committed next key is unavailable without the code
     def sign(self, *, data: bytes) -> bytes: ...  # indexed qb64; sync, because it is pure
+    async def sign_async(self, *, data: bytes) -> bytes: ...  # the same, whoever holds the key
     def sign_request(self, *, method: str, url: str, headers=None,
                      body: bytes | None = None) -> dict[str, str]: ...
     def issue_signed(self, *, schema: str, issuee: str, attributes,
@@ -375,6 +378,22 @@ class OwnFacet(Facet):
     async def anchor(self, *, seals, timeout=None) -> KeyState: ...
     async def abandon(self, *, timeout=None, recovery=None) -> KeyState: ...  # a one-way door
     async def publish(self, *, timeout=None) -> int: ...        # finish a mint short of toad
+
+class ExternalSigner(Protocol):
+    """What holds a facet's keys when the lockbox does not (`@0kzj6lfu`, `@5t0f8uuy`)."""
+    async def incept(self) -> SignerKeys: ...      # a current key, and the next one's digest
+    async def rotate(self, *, current: str, last=False) -> SignerKeys: ...  # only if still current
+    async def keys(self) -> SignerKeys | None: ...
+    async def sign(self, *, data: bytes) -> bytes: ...  # raw signature bytes
+
+@dataclass(frozen=True)
+class SignerKeys:
+    verkey: str                                    # qb64 current public key
+    next_digest: str | None                        # None once the last key is promoted
+
+class SoftwareSigner: ...      # reference: keys in memory from salt= and index= (`@9pd5q4u5`)
+class HsmProfile: ...          # one device: latency= seconds per op, rate= ops per second
+class ThrottledSigner: ...     # any signer, on its own profile or a shared one (`@5dmsz9h5`)
 
 class OtherFacet(Facet):
     """Somebody else's. No mutators at all, absent at the type level rather than raising."""
@@ -398,7 +417,17 @@ class Pending:
     missing: tuple[str, ...]                      # from whom the rest is owed
 ```
 
-Seven things worth reading twice, each of which cost a design argument:
+Eight things worth reading twice, each of which cost a design argument:
+
+- **A facet's keys may live outside the lockbox.** `mint(signer=...)` makes an identifier whose
+  current and next keys an external signer holds; the lockbox never sees a private key of it. heti
+  builds each event, awaits the signer holding no lock, verifies the signature, and submits under
+  the identifier's lock, refusing with `e.state.conflict.kel.moved.r` if the key history moved
+  meanwhile (`@0kzj6lfu`). The binding lasts one session, so `attach_signer` rebinds after every
+  reopen, checking the signer's keys against the KEL. v1 covers mint, anchor (and so issue and
+  revoke), rotate, abandon, publish and `sign_async`; every synchronous signing verb refuses with
+  `e.feature.unsupported.external-signer.f` naming itself until it has an awaited form
+  (`@57vqcqh6`).
 
 - **The recovery code is separate from the passcode.** `create` requires one; `open` may hold one
   for its lifetime. `mint`, `rotate` and `abandon` accept `recovery=` per act when none is held.
@@ -770,6 +799,20 @@ The recovery code adds these leaves (`@7eg285mu`):
 | `e.state.missing.recovery-code.f` | Mint, rotate or abandon needs a code; none is held or supplied. |
 | `e.state.missing.lockbox.recovery-code.f` | This older lockbox has no code yet; call `set_recovery` or use the terminal's `recovery` command. |
 | `e.state.conflict.lockbox.recovery-code.f` | This lockbox already has a code; replacing it would strand its sealed next keys. |
+
+An external signer adds these leaves (`@5t0f8uuy`, `@57vqcqh6`). Every one of them leaves the key
+history exactly as it was:
+
+| Code | Obstacle |
+|---|---|
+| `e.feature.unsupported.external-signer.f` | A synchronous signing verb, or a delegated inception, on an identifier an external signer holds. `sign_async` is the awaited form of `sign`. |
+| `e.state.missing.signer.f` | The identifier's signer is not attached in this session; `attach_signer` binds it. |
+| `e.state.conflict.signer.keys.f` | The signer stands neither where the KEL does nor one promoted rotation ahead, or reports keys heti cannot commit to. |
+| `e.state.conflict.signer.local.f` | `attach_signer` on an identifier whose keys the lockbox holds. |
+| `e.proof.signer.signature.f` | The signer returned a signature that does not verify against the key it should have used. |
+| `e.env.signer.timeout.r` | The signer missed its deadline (`signer_timeout`, absent by default). |
+| `e.env.signer.unavailable.r` | The signer raised something heti cannot classify; the cause travels with it. |
+| `e.state.conflict.kel.moved.r` | Another event landed while this one was being signed; retrying builds on the new latest event. |
 
 The ACDC surface (§2.5) adds these leaves, translating the fork verifier's own refusals where a
 caller's handling genuinely differs (`@5j6lwe52`, `@wrhnq3`); the fork's sentence travels as the

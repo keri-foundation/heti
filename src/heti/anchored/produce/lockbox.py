@@ -48,11 +48,11 @@ from heti.anchored.consume import Evidence, Segment, resolve_key_state
 from heti.anchored.consume.resolve import establishes, forked_at, genusify, read_key_state
 
 from . import archive as archiving
-from . import (algorithms, credentials, declaring, designation, errors, escrow, grouping, keystate,
-               pending, schemas, sealing, witnessing)
+from . import (algorithms, credentials, declaring, designation, errors, escrow, external, grouping,
+               keystate, pending, schemas, sealing, witnessing)
 from .algorithms import Algorithm
 from .lanes import Lanes
-from .facets import OtherFacet, OwnFacet
+from .facets import OtherFacet, OwnFacet, demand_held
 from .naming import Naming
 from .locking import Claim, Locks
 
@@ -156,6 +156,9 @@ class Lockbox:
         self._retained = None
         self._closed = False
         self._sealing_key: bytes | None = None
+        self._signers: dict[str, external.Binding] = {}
+        """The external signer bound to each identifier that has one, for this session only
+        (@5t0f8uuy)."""
         self._observed: dict[str, float] = {}
         """When this process last learned each contact's KEL first-hand, from a corroborated
         gather or from a watcher's poll as the watcher dated it, on this lockbox's own clock — the instants recency is measured against (@3t2th0fp,
@@ -870,7 +873,8 @@ class Lockbox:
     async def mint(self, *, witnesses, toad: int | None = None, alias: str | None = None,
                    establishment_only: bool = False, do_not_delegate: bool = False,
                    delegator: str | None = None, algorithm=None,
-                   timeout: float | None = None, recovery: str | None = None):
+                   timeout: float | None = None, recovery: str | None = None,
+                   signer=None, signer_timeout: float | None = None):
         """Create a facet: a new transferable AID, witnessed as the caller says and no other way.
 
         ``witnesses`` has no default, because incepting without any is supported and is not a good
@@ -899,9 +903,31 @@ class Lockbox:
         would break every caller who has no reason to care. ``Algorithm.P256`` is the one to reach
         for when an EU verifier will see the signatures, since the ECCG list the ARF binds every
         actor to does not agree EdDSA at all.
+
+        ``signer`` makes an identifier whose keys this lockbox never holds (@0kzj6lfu): the signer
+        makes the current key and commits to the next, heti builds the inception on them and
+        awaits the signature holding no lock. The algorithm is then the signer's, and a recovery
+        code has nothing to seal, so passing either alongside it is a mistake. ``signer_timeout``
+        bounds every operation of that signer in this session, and is absent by default because a
+        person may be the one signing. The binding lasts while this lockbox is open; after a
+        reopen, :meth:`attach_signer` binds it again.
         """
         self._open_or_raise()
-        key = sealing.resolve(self, recovery)
+        binding = None
+        if signer is None:
+            if signer_timeout is not None:
+                raise TypeError("signer_timeout bounds an external signer; pass one, or drop it")
+        else:
+            binding = external.bind(signer, signer_timeout)
+            if algorithm is not None:
+                raise TypeError("an external signer's keys fix its algorithm; drop algorithm=")
+            if recovery is not None:
+                raise TypeError("a recovery code seals next keys this lockbox holds, and an "
+                                "external signer holds its own; drop recovery=")
+            if delegator is not None:
+                raise errors.EXTERNAL_SIGNER_UNSUPPORTED(aid="a new delegated identifier",
+                                                         act="a delegated inception")
+        key = sealing.resolve(self, recovery) if binding is None else None
         if alias is not None and not isinstance(alias, str):
             raise TypeError(f"alias must be a str, not {type(alias).__name__}")
         chosen = Algorithm.ED25519 if algorithm is None else algorithms.named(algorithm)
@@ -913,30 +939,38 @@ class Lockbox:
         # Held from before the inception is written, so another thread's loop using the lanes
         # refuses this mint while nothing exists yet, rather than after (@2895dm2h).
         with self._lanes.using() if designated else contextlib.nullcontext():
-            # Inside the transient span, so neither key keripy creates here is ever written under
-            # the passcode before heti decides where it lives (@7eg285mu).
-            with self._locks.environment, sealing.transient(self, key):
-                hab = self._hby.makeHab(
-                    # keripy insists this be unique; an alias need not be
-                    name=secrets.token_urlsafe(9),
-                    transferable=True,
-                    wits=list(designated),
-                    toad=threshold,
-                    estOnly=bool(establishment_only),
-                    DnD=bool(do_not_delegate),
-                    delpre=delegator,
-                    algo=keeping.Algos.randy,
-                    # Only icode is passed: the fork defaults the next-key commitment to the same
-                    # algorithm, and every later rotation recovers it from the current key. Naming
-                    # ncode here too would state twice what must never disagree.
-                    icode=chosen.seed_code,
-                )
-                sealing.repair(self, hab.pre, key)
+            if binding is not None:
+                aid = await external.incept(self, binding=binding, wits=designated,
+                                            toad=threshold,
+                                            establishment_only=bool(establishment_only),
+                                            do_not_delegate=bool(do_not_delegate))
+                self._signers[aid] = binding
+            else:
+                # Inside the transient span, so neither key keripy creates here is ever written
+                # under the passcode before heti decides where it lives (@7eg285mu).
+                with self._locks.environment, sealing.transient(self, key):
+                    hab = self._hby.makeHab(
+                        # keripy insists this be unique; an alias need not be
+                        name=secrets.token_urlsafe(9),
+                        transferable=True,
+                        wits=list(designated),
+                        toad=threshold,
+                        estOnly=bool(establishment_only),
+                        DnD=bool(do_not_delegate),
+                        delpre=delegator,
+                        algo=keeping.Algos.randy,
+                        # Only icode is passed: the fork defaults the next-key commitment to the
+                        # same algorithm, and every later rotation recovers it from the current
+                        # key. Naming ncode here too would state twice what must never disagree.
+                        icode=chosen.seed_code,
+                    )
+                    sealing.repair(self, hab.pre, key)
+                aid = hab.pre
             if alias is not None:
-                self._contacts.set(pre=hab.pre, field=ALIAS_FIELD, val=alias)
+                self._contacts.set(pre=aid, field=ALIAS_FIELD, val=alias)
 
-            facet = OwnFacet(lockbox=self, aid=hab.pre)
-            reached = await self._witness(hab.pre, timeout=timeout)
+            facet = OwnFacet(lockbox=self, aid=aid)
+            reached = await self._witness(aid, timeout=timeout)
         if delegator is not None:
             # Approval is not heti's to finish, so its absence is the normal outcome of step one
             # rather than a failure — and an unwitnessed delegated event is expected too, since a
@@ -944,8 +978,26 @@ class Lockbox:
             # everything a verifier would reject.
             return facet
         if reached < threshold:
-            raise errors.PENDING_WITNESS(aid=hab.pre)
+            raise errors.PENDING_WITNESS(aid=aid)
         return facet
+
+    async def attach_signer(self, *, aid: str, signer, timeout: float | None = None) -> None:
+        """Bind an external signer to one of this lockbox's identifiers for this session.
+
+        A lockbox stores no signer configuration, because what reaches an HSM is the deployment's
+        to hold (@5t0f8uuy), so every reopen binds its signers again. The signer must stand where
+        the key history does, or one rotation ahead of it when a rotation it promoted never
+        landed; any other signer is refused before it can sign anything.
+        """
+        self._open_or_raise()
+        binding = external.bind(signer, timeout)
+        if not isinstance(aid, str) or aid not in self._hby.habs:
+            raise errors.NO_SUCH_FACET(addressed=f"with the AID {aid}")
+        hab = self._hby.habs[aid]
+        if not external.is_external(hab):
+            raise errors.SIGNER_LOCAL(aid=aid)
+        await external.demand_matches(hab, binding)
+        self._signers[aid] = binding
 
     # --- the schema tier: immutable, SAID-keyed, loaded before anything issues against it ---
 
@@ -1301,6 +1353,11 @@ class Lockbox:
             held = self._anchorings[facet.aid] = coalescing.Anchoring(
                 facet_for=lambda: facet, loop=loop)
         return held
+
+    def _demand_held(self, aid: str, act: str) -> None:
+        """Refuse ``act`` for an identifier an external signer holds, for modules that must not
+        import the facets (the courier is a leaf of this half, C18)."""
+        demand_held(self, aid, act)
 
     async def _witness(self, aid: str, *, timeout: float | None) -> int:
         """Drive receipting for one facet's latest event, and report the count reached."""

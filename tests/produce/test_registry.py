@@ -93,6 +93,8 @@ _MINTED_HERE = {
     "BATCH_BACKLOG",
     "REGISTRAR_UNAVAILABLE", "REGISTRAR_REFUSED", "OBSERVER_UNAUTHENTICATED", "BATCH_FOREIGN",
     "READ_MALFORMED",
+    "EXTERNAL_SIGNER_UNSUPPORTED", "SIGNER_DETACHED", "SIGNER_KEYS_MISMATCH", "SIGNER_LOCAL",
+    "SIGNER_SIGNATURE", "SIGNER_TIMEOUT", "SIGNER_UNAVAILABLE", "KEL_MOVED",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -346,6 +348,14 @@ RAISED_BY = {
     "OBSERVER_UNAUTHENTICATED": "test_verify_current.py",
     "BATCH_FOREIGN": "test_observer.py",
     "READ_MALFORMED": "test_observer.py",
+    "EXTERNAL_SIGNER_UNSUPPORTED": "test_external_signer.py",
+    "SIGNER_DETACHED": "test_external_signer.py",
+    "SIGNER_KEYS_MISMATCH": "test_external_signer.py",
+    "SIGNER_LOCAL": "test_external_signer.py",
+    "SIGNER_SIGNATURE": "test_external_signer.py",
+    "SIGNER_TIMEOUT": "test_external_signer.py",
+    "SIGNER_UNAVAILABLE": "test_external_signer.py",
+    "KEL_MOVED": "test_external_signer.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 
@@ -411,7 +421,7 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_twenty_one_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_twenty_four_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
@@ -436,6 +446,9 @@ def test_exactly_twenty_one_codes_are_retryable_and_each_names_a_remedy():
         "e.state.pending.batch.backlog.r",  # the worker drains earlier accepted batches
         "e.env.registrar.unavailable.r",    # a Registrar unreachable now may answer later
         "e.state.conflict.lockbox.loop.r",  # the other loop's witnessed work finishes
+        "e.env.signer.timeout.r",           # nothing was written; a later attempt rebuilds
+        "e.env.signer.unavailable.r",       # nothing was written; the signer may come back
+        "e.state.conflict.kel.moved.r",     # a retry builds on the new latest event
     }
 
 
