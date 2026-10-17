@@ -11,7 +11,6 @@ verifier-side service that follows issuers' TELs, and the two have nothing in co
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import datetime
 import inspect
@@ -63,7 +62,8 @@ class Announcer:
             raise TypeError(
                 f"an anchor callback must be callable, not {type(callback).__name__}."
             )
-        if inspect.iscoroutinefunction(callback):
+        if (inspect.iscoroutinefunction(callback)
+                or inspect.iscoroutinefunction(getattr(type(callback), "__call__", None))):
             raise TypeError(
                 "an anchor callback must be a plain function: heti calls it on the writer's "
                 "thread and has nowhere to await a coroutine; hand the notice to your own loop."
@@ -96,8 +96,8 @@ class Announcer:
     def announce(self, captured: tuple | None) -> None:
         """Call every callback with its own notice, in registration order, swallowing failures.
 
-        An exception a callback raises, ``asyncio.CancelledError`` included, is logged and goes no
-        further: an observer can never change the outcome of a heti act, and one broken callback
+        An exception a callback raises, or raises while its returned coroutine is closed, is logged
+        and goes no further — every one but ``KeyboardInterrupt`` and ``SystemExit``: an observer can never change the outcome of a heti act, and one broken callback
         does not silence the ones after it. A coroutine one returns is closed unrun and logged.
         """
         if captured is None:
@@ -110,13 +110,14 @@ class Announcer:
                               seals=tuple(dict(seal) for seal in seals), at=at)
             try:
                 returned = callback(notice)
-            except (Exception, asyncio.CancelledError):
-                # CancelledError too: a synchronous callback is never what its task's cancellation
-                # targets, so one raised in here is the callback's failure, and letting it out
-                # would fail a call whose event is already written.
+                if inspect.iscoroutine(returned):
+                    returned.close()
+                    logger.warning("An anchor callback for %s at sn %d returned a coroutine, which "
+                                   "heti never awaits; it was closed unrun.", aid, sn)
+            except (KeyboardInterrupt, SystemExit):
+                raise  # the process's own exits, not the observer's failure
+            except BaseException:
+                # CancelledError and GeneratorExit too: a synchronous callback is never what its
+                # task's cancellation targets, so one raised in here is the callback's failure, and
+                # letting it out would fail a call whose event is already written.
                 logger.exception("An anchor callback raised for %s at sn %d; ignored.", aid, sn)
-                continue
-            if inspect.iscoroutine(returned):
-                returned.close()
-                logger.warning("An anchor callback for %s at sn %d returned a coroutine, which heti "
-                               "never awaits; it was closed unrun.", aid, sn)

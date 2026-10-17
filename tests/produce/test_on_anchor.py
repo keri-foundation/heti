@@ -312,3 +312,84 @@ async def test_a_coroutine_returned_by_a_plain_callback_is_closed_and_logged(box
     assert returned[0].cr_frame is None, "the coroutine was left open"
     assert any("coroutine" in record.getMessage() for record in caplog.records
                if record.name.startswith("heti"))
+
+
+@pytest.mark.parametrize("failure", [GeneratorExit, asyncio.CancelledError, RuntimeError])
+def test_no_callback_failure_short_of_the_process_stops_the_announcement(failure, caplog):
+    """Land hostile pass 2, finding 2: only KeyboardInterrupt and SystemExit escape."""
+    from heti.anchored.produce.notifying import Announcer
+
+    announcer = Announcer()
+    heard = Heard()
+
+    def failing(notice):
+        raise failure()
+
+    announcer.add(failing)
+    announcer.add(heard)
+    with caplog.at_level(logging.WARNING, logger="heti"):
+        announcer.announce(_captured())
+    assert len(heard.notices) == 1
+
+
+@pytest.mark.parametrize("failure", [KeyboardInterrupt, SystemExit])
+def test_the_process_s_own_exits_still_propagate(failure):
+    from heti.anchored.produce.notifying import Announcer
+
+    announcer = Announcer()
+
+    def failing(notice):
+        raise failure()
+
+    announcer.add(failing)
+    with pytest.raises(failure):
+        announcer.announce(_captured())
+
+
+def test_a_coroutine_whose_close_raises_does_not_stop_the_announcement(caplog):
+    """Land hostile pass 2, finding 1."""
+    from heti.anchored.produce.notifying import Announcer
+
+    async def stubborn():
+        try:
+            await asyncio.sleep(0)
+        finally:
+            raise RuntimeError("will not close")
+
+    started = stubborn()
+    started.send(None)  # suspended inside the try, so close() runs the raising finally
+    announcer = Announcer()
+    heard = Heard()
+    announcer.add(lambda notice: started)
+    announcer.add(heard)
+    with caplog.at_level(logging.WARNING, logger="heti"):
+        announcer.announce(_captured())
+    assert len(heard.notices) == 1
+    assert any("will not close" in str(record.exc_info[1]) for record in caplog.records
+               if record.exc_info)
+
+
+def test_an_object_with_an_async_call_is_refused(box):
+    """Land hostile pass 2, finding 3."""
+
+    class Eager:
+        async def __call__(self, notice):
+            pass  # pragma: no cover - refused before it could ever run
+
+    with pytest.raises(TypeError):
+        box.on_anchor(callback=Eager())
+
+
+def _captured():
+    """What capture() returns for a one-seal event, without writing one."""
+
+    class Event:
+        sn = 1
+        said = "E" + "A" * 43
+        ked = {"a": [{"d": "E" + "B" * 43}]}
+
+    from heti.anchored.produce.notifying import Announcer
+
+    announcer = Announcer()
+    announcer.add(lambda notice: None)
+    return announcer.capture(aid="E" + "C" * 43, serder=Event)

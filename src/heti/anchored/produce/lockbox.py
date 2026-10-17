@@ -405,9 +405,10 @@ class Lockbox:
         rather than doing work in it.
 
         **It cannot change an outcome.** An exception the callback raises, ``asyncio.CancelledError``
-        included, is logged on heti's logger and swallowed, and later callbacks still run. Callbacks
-        run in registration order. A coroutine function is refused with ``TypeError``; a coroutine a
-        plain callback returns is closed unrun and logged.
+        included, is logged on heti's logger and swallowed, and later callbacks still run; only
+        ``KeyboardInterrupt`` and ``SystemExit`` escape. Callbacks run in registration order. A
+        coroutine function, or an object whose ``__call__`` is one, is refused with ``TypeError``; a
+        coroutine a plain callback returns is closed unrun and logged.
 
         **It is not durable.** A process that dies between the write and the callback, or that
         registers after the write, never hears of it; the KEL remains the record.
