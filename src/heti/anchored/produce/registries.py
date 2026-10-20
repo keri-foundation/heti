@@ -196,6 +196,8 @@ async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
 
     acdc, nonced = built()
     fitness.fit(schemer, acdc.raw, misfit=errors.SCHEMA_MISMATCH)
+    if not fitness.forbids_rd(schemer):  # heti's own verifier would refuse it (@8k0xerwm)
+        raise errors.DIRECT_REGISTRY_ADMITTED(said=acdc.said, schema=schema)
     hab = lockbox._hab(facet.aid)
     if await facet._settle_prior(timeout):
         prior_said = _direct_seal_said(hab.kever.serder)

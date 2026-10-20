@@ -744,9 +744,7 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=Non
         if blinders is not None:
             raise errors.UNVERIFIED_BLIND(
                 cause="a direct credential has no blinded registry head")
-        if couple is None:
-            raise _unanchored(database, issuer, serder, [serder.said],
-                              fresh=observation.fresh)
+        couple = _direct(database, serder, schemer, issuer, couple, fresh=observation.fresh)
         walked, observed, ward, links = await _walked(lockbox, serder, prepared, observation,
                                                       recency=recency, timeout=timeout,
                                                       entries=entries, rule=chosen)
@@ -956,8 +954,8 @@ async def _walked(lockbox, serder, prepared, observation, *, recency, timeout,
         if aid not in {seen.aid for seen in observed}:
             observed.append(await _observe(lockbox, aid, recency, timeout))
         fresh = next(seen for seen in observed if seen.aid == aid).fresh
-        standing, link = _standing(database, far, evidence, blinders, entries=entries,
-                                   rule=rule, fresh=fresh)
+        standing, link = _standing(database, far, lockbox._schema(far.sad["s"]), evidence,
+                                   blinders, entries=entries, rule=rule, fresh=fresh)
         standings[said] = standing
         if link is not None:
             links.append(link)
@@ -1134,7 +1132,7 @@ def _presentation_claims(lockbox, serder, table) -> None:
             cause=f"a.{field} disagrees with the disclosed value in source {source.said}")
 
 
-def _standing(database, far, evidence, blinders, *, entries, rule, fresh):
+def _standing(database, far, schemer, evidence, blinders, *, entries, rule, fresh):
     """A far node's own standing, as the fork's lattice reads it: a direct seal, or its registry.
 
     A far node heti cannot verify at all refuses here, with the code the near credential would
@@ -1147,8 +1145,7 @@ def _standing(database, far, evidence, blinders, *, entries, rule, fresh):
     issuer = far.sad["i"]
     couple = _direct_couple(database, far, issuer, presented=evidence is not None)
     if evidence is None:
-        if couple is None:
-            raise _unanchored(database, issuer, far, [far.said], fresh=fresh)
+        _direct(database, far, schemer, issuer, couple, fresh=fresh)
         return chaining.valid(f"{far.said} is sealed directly in its issuer's KEL"), None
     chain = _chain(evidence)
     rip, updates = chain
@@ -1562,6 +1559,33 @@ def _direct_couple(database, serder, issuer: str, *, presented: bool):
         if presented:
             return None
         raise errors.MISANCHORED(cause=str(failure)) from failure
+
+
+def _direct(database, serder, schemer, issuer, couple, *, fresh):
+    """Where a credential presented with no registry evidence is committed, or its refusal.
+
+    Only a credential whose schema forbids ``rd`` is issued directly, and only the digest seal
+    ``{d}`` of its SAID in a standing event of the issuer's KEL commits it (@8k0xerwm). The
+    schema is judged first, as sedi-1 does, so a credential that could have named a registry is
+    refused whatever its seals say. ``couple`` is the fork's loose reading, any seal whose digest
+    is the SAID; it decides only whether something names the credential at all.
+    """
+    if not fitness.forbids_rd(schemer):
+        raise errors.DIRECT_REGISTRY_ADMITTED(said=serder.said, schema=serder.sad["s"])
+    if couple is None:
+        raise _unanchored(database, issuer, serder, [serder.said], fresh=fresh)
+    shapes = []
+    standing = ((sn, event) for sn, event, stands in _kel(database, issuer) if stands)
+    for sn, event in standing:
+        for seal in event.sad.get("a") or ():
+            if isinstance(seal, Mapping) and seal.get("d") == serder.said:
+                if set(seal) == {"d"}:
+                    return sn, event.said
+                shapes.append("{" + ", ".join(seal) + "}")
+            elif seal == serder.said:
+                shapes.append("a bare digest")
+    # The fork found a seal naming the SAID in this same walk, so some shape was seen.
+    raise errors.DIRECT_SEAL_SHAPE(said=serder.said, shape=shapes[0])
 
 
 def _disclosures(value):

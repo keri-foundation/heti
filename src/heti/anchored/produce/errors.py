@@ -1129,6 +1129,30 @@ DIRECT_REGISTRY_CONFLICT = ErrorCode(
     args=("said", "regid"),
 )
 
+DIRECT_REGISTRY_ADMITTED = ErrorCode(
+    "e.proof.credential.registry.f",
+    "That credential could have named a registry and did not, so a direct seal does not commit it.",
+    detail="The ACDC {said} stands on no registry, but its schema {schema} "
+           "does not forbid rd: its top level lists rd, or does not close with "
+           "additionalProperties false. Only a credential whose schema forbids rd is issued "
+           "directly, so an issuer cannot put a revocable credential beyond revocation by "
+           "leaving its registry out.",
+    args=("said", "schema"),
+    hint="Issue it through a registry and present that registry's evidence with it, or issue it "
+         "under a schema whose top level lists no rd and closes with additionalProperties false.",
+)
+
+DIRECT_SEAL_SHAPE = ErrorCode(
+    "e.proof.anchor.shape.f",
+    "The issuer's key history names that credential only in a seal of the wrong shape, so it "
+    "does not commit it.",
+    detail="The issuer's KEL names {said} only as {shape}. A directly issued credential is "
+           "committed by the digest seal {{d}} of its SAID and by no other shape.",
+    args=("said", "shape"),
+    hint="Only the issuer can fix this, by anchoring the digest seal {d} of the credential's "
+         "SAID in its own key history.",
+)
+
 REGISTRY_CONFLICT = ErrorCode(
     "e.state.conflict.registry.f",
     "The registry evidence conflicts with itself, so no state can be established from it.",
