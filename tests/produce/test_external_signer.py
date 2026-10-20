@@ -873,8 +873,10 @@ async def test_an_external_identifier_refuses_an_anchored_admit(facet, raises_co
     assert "an anchored admit" in str(caught.value)
 
 
-@pytest.mark.parametrize("attributes", [{"m": "", "ax": []}, {"m": "", "ax": "yes"}, ["m"]],
-                         ids=["empty", "not-a-list", "no-attribute-map"])
+@pytest.mark.parametrize("attributes", [
+    {"m": "", "ax": []}, {"m": "", "ax": "yes"}, ["m"], {"m": "", "ax": [1]},
+    {"m": "", "ax": ["yes"]}, {"m": "", "ax": [False, True]},
+], ids=["empty", "not-a-list", "no-attribute-map", "an-int", "a-string", "two"])
 @pytest.mark.parametrize("external", [True, False], ids=["external", "keystore"])
 async def test_a_malformed_anchor_request_is_refused_by_name(box, facet, raises_code,
                                                              attributes, external):
@@ -1017,6 +1019,7 @@ class _Mutating(SoftwareSigner):
         if self.headers is not None:
             self.headers["X-Changed"] = "after the base was built"
             self.headers.pop("content-type", None)
+            self.headers["x-listed"].append("after the base was built")
         return await super().sign(data=data)
 
 
@@ -1024,15 +1027,16 @@ async def test_headers_changed_while_the_signer_signs_do_not_change_what_was_sig
     mutating = _Mutating()
     facet = await box.mint(**NONE, signer=mutating)
     request = _fiki_request()
-    sent = {"content-type": "application/json"}
+    sent = {"content-type": "application/json", "x-listed": ["one"]}
     import fiki
 
-    covered = ["@status", "content-type", "content-digest", fiki.req("@method"),
+    covered = ["@status", "content-type", "x-listed", "content-digest", fiki.req("@method"),
                fiki.req("@path"), fiki.req("@query"), fiki.req("content-digest")]
     mutating.headers = sent
 
     headers = await facet.sign_response_async(status=200, request=request, headers=sent,
                                               body=b"{}", covered=covered)
 
-    assert _verified_response(facet, dict(headers, **{"content-type": "application/json"}),
+    assert _verified_response(facet, dict(headers, **{"content-type": "application/json",
+                                                      "x-listed": "one"}),
                               request, b"{}").keyid == facet.aid

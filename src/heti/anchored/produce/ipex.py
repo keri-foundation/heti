@@ -420,8 +420,8 @@ async def _admit_exn(facet, *, message, grant) -> bytes:
     # keripy's builder reads a.ax[0] unchecked; a peer's malformed one is refused by name here.
     attributes = grant.sad.get("a", {})
     ax = attributes.get("ax", [False]) if isinstance(attributes, Mapping) else None
-    if not (isinstance(ax, list) and ax):
-        raise errors.MALFORMED_GRANT(cause="its anchor request a.ax is not a non-empty list")
+    if not (isinstance(ax, list) and len(ax) == 1 and type(ax[0]) is bool):
+        raise errors.MALFORMED_GRANT(cause="its anchor request a.ax is not one boolean in a list")
     hab = facet._lockbox._hab(facet.aid)
     if not external.is_external(hab):
         exn, atc = ipexing.admit(hab=hab, message=message, grant=grant)
