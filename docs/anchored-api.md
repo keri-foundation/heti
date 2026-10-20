@@ -371,6 +371,9 @@ class OwnFacet(Facet):
     async def sign_async(self, *, data: bytes) -> bytes: ...  # the same, whoever holds the key
     def sign_request(self, *, method: str, url: str, headers=None,
                      body: bytes | None = None) -> dict[str, str]: ...
+    def sign_response(self, *, status: int, request=None, headers=None, body=None,
+                      covered=None) -> dict[str, str]: ...  # RFC 9421, through fiki
+    async def sign_response_async(self, **same) -> dict[str, str]: ...  # the same, whoever holds the key
     def issue_signed(self, *, schema: str, issuee: str, attributes,
                      nonce: str) -> bytes: ...  # JSON ACDC plus transferable CESR proof
     async def rotate(self, *, cuts=None, adds=None, toad=None, timeout=None,
@@ -424,10 +427,11 @@ Eight things worth reading twice, each of which cost a design argument:
   builds each event, awaits the signer holding no lock, verifies the signature, and submits under
   the identifier's lock, refusing with `e.state.conflict.kel.moved.r` if the key history moved
   meanwhile (`@0kzj6lfu`). The binding lasts one session, so `attach_signer` rebinds after every
-  reopen, checking the signer's keys against the KEL. v1 covers mint, anchor (and so issue and
-  revoke), rotate, abandon, publish and `sign_async`; every synchronous signing verb refuses with
-  `e.feature.unsupported.external-signer.f` naming itself until it has an awaited form
-  (`@57vqcqh6`).
+  reopen, checking the signer's keys against the KEL. It covers mint, anchor (and so issue and
+  revoke), rotate, abandon, publish, `admit`, and the awaited `sign_async`, `grant_async` and
+  `sign_response_async`; every synchronous signing verb refuses with
+  `e.feature.unsupported.external-signer.f` naming itself, pointing at its awaited form where it
+  has one (`@57vqcqh6`).
 
 - **The recovery code is separate from the passcode.** `create` requires one; `open` may hold one
   for its lifetime. `mint`, `rotate` and `abandon` accept `recovery=` per act when none is held.
@@ -493,6 +497,7 @@ class OwnFacet(Facet):
     def registries(self) -> tuple[Registry, ...]: ...   # every registry it incepted, used or empty; this facet's only (`@3v6pr7st`)
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
               far=None, message="", blinders=None) -> bytes: ...
+    async def grant_async(self, **same) -> bytes: ...  # grant, whoever holds the key
     async def admit(self, *, grant, recency, timeout=None, message="",
                     blinders=None) -> AdmitResult: ...
     def spurn(self, *, grant, message="") -> bytes: ...  # a signed refusal that asserts nothing
@@ -813,7 +818,7 @@ history exactly as it was:
 
 | Code | Obstacle |
 |---|---|
-| `e.feature.unsupported.external-signer.f` | A synchronous signing verb, or a delegated inception, on an identifier an external signer holds. `sign_async` is the awaited form of `sign`. |
+| `e.feature.unsupported.external-signer.f` | A synchronous signing verb, or a delegated inception, on an identifier an external signer holds. `sign_async`, `grant_async` and `sign_response_async` are the awaited forms of `sign`, `grant` and `sign_response`. |
 | `e.state.missing.signer.f` | The identifier's signer is not attached in this session; `attach_signer` binds it. |
 | `e.state.conflict.signer.keys.f` | The signer stands neither where the KEL does nor one promoted rotation ahead, or reports keys heti cannot commit to. |
 | `e.state.conflict.signer.local.f` | `attach_signer` on an identifier whose keys the lockbox holds. |

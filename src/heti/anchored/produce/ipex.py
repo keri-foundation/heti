@@ -50,13 +50,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from keri.acdc import ipexing
-from keri.core import Counter, Diger, Noncer, Parser, exchange
+from keri.core import Counter, Diger, Noncer, Parser, Siger, exchange
+from keri.core.indexing import IdrDex
 from keri.kering import Ilks, Version, Vrsn_2_0
 
 from heti.anchored.consume.resolve import (meets_threshold, read_key_state,
                                            satisfied_by)
 
-from . import credentials, errors, escrow, verifying
+from . import credentials, errors, escrow, external, verifying
 from . import lockbox as boxing
 
 __all__ = ["AdmitResult", "HeldGrant"]
@@ -168,9 +169,31 @@ class AdmitResult:
     ``None`` when the signed grant carries no text message, which is never the same as ``""``."""
 
 
-def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=None,
-          challenge=None) -> bytes:
+def grant(*, facet, **given) -> bytes:
     """The body of :meth:`OwnFacet.grant`: build and sign the grant exn, return the bytes."""
+    exn, nests = _grant_exn(facet=facet, **given)
+    return _granted(ipexing._sign(hab=facet._lockbox._hab(facet.aid), serder=exn, nests=nests))
+
+
+async def grant_external(*, facet, **given) -> bytes:
+    """:func:`grant` for a facet whose keys an external signer holds (@57vqcqh6).
+
+    The same exn, built by the same code; only the signature is awaited, holding no lock.
+    """
+    exn, nests = _grant_exn(facet=facet, **given)
+    return _granted(await external.signed_exn(facet._lockbox, facet.aid, exn, nests=nests))
+
+
+def _granted(signed) -> bytes:
+    wire = _GENUS + bytes(signed)
+    if len(wire) > _GRANT_BYTES_LIMIT:
+        raise errors.GRANT_OVERSIZE(size=len(wire), limit=_GRANT_BYTES_LIMIT)
+    return wire
+
+
+def _grant_exn(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=None,
+               challenge=None):
+    """The grant exn and the nested substreams it carries, checked and built but not signed."""
     lockbox = facet._lockbox
     lockbox._open_or_raise()
     if issuance is not None:
@@ -284,10 +307,7 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=
     nests = [ipexing._normalizeNodeStream(bytes(serder.raw))]
     nests += [ipexing._normalizeNestedStream(bytes(event.raw)) for event in events]
     nests += far_nests
-    wire = _GENUS + bytes(ipexing._sign(hab=hab, serder=exn, nests=nests))
-    if len(wire) > _GRANT_BYTES_LIMIT:
-        raise errors.GRANT_OVERSIZE(size=len(wire), limit=_GRANT_BYTES_LIMIT)
-    return wire
+    return exn, nests
 
 
 async def admit(*, facet, grant, recency, timeout, message,
@@ -364,7 +384,7 @@ async def admit(*, facet, grant, recency, timeout, message,
     # the result agree and neither passes on a disclosure that verified nothing.
     blinders = _committed(blinders, tel)
     facet._demand_approved()
-    exn, atc = ipexing.admit(hab=lockbox._hab(facet.aid), message=message, grant=dom.serder)
+    admitted = await _admit_exn(facet, message=message, grant=dom.serder)
     if issuee == facet.aid:
         # Retention is for what a facet HOLDS or issued (@368skmjs), and holding is being the
         # issuee. A credential merely presented to this facet — the verifier's case, and the
@@ -378,7 +398,7 @@ async def admit(*, facet, grant, recency, timeout, message,
             blinding.keep(lockbox=lockbox, aid=facet.aid, regid=credential.sad["rd"], salt=salt)
         credentials.keep(lockbox=lockbox, aid=facet.aid, role=credentials.HELD,
                          acdc=acdc, tel=tel, blinders=blinders)
-    return AdmitResult(admit=_GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
+    return AdmitResult(admit=admitted, verdict=verdict,
                        presenter=sender if issuee is not None else None,
                        acdc=acdc, tel=tel, blinders=_streamed(blinders),
                        far=() if far is None else tuple(
@@ -387,6 +407,45 @@ async def admit(*, facet, grant, recency, timeout, message,
                        issuer=issuer, issuee=issuee,
                        grant_said=dom.serder.said, recipient=recipient,
                        message=_signed_message(dom.serder.sad["a"]))
+
+
+async def _admit_exn(facet, *, message, grant) -> bytes:
+    """The signed admit exn, from the keystore or awaited from an external signer (@57vqcqh6).
+
+    keripy's builder stamps the time, so it cannot be run twice to the same bytes; for an external
+    signer it builds against a stand-in that signs nothing, and the body it built is what the
+    signer signs. A grant asking for an anchored admit is refused there, because the builder would
+    write that anchor through the keystore, synchronously; heti's own grants never ask for one.
+    """
+    # keripy's builder reads a.ax[0] unchecked; a peer's malformed one is refused by name here.
+    attributes = grant.sad.get("a", {})
+    ax = attributes.get("ax", [False]) if isinstance(attributes, Mapping) else None
+    if not (isinstance(ax, list) and len(ax) == 1 and type(ax[0]) is bool):
+        raise errors.MALFORMED_GRANT(cause="its anchor request a.ax is not one boolean in a list")
+    hab = facet._lockbox._hab(facet.aid)
+    if not external.is_external(hab):
+        exn, atc = ipexing.admit(hab=hab, message=message, grant=grant)
+        return _GENUS + bytes(exn.raw) + bytes(atc)
+    if ax[0] is True:
+        raise errors.EXTERNAL_SIGNER_UNSUPPORTED(aid=facet.aid, act="an anchored admit")
+    exn, _ = ipexing.admit(hab=_Unsigned(hab), message=message, grant=grant)
+    return _GENUS + await external.signed_exn(facet._lockbox, facet.aid, exn)
+
+
+class _Unsigned:
+    """A hab that builds through keripy and signs nothing, for a body an external signer signs.
+
+    Its placeholder signature is discarded with the attachments it went into.
+    """
+
+    def __init__(self, hab):
+        self._hab = hab
+
+    def __getattr__(self, name):
+        return getattr(self._hab, name)
+
+    def sign(self, ser, **_):
+        return [Siger(raw=bytes(64), code=IdrDex.Ed25519_Sig, index=0)]
 
 
 def _handoff(facet, *, serder, recipient, tel) -> tuple[str, ...]:
