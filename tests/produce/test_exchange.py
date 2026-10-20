@@ -335,3 +335,64 @@ async def test_x8_a_nest_generator_stops_at_the_first_refusal(
     with raises_code(errors.EXCHANGE_OVERSIZE):
         agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
                        nests=_then_explode(b"x" * 60, b"x" * 41))
+
+
+# --- X9: the hostile pass on #64, deferred to main (~3o65, ~5kue, ~3x6z, ~353e) ---
+
+
+@pytest.mark.parametrize("attributes", [
+    {1: "first", "1": "second"}, {"x": {1: "a"}}, {"x": [{None: "a"}]},
+], ids=["colliding", "nested", "in-a-list"])
+async def test_x9_attribute_keys_that_are_not_str_are_refused_before_signing(
+        agent, requester, attributes, monkeypatch):
+    """JSON keys are strings, so json.dumps turns 1 into "1" and a body holding both is one a
+    peer cannot parse (~3o65)."""
+    def must_not_sign(*args, **kwargs):
+        raise AssertionError("a body a peer cannot parse reached the signer")
+
+    monkeypatch.setattr(type(agent._lockbox._hab(agent.aid)), "sign", must_not_sign)
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes=attributes)
+
+
+async def test_x9_an_unframed_nest_is_carried_when_it_is_one_message(agent, requester):
+    inner = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
+    raw = bytes(_parsed(inner.wire).serder.raw)
+    outer = agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[raw])
+    assert [nest.serder.said for nest in _parsed(outer.wire).nests] == [inner.said]
+
+
+async def test_x9_an_unframed_nest_with_anything_after_its_message_is_refused(
+        agent, requester, raises_code):
+    """An unframed nest's tail is taken as its attachments, which must be whole CESR groups:
+    stray bytes or a second message would ride inside the frame unread (~5kue)."""
+    inner = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
+    raw = bytes(_parsed(inner.wire).serder.raw)
+    framed = inner.wire[len(GENUS):]
+    group = Counter(qb64b=framed, version=Vrsn_2_0)
+    body = Counter(qb64b=framed[group.byteSize():], version=Vrsn_2_0)
+    attachments = framed[group.byteSize() + body.byteSize() + body.byteCount():]
+    assert attachments, "the inner exchange carries its signature group"
+    for nest in (raw + b"junk", raw + raw, raw + attachments + b"junk",
+                 raw + attachments[:-4], raw + attachments + raw):
+        with raises_code(errors.MALFORMED_NEST):
+            agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[nest])
+
+
+async def test_x9_the_stamp_counts_toward_the_body_limit(
+        agent, requester, monkeypatch, raises_code):
+    """A long fractional second is still ISO 8601, and it is signed into the body (~3x6z)."""
+    monkeypatch.setattr(exchanging, "_BODY_LIMIT", exchanging._EXN_FIXED_FIELDS + 300)
+    agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, stamp=STAMP)
+    with raises_code(errors.EXCHANGE_BODY_OVERSIZE):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
+                       stamp="2026-10-20T12:00:00." + "0" * 1000 + "+00:00")
+
+
+async def test_x9_an_empty_nest_is_refused_as_it_is_read(agent, requester, raises_code):
+    """Empty nests add nothing to the byte bound, so a stream of them was read without end before
+    any was checked (~353e)."""
+    with raises_code(errors.MALFORMED_NEST) as caught:
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
+                       nests=_then_explode(b"", b""))
+    assert "Nested message 0" in str(caught.value)
