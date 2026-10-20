@@ -146,6 +146,24 @@ async def test_direct_issue_refuses_a_schema_that_admits_rd_before_sealing(box, 
 
 
 @pytest.mark.asyncio
+async def test_direct_issue_under_an_open_schema_when_the_caller_loosens_the_rule(
+        box, issuer, schema):
+    """``strict_direct=False`` issues as ACDC v1.0 allows, under a schema that admits rd, and the
+    credential verifies under the same loosened rule (@8k0xerwm, Q-VKDE)."""
+    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS, strict_direct=False)
+    verdict = await box.verify_acdc(acdc=direct.acdc, recency=60, strict_direct=False)
+    assert verdict.said == direct.said and verdict.state == "anchored"
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_takes_strict_direct_as_a_bool_only(box, issuer, direct_schema):
+    before = box._hab(issuer.aid).kever.sner.num
+    with pytest.raises(TypeError, match="strict_direct must be a bool"):
+        await issuer.issue_direct(schema=direct_schema, attributes=ATTRS, strict_direct="no")
+    assert box._hab(issuer.aid).kever.sner.num == before
+
+
+@pytest.mark.asyncio
 async def test_direct_issue_refuses_schema_mismatch_before_sealing(
         box, issuer, direct_schema, raises_code):
     before = box._hab(issuer.aid).kever.sner.num

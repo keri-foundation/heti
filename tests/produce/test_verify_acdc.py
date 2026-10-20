@@ -828,6 +828,32 @@ async def test_a_direct_credential_whose_schema_is_withheld_is_unknown_not_inval
         await verifier.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
 
 
+async def test_strict_direct_false_reads_direct_issuance_as_acdc_v1_does(
+        box, facet, schema, raises_code):
+    """With ``strict_direct=False`` the caller asks for ACDC v1.0 line 1667 rather than sedi-1's
+    rule (@8k0xerwm, Q-VKDE): any schema, and any seal of the issuer's whose digest is the SAID.
+    It loosens only the direct rule, so no seal at all still establishes nothing, retryably."""
+    sealed = messaging.acdcmap(israid=facet.aid, schema=schema, attribute=dict(ATTRS))
+    await facet.anchor(seals=({"s": "0", "d": sealed.said},))
+    verdict = await box.verify_acdc(acdc=GENUS + sealed.raw, recency=60, strict_direct=False)
+    assert verdict.state == "anchored"
+    assert verdict.anchored_at[0] == box._hab(facet.aid).kever.sner.num
+
+    unsealed = messaging.acdcmap(israid=facet.aid, schema=schema, attribute={"name": "Else"})
+    with raises_code(errors.UNANCHORED):
+        await box.verify_acdc(acdc=GENUS + unsealed.raw, recency=60, strict_direct=False)
+    with raises_code(errors.DIRECT_REGISTRY_ADMITTED):
+        await box.verify_acdc(acdc=GENUS + sealed.raw, recency=60)
+
+
+async def test_strict_direct_is_a_bool_and_nothing_else(box, facet, direct_schema):
+    """A rule a caller meant to loosen must not be loosened, or kept, by a truthy accident."""
+    acdc = messaging.acdcmap(israid=facet.aid, schema=direct_schema, attribute=dict(ATTRS))
+    for wrong in ("no", 0, None, 1):
+        with pytest.raises(TypeError, match="strict_direct must be a bool"):
+            await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60, strict_direct=wrong)
+
+
 async def test_f10_direct_seal_plus_registry_evidence_is_refused_as_a_conflict(
         box, facet, schema, raises_code):
     """F10. Evidence of both a direct seal and a registry for one SAID is duplicity one

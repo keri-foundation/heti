@@ -397,6 +397,23 @@ async def test_a_direct_far_node_is_accepted_when_its_issuer_seals_it(box, sedi,
     assert verdict.walked == (direct.said,)
 
 
+async def test_strict_direct_reaches_a_direct_far_node(box, sedi, raises_code):
+    """The caller's choice of direct-issuance rule holds for every far node it walks, not only
+    the near credential (@8k0xerwm): under an open schema a direct far node is uncommitted by
+    default and stands on its seal when the caller asks for ACDC v1.0's reading."""
+    direct = messaging.acdcmap(israid=sedi.utah.aid, schema=sedi.agency_schema,
+                               attribute=dict(AGENCY, i=sedi.sue.aid))
+    core = await sedi.issue_core(sedi.guy.aid, agent=direct.said)
+    await sedi.utah.anchor(seals=({"d": direct.said},))
+    far = [(GENUS + direct.raw, None)]
+    with raises_code(errors.DIRECT_REGISTRY_ADMITTED):
+        await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60, far=far,
+                              blinders=core.blinder)
+    verdict = await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60, far=far,
+                                    blinders=core.blinder, strict_direct=False)
+    assert verdict.walked == (direct.said,)
+
+
 async def test_a_far_node_with_both_a_seal_and_a_registry_is_a_conflict(
         box, sedi, raises_code):
     await sedi.utah.anchor(seals=({"d": _said(sedi.agent)},))
