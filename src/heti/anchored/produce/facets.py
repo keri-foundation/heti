@@ -1010,7 +1010,8 @@ class OwnFacet(Facet):
     # --- the IPEX ceremony: signed acts, so they belong to the facet (@8ht325vx) ---
 
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
-              far=None, message: str = "", blinders=None, challenge: str | None = None) -> bytes:
+              far=None, message: str = "", blinders=None, challenge: str | None = None,
+              prior: str | None = None) -> bytes:
         """Grant a credential: build and sign the IPEX grant exn, and hand back the bytes.
 
         Pass ``issuance=`` from registry or direct issue, or ``acdc=`` and ``tel=``
@@ -1030,6 +1031,10 @@ class OwnFacet(Facet):
         ``challenge`` is a verifier's nonce, signed into the grant as ``a.challenge``, which is
         what an offline presentation answers an engagement with (@8wvrnmd3).
 
+        ``prior`` is the SAID of the exn this grant answers, signed in as the grant's ``p``: an
+        Overture agent's grant points at the batch that carried the issuance overture (Overture
+        spec 8.1, @27crntey). ``None`` leaves ``p`` empty.
+
         Synchronous, because granting is building and signing: heti carries no transport, so
         conveying the returned bytes — and bringing back the admit or spurn they earn — is the
         caller's, exactly as the delegation ceremony left it (@8vhr5458).
@@ -1039,7 +1044,7 @@ class OwnFacet(Facet):
         self._demand_held("grant")
         return ipex.grant(facet=self, recipient=recipient, issuance=issuance, acdc=acdc,
                           tel=tel, far=far, message=message, blinders=blinders,
-                          challenge=challenge)
+                          challenge=challenge, prior=prior)
 
     async def grant_async(self, *, recipient, issuance=None, acdc=None, tel=None, far=None,
                           message: str = "", blinders=None,
@@ -1149,6 +1154,29 @@ class OwnFacet(Facet):
 
         self._demand_held("spurn")
         return ipex.spurn(facet=self, grant=grant, message=message)
+
+    def exchange(self, *, route: str, recipient: str, attributes: Mapping, nests=(),
+                 prior: str | None = None, stamp: str | None = None):
+        """Build and sign a KERI v2 exn under ``route``, addressed to ``recipient`` (@27crntey).
+
+        The general signing verb under the IPEX ones, for a protocol heti does not model — the
+        receipts and status reports imbu sends as an Overture agent. The body carries this
+        facet as ``i``, ``recipient`` as ``ri``, ``attributes`` as ``a``, ``stamp`` or now as
+        ``dt``, ``prior`` as ``p`` (a SAID, or empty), and empty ``x`` and ``q``. It is signed
+        with this facet's current keys, naming its latest establishment event.
+
+        ``nests`` are messages with their attachments, as a heti verb returned them or a peer
+        sent them, carried inside this one; the body commits to them only if ``attributes``
+        names their SAIDs, which is the caller's protocol's rule. A route under ``/ipex/`` is
+        refused, because grant, admit and spurn carry checks a bare exchange would skip.
+
+        Returns an :class:`~heti.anchored.produce.Exchange`: the SAID, and the genus-pinned
+        bytes, one CESR message + attachments group, for the caller to convey.
+        """
+        from . import exchanging
+
+        return exchanging.exchange(facet=self, route=route, recipient=recipient,
+                                   attributes=attributes, nests=nests, prior=prior, stamp=stamp)
 
     # --- the group ceremony: a shared identifier of mine (@7eqlgph8) ---
     #

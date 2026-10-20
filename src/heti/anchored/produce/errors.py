@@ -1257,6 +1257,33 @@ GRANT_BODY_OVERSIZE = ErrorCode(
          "beside a long one.",
 )
 
+EXCHANGE_OVERSIZE = ErrorCode(
+    "e.input.range.exchange.oversize.f",
+    "That exchange would be larger than I will build.",
+    detail="It comes to {size} bytes with its nested messages, and I build at most {limit}, the "
+           "most any heti fetch door accepts.",
+    args=("size", "limit"),
+    hint="Carry fewer or smaller nested messages, and send the rest in another exchange.",
+)
+
+EXCHANGE_BODY_OVERSIZE = ErrorCode(
+    "e.input.range.exchange.body.oversize.f",
+    "That exchange's body would be larger than one KERI message can be.",
+    detail="Its body would be about {size} bytes, and a KERI message carries at most {limit}.",
+    args=("size", "limit"),
+    hint="The route, the recipient and the attributes are the body; shorten the attributes, or "
+         "move what can travel as a nested message out of them.",
+)
+
+MALFORMED_NEST = ErrorCode(
+    "e.input.format.exchange.nest.f",
+    "A message you asked me to nest is not one I can carry, so I signed nothing.",
+    detail="Nested message {index} could not be read as a KERI or ACDC message: {cause}.",
+    args=("index", "cause"),
+    hint="Pass each nest as the bytes of one message with its attachments, the way a heti verb "
+         "returned it or a peer sent it.",
+)
+
 MALFORMED_GRANT = ErrorCode(
     "e.input.format.grant.f",
     "That is not an IPEX grant I can act on, so I stopped before judging anything.",

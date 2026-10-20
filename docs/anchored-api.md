@@ -496,11 +496,16 @@ class OwnFacet(Facet):
                            rules=None, compact_rules=False, nonce=None, timeout=None) -> DirectIssuance: ...
     def registries(self) -> tuple[Registry, ...]: ...   # every registry it incepted, used or empty; this facet's only (`@3v6pr7st`)
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
-              far=None, message="", blinders=None) -> bytes: ...
+              far=None, message="", blinders=None, challenge=None,
+              prior=None) -> bytes: ...           # prior= is the answered exn's SAID, signed as p (`@27crntey`)
     async def grant_async(self, **same) -> bytes: ...  # grant, whoever holds the key
     async def admit(self, *, grant, recency, timeout=None, message="",
                     blinders=None) -> AdmitResult: ...
     def spurn(self, *, grant, message="") -> bytes: ...  # a signed refusal that asserts nothing
+    # any non-IPEX exn, signed by this facet, as one message + attachments group with nests
+    # inside it; returns Exchange(said, wire) (`@27crntey`, imbu's Overture agent)
+    def exchange(self, *, route, recipient, attributes, nests=(), prior=None,
+                 stamp=None) -> Exchange: ...
 
 class Registry:
     """A read-only handle over one credential's registry; `regid` is the rip's SAID."""
