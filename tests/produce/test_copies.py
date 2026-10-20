@@ -233,3 +233,160 @@ async def test_present_refuses_an_aid_that_is_not_one_of_the_lockboxs_own(
         box, issuer, schema, verifiers):
     with pytest.raises(TypeError, match="own"):
         await box.present(copies=["E" + "A" * 43], schema=schema, recipient=verifiers[0].aid)
+
+
+def test_one_time_names_itself():
+    assert repr(produce.ONE_TIME) == "ONE_TIME"
+
+
+async def test_a_context_whose_copy_was_forgotten_refuses_rather_than_binding_another(
+        box, issuer, schema, verifiers, raises_code):
+    copies = await _copies(box, issuer, schema, 2)
+    aids = [copy.aid for copy in copies]
+    first = verifiers[0]
+    shown = await box.present(copies=aids, schema=schema, recipient=first.aid)
+    owner = next(copy for copy in copies if copy.aid == shown.copy)
+    owner.forget(said=shown.credential)
+    with raises_code(errors.CONTEXT_COPY_LACKS_SCHEMA):
+        await box.present(copies=aids, schema=schema, recipient=first.aid)
+
+
+async def test_present_refuses_a_group_as_a_copy(box, issuer, schema, verifiers, monkeypatch):
+    from heti.anchored.produce import grouping
+
+    (copy,) = await _copies(box, issuer, schema, 1)
+    monkeypatch.setattr(grouping, "own_facet",
+                        lambda **kwargs: grouping.GroupFacet.__new__(grouping.GroupFacet))
+    with pytest.raises(TypeError, match="group"):
+        await box.present(copies=[copy.aid], schema=schema, recipient=verifiers[0].aid)
+
+
+async def test_an_anchor_that_only_settled_an_earlier_event_is_tried_once_more(
+        box, issuer, schema, verifiers, monkeypatch):
+    (copy,) = await _copies(box, issuer, schema, 1)
+    real = produce.OwnFacet.anchor
+    calls = []
+
+    async def settles_first(self, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return self.key_state
+        return await real(self, **kwargs)
+
+    monkeypatch.setattr(produce.OwnFacet, "anchor", settles_first)
+    shown = await box.present(copies=[copy.aid], schema=schema, recipient=verifiers[0].aid)
+    assert len(calls) == 2 and shown.bound and _claims(copy) == 1
+
+
+async def test_a_claim_that_never_lands_returns_no_grant_and_leaves_the_copy_fresh(
+        box, issuer, schema, verifiers, monkeypatch, raises_code):
+    (copy,) = await _copies(box, issuer, schema, 1)
+    real = produce.OwnFacet.anchor
+
+    async def never(self, **kwargs):
+        return self.key_state
+
+    monkeypatch.setattr(produce.OwnFacet, "anchor", never)
+    with raises_code(errors.COPY_CLAIM_PENDING):
+        await box.present(copies=[copy.aid], schema=schema, recipient=verifiers[0].aid)
+    monkeypatch.setattr(produce.OwnFacet, "anchor", real)
+    # Nothing claimed it, so another context may still have it.
+    assert (await box.present(copies=[copy.aid], schema=schema,
+                              recipient=verifiers[1].aid)).bound
+
+
+async def test_a_seal_that_landed_before_its_witnesses_failed_still_binds_the_context(
+        box, issuer, schema, verifiers, monkeypatch, raises_code):
+    copies = await _copies(box, issuer, schema, 2)
+    aids = [copy.aid for copy in copies]
+    real = produce.OwnFacet.anchor
+
+    async def written_then_timed_out(self, **kwargs):
+        await real(self, **kwargs)
+        raise errors.PENDING_WITNESS(aid=self.aid)
+
+    monkeypatch.setattr(produce.OwnFacet, "anchor", written_then_timed_out)
+    with pytest.raises(errors.BakoboError):
+        await box.present(copies=aids, schema=schema, recipient=verifiers[0].aid)
+    monkeypatch.setattr(produce.OwnFacet, "anchor", real)
+    again = await box.present(copies=aids, schema=schema, recipient=verifiers[0].aid)
+    assert again.copy == aids[0] and not again.bound
+
+
+async def test_a_returning_context_is_refused_while_its_copys_claim_is_unwitnessed(
+        box, issuer, schema, verifiers, monkeypatch, raises_code):
+    (copy,) = await _copies(box, issuer, schema, 1)
+    first = verifiers[0]
+    await box.present(copies=[copy.aid], schema=schema, recipient=first.aid)
+
+    async def unwitnessed(self, timeout):
+        raise errors.PENDING_WITNESS(aid=self.aid)
+
+    monkeypatch.setattr(produce.OwnFacet, "_settle_prior", unwitnessed)
+    granted = []
+    monkeypatch.setattr(produce.OwnFacet, "grant", lambda self, **kw: granted.append(kw))
+    with raises_code(errors.PENDING_WITNESS):
+        await box.present(copies=[copy.aid], schema=schema, recipient=first.aid)
+    assert granted == []
+
+
+async def test_present_conveys_the_disclosures_the_copy_retained(
+        box, issuer, schema, verifiers, monkeypatch):
+    (copy,) = await _copies(box, issuer, schema, 1)
+    (entry,) = copy.credentials(role="held")
+    real = produce.OwnFacet.grant
+    seen = []
+
+    def spy(self, **kwargs):
+        seen.append(kwargs["blinders"])
+        return real(self, **kwargs)
+
+    monkeypatch.setattr(produce.OwnFacet, "grant", spy)
+    for _ in range(2):
+        await box.present(copies=[copy.aid], schema=schema, recipient=verifiers[0].aid)
+    assert seen == [entry.blinders, entry.blinders]
+
+
+async def _slow_anchor(monkeypatch):
+    """An anchor that yields to the loop first, so two presentations are in flight at once."""
+    import asyncio
+
+    real = produce.OwnFacet.anchor
+
+    async def slow(self, **kwargs):
+        await asyncio.sleep(0.05)
+        return await real(self, **kwargs)
+
+    monkeypatch.setattr(produce.OwnFacet, "anchor", slow)
+
+
+async def test_two_contexts_in_flight_at_once_never_claim_the_same_copy(
+        box, issuer, schema, verifiers, monkeypatch):
+    import asyncio
+
+    copies = await _copies(box, issuer, schema, 2)
+    aids = [copy.aid for copy in copies]
+    await _slow_anchor(monkeypatch)
+    one, two = await asyncio.gather(
+        box.present(copies=aids, schema=schema, recipient=verifiers[0].aid),
+        box.present(copies=aids, schema=schema, recipient=verifiers[1].aid))
+    assert {one.copy, two.copy} == set(aids)
+
+
+async def test_one_context_in_flight_twice_is_refused_rather_than_bound_two_copies(
+        box, issuer, schema, verifiers, monkeypatch, raises_code):
+    import asyncio
+
+    copies = await _copies(box, issuer, schema, 2)
+    aids = [copy.aid for copy in copies]
+    await _slow_anchor(monkeypatch)
+    first, second = await asyncio.gather(
+        box.present(copies=aids, schema=schema, recipient=verifiers[0].aid),
+        box.present(copies=aids, schema=schema, recipient=verifiers[0].aid),
+        return_exceptions=True)
+    assert isinstance(first, produce.Presentation) and first.bound
+    assert isinstance(second, errors.BakoboError)
+    assert second.code == errors.COPY_CLAIM_PENDING.code
+    # Once the claim lands, the retry returns to the context's one copy.
+    again = await box.present(copies=aids, schema=schema, recipient=verifiers[0].aid)
+    assert (again.copy, again.bound) == (first.copy, False)
