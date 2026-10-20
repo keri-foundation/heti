@@ -794,7 +794,8 @@ async def test_a_direct_credential_under_a_schema_that_admits_rd_is_uncommitted(
     closed = json.loads(issuing.direct(SCHEMA_RAW))
     admitting = (schema,
                  _schema(box, properties=dict(closed["properties"], rd={"type": "string"})),
-                 _schema(box, additionalProperties={"type": "string"}))
+                 _schema(box, additionalProperties={"type": "string"}),
+                 _schema(box, patternProperties={"^r": {"type": "string"}}))
     for each in admitting:
         acdc = messaging.acdcmap(israid=facet.aid, schema=each, attribute=dict(ATTRS))
         with raises_code(errors.DIRECT_REGISTRY_ADMITTED) as caught:
@@ -803,6 +804,16 @@ async def test_a_direct_credential_under_a_schema_that_admits_rd_is_uncommitted(
         await facet.anchor(seals=({"d": acdc.said},))
         with raises_code(errors.DIRECT_REGISTRY_ADMITTED):
             await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+
+
+async def test_a_pattern_that_cannot_match_rd_leaves_the_schema_forbidding_it(
+        box, facet, raises_code):
+    """A closed schema's patternProperties admit rd only when a pattern matches it, so one that
+    cannot keeps the credential direct (@8k0xerwm)."""
+    each = _schema(box, patternProperties={"^x-": {"type": "string"}})
+    acdc = messaging.acdcmap(israid=facet.aid, schema=each, attribute=dict(ATTRS))
+    await facet.anchor(seals=({"d": acdc.said},))
+    assert (await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)).state == "anchored"
 
 
 async def test_a_credential_naming_a_registry_does_not_stand_on_a_direct_seal(
