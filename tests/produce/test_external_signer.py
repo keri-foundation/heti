@@ -1040,3 +1040,19 @@ async def test_headers_changed_while_the_signer_signs_do_not_change_what_was_sig
     assert _verified_response(facet, dict(headers, **{"content-type": "application/json",
                                                       "x-listed": "one"}),
                               request, b"{}").keyid == facet.aid
+
+
+async def test_read_only_headers_sign_as_any_others(facet):
+    from types import MappingProxyType
+
+    import fiki
+
+    signed = _fiki_request()
+    request = fiki.Request(method=signed.method, url=signed.url,
+                           headers=MappingProxyType(dict(signed.headers)), body=signed.body)
+    sent = MappingProxyType({"content-type": "application/json"})
+
+    headers = await facet.sign_response_async(status=200, request=request, headers=sent,
+                                              body=b"{}")
+
+    assert _verified_response(facet, dict(headers, **sent), signed, b"{}").keyid == facet.aid
