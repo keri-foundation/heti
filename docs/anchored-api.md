@@ -428,8 +428,8 @@ Eight things worth reading twice, each of which cost a design argument:
   the identifier's lock, refusing with `e.state.conflict.kel.moved.r` if the key history moved
   meanwhile (`@0kzj6lfu`). The binding lasts one session, so `attach_signer` rebinds after every
   reopen, checking the signer's keys against the KEL. It covers mint, anchor (and so issue and
-  revoke), rotate, abandon, publish, `admit`, and the awaited `sign_async`, `grant_async` and
-  `sign_response_async`; every synchronous signing verb refuses with
+  revoke), rotate, abandon, publish, `admit`, and the awaited `sign_async`, `grant_async`,
+  `exchange_async` and `sign_response_async`; every synchronous signing verb refuses with
   `e.feature.unsupported.external-signer.f` naming itself, pointing at its awaited form where it
   has one (`@57vqcqh6`).
 
@@ -506,6 +506,7 @@ class OwnFacet(Facet):
     # inside it; returns Exchange(said, wire) (`@27crntey`, imbu's Overture agent)
     def exchange(self, *, route, recipient, attributes, nests=(), prior=None,
                  stamp=None) -> Exchange: ...
+    async def exchange_async(self, **same) -> Exchange: ...  # exchange, whoever holds the key
 
 class Registry:
     """A read-only handle over one credential's registry; `regid` is the rip's SAID."""
@@ -825,7 +826,7 @@ history exactly as it was:
 
 | Code | Obstacle |
 |---|---|
-| `e.feature.unsupported.external-signer.f` | A synchronous signing verb, or a delegated inception, on an identifier an external signer holds. `sign_async`, `grant_async` and `sign_response_async` are the awaited forms of `sign`, `grant` and `sign_response`. |
+| `e.feature.unsupported.external-signer.f` | A synchronous signing verb, or a delegated inception, on an identifier an external signer holds. `sign_async`, `grant_async`, `exchange_async` and `sign_response_async` are the awaited forms of `sign`, `grant`, `exchange` and `sign_response`. |
 | `e.state.missing.signer.f` | The identifier's signer is not attached in this session; `attach_signer` binds it. |
 | `e.state.conflict.signer.keys.f` | The signer stands neither where the KEL does nor one promoted rotation ahead, or reports keys heti cannot commit to. |
 | `e.state.conflict.signer.local.f` | `attach_signer` on an identifier whose keys the lockbox holds. |

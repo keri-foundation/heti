@@ -1048,7 +1048,7 @@ class OwnFacet(Facet):
 
     async def grant_async(self, *, recipient, issuance=None, acdc=None, tel=None, far=None,
                           message: str = "", blinders=None,
-                          challenge: str | None = None) -> bytes:
+                          challenge: str | None = None, prior: str | None = None) -> bytes:
         """:meth:`grant`, awaited, so it works whoever holds the key (@57vqcqh6).
 
         For a key this lockbox holds it is exactly :meth:`grant`. For one an external signer
@@ -1059,7 +1059,7 @@ class OwnFacet(Facet):
         from . import ipex
 
         given = dict(recipient=recipient, issuance=issuance, acdc=acdc, tel=tel, far=far,
-                     message=message, blinders=blinders, challenge=challenge)
+                     message=message, blinders=blinders, challenge=challenge, prior=prior)
         self._lockbox._open_or_raise()
         if not external.is_external(self._lockbox._hab(self._aid)):
             return self.grant(**given)
@@ -1175,8 +1175,27 @@ class OwnFacet(Facet):
         """
         from . import exchanging
 
+        self._demand_held("exchange")
         return exchanging.exchange(facet=self, route=route, recipient=recipient,
                                    attributes=attributes, nests=nests, prior=prior, stamp=stamp)
+
+    async def exchange_async(self, *, route: str, recipient: str, attributes: Mapping, nests=(),
+                             prior: str | None = None, stamp: str | None = None):
+        """:meth:`exchange`, awaited, so it works whoever holds the key (@57vqcqh6).
+
+        For a key this lockbox holds it is exactly :meth:`exchange`. For one an external signer
+        holds, heti builds the same exn, awaits the signer holding no lock, and verifies the
+        signature against the current key, refusing with ``e.state.conflict.kel.moved.r`` if a
+        rotation changed that key while the signer was signing.
+        """
+        from . import exchanging
+
+        given = dict(route=route, recipient=recipient, attributes=attributes, nests=nests,
+                     prior=prior, stamp=stamp)
+        self._lockbox._open_or_raise()
+        if not external.is_external(self._lockbox._hab(self._aid)):
+            return self.exchange(**given)
+        return await exchanging.exchange_external(facet=self, **given)
 
     # --- the group ceremony: a shared identifier of mine (@7eqlgph8) ---
     #
@@ -1373,9 +1392,9 @@ class OwnFacet(Facet):
 def demand_held(lockbox, aid: str, act: str) -> None:
     """Refuse ``act`` for an identifier whose keys an external signer holds (@57vqcqh6).
 
-    Each refusal lasts until its verb has an awaited form. grant and sign_response have theirs,
-    grant_async and sign_response_async, so the synchronous verbs still refuse; the rest wait on
-    ~62oe.
+    Each refusal lasts until its verb has an awaited form. grant, exchange and sign_response have
+    theirs, grant_async, exchange_async and sign_response_async, so the synchronous verbs still
+    refuse; the rest wait on ~62oe.
     """
     lockbox._open_or_raise()
     if external.is_external(lockbox._hby.habs.get(aid)):
