@@ -56,9 +56,9 @@ def test_a_custom_rule_cannot_return_an_invalid_position(chain, position, error,
 
 
 def test_positions_include_registry_inception_and_keep_only_the_named_prefix(chain):
-    assert verifying._positioned("acdc", True, chain, {}, lambda **_: 0) == []
-    assert verifying._positioned("acdc", True, chain, {}, lambda **_: "issued") == chain[1][:1]
-    assert verifying._positioned("acdc", True, chain, {}, lambda **_: HEAD) == chain[1]
+    assert verifying._positioned("acdc", True, chain, {}, lambda **_: 0) == ([], False)
+    assert verifying._positioned("acdc", True, chain, {}, lambda **_: "issued") == (chain[1][:1], False)
+    assert verifying._positioned("acdc", True, chain, {}, lambda **_: HEAD) == (chain[1], True)
 
 
 @pytest.fixture
@@ -84,7 +84,7 @@ def test_a_link_reports_blinded_updates_without_claiming_their_state(chain, vett
 def test_presented_event_order_does_not_change_the_head_or_reported_sequence(chain, vetted):
     rip, updates = chain
     reordered = (rip, list(reversed(updates)))
-    assert verifying._positioned("acdc", True, reordered, {}, lambda **_: 2) == reordered[1]
+    assert verifying._positioned("acdc", True, reordered, {}, lambda **_: 2) == (reordered[1], False)
     record = SimpleNamespace(regid="rip", sn=0, said="rip", state=None,
                              stamp=rip.sad["dt"])
     assert [event[0] for event in verifying._link(ACDC, record, reordered,
@@ -127,4 +127,4 @@ def test_a_position_too_large_for_any_tel_is_refused_before_it_is_formatted(chai
         verifying._as_of_entries({"acdc": 10 ** 5000}, None)
     with pytest.raises(ValueError):
         verifying._positioned("acdc", True, chain, {}, lambda **_: verifying._MAX_SN + 1)
-    assert verifying._positioned("acdc", True, chain, {}, lambda **_: 2) == chain[1]
+    assert verifying._positioned("acdc", True, chain, {}, lambda **_: 2) == (chain[1], False)

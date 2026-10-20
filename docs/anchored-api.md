@@ -864,6 +864,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.input.range.acdc.oversize.f` | The credential passed to `verify_acdc` exceeds 256 KiB, or its registry evidence exceeds 16 MiB; checked before either is parsed. |
 | `e.feature.unsupported.group.direct.f` | A group has no joint anchoring ceremony for registry-less direct issuance. |
 | `e.proof.anchor.f` | The only seal sits in somebody else's KEL: an endorsement, not a commitment. |
+| `e.input.missing.evidence.registry.f` | Judged at the presented head, the issuer's KEL seals events of the credential's registry that the presented chain lacks, any of which could be a revocation (`@3rgwvpsj`). |
 | `e.state.pending.anchor.r` | No anchoring seal in the issuer's KEL as held — the anchor may be in flight, so nothing is established. |
 | `e.state.pending.observation.r` | heti's view of a consulted KEL is older than the caller's `recency` bound. |
 | `e.state.conflict.acdc.revoked.f` | The verified head records the credential revoked — a refusal, never a warning. |

@@ -1067,6 +1067,17 @@ UNANCHORED = ErrorCode(
          "once the anchor has actually been written.",
 )
 
+REGISTRY_WITHHELD = ErrorCode(
+    "e.input.missing.evidence.registry.f",
+    "The issuer's key history anchors registry updates you did not present, so I cannot say "
+    "where that credential stands now.",
+    detail="The issuer's KEL seals {count} event(s) of registry {regid} that are not in the "
+           "presented evidence for {said}, the first being {event}. Any of them could be a "
+           "revocation, so the presented head is not the current state.",
+    args=("said", "regid", "count", "event"),
+    hint="Present the registry's whole chain as it stands now, or judge the credential as of a "
+         "recorded position with as_of (@3rgwvpsj).",
+)
 
 ANCHOR_SUPERSEDED = ErrorCode(
     "e.state.conflict.anchor.superseded.f",
