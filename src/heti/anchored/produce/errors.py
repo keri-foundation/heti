@@ -1079,6 +1079,18 @@ REGISTRY_WITHHELD = ErrorCode(
          "recorded position with as_of (@3rgwvpsj).",
 )
 
+REGISTRY_SEALS_UNTIED = ErrorCode(
+    "e.input.missing.evidence.registry.seal.f",
+    "The issuer anchors that registry's events without naming the registry, so I cannot tell "
+    "whether any of its updates were withheld.",
+    detail="Event {event} of registry {regid}, presented for {said}, is anchored in the issuer's "
+           "KEL by a seal that does not name the registry. A revocation anchored the same way "
+           "would be invisible to me, so the presented head cannot stand for the current state.",
+    args=("said", "regid", "event"),
+    hint="Judge the credential as of a recorded position with as_of, or have the issuer anchor "
+         "registry events as {i, s, d} event seals (@3rgwvpsj).",
+)
+
 ANCHOR_SUPERSEDED = ErrorCode(
     "e.state.conflict.anchor.superseded.f",
     "The issuer's recovery superseded the key event that anchored that artifact.",

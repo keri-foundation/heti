@@ -124,3 +124,31 @@ def test_a_seal_naming_a_registry_with_no_string_digest_names_no_event():
                    kels=[(("EIssuer",), 0, "EHead")],
                    evts=SimpleNamespace(get=lambda keys: head))
     assert verifying._registry_seals(store, "EIssuer", "EReg") == ["EUpd"]
+
+
+async def test_a_registry_anchored_by_bare_seals_cannot_be_judged_complete(
+        box, issuer, schema, raises_code):
+    """The hostile pass on bakobo/heti#63. KERI accepts a seal that is only a digest, and one
+    names no registry, so an issuer anchoring its registry that way could anchor a revocation
+    that way too and leave the completeness check nothing to find. A chain whose own events are
+    anchored without naming their registry therefore refuses at its head rather than passing."""
+    from keri.acdc import messaging
+    from keri.core import Blinder, Salter
+    from keri.help import nowIso8601
+
+    from .test_registries import GENUS
+
+    rip = messaging.regcept(israid=issuer.aid, uuid=Salter().qb64, stamp=nowIso8601())
+    await issuer.anchor(seals=({"d": rip.said},))
+    acdc = messaging.acdcmap(israid=issuer.aid, regid=rip.said, schema=schema,
+                             attribute=dict(ATTRS))
+    blinder = Blinder.blind(salt=Salter().qb64, sn=1, acdc=acdc.said, state="issued")
+    bup = messaging.blindate(regid=rip.said, prior=rip.said, blid=blinder.said, sn=1,
+                             stamp=nowIso8601())
+    await issuer.anchor(seals=({"d": bup.said},))
+
+    with raises_code(errors.REGISTRY_SEALS_UNTIED) as caught:
+        await box.verify_acdc(acdc=GENUS + acdc.raw, tel=GENUS + rip.raw + bup.raw,
+                              recency=60, blinders=[blinder])
+    assert rip.said in caught.value.detail
+    assert caught.value.code.startswith("e.input.missing."), "graded incomplete, never invalid"

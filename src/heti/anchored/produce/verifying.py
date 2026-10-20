@@ -1697,11 +1697,20 @@ def _registry_seals(database, issuer, regid):
 
 def _demand_whole(database, issuer, acdc, chain):
     """Refuse a chain judged at its presented head while the issuer's KEL seals events of its
-    registry that were not presented, any of which could be a revocation (@3rgwvpsj)."""
+    registry that were not presented, any of which could be a revocation (@3rgwvpsj).
+
+    That reading needs the issuer to name the registry in its seals. One that anchors a presented
+    event any other way, a bare digest say, could anchor a revocation the same way and leave
+    nothing here to find, so the chain's completeness cannot be judged and it refuses.
+    """
     rip, updates = chain
     presented = {rip.said, *(event.said for event in updates)}
-    withheld = [said for said in _registry_seals(database, issuer, rip.said)
-                if said not in presented]
+    sealed = _registry_seals(database, issuer, rip.said)
+    untied = [said for said in (rip.said, *(event.said for event in updates))
+              if said not in sealed]
+    if untied:
+        raise errors.REGISTRY_SEALS_UNTIED(said=acdc.said, regid=rip.said, event=untied[0])
+    withheld = [said for said in sealed if said not in presented]
     if withheld:
         raise errors.REGISTRY_WITHHELD(said=acdc.said, regid=rip.said, count=len(withheld),
                                        event=withheld[0])
