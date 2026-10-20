@@ -39,6 +39,10 @@ heti fetch door would accept (tick 44qa)."""
 _BODY_LIMIT = _EXN_BODY_LIMIT
 """What one KERI v2 message body can carry, refused by name before keripy fails uncoded."""
 
+_DEPTH_LIMIT = 64
+"""How deeply attributes may nest. keripy's builder recurses in Python and fails uncoded somewhere
+past 450 levels, where exactly depending on how deep the caller already is (#65)."""
+
 
 @dataclass(frozen=True)
 class Exchange:
@@ -76,16 +80,19 @@ def _whole_aid(aid) -> bool:
 
 
 def _str_keys(value) -> bool:
-    """Whether every mapping inside ``value``, at any depth, is keyed by plain str alone."""
-    pending = [value]
+    """Whether every mapping inside ``value`` is keyed by plain str alone, and ``value`` nests
+    no deeper than :data:`_DEPTH_LIMIT`, counting itself as one level."""
+    pending = [(value, 1)]
     while pending:
-        item = pending.pop()
+        item, depth = pending.pop()
+        if isinstance(item, (Mapping, list, tuple)) and depth > _DEPTH_LIMIT:
+            return False
         if isinstance(item, Mapping):
             if not all(type(key) is str for key in item):
                 return False
-            pending.extend(item.values())
+            pending.extend((child, depth + 1) for child in item.values())
         elif isinstance(item, (list, tuple)):
-            pending.extend(item)
+            pending.extend((child, depth + 1) for child in item)
     return True
 
 
@@ -153,9 +160,11 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
         raise TypeError(f"attributes must be JSON a KERI body can carry: {cause}") from None
     # After json.dumps, which refuses a circular value, so the walk ends. JSON keys are strings,
     # so json.dumps folds 1 and "1", or "x" and a str subclass holding "x", into one key and
-    # signs a body a peer cannot parse (~3o65, #65).
+    # signs a body a peer cannot parse (~3o65, #65). The same walk bounds the depth, because
+    # json.dumps takes far deeper values than keripy's builder can (#65).
     if not _str_keys(attributes):
-        raise TypeError("attributes must be JSON a KERI body can carry: every key a str itself.")
+        raise TypeError("attributes must be JSON a KERI body can carry: every key a str itself, "
+                        f"nested at most {_DEPTH_LIMIT} levels deep.")
     if body_size + _EXN_FIXED_FIELDS > _BODY_LIMIT:
         raise errors.EXCHANGE_BODY_OVERSIZE(size=body_size + _EXN_FIXED_FIELDS, limit=_BODY_LIMIT)
 
