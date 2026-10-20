@@ -417,11 +417,16 @@ async def _admit_exn(facet, *, message, grant) -> bytes:
     signer signs. A grant asking for an anchored admit is refused there, because the builder would
     write that anchor through the keystore, synchronously; heti's own grants never ask for one.
     """
+    # keripy's builder reads a.ax[0] unchecked; a peer's malformed one is refused by name here.
+    attributes = grant.sad.get("a", {})
+    ax = attributes.get("ax", [False]) if isinstance(attributes, Mapping) else None
+    if not (isinstance(ax, list) and ax):
+        raise errors.MALFORMED_GRANT(cause="its anchor request a.ax is not a non-empty list")
     hab = facet._lockbox._hab(facet.aid)
     if not external.is_external(hab):
         exn, atc = ipexing.admit(hab=hab, message=message, grant=grant)
         return _GENUS + bytes(exn.raw) + bytes(atc)
-    if grant.sad.get("a", {}).get("ax", [False])[0] is True:
+    if ax[0] is True:
         raise errors.EXTERNAL_SIGNER_UNSUPPORTED(aid=facet.aid, act="an anchored admit")
     exn, _ = ipexing.admit(hab=_Unsigned(hab), message=message, grant=grant)
     return _GENUS + await external.signed_exn(facet._lockbox, facet.aid, exn)

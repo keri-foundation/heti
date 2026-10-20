@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import dataclasses
 import hashlib
 import time
 from collections.abc import Mapping
@@ -502,8 +503,15 @@ class OwnFacet(Facet):
         if not external.is_external(self._lockbox._hab(self._aid)):
             return self.sign_response(status=status, request=request, headers=headers,
                                       body=body, covered=covered)
-        given = self._response(status=status, request=request, headers=headers, body=body,
-                               covered=covered)
+        # Copied, because both passes must read the same message and the caller's objects may
+        # change while the signer signs.
+        if request is not None:
+            request = dataclasses.replace(request, headers=dict(request.headers))
+        given = self._response(status=status, request=request,
+                               headers=None if headers is None else dict(headers), body=body,
+                               covered=None if covered is None else list(covered))
+        # Pinned before the signer is asked, so a signer slower than the verifier's freshness
+        # window returns a response it will refuse; signer_timeout bounds that today (~7xz2).
         given["created"] = int(time.time())
         recorded = _RecordedBase()
         fiki.sign_response(key=recorded, **given)

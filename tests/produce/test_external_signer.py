@@ -873,6 +873,21 @@ async def test_an_external_identifier_refuses_an_anchored_admit(facet, raises_co
     assert "an anchored admit" in str(caught.value)
 
 
+@pytest.mark.parametrize("attributes", [{"m": "", "ax": []}, {"m": "", "ax": "yes"}, ["m"]],
+                         ids=["empty", "not-a-list", "no-attribute-map"])
+@pytest.mark.parametrize("external", [True, False], ids=["external", "keystore"])
+async def test_a_malformed_anchor_request_is_refused_by_name(box, facet, raises_code,
+                                                             attributes, external):
+    from types import SimpleNamespace
+
+    from heti.anchored.produce import ipex
+
+    admitting = facet if external else await box.mint(alias="software", **NONE)
+    with raises_code(errors.MALFORMED_GRANT):
+        await ipex._admit_exn(admitting, message="",
+                              grant=SimpleNamespace(sad={"a": attributes}))
+
+
 class _ParkFirst(SoftwareSigner):
     """Parks the first signature it is asked for once armed, and signs everything after it.
 
@@ -989,3 +1004,35 @@ def test_the_second_fiki_pass_refuses_a_base_other_than_the_one_signed():
     assert signed.sign(b"the base") == b"s" * 64
     with pytest.raises(RuntimeError, match="different signature base"):
         signed.sign(b"another base")
+
+
+class _Mutating(SoftwareSigner):
+    """Changes the caller's headers while it signs, as another task holding them might."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.headers: dict | None = None
+
+    async def sign(self, *, data):
+        if self.headers is not None:
+            self.headers["X-Changed"] = "after the base was built"
+            self.headers.pop("content-type", None)
+        return await super().sign(data=data)
+
+
+async def test_headers_changed_while_the_signer_signs_do_not_change_what_was_signed(box):
+    mutating = _Mutating()
+    facet = await box.mint(**NONE, signer=mutating)
+    request = _fiki_request()
+    sent = {"content-type": "application/json"}
+    import fiki
+
+    covered = ["@status", "content-type", "content-digest", fiki.req("@method"),
+               fiki.req("@path"), fiki.req("@query"), fiki.req("content-digest")]
+    mutating.headers = sent
+
+    headers = await facet.sign_response_async(status=200, request=request, headers=sent,
+                                              body=b"{}", covered=covered)
+
+    assert _verified_response(facet, dict(headers, **{"content-type": "application/json"}),
+                              request, b"{}").keyid == facet.aid
