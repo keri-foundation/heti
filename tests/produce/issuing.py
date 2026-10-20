@@ -4,14 +4,34 @@ The public registry a person created and issued many credentials into is retired
 @52nmpc23): ``OwnFacet.issue`` incepts a registry per credential and commits its state only as
 blinded ``bup`` updates, and a verifier reads that state through a disclosure. These are the few
 moves the suite keeps reaching for — a hand-built registry to grow chains on, the seal heti
-anchors registry events with, and the disclosures an issuer can give for what it issued.
+anchors registry events with, the disclosures an issuer can give for what it issued, and the
+closed schema a credential needs to be issued directly at all (@8k0xerwm).
 """
 
+import json
+
 from keri.acdc import messaging
+from keri.core import scheming
 from keri.core.signing import Salter
 from keri.help import nowIso8601
 
 from heti.anchored.produce import credentials
+
+
+DIRECT_FIELDS = ("v", "t", "d", "u", "i", "s", "a", "A", "e", "r")
+"""Every top-level field a registry-less ACDC may carry: all of them but ``rd``."""
+
+
+def direct(raw: bytes) -> bytes:
+    """``raw``'s schema closed for direct issuance: its top level lists every field a registry-less
+    ACDC carries and no ``rd``, and admits nothing else (@8k0xerwm). What it says about each field
+    it already listed is kept; a field it left to the open top level is admitted as any value."""
+    sed = json.loads(raw)
+    sed["$id"] = ""
+    sed["properties"] = {field: sed.get("properties", {}).get(field, {})
+                         for field in DIRECT_FIELDS}
+    sed["additionalProperties"] = False
+    return scheming.Schemer(sed=sed).raw
 
 
 def tel_seal(event) -> dict:

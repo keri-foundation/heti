@@ -17,7 +17,7 @@ import json
 
 import pytest
 from keri.acdc import messaging
-from keri.core import Blinder, serdering
+from keri.core import Blinder, scheming, serdering
 from keri.core.mapping import Compactor
 from keri.core.signing import Salter
 from keri.help import nowIso8601
@@ -76,6 +76,12 @@ async def facet(box):
 @pytest.fixture
 def schema(box):
     return box.learn_schema(raw=SCHEMA_RAW)
+
+
+@pytest.fixture
+def direct_schema(box):
+    """The suite's schema closed for direct issuance: its top level forbids rd (@8k0xerwm)."""
+    return box.learn_schema(raw=issuing.direct(SCHEMA_RAW))
 
 
 @pytest.fixture
@@ -702,10 +708,10 @@ async def test_registry_judgment_routes_through_the_forks_vet(
 # --- F9, F10: direct versus indirect ---
 
 
-async def test_f9_a_direct_registry_less_acdc_verifies_as_anchored(box, facet, schema):
+async def test_f9_a_direct_registry_less_acdc_verifies_as_anchored(box, facet, direct_schema):
     """F9. The seal is the ACDC's own SAID in the issuer's KEL: one state, no TEL required
     (@89kk7cft's direct case, spec :1667)."""
-    acdc = messaging.acdcmap(israid=facet.aid, schema=schema, attribute=dict(ATTRS))
+    acdc = messaging.acdcmap(israid=facet.aid, schema=direct_schema, attribute=dict(ATTRS))
     await facet.anchor(seals=({"d": acdc.said},))
 
     verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
@@ -717,24 +723,109 @@ async def test_f9_a_direct_registry_less_acdc_verifies_as_anchored(box, facet, s
 
 
 async def test_a_direct_acdc_with_no_seal_anywhere_establishes_nothing_retryably(
-        box, facet, schema, raises_code):
+        box, facet, direct_schema, raises_code):
     """No registry evidence presented and no direct seal found: the anchor may be in
     flight, so nothing is established, retryably."""
-    acdc = messaging.acdcmap(israid=facet.aid, schema=schema, attribute=dict(ATTRS))
+    acdc = messaging.acdcmap(israid=facet.aid, schema=direct_schema, attribute=dict(ATTRS))
     with raises_code(errors.UNANCHORED) as caught:
         await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
     assert caught.value.retryable is True
 
 
 async def test_a_direct_seal_in_somebody_elses_kel_is_an_endorsement_not_a_commitment(
-        box, facet, schema, raises_code):
+        box, facet, direct_schema, raises_code):
     """The direct case holds the same line the registry case does (@89kk7cft, :2015)."""
     other = await box.mint(**NONE)
-    acdc = messaging.acdcmap(israid=facet.aid, schema=schema, attribute=dict(ATTRS))
+    acdc = messaging.acdcmap(israid=facet.aid, schema=direct_schema, attribute=dict(ATTRS))
     await other.anchor(seals=({"d": acdc.said},))
 
     with raises_code(errors.MISANCHORED):
         await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+
+
+@pytest.mark.parametrize("shape", ("sd", "isd", "bare"))
+async def test_a_seal_of_another_shape_does_not_commit_a_direct_credential(
+        box, facet, direct_schema, raises_code, shape):
+    """kcs ACDC-0210 (sedi-1 direct-issuance, @8k0xerwm): only the digest seal {d} of the SAID
+    commits a direct credential. A registry event's {s, d} or {i, s, d}, or a bare digest another
+    implementation might write, names the SAID and still commits nothing, permanently."""
+    acdc = messaging.acdcmap(israid=facet.aid, schema=direct_schema, attribute=dict(ATTRS))
+    if shape == "bare":
+        # heti's own anchor refuses a bare digest, so write it as keripy would.
+        box._hab(facet.aid).interact(data=[acdc.said])
+    else:
+        seal = {"s": "0", "d": acdc.said}
+        await facet.anchor(seals=({"i": E, **seal} if shape == "isd" else seal,))
+
+    with raises_code(errors.DIRECT_SEAL_SHAPE) as caught:
+        await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+    assert caught.value.retryable is False
+    assert {"sd": "{s, d}", "isd": "{i, s, d}", "bare": "a bare digest"}[shape] in str(caught.value)
+
+
+async def test_a_digest_seal_commits_a_direct_credential_beside_seals_of_other_shapes(
+        box, facet, direct_schema):
+    """A seal of another shape is not a refusal while the {d} seal is also there: the {d} seal
+    commits it, wherever it stands in the KEL, and the verdict names the event that carries it."""
+    acdc = messaging.acdcmap(israid=facet.aid, schema=direct_schema, attribute=dict(ATTRS))
+    await facet.anchor(seals=({"d": E}, {"s": "0", "d": acdc.said}))
+    await facet.anchor(seals=({"d": E}, {"d": acdc.said}))
+    sealed_at = box._hab(facet.aid).kever.sner.num
+
+    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+    assert verdict.state == "anchored" and verdict.anchored_at[0] == sealed_at
+
+
+def _schema(box, **top):
+    """A schema over the suite's attributes whose top level is ``top`` plus the attribute block."""
+    sed = json.loads(issuing.direct(SCHEMA_RAW))
+    sed["$id"] = ""
+    sed.update(top)
+    return box.learn_schema(raw=scheming.Schemer(sed=sed).raw)
+
+
+async def test_a_direct_credential_under_a_schema_that_admits_rd_is_uncommitted(
+        box, facet, schema, raises_code):
+    """kcs ACDC-0211 (sedi-1 direct-issuance, @8k0xerwm): a credential with no rd is issued
+    directly only when its schema forbids rd. Under one that would admit rd — left open, listing
+    rd, or closing with a subschema — the issuer could have named a registry and did not, so the
+    {d} seal does not commit it and the refusal is permanent. The schema is judged first, so no
+    seal at all refuses the same way rather than waiting for an anchor."""
+    closed = json.loads(issuing.direct(SCHEMA_RAW))
+    admitting = (schema,
+                 _schema(box, properties=dict(closed["properties"], rd={"type": "string"})),
+                 _schema(box, additionalProperties={"type": "string"}))
+    for each in admitting:
+        acdc = messaging.acdcmap(israid=facet.aid, schema=each, attribute=dict(ATTRS))
+        with raises_code(errors.DIRECT_REGISTRY_ADMITTED) as caught:
+            await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+        assert caught.value.retryable is False and each in str(caught.value)
+        await facet.anchor(seals=({"d": acdc.said},))
+        with raises_code(errors.DIRECT_REGISTRY_ADMITTED):
+            await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+
+
+async def test_a_credential_naming_a_registry_does_not_stand_on_a_direct_seal(
+        box, facet, schema, raises_code):
+    """A credential carrying rd, presented without its registry, cannot borrow a direct seal:
+    its schema admits rd, since it fits, so it stands only on its registry (@8k0xerwm)."""
+    rip = await issuing.raw_registry(facet)
+    acdc = messaging.acdcmap(israid=facet.aid, regid=rip.said, schema=schema,
+                             attribute=dict(ATTRS))
+    await facet.anchor(seals=({"d": acdc.said},))
+    with raises_code(errors.DIRECT_REGISTRY_ADMITTED):
+        await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+
+
+async def test_a_direct_credential_whose_schema_is_withheld_is_unknown_not_invalid(
+        box, facet, verifier, raises_code):
+    """While its schema is withheld the verifier cannot tell which rule commits the credential,
+    so it refuses for the missing schema and not for either direct-issuance rule (@8k0xerwm)."""
+    held = box.learn_schema(raw=issuing.direct(SCHEMA_RAW))
+    acdc = messaging.acdcmap(israid=facet.aid, schema=held, attribute=dict(ATTRS))
+    await facet.anchor(seals=({"s": "0", "d": acdc.said},))
+    with raises_code(errors.UNKNOWN_SCHEMA):
+        await verifier.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
 
 
 async def test_f10_direct_seal_plus_registry_evidence_is_refused_as_a_conflict(
@@ -909,10 +1000,10 @@ async def test_a_tampered_rules_section_fails_the_said_check(box, facet, schema,
         await box.verify_acdc(acdc=tampered, recency=60)
 
 
-async def test_compacted_rules_surface_as_the_said_they_are(box, facet, schema):
+async def test_compacted_rules_surface_as_the_said_they_are(box, facet, direct_schema):
     """A compacted rules section is the SAID the issuer committed to; heti surfaces what is
     there and invents nothing behind it."""
-    acdc = messaging.acdcmap(israid=facet.aid, schema=schema, attribute=dict(ATTRS),
+    acdc = messaging.acdcmap(israid=facet.aid, schema=direct_schema, attribute=dict(ATTRS),
                              rule={"d": "", "usage": "The text is binding."},
                              compactify=True)
     assert isinstance(acdc.sad["r"], str)
@@ -964,6 +1055,34 @@ def aggregate_schema(box):
     return box.learn_schema(raw=_aggregate_schema())
 
 
+async def _aggregated(facet, schema, ael, **kwargs):
+    """An aggregate issued through a registry of its own, with its chain and disclosure. A
+    fixed-field ``acg`` always carries ``rd``, so its schema admits ``rd`` and it can never stand
+    on a direct seal (@8k0xerwm)."""
+    from keri.acdc.messaging import acdcagg
+
+    rip = await issuing.raw_registry(facet)
+    acdc = acdcagg(israid=facet.aid, regid=rip.said, schema=schema, aggregate=ael, **kwargs)
+    bup, blinder = await _manual_issue(facet, rip, acdc)
+    return acdc, GENUS + rip.raw + bup.raw, blinder
+
+
+async def test_an_aggregate_never_stands_on_a_direct_seal(box, facet, aggregate_schema,
+                                                         raises_code):
+    """An ``acg`` with no registry still carries ``rd``, empty, because every field of a
+    fixed-field ACDC is required, so its schema cannot forbid ``rd`` and a direct seal does not
+    commit it (@8k0xerwm)."""
+    from keri.acdc.messaging import acdcagg
+    from keri.core.mapping import Aggor
+
+    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema,
+                   aggregate=Aggor(ael=_ael(E), makify=True, kind=Kinds.json).ael)
+    assert acdc.sad["rd"] == "", "the premise: no registry, and still an rd"
+    await facet.anchor(seals=({"d": acdc.said},))
+    with raises_code(errors.DIRECT_REGISTRY_ADMITTED):
+        await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+
+
 async def test_f11_an_aggregate_acdc_verifies_as_anchored(box, facet, aggregate_schema):
     """F11. `acg` is one of the three ACDC message types the spec names — "either `acm`,
     `act` or `acg`" (spec-body.md:3067) — and heti admitted two of them.
@@ -971,17 +1090,15 @@ async def test_f11_an_aggregate_acdc_verifies_as_anchored(box, facet, aggregate_
     Nothing in verify reads the attribute section, so admitting the third is not a new
     verification path; it is the whitelist catching up with the spec (@43f5l56f's sibling).
     """
-    from keri.acdc.messaging import acdcagg
     from keri.core.mapping import Aggor
 
     aggor = Aggor(ael=_ael(E), makify=True, kind=Kinds.json)
-    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema, aggregate=aggor.ael,
-                   kind=Kinds.json)
-    await facet.anchor(seals=({"d": acdc.said},))
+    acdc, tel, blinder = await _aggregated(facet, aggregate_schema, aggor.ael, kind=Kinds.json)
 
-    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, tel=tel, blinders=blinder,
+                                    recency=60)
 
-    assert verdict.state == "anchored"
+    assert verdict.state == "issued"
     assert verdict.said == acdc.said
     assert verdict.claims["A"]["2"]["over18"] is True
     assert verdict.claims["A"]["3"]["over21"] is True
@@ -989,15 +1106,13 @@ async def test_f11_an_aggregate_acdc_verifies_as_anchored(box, facet, aggregate_
 
 
 async def test_aggregate_verdict_omits_withheld_blocks(box, facet, aggregate_schema):
-    from keri.acdc.messaging import acdcagg
     from keri.core.mapping import Aggor
 
     aggor = Aggor(ael=_ael(E), makify=True, kind=Kinds.json)
-    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema, aggregate=aggor.ael)
-    await facet.anchor(seals=({"d": acdc.said},))
+    acdc, tel, blinder = await _aggregated(facet, aggregate_schema, aggor.ael)
     reduced = produce.disclose(acdc=GENUS + acdc.raw, reveal=(2,))
 
-    verdict = await box.verify_acdc(acdc=reduced, recency=60)
+    verdict = await box.verify_acdc(acdc=reduced, tel=tel, blinders=blinder, recency=60)
 
     assert verdict.claims["A"]["2"] == {"u": acdc.sad["A"][2]["u"], "over18": True}
     assert "d" not in verdict.claims["A"]["1"]
@@ -1009,31 +1124,28 @@ async def test_aggregate_verdict_omits_withheld_blocks(box, facet, aggregate_sch
 
 
 async def test_an_aggregate_refuses_a_false_disclosed_block_said(box, facet, aggregate_schema):
-    from keri.acdc.messaging import acdcagg
     from keri.core.mapping import Aggor
 
-    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema,
-                   aggregate=Aggor(ael=_ael(E), makify=True, kind=Kinds.json).ael)
-    await facet.anchor(seals=({"d": acdc.said},))
+    acdc, tel, blinder = await _aggregated(
+        facet, aggregate_schema, Aggor(ael=_ael(E), makify=True, kind=Kinds.json).ael)
     sad = json.loads(acdc.raw)
     sad["A"][2]["d"] = "E" + "A" * 43
     forged = GENUS + json.dumps(sad, separators=(",", ":")).encode()
     assert serdering.SerderACDC(raw=forged[len(GENUS):]).said == acdc.said
     with pytest.raises(errors.BakoboError) as failure:
-        await box.verify_acdc(acdc=forged, recency=60)
+        await box.verify_acdc(acdc=forged, tel=tel, blinders=blinder, recency=60)
     assert failure.value.code == errors.MISSAIDED_ATTRIBUTES.code
 
 
 async def test_an_aggregate_block_without_a_said_exposes_its_value(box, facet,
                                                                     aggregate_schema):
-    from keri.acdc.messaging import acdcagg
     from keri.core.mapping import Aggor
 
     blocks = Aggor(ael=["", {"over18": True}], makify=True, kind=Kinds.json).ael
-    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema, aggregate=blocks)
-    await facet.anchor(seals=({"d": acdc.said},))
+    acdc, tel, blinder = await _aggregated(facet, aggregate_schema, blocks)
 
-    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, tel=tel, blinders=blinder,
+                                    recency=60)
     assert verdict.claims == {"A": {"1": {"over18": True}}}
 
 
@@ -1047,13 +1159,10 @@ async def test_an_aggregate_that_lies_about_its_own_identifier_is_refused(
     presented for them. The compact form is refused, so this only bites in a disclosure, which
     is the form a verifier actually receives. heti therefore recomputes and compares.
     """
-    from keri.acdc.messaging import acdcagg
     from keri.core.mapping import Aggor
 
     aggor = Aggor(ael=_ael(E), makify=True, kind=Kinds.json)
-    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema, aggregate=aggor.ael,
-                   kind=Kinds.json)
-    await facet.anchor(seals=({"d": acdc.said},))
+    acdc, tel, blinder = await _aggregated(facet, aggregate_schema, aggor.ael, kind=Kinds.json)
 
     honest = acdc.sad["A"][0]
     lying = dict(acdc.sad)
@@ -1062,7 +1171,7 @@ async def test_an_aggregate_that_lies_about_its_own_identifier_is_refused(
     assert len(raw) == len(acdc.raw), "the probe must not change the length, or size catches it"
 
     with raises_code(errors.MISAGGREGATED) as caught:
-        await box.verify_acdc(acdc=GENUS + raw, recency=60)
+        await box.verify_acdc(acdc=GENUS + raw, tel=tel, blinders=blinder, recency=60)
     assert honest in str(caught.value), "the refusal names what the blocks actually derive"
 
 
@@ -1098,15 +1207,13 @@ async def test_an_empty_rules_section_is_no_rules_rather_than_two_characters(
     map rather than omitting it. Reading absence with ``.get`` therefore reported the rules as
     the literal string "{}" — a section that says nothing, rendered as if it said something.
     """
-    from keri.acdc.messaging import acdcagg
     from keri.core.mapping import Aggor
 
     aggor = Aggor(ael=_ael(E), makify=True, kind=Kinds.json)
-    acdc = acdcagg(israid=facet.aid, schema=aggregate_schema, aggregate=aggor.ael,
-                   kind=Kinds.json)
-    await facet.anchor(seals=({"d": acdc.said},))
+    acdc, tel, blinder = await _aggregated(facet, aggregate_schema, aggor.ael, kind=Kinds.json)
     assert acdc.sad["r"] == {}, "the premise: the section is present and empty"
 
-    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, recency=60)
+    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, tel=tel, blinders=blinder,
+                                    recency=60)
 
     assert verdict.rules is None

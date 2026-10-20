@@ -11,6 +11,7 @@ import pytest
 from heti.anchored import produce
 from heti.anchored.produce import blinding, errors
 
+from . import issuing
 from .test_registries import ATTRS, SCHEMA_RAW
 
 NONE = dict(witnesses=(), toad=0)
@@ -68,7 +69,8 @@ async def test_disclosures_the_caller_conveyed_separately_are_the_ones_returned(
 
 
 async def test_a_direct_credential_returns_no_disclosures(box):
-    issuer, holder, verifier, schema, _ = await _parties(box)
+    issuer, holder, _, _, _ = await _parties(box)
+    schema = box.learn_schema(raw=issuing.direct(SCHEMA_RAW))
     direct = await issuer.issue_direct(schema=schema, attributes=ATTRS, issuee=holder.aid)
     result = await holder.admit(grant=issuer.grant(recipient=holder.aid, acdc=direct.acdc,
                                                    tel=None), recency=60)
@@ -138,7 +140,7 @@ async def test_a_disclosure_on_a_direct_far_node_is_dropped_not_crashed_on(box):
     from .test_verify_chain import AGENCY, Sedi
 
     sedi = await Sedi.issue(box)
-    direct = acdcmap(israid=sedi.utah.aid, schema=sedi.agency_schema,
+    direct = acdcmap(israid=sedi.utah.aid, schema=sedi.direct_agency_schema,
                      attribute=dict(AGENCY, i=sedi.sue.aid))
     await sedi.utah.anchor(seals=({"d": direct.said},))
     core = await sedi.issue_core(sedi.guy.aid, agent=direct.said)

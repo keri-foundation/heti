@@ -197,7 +197,9 @@ async def test_the_recovered_issuer_issues_and_is_verified_again(box, verifier, 
 async def test_a_direct_credential_the_thief_sealed_refuses_by_name(
         box, verifier, pool, raises_code):
     scene = await _scene(box, verifier, pool)
-    stolen = await scene.facet.issue_direct(schema=scene.schema, attributes=ATTRS, timeout=8.0)
+    schema = box.learn_schema(raw=issuing.direct(SCHEMA_RAW))
+    verifier.learn_schema(raw=issuing.direct(SCHEMA_RAW))
+    stolen = await scene.facet.issue_direct(schema=schema, attributes=ATTRS, timeout=8.0)
     assert (await verifier.verify_acdc(acdc=stolen.acdc, recency=60)).state == "anchored"
 
     await _recover(box, scene.facet, at=scene.compromised_at)

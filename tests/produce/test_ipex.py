@@ -74,6 +74,12 @@ def schema(box):
 
 
 @pytest.fixture
+def direct_schema(box):
+    """The suite's schema closed for direct issuance: its top level forbids rd (@8k0xerwm)."""
+    return box.learn_schema(raw=issuing.direct(SCHEMA_RAW))
+
+
+@pytest.fixture
 async def issuance(box, issuer, holder, schema):
     """A credential targeted at the holder: the presenter-binding rows all start here."""
     return await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
@@ -115,8 +121,8 @@ async def test_direct_issue_grant_admit_and_regrant(box, issuer, holder, verifie
 
 
 async def test_grant_refuses_direct_credential_with_a_tel_before_signing(
-        issuer, holder, schema, issuance, monkeypatch):
-    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+        issuer, holder, direct_schema, issuance, monkeypatch):
+    direct = await issuer.issue_direct(schema=direct_schema, attributes=ATTRS)
 
     def must_not_sign(**kwargs):
         raise AssertionError("a direct credential with a TEL reached the signer")
@@ -127,26 +133,39 @@ async def test_grant_refuses_direct_credential_with_a_tel_before_signing(
 
 
 @pytest.mark.asyncio
-async def test_direct_issue_refuses_schema_mismatch_before_sealing(box, issuer, schema,
-                                                                   raises_code):
+async def test_direct_issue_refuses_a_schema_that_admits_rd_before_sealing(box, issuer, schema,
+                                                                          raises_code):
+    """heti will not issue directly what its own verifier refuses: under a schema whose top level
+    admits rd, the credential could have named a registry (@8k0xerwm, kcs 92zkyy59)."""
     before = box._hab(issuer.aid).kever.sner.num
-    with raises_code(errors.SCHEMA_MISMATCH):
-        await issuer.issue_direct(schema=schema, attributes={"name": 42})
+    with raises_code(errors.DIRECT_REGISTRY_ADMITTED) as caught:
+        await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    assert schema in str(caught.value)
     assert box._hab(issuer.aid).kever.sner.num == before
     assert issuer.credentials(role="issued") == ()
 
 
 @pytest.mark.asyncio
-async def test_direct_grant_refuses_unsealed_credential(box, issuer, holder, schema,
+async def test_direct_issue_refuses_schema_mismatch_before_sealing(
+        box, issuer, direct_schema, raises_code):
+    before = box._hab(issuer.aid).kever.sner.num
+    with raises_code(errors.SCHEMA_MISMATCH):
+        await issuer.issue_direct(schema=direct_schema, attributes={"name": 42})
+    assert box._hab(issuer.aid).kever.sner.num == before
+    assert issuer.credentials(role="issued") == ()
+
+
+@pytest.mark.asyncio
+async def test_direct_grant_refuses_unsealed_credential(box, issuer, holder, direct_schema,
                                                         raises_code):
-    acdc = acdcmap(israid=issuer.aid, schema=schema, attribute=ATTRS)
+    acdc = acdcmap(israid=issuer.aid, schema=direct_schema, attribute=ATTRS)
     wire = issuer.grant(acdc=GENUS + acdc.raw, tel=None, recipient=holder.aid)
     with raises_code(errors.UNANCHORED):
         await holder.admit(grant=wire, recency=60)
 
 
 @pytest.mark.asyncio
-async def test_direct_issue_checks_inputs_before_sealing(box, issuer, schema):
+async def test_direct_issue_checks_inputs_before_sealing(box, issuer, direct_schema):
     before = box._hab(issuer.aid).kever.sner.num
     for options in (
         {"attributes": None},
@@ -155,19 +174,19 @@ async def test_direct_issue_checks_inputs_before_sealing(box, issuer, schema):
         {"attributes": ATTRS, "edge": {}},
     ):
         with pytest.raises(TypeError):
-            await issuer.issue_direct(schema=schema, **options)
+            await issuer.issue_direct(schema=direct_schema, **options)
     assert box._hab(issuer.aid).kever.sner.num == before
 
 
 @pytest.mark.asyncio
-async def test_direct_issue_stops_after_settling_prior_act(box, issuer, schema,
-                                                          monkeypatch, raises_code):
+async def test_direct_issue_stops_after_settling_prior_act(
+        box, issuer, direct_schema, monkeypatch, raises_code):
     async def settled(_timeout):
         return True
 
     monkeypatch.setattr(issuer, "_settle_prior", settled)
     with raises_code(errors.PRIOR_SETTLED):
-        await issuer.issue_direct(schema=schema, attributes=ATTRS)
+        await issuer.issue_direct(schema=direct_schema, attributes=ATTRS)
     assert issuer.credentials(role="issued") == ()
 
 
@@ -175,14 +194,14 @@ async def test_direct_issue_stops_after_settling_prior_act(box, issuer, schema,
 async def test_direct_issue_pending_witness_keeps_and_resumes_same_credential(box, pool,
                                                                              raises_code):
     issuer, witnesses = await _witnessed(box, pool)
-    schema = box.learn_schema(raw=scheming.Schemer(sed={
+    schema = box.learn_schema(raw=issuing.direct(scheming.Schemer(sed={
         "$id": "", "type": "object", "properties": {
             "u": {"type": "string"},
             "a": {"type": "object", "properties": {
                 "name": {"type": "string"}, "u": {"type": "string"}},
                   "required": ["name"]},
         }, "required": ["a"],
-    }).raw)
+    }).raw))
     pool.set(witnesses[1], "drop")
     with raises_code(errors.PENDING_WITNESS):
         await issuer.issue_direct(schema=schema, attributes=ATTRS, timeout=4.0)
@@ -200,9 +219,9 @@ async def test_direct_issue_pending_witness_keeps_and_resumes_same_credential(bo
 
 
 @pytest.mark.asyncio
-async def test_direct_issue_retry_refuses_changed_content(box, issuer, schema,
-                                                          monkeypatch, raises_code):
-    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+async def test_direct_issue_retry_refuses_changed_content(
+        box, issuer, direct_schema, monkeypatch, raises_code):
+    direct = await issuer.issue_direct(schema=direct_schema, attributes=ATTRS)
     before = box._hab(issuer.aid).kever.sner.num
 
     async def settled(_timeout):
@@ -210,38 +229,38 @@ async def test_direct_issue_retry_refuses_changed_content(box, issuer, schema,
 
     monkeypatch.setattr(issuer, "_settle_prior", settled)
     with raises_code(errors.PRIOR_SETTLED):
-        await issuer.issue_direct(schema=schema, attributes={"name": "Else"})
+        await issuer.issue_direct(schema=direct_schema, attributes={"name": "Else"})
     assert box._hab(issuer.aid).kever.sner.num == before
     assert issuer.credentials(role="issued")[0].said == direct.said
 
 
 @pytest.mark.asyncio
-async def test_direct_issue_does_not_keep_when_anchor_writes_nothing(box, issuer, schema,
-                                                                     monkeypatch, raises_code):
+async def test_direct_issue_does_not_keep_when_anchor_writes_nothing(
+        box, issuer, monkeypatch, raises_code, direct_schema):
     async def blocked(*, seals, timeout):
         raise errors.TRAIT_FORBIDS(aid=issuer.aid, trait="EO")
 
     monkeypatch.setattr(issuer, "anchor", blocked)
     with raises_code(errors.TRAIT_FORBIDS):
-        await issuer.issue_direct(schema=schema, attributes=ATTRS)
+        await issuer.issue_direct(schema=direct_schema, attributes=ATTRS)
     assert issuer.credentials(role="issued") == ()
 
 
 @pytest.mark.asyncio
-async def test_direct_issue_refuses_success_without_a_seal(box, issuer, schema,
-                                                           monkeypatch, raises_code):
+async def test_direct_issue_refuses_success_without_a_seal(
+        box, issuer, direct_schema, monkeypatch, raises_code):
     async def no_op(*, seals, timeout):
         return issuer.key_state
 
     monkeypatch.setattr(issuer, "anchor", no_op)
     with raises_code(errors.UNANCHORED):
-        await issuer.issue_direct(schema=schema, attributes=ATTRS)
+        await issuer.issue_direct(schema=direct_schema, attributes=ATTRS)
     assert issuer.credentials(role="issued") == ()
 
 
 @pytest.mark.asyncio
 async def test_direct_issue_keeps_its_seal_when_another_anchor_advances_the_kel(
-        box, issuer, schema, monkeypatch):
+        box, issuer, direct_schema, monkeypatch):
     """Another anchor can advance the same KEL between the issue's anchor and its return.
 
     Once a witness await, which was the window; witnessed anchors now coalesce and an unwitnessed
@@ -260,7 +279,7 @@ async def test_direct_issue_keeps_its_seal_when_another_anchor_advances_the_kel(
         return sn
 
     monkeypatch.setattr(issuer, "_anchor", then_another)
-    issued = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    issued = await issuer.issue_direct(schema=direct_schema, attributes=ATTRS)
     assert box._hab(issuer.aid).kever.serder.sad["a"] != [{"d": issued.said}], "nothing advanced"
     assert issuer.credentials(role="issued")[0].said == issued.said
     assert any(event.get("a") == [{"d": issued.said}]
@@ -269,9 +288,8 @@ async def test_direct_issue_keeps_its_seal_when_another_anchor_advances_the_kel(
 
 
 @pytest.mark.asyncio
-async def test_direct_grant_refuses_null_tel_field(box, issuer, holder, schema,
-                                                   raises_code):
-    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+async def test_direct_grant_refuses_null_tel_field(box, issuer, holder, direct_schema, raises_code):
+    direct = await issuer.issue_direct(schema=direct_schema, attributes=ATTRS)
     wire = _crafted(box._hab(issuer.aid), recipient=holder.aid,
                     attrs={"m": "", "o": [direct.said], "tel": None},
                     artifacts=[_acdc_raw(direct)])
@@ -340,7 +358,7 @@ async def test_far_nests_are_bound_before_receipt_or_gather(box, raises_code):
 
 async def test_a_direct_far_credential_rides_without_a_tel(box):
     sedi = await Sedi.issue(box)
-    direct = acdcmap(israid=sedi.utah.aid, schema=sedi.agency_schema,
+    direct = acdcmap(israid=sedi.utah.aid, schema=sedi.direct_agency_schema,
                      attribute=dict(AGENCY, i=sedi.sue.aid))
     await sedi.utah.anchor(seals=({"d": direct.said},))
     core = await sedi.issue_core(sedi.guy.aid, agent=direct.said)
@@ -368,8 +386,8 @@ async def test_grant_refuses_far_credential_without_its_required_tel_before_sign
 async def test_grant_refuses_direct_far_credential_with_a_tel_before_signing(
         box, monkeypatch):
     sedi = await Sedi.issue(box)
-    direct = await sedi.utah.issue_direct(schema=sedi.agency_schema,
-                                         attributes=dict(AGENCY, i=sedi.sue.aid))
+    direct = await sedi.utah.issue_direct(schema=sedi.direct_agency_schema,
+                                          attributes=dict(AGENCY, i=sedi.sue.aid))
 
     def must_not_sign(**kwargs):
         raise AssertionError("a direct far credential with a TEL reached the signer")

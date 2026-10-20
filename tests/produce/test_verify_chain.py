@@ -120,6 +120,7 @@ class Sedi:
         self.box = box
         self.schema = box.learn_schema(raw=SCHEMA_RAW)
         self.agency_schema = box.learn_schema(raw=AGENCY_RAW)
+        self.direct_agency_schema = box.learn_schema(raw=issuing.direct(AGENCY_RAW))
         self.utah = await box.mint(**NONE)
         self.sue = await box.mint(**NONE)
         self.guy = await box.mint(**NONE)
@@ -384,7 +385,7 @@ async def test_or_is_carried_by_the_member_that_stands(box, sedi):
 async def test_a_direct_far_node_is_accepted_when_its_issuer_seals_it(box, sedi, raises_code):
     """A registry-less far node, presented with no TEL, stands on its issuer's direct seal —
     and without one refuses as unanchored, the same as it would presented alone."""
-    direct = messaging.acdcmap(israid=sedi.utah.aid, schema=sedi.agency_schema,
+    direct = messaging.acdcmap(israid=sedi.utah.aid, schema=sedi.direct_agency_schema,
                                attribute=dict(AGENCY, i=sedi.sue.aid))
     core = await sedi.issue_core(sedi.guy.aid, agent=direct.said)
     with raises_code(errors.UNANCHORED):
