@@ -89,7 +89,8 @@ async def test_other_registries_and_direct_seals_are_not_withheld_updates(
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     other = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     await issuer.revoke(said=other.said)
-    await issuer.issue_direct(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    await issuer.issue_direct(schema=box.learn_schema(raw=issuing.direct(SCHEMA_RAW)),
+                              attributes=ATTRS, issuee=holder.aid)
 
     verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
                                     blinders=issuance.blinder)

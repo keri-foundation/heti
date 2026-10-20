@@ -4,6 +4,7 @@ Not :mod:`heti.tui.fitness`, which judges whether an identifier is built well en
 """
 
 import json
+import re
 
 import jsonschema
 import referencing
@@ -43,6 +44,23 @@ def fit(schemer, raw: bytes, *, misfit) -> None:
             raise refusal from None
         raise misfit(said=schemer.said, cause=str(failure)) from failure
 
+
+
+def forbids_rd(schemer) -> bool:
+    """Whether a schema's top level forbids ``rd``, which is what lets a credential under it be
+    issued directly (@8k0xerwm): it lists no ``rd`` and closes with ``additionalProperties``
+    false. A top level left open admits ``rd`` without listing it, and one closing with a
+    subschema may still admit some registry SAID, which no finite check can rule out, so both
+    admit it. A top-level ``patternProperties`` pattern that matches ``rd`` lists it too, read
+    with ``re.search`` as the fitter reads it; a schema whose pattern Python cannot compile never
+    reaches here, since keripy's Schemer refuses it."""
+    sed = schemer.sed
+    properties = sed.get("properties")
+    if isinstance(properties, dict) and "rd" in properties:
+        return False
+    if any(re.search(pattern, "rd") for pattern in sed.get("patternProperties") or {}):
+        return False
+    return sed.get("additionalProperties", True) is False
 
 def _declared(node):
     """Every ``$schema`` string in a schema, at any depth.

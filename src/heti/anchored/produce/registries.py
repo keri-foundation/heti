@@ -169,11 +169,22 @@ def _direct_seal_said(event) -> str | None:
     return seals[0]["d"] if len(seals) == 1 and set(seals[0]) == {"d"} else None
 
 
+def _demand_strict_direct(strict_direct) -> None:
+    """``strict_direct`` selects a rule, so only a bool may select it (@8k0xerwm)."""
+    if not isinstance(strict_direct, bool):
+        raise TypeError(f"strict_direct must be a bool, not {type(strict_direct).__name__}")
+
+
 async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
                        issuee: str | None = None, edge=None, rules=None,
                        compact_rules: bool = False, nonce: str | bool | None = None,
-                       timeout: float | None = None) -> DirectIssuance:
-    """Build a registry-less ACDC, validate it, then seal its SAID in the issuer KEL."""
+                       timeout: float | None = None,
+                       strict_direct: bool = True) -> DirectIssuance:
+    """Build a registry-less ACDC, validate it, then seal its SAID in the issuer KEL.
+
+    Under ``strict_direct``, the default, only under a schema that forbids ``rd``, since that is
+    all heti's verifier accepts by default (@8k0xerwm)."""
+    _demand_strict_direct(strict_direct)
     lockbox = facet._lockbox
     lockbox._open_or_raise()
     _demand_live(facet.key_state)
@@ -196,6 +207,8 @@ async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
 
     acdc, nonced = built()
     fitness.fit(schemer, acdc.raw, misfit=errors.SCHEMA_MISMATCH)
+    if strict_direct and not fitness.forbids_rd(schemer):
+        raise errors.DIRECT_REGISTRY_ADMITTED(said=acdc.said, schema=schema)
     hab = lockbox._hab(facet.aid)
     if await facet._settle_prior(timeout):
         prior_said = _direct_seal_said(hab.kever.serder)

@@ -38,7 +38,7 @@ from heti.anchored.consume.resolve import (_reject_time_addressing, meets_thresh
 from heti.anchored.errors import UNWATCHED, WATCHER_TIMEOUT
 
 from . import errors, fitness, keystate, observed, schemas
-from .registries import REVOKED
+from .registries import REVOKED, _demand_strict_direct
 
 __all__ = ["AT_ACT", "CURRENT", "HEAD", "AcdcVerdict", "LinkStanding", "Observation",
            "SignedAcdcVerdict", "WardAuthorizationEvidence"]
@@ -709,8 +709,9 @@ def _link(acdc, record, chain, *, database, fresh=False):
 
 
 async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=None,
-                 as_of=None, rule=None):
+                 as_of=None, rule=None, strict_direct=True):
     """The body of :meth:`Lockbox.verify_acdc`, kept beside the types it returns."""
+    _demand_strict_direct(strict_direct)
     entries, chosen = _as_of_entries(as_of, rule)
     lockbox._open_or_raise()
     if not isinstance(acdc, (bytes, bytearray)):
@@ -744,12 +745,12 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=Non
         if blinders is not None:
             raise errors.UNVERIFIED_BLIND(
                 cause="a direct credential has no blinded registry head")
-        if couple is None:
-            raise _unanchored(database, issuer, serder, [serder.said],
-                              fresh=observation.fresh)
+        couple = _direct(database, serder, schemer, issuer, couple, fresh=observation.fresh,
+                         strict=strict_direct)
         walked, observed, ward, links = await _walked(lockbox, serder, prepared, observation,
                                                       recency=recency, timeout=timeout,
-                                                      entries=entries, rule=chosen)
+                                                      entries=entries, rule=chosen,
+                                                      strict_direct=strict_direct)
         return AcdcVerdict(
             said=serder.said, schema=schema, state=ANCHORED, registry=None,
             head_sn=None, head_said=None, anchored_at=couple, binding=None,
@@ -771,7 +772,8 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=Non
         _demand_whole(database, issuer, serder, chain)
     walked, observed, ward, far_links = await _walked(lockbox, serder, prepared, observation,
                                                       recency=recency, timeout=timeout,
-                                                      entries=entries, rule=chosen)
+                                                      entries=entries, rule=chosen,
+                                                      strict_direct=strict_direct)
     return AcdcVerdict(
         said=serder.said, schema=schema, state=record.state, registry=record.regid,
         head_sn=record.sn, head_said=record.said, anchored_at=record.anchors[-1],
@@ -934,7 +936,7 @@ def _reject_unneeded_as_of(entries, near, prepared):
 
 
 async def _walked(lockbox, serder, prepared, observation, *, recency, timeout,
-                  entries, rule):
+                  entries, rule, strict_direct=True):
     """Walk the chain through the presented far nodes, or do nothing when none were presented.
 
     Every far node an edge reaches is verified outright first — parsed, fitted to its own schema,
@@ -956,8 +958,9 @@ async def _walked(lockbox, serder, prepared, observation, *, recency, timeout,
         if aid not in {seen.aid for seen in observed}:
             observed.append(await _observe(lockbox, aid, recency, timeout))
         fresh = next(seen for seen in observed if seen.aid == aid).fresh
-        standing, link = _standing(database, far, evidence, blinders, entries=entries,
-                                   rule=rule, fresh=fresh)
+        standing, link = _standing(database, far, lockbox._schema(far.sad["s"]), evidence,
+                                   blinders, entries=entries, rule=rule, fresh=fresh,
+                                   strict_direct=strict_direct)
         standings[said] = standing
         if link is not None:
             links.append(link)
@@ -1134,7 +1137,8 @@ def _presentation_claims(lockbox, serder, table) -> None:
             cause=f"a.{field} disagrees with the disclosed value in source {source.said}")
 
 
-def _standing(database, far, evidence, blinders, *, entries, rule, fresh):
+def _standing(database, far, schemer, evidence, blinders, *, entries, rule, fresh,
+              strict_direct):
     """A far node's own standing, as the fork's lattice reads it: a direct seal, or its registry.
 
     A far node heti cannot verify at all refuses here, with the code the near credential would
@@ -1147,8 +1151,7 @@ def _standing(database, far, evidence, blinders, *, entries, rule, fresh):
     issuer = far.sad["i"]
     couple = _direct_couple(database, far, issuer, presented=evidence is not None)
     if evidence is None:
-        if couple is None:
-            raise _unanchored(database, issuer, far, [far.said], fresh=fresh)
+        _direct(database, far, schemer, issuer, couple, fresh=fresh, strict=strict_direct)
         return chaining.valid(f"{far.said} is sealed directly in its issuer's KEL"), None
     chain = _chain(evidence)
     rip, updates = chain
@@ -1562,6 +1565,36 @@ def _direct_couple(database, serder, issuer: str, *, presented: bool):
         if presented:
             return None
         raise errors.MISANCHORED(cause=str(failure)) from failure
+
+
+def _direct(database, serder, schemer, issuer, couple, *, fresh, strict):
+    """Where a credential presented with no registry evidence is committed, or its refusal.
+
+    Under the strict rule, the default, only a credential whose schema forbids ``rd`` is issued
+    directly, and only the digest seal ``{d}`` of its SAID in a standing event of the issuer's
+    KEL commits it (@8k0xerwm). The schema is judged first, as sedi-1 does, so a credential that
+    could have named a registry is refused whatever its seals say. ``couple`` is the fork's loose
+    reading, any seal whose digest is the SAID, and is all ACDC v1.0's rule asks when the caller
+    passed ``strict_direct=False``.
+    """
+    if strict and not fitness.forbids_rd(schemer):
+        raise errors.DIRECT_REGISTRY_ADMITTED(said=serder.said, schema=serder.sad["s"])
+    if couple is None:
+        raise _unanchored(database, issuer, serder, [serder.said], fresh=fresh)
+    if not strict:
+        return couple
+    shapes = []
+    standing = ((sn, event) for sn, event, stands in _kel(database, issuer) if stands)
+    for sn, event in standing:
+        for seal in event.sad.get("a") or ():
+            if isinstance(seal, Mapping) and seal.get("d") == serder.said:
+                if set(seal) == {"d"}:
+                    return sn, event.said
+                shapes.append("{" + ", ".join(seal) + "}")
+            elif seal == serder.said:
+                shapes.append("a bare digest")
+    # The fork found a seal naming the SAID in this same walk, so some shape was seen.
+    raise errors.DIRECT_SEAL_SHAPE(said=serder.said, shape=shapes[0])
 
 
 def _disclosures(value):

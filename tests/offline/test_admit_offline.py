@@ -13,6 +13,7 @@ from heti.anchored.produce import errors
 from heti.anchored.produce import offline as offline_admit
 from heti.offline import Engagement
 
+from produce import issuing
 from produce.test_registries import ATTRS, SCHEMA_RAW
 from produce.test_verify_current import _serve, _source, observer  # noqa: F401 — a fixture
 
@@ -114,7 +115,8 @@ async def test_a_grant_short_of_its_senders_threshold_is_refused_not_held(party,
 
 
 async def test_a_direct_credential_has_no_registry_state_to_read_offline(party, raises_code):
-    direct = await party.issuer.issue_direct(schema=party.schema, attributes=ATTRS,
+    schema = party.box.learn_schema(raw=issuing.direct(SCHEMA_RAW))
+    direct = await party.issuer.issue_direct(schema=schema, attributes=ATTRS,
                                              issuee=party.holder.aid)
     with raises_code(errors.NO_REGISTRY):
         await party.admit(party.grant(acdc=direct.acdc, tel=None, blinders=None))

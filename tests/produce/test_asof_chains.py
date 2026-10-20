@@ -13,7 +13,8 @@ from heti.anchored import produce
 from heti.anchored.produce import errors, verifying
 
 from . import issuing
-from .test_guardianship import (NONE, RULES, _graph, _guardian_attrs, _pair, box)  # noqa: F401
+from .test_guardianship import (AGENCY_RAW, NONE, RULES, _graph, _guardian_attrs,  # noqa: F401
+                                _pair, box)
 from .test_verify_acdc import ATTRS, GENUS, _manual_issue, facet, schema  # noqa: F401
 
 
@@ -90,7 +91,7 @@ def _saids(graph):
 async def test_a_direct_link_has_no_position_and_the_rule_leaves_it_alone(box):
     graph = await _graph(box)
     gal = graph.gal
-    schema = graph.agency_schema
+    schema = box.learn_schema(raw=issuing.direct(AGENCY_RAW))
     direct = await gal.issue_direct(schema=schema, attributes={"agency": "Note"},
                                     issuee=graph.wyn.aid)
     verdict = await box.verify_acdc(acdc=direct.acdc, recency=60)

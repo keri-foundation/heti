@@ -14,6 +14,7 @@ from keri.kering import Ilks
 from heti.anchored import produce
 from heti.anchored.produce import errors
 
+from . import issuing
 from .test_registries import ATTRS, SCHEMA_RAW
 
 NONE = dict(witnesses=(), toad=0)
@@ -447,7 +448,8 @@ async def test_an_interrupted_issue_is_settled_recorded_and_refused_on_retry(
         # Retained neighbours the reconciliation must pass over untouched: one fully issued, one
         # direct (no chain at all), and a kept chain whose registry this lockbox never accepted.
         whole = await issuer.issue(schema=schema, attributes=ATTRS, timeout=8.0)
-        await issuer.issue_direct(schema=schema, attributes=ATTRS, timeout=8.0)
+        await issuer.issue_direct(schema=box.learn_schema(raw=issuing.direct(SCHEMA_RAW)),
+                                  attributes=ATTRS, timeout=8.0)
         from heti.anchored.produce import credentials
 
         stray = await (await box.mint(alias="stray", **NONE)).issue(schema=schema,
@@ -586,7 +588,8 @@ async def test_a_revocation_settled_on_retry_is_recorded_before_the_refusal(box,
 async def test_a_directly_issued_credential_has_no_registry_to_revoke_or_churn(box, raises_code):
     from heti.anchored.produce import errors
 
-    issuer, _, schema = await _issuer_and_holder(box)
+    issuer, _, _ = await _issuer_and_holder(box)
+    schema = box.learn_schema(raw=issuing.direct(SCHEMA_RAW))
     direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
     for verb in ("revoke", "churn"):
         with raises_code(errors.NO_REGISTRY):

@@ -1068,8 +1068,11 @@ class OwnFacet(Facet):
     async def issue_direct(self, *, schema: str, attributes, issuee: str | None = None,
                            edge=None, rules=None, compact_rules: bool = False,
                            nonce: str | bool | None = None,
-                           timeout: float | None = None):
-        """Issue an ACDC without a registry, sealing its SAID in this facet's KEL."""
+                           timeout: float | None = None, strict_direct: bool = True):
+        """Issue an ACDC without a registry, sealing its SAID in this facet's KEL.
+
+        ``strict_direct=False`` issues under a schema that admits ``rd``, as ACDC v1.0 allows and
+        as only a verifier passing the same flag accepts (@8k0xerwm)."""
         from .grouping import GroupFacet, own_facet
 
         # OwnFacet is public, so its Python class says nothing about the AID's actual control.
@@ -1081,7 +1084,7 @@ class OwnFacet(Facet):
         return await registries.issue_direct(facet=self, schema=schema, attributes=attributes,
                                              issuee=issuee, edge=edge, rules=rules,
                                              compact_rules=compact_rules, nonce=nonce,
-                                             timeout=timeout)
+                                             timeout=timeout, strict_direct=strict_direct)
 
     async def admit(self, *, grant, recency, timeout: float | None = None,
                     message: str = "", retention: float | None = None, blinders=None):
