@@ -356,7 +356,13 @@ async def test_x9_attribute_keys_that_are_not_str_are_refused_before_signing(
 
 
 class _Key(str):
-    """A str subclass, which json.dumps writes as the plain string it holds."""
+    """A str subclass that is its own dict key, which json.dumps still writes as the plain string
+    it holds: equal to nothing but itself, so a dict keeps it beside an equal str."""
+
+    __hash__ = object.__hash__
+
+    def __eq__(self, other):
+        return self is other
 
 
 async def test_x9_a_str_subclass_key_is_refused_like_any_other_non_str(agent, requester):
