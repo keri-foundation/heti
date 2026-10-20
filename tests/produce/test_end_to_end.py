@@ -251,9 +251,9 @@ async def test_z5_each_party_keeps_what_is_its_own_affair_and_the_verifier_keeps
     an oversight.
 
     Then the revocation, read the same way. The issuer's own act grows the evidence it holds,
-    so its re-check refuses by name; the holder was handed no grown chain and its re-check says
-    what its evidence establishes, which is the withheld-revocation window @3t2th0fp names and
-    heti does not paper over."""
+    so its re-check refuses by name; the holder was handed no grown chain, so it cannot read the
+    revocation, but its gather of the issuer's KEL sees the anchor its chain lacks and refuses to
+    call the old head current (@3rgwvpsj)."""
     said = _said(life.issuance)
 
     issued = life.issuer.credentials()
@@ -273,8 +273,8 @@ async def test_z5_each_party_keeps_what_is_its_own_affair_and_the_verifier_keeps
         await life.issuer.recheck(said=said, recency=60, timeout=8.0)
     assert [entry.said for entry in life.issuer.credentials()] == [said], \
         "revoking is not forgetting: the issuer still holds what it issued"
-    assert (await life.holder.recheck(said=said, recency=60, timeout=8.0)).state == "issued", \
-        "a revocation nobody conveyed is invisible, and heti reports what it can establish"
+    with raises_code(errors.REGISTRY_WITHHELD):
+        await life.holder.recheck(said=said, recency=60, timeout=8.0)
 
     life.holder.forget(said=said)
 

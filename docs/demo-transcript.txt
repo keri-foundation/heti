@@ -416,14 +416,14 @@ me-auditor,6 keeps no credentials.
 
 Revoking is the issuer's public word: an act in a registry anybody can gather.
 What it is not is a message. Nobody has conveyed the grown chain to Bob, so his
-own copy still re-checks as issued — the window the spec says exists, showing
-through exactly where it lives. The screen says so rather than letting Alice
-believe her counterparty has been told.
+own copy cannot read the revocation. It no longer reads as issued either: Alice's
+key history anchors an update his copy lacks, and that is enough to know it is
+stale. The screen says so rather than letting Alice believe Bob has been told.
 
 [alice] heti> revoke «the gold credential»
 me-secretary,6 revoked that credential.
 The registry says so from now on, so anybody who gathers it — including anyone who has already been shown the credential — reads it as revoked when they next look.
-The holder has NOT been told. Nobody has conveyed the grown chain to them, so their own copy still re-checks as issued until somebody does; heti moves nothing between parties and this act is no exception.
+The holder has NOT been told. Nobody has conveyed the grown chain to them, so once they gather your key history their own copy re-checks as unknown, not revoked, until somebody does; heti moves nothing between parties and this act is no exception.
 
 Alice's own copy reads the revocation, because revoking grew the chain she retained:
 
@@ -439,7 +439,7 @@ What it says:
   standing: {"paidUntil": "2027-01-01", "committees": ["rules", "events"]}
 Standing, checked just now: revoked. Only a fresh issuance could change that.
 
-Bob's does not, because nothing reached him:
+Bob's cannot say revoked, because nothing reached him, and will not say issued, because it can see that something did not:
 
 [bob] heti> credential «the gold credential»
 Club Membership — a credential me-member,6 holds.
@@ -451,7 +451,7 @@ What it says:
   since: «when»
   sponsor: «alice's identifier»
   standing: {"paidUntil": "2027-01-01", "committees": ["rules", "events"]}
-Standing, checked just now: issued.
+I could not check where it stands just now (e.input.missing.evidence.registry.f): The issuer's key history anchors registry updates that were not presented, so I cannot say where that credential stands now.
 
 ════════════════════════════════════════════════════════════════════════
   Refusing something, without saying why
@@ -557,8 +557,8 @@ The identifier this configuration derives:
 «whois the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  me-secretary,6  «pill alice's identifier»  you                               keys unchanged
-  2.  bob-member,60   «pill bob's identifier»  a contact you have not confirmed  keys unchanged
+  1.  bob-member,60   «pill bob's identifier»  a contact you have not confirmed  keys unchanged
+  2.  me-secretary,6  «pill alice's identifier»  you                               keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -593,8 +593,8 @@ The identifier this configuration derives:
 «whois the board's identifier»
 
 Its members, in the order this configuration fixes — the same members in another order are another identifier:
-  1.  alice-secretary,60  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
-  2.  me-member,6         «pill bob's identifier»  you                               keys unchanged
+  1.  me-member,6         «pill bob's identifier»  you                               keys unchanged
+  2.  alice-secretary,60  «pill alice's identifier»  a contact you have not confirmed  keys unchanged
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys later takes the same.
@@ -871,7 +871,7 @@ The credential this would revoke:
 «whois the board's credential»
 
 It is recorded in the registry «the board's credential's registry»  «pill the board's credential's registry».
-The holder is not told by this. Anybody who gathers the registry reads it as revoked from then on, and their own copy re-checks as issued until somebody conveys the grown chain to them — heti moves nothing between parties.
+The holder is not told by this. Anybody who gathers the registry reads it as revoked from then on, and their own copy re-checks as unknown, never as issued, until somebody conveys the grown chain to them — heti moves nothing between parties.
 
 What you would actually sign is key event 2 in the-board,6's key history: an entry that seals this revocation into it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
 Wrote 1582 bytes to «the board's revocation proposal».
@@ -885,7 +885,7 @@ The credential this would revoke:
 «whois the board's credential»
 
 It is recorded in the registry «the board's credential's registry»  «pill the board's credential's registry».
-The holder is not told by this. Anybody who gathers the registry reads it as revoked from then on, and their own copy re-checks as issued until somebody conveys the grown chain to them — heti moves nothing between parties.
+The holder is not told by this. Anybody who gathers the registry reads it as revoked from then on, and their own copy re-checks as unknown, never as issued, until somebody conveys the grown chain to them — heti moves nothing between parties.
 
 What you would actually sign is key event 2 in the-board,6's key history: an entry that seals this revocation into it. A registry event is never signed itself — the seal is what binds it — so what this screen shows is the whole of what you would be committing to.
 Joining signs this revocation as the-board,6. Run `multisig join «the board's revocation proposal» <out-file>` when the credential above is the one you mean to take back.
@@ -902,14 +902,14 @@ Send that file to whoever is assembling — any member can, with `multisig assem
 Acting as the-board,6.
 the-board,6 revoked that credential in «the board's credential's registry»  «pill the board's credential's registry».
 The registry says so from now on, so anybody who gathers it — including anyone who has already been shown the credential — reads it as revoked when they next look.
-The holder has NOT been told. Nobody has conveyed the grown chain to them, so their own copy still re-checks as issued until somebody does.
+The holder has NOT been told. Nobody has conveyed the grown chain to them, so once they gather your key history their own copy re-checks as unknown, not revoked, until somebody does.
 The name you gave is not used for this kind of act: a revocation is recorded in the registry it names, so there was nothing here to name.
 
 [bob] heti> multisig assemble the-board,6 «Bob's revocation signature» «the board's revocation proposal»
 Acting as the-board,6.
 the-board,6 revoked that credential in «the board's credential's registry»  «pill the board's credential's registry».
 The registry says so from now on, so anybody who gathers it — including anyone who has already been shown the credential — reads it as revoked when they next look.
-The holder has NOT been told. Nobody has conveyed the grown chain to them, so their own copy still re-checks as issued until somebody does.
+The holder has NOT been told. Nobody has conveyed the grown chain to them, so once they gather your key history their own copy re-checks as unknown, not revoked, until somebody does.
 The name you gave is not used for this kind of act: a revocation is recorded in the registry it names, so there was nothing here to name.
 
 And the board's own copy answers for it. Nothing about the credential was stored
@@ -984,8 +984,8 @@ The identifier this rotation changes:
 It is key event 3 in that identifier's key history, and it follows the event «the board's key event 2».
 
 Its members after this rotation, in the order this event fixes — the same members in another order are another event:
-  1.  me-secretary,6  «pill alice's identifier»  you                               keys unchanged  stays
-  2.  bob-member,60   «pill bob's identifier»  a contact you have not confirmed  keys unchanged  stays
+  1.  bob-member,60   «pill bob's identifier»  a contact you have not confirmed  keys unchanged  stays
+  2.  me-secretary,6  «pill alice's identifier»  you                               keys unchanged  stays
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys again takes 2 of the 2 members who keep rotation authority.
@@ -1012,8 +1012,8 @@ The identifier this rotation changes:
 It is key event 3 in that identifier's key history, and it follows the event «the board's key event 2».
 
 Its members after this rotation, in the order this event fixes — the same members in another order are another event:
-  1.  alice-secretary,60  «pill alice's identifier»  a contact you have not confirmed  keys unchanged  stays
-  2.  me-member,6         «pill bob's identifier»  you                               keys unchanged  stays
+  1.  me-member,6         «pill bob's identifier»  you                               keys unchanged  stays
+  2.  alice-secretary,60  «pill alice's identifier»  a contact you have not confirmed  keys unchanged  stays
 
 Signing anything it does takes 2 of its 2 members.
 Rotating its keys again takes 2 of the 2 members who keep rotation authority.

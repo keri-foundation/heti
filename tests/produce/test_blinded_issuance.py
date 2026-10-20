@@ -12,6 +12,7 @@ from keri.core.signing import Decrypter
 from keri.kering import Ilks
 
 from heti.anchored import produce
+from heti.anchored.produce import errors
 
 from .test_registries import ATTRS, SCHEMA_RAW
 
@@ -217,9 +218,14 @@ async def test_a_holder_presents_onward_and_the_verifier_needs_nothing_conveyed_
     verifier = await box.mint(alias="verifier", **NONE)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     await holder.admit(grant=issuer.grant(recipient=holder.aid, issuance=issuance), recency=60)
-    await issuer.churn(said=issuance.said)
+    churned = await issuer.churn(said=issuance.said)
     held = holder.credentials(role="held")[0]
-    onward = holder.grant(recipient=verifier.aid, acdc=held.acdc, tel=held.tel)
+    stale = holder.grant(recipient=verifier.aid, acdc=held.acdc, tel=held.tel)
+    with pytest.raises(errors.BakoboError) as caught:
+        await verifier.admit(grant=stale, recency=60)
+    assert caught.value.code == errors.REGISTRY_WITHHELD.code, \
+        "the held chain predates the churn, and the issuer's KEL says so (@3rgwvpsj)"
+    onward = holder.grant(recipient=verifier.aid, acdc=held.acdc, tel=churned.chain)
     result = await verifier.admit(grant=onward, recency=60)
     assert result.verdict.state == "issued"
     assert result.presenter == holder.aid

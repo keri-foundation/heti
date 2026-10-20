@@ -34,12 +34,14 @@ async def _parties(box):
 async def test_a_verifier_re_verifies_a_presented_credential_with_the_returned_disclosures(
         box, raises_code):
     issuer, holder, verifier, _, issuance = await _parties(box)
-    await issuer.churn(said=issuance.said)
+    churned = await issuer.churn(said=issuance.said)
     held = holder.credentials(role="held")[0]
     result = await verifier.admit(grant=holder.grant(recipient=verifier.aid, acdc=held.acdc,
-                                                     tel=held.tel), recency=60)
+                                                     tel=churned.chain), recency=60)
     assert isinstance(result.blinders, bytes)
-    assert result.blinders == blinding.stream(blinding.parsed(held.blinders))
+    returned = [one.qb64 for one in blinding.parsed(result.blinders)]
+    assert all(one.qb64 in returned for one in blinding.parsed(held.blinders)), \
+        "what the holder kept is among what the presentation returns, beside the churn's"
     with raises_code(errors.MISSING_BLINDER):
         await box.verify_acdc(acdc=result.acdc, tel=result.tel, recency=60)
     verdict = await box.verify_acdc(acdc=result.acdc, tel=result.tel, recency=60,

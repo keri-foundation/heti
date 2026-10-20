@@ -374,17 +374,17 @@ async def test_r6_recheck_reverifies_the_retained_evidence_through_verify_acdc(b
     assert asked["recency"] == 60
 
 
-async def test_r6_a_holders_recheck_of_a_chain_nobody_grew_still_says_issued(
-        issuer, holder, issuance):
-    """The doctrine, stated as a test rather than left to prose: a revocation nobody conveys is
-    invisible to a fresh KEL gather, and heti reports what the evidence establishes rather than
-    guessing at what it has not been shown (@3t2th0fp)."""
+async def test_r6_a_holders_recheck_of_a_chain_nobody_grew_is_never_issued(
+        issuer, holder, issuance, raises_code):
+    """The doctrine, stated as a test rather than left to prose: a revocation nobody conveys
+    cannot be READ by the holder, whose chain never grew, but a fresh KEL gather sees the anchor
+    the chain lacks, so heti refuses to call the old head current (@3rgwvpsj). Until that rule
+    this row asserted "issued", which was tick 4plr's hole seen from the holder's side."""
     await _admitted(issuer, holder, issuance)
     await issuer.revoke(said=_said(issuance))
 
-    verdict = await holder.recheck(said=_said(issuance), recency=60)
-
-    assert verdict.state == "issued", "the holder was never handed the grown chain"
+    with raises_code(errors.REGISTRY_WITHHELD):
+        await holder.recheck(said=_said(issuance), recency=60)
 
 
 async def test_r6_recheck_wants_a_recency_bound_and_a_said_it_kept(issuer, issuance,

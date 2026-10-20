@@ -1069,8 +1069,8 @@ UNANCHORED = ErrorCode(
 
 REGISTRY_WITHHELD = ErrorCode(
     "e.input.missing.evidence.registry.f",
-    "The issuer's key history anchors registry updates you did not present, so I cannot say "
-    "where that credential stands now.",
+    "The issuer's key history anchors registry updates that were not presented, so I cannot "
+    "say where that credential stands now.",
     detail="The issuer's KEL seals {count} event(s) of registry {regid} that are not in the "
            "presented evidence for {said}, the first being {event}. Any of them could be a "
            "revocation, so the presented head is not the current state.",
