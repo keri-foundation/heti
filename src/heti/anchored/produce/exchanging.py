@@ -76,12 +76,12 @@ def _whole_aid(aid) -> bool:
 
 
 def _str_keys(value) -> bool:
-    """Whether every mapping inside ``value``, at any depth, is keyed by str alone."""
+    """Whether every mapping inside ``value``, at any depth, is keyed by plain str alone."""
     pending = [value]
     while pending:
         item = pending.pop()
         if isinstance(item, Mapping):
-            if not all(isinstance(key, str) for key in item):
+            if not all(type(key) is str for key in item):
                 return False
             pending.extend(item.values())
         elif isinstance(item, (list, tuple)):
@@ -144,16 +144,17 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
     nests = taken
     p = prior_said(prior)
     attributes = dict(attributes)
-    if not _str_keys(attributes):
-        # JSON keys are strings, so json.dumps folds 1 and "1" into one key and signs a body a
-        # peer cannot parse (~3o65).
-        raise TypeError("attributes must be JSON a KERI body can carry: every key a str.")
     try:
         body_size = (len(json.dumps(attributes, separators=(",", ":"),
                                     ensure_ascii=False).encode())
                      + len(json.dumps([recipient, route, stamp], ensure_ascii=False).encode()))
     except (TypeError, ValueError) as cause:  # UnicodeEncodeError is a ValueError
         raise TypeError(f"attributes must be JSON a KERI body can carry: {cause}") from None
+    # After json.dumps, which refuses a circular value, so the walk ends. JSON keys are strings,
+    # so json.dumps folds 1 and "1", or "x" and a str subclass holding "x", into one key and
+    # signs a body a peer cannot parse (~3o65, #65).
+    if not _str_keys(attributes):
+        raise TypeError("attributes must be JSON a KERI body can carry: every key a str itself.")
     if body_size + _EXN_FIXED_FIELDS > _BODY_LIMIT:
         raise errors.EXCHANGE_BODY_OVERSIZE(size=body_size + _EXN_FIXED_FIELDS, limit=_BODY_LIMIT)
 
