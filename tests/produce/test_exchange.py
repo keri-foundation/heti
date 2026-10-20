@@ -421,3 +421,18 @@ async def test_x9_an_empty_nest_is_refused_as_it_is_read(agent, requester, raise
         agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
                        nests=_then_explode(b"", b""))
     assert "Nested message 0" in str(caught.value)
+
+
+def _deep(levels):
+    value = []
+    for _ in range(levels):
+        value = [value]
+    return value
+
+
+@pytest.mark.parametrize("key", ["x", 1], ids=["str-key", "int-key"])
+async def test_x9_attributes_nested_past_the_encoder_s_depth_are_refused_as_the_callers(
+        agent, requester, key):
+    """json.dumps raises RecursionError on a deep enough value, whatever its keys (#65)."""
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={key: _deep(100_000)})
