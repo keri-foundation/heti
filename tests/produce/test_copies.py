@@ -217,6 +217,8 @@ async def test_a_facet_holding_no_credential_of_the_schema_is_not_a_copy(
     dict(context="x" * 257),
     dict(recipient=""),
     dict(schema=42),
+    dict(context="\ud800"),
+    dict(copies=["E" + "A" * 43] * 257),
 ])
 async def test_present_refuses_malformed_arguments_before_acting(box, issuer, schema,
                                                                  verifiers, bad):
@@ -390,3 +392,25 @@ async def test_one_context_in_flight_twice_is_refused_rather_than_bound_two_copi
     # Once the claim lands, the retry returns to the context's one copy.
     again = await box.present(copies=aids, schema=schema, recipient=verifiers[0].aid)
     assert (again.copy, again.bound) == (first.copy, False)
+
+
+async def test_present_refuses_a_copy_named_twice(box, issuer, schema, verifiers):
+    (copy,) = await _copies(box, issuer, schema, 1)
+    with pytest.raises(TypeError, match="once"):
+        await box.present(copies=[copy.aid, copy.aid], schema=schema, recipient=verifiers[0].aid)
+
+
+async def test_the_grant_said_elsewhere_in_the_kel_is_not_a_claim(
+        box, issuer, schema, verifiers, monkeypatch, raises_code):
+    """A claim is a digest-only seal of the grant, never the grant's SAID turning up in other
+    bytes: an anchor that wrote an event seal carrying it must not pass for one."""
+    (copy,) = await _copies(box, issuer, schema, 1)
+    real = produce.OwnFacet.anchor
+
+    async def wrong_shape(self, *, seals, **kwargs):
+        (seal,) = seals
+        return await real(self, seals=({"i": self.aid, "s": "0", "d": seal["d"]},), **kwargs)
+
+    monkeypatch.setattr(produce.OwnFacet, "anchor", wrong_shape)
+    with raises_code(errors.COPY_CLAIM_PENDING):
+        await box.present(copies=[copy.aid], schema=schema, recipient=verifiers[0].aid)

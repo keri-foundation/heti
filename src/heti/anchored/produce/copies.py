@@ -40,6 +40,9 @@ ONE_TIME = _OneTime()
 An object rather than a string, so no caller's label can ever mean it by accident."""
 
 _LABEL_LIMIT = 256
+_COPIES_LIMIT = 256
+"""Input is bounded before it is trusted: each candidate costs a KEL read, and a bulk issuance
+gives a holder a handful of copies, not hundreds (Codex on #66)."""
 
 
 @dataclass(frozen=True)
@@ -88,9 +91,10 @@ async def present(*, lockbox, copies, schema, recipient, context=None, far=None,
     if context is None:
         context = recipient
     if context is not ONE_TIME and (not isinstance(context, str)
-                                    or not 0 < len(context) <= _LABEL_LIMIT):
-        raise TypeError(f"context is ONE_TIME, a label of 1 to {_LABEL_LIMIT} characters, or "
-                        f"omitted for the recipient's AID; not {context!r}")
+                                    or not 0 < len(context) <= _LABEL_LIMIT
+                                    or not _encodable(context)):
+        raise TypeError(f"context is ONE_TIME, a label of 1 to {_LABEL_LIMIT} characters of "
+                        f"valid Unicode, or omitted for the recipient's AID; not {context!r}")
     facets = [_own(lockbox, aid) for aid in candidates]
 
     bindings = lockbox._bindings
@@ -135,7 +139,7 @@ async def present(*, lockbox, copies, schema, recipient, context=None, far=None,
             # so the context owns it from then on and a retry returns to it rather than stranding
             # it; that retry drives the claim to its witnesses before any grant leaves. A
             # ONE_TIME copy is owned by nothing, which its seal alone already says.
-            if key is not None and said.encode() in facet.kel():
+            if key is not None and _sealed(facet, said):
                 bindings.by_copy.pin(keys=(facet.aid,), val=key)
                 bindings.by_context.pin(keys=(key,), val=facet.aid)
     finally:
@@ -162,12 +166,22 @@ def _candidates(copies) -> tuple[str, ...]:
     if isinstance(copies, (str, bytes)) or not isinstance(copies, Sequence):
         raise TypeError("copies is a sequence of the holder AIDs that hold copies, not "
                         f"{type(copies).__name__}")
-    if not copies:
-        raise TypeError("copies names at least one holder AID")
+    if not 0 < len(copies) <= _COPIES_LIMIT:
+        raise TypeError(f"copies names 1 to {_COPIES_LIMIT} holder AIDs, not {len(copies)}")
     for aid in copies:
         if not isinstance(aid, str) or not aid:
             raise TypeError(f"each copy is a holder AID, a non-empty str, not {aid!r}")
+    if len(set(copies)) != len(copies):
+        raise TypeError("copies names each holder AID once")
     return tuple(copies)
+
+
+def _encodable(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _own(lockbox, aid: str):
@@ -191,19 +205,29 @@ def _held(facet, schema: str):
     return found[0] if found else None
 
 
+def _digest_seals(facet):
+    """Every digest-only seal the copy's KEL anchors in an interaction event, in order."""
+    database = facet._lockbox._hby.db
+    for message in database.clonePreIter(pre=facet.aid):
+        serder = serdering.SerderKERI(raw=bytes(message))
+        if serder.ilk == "ixn":
+            for seal in serder.ked.get("a") or ():
+                if isinstance(seal, dict) and set(seal) == {"d"}:
+                    yield seal["d"]
+
+
 def _claimed(facet) -> bool:
     """Whether the copy's KEL anchors a digest-only seal, the shape a claim is recorded as.
 
     heti's direct issuance anchors the same shape, so a copy that ever issued directly reads as
     claimed, which fails closed.
     """
-    database = facet._lockbox._hby.db
-    for message in database.clonePreIter(pre=facet.aid):
-        serder = serdering.SerderKERI(raw=bytes(message))
-        if serder.ilk == "ixn" and any(isinstance(seal, dict) and set(seal) == {"d"}
-                                       for seal in serder.ked.get("a") or ()):
-            return True
-    return False
+    return next(_digest_seals(facet), None) is not None
+
+
+def _sealed(facet, said: str) -> bool:
+    """Whether the copy's KEL anchors exactly this grant's claim, read as a seal, not as bytes."""
+    return said in _digest_seals(facet)
 
 
 async def _claim(facet, said: str) -> None:
@@ -214,7 +238,7 @@ async def _claim(facet, said: str) -> None:
     """
     for _ in range(2):
         await facet.anchor(seals=({"d": said},))
-        if said.encode() in facet.kel():
+        if _sealed(facet, said):
             return
     raise errors.COPY_CLAIM_PENDING(aid=facet.aid)
 
