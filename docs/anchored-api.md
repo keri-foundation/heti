@@ -654,7 +654,9 @@ Six things worth reading twice, each of which cost a design argument:
   **current** key state of its sender, gathered under the same `recency` (`@8sgnrd8g`), not
   against the establishment event the signer names (the superseded-key window, upstream-ledger `5lnt`).
   A stranger presenting a targeted credential is refused by name; an untargeted one admits with
-  `presenter=None`. `spurn` refuses without judging. The negotiation verbs — apply, offer,
+  `presenter=None`. A credential whose issuee position is concealed — a compacted `a`, a compacted
+  `A`, or an `A` whose element 1 travels as its SAID — refuses by name whoever presents it,
+  because it cannot be told from an affidavit (`@2zj4n54h`). `spurn` refuses without judging. The negotiation verbs — apply, offer,
   agree — are deferred and refused by name (`@6me0wc5r`, tick `3fyx`).
 - **`recency` is required wherever revocation is consulted** — `verify_acdc` and `admit`, keyword,
   no default, `TypeError` when absent (`@3t2th0fp`, closing `@j5r4mt`'s volatile tier). It bounds
@@ -862,6 +864,8 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.input.range.acdc.oversize.f` | The credential passed to `verify_acdc` exceeds 256 KiB, or its registry evidence exceeds 16 MiB; checked before either is parsed. |
 | `e.feature.unsupported.group.direct.f` | A group has no joint anchoring ceremony for registry-less direct issuance. |
 | `e.proof.anchor.f` | The only seal sits in somebody else's KEL: an endorsement, not a commitment. |
+| `e.input.missing.evidence.registry.f` | Judged at the presented head, the issuer's KEL seals events of the credential's registry that the presented chain lacks, any of which could be a revocation (`@3rgwvpsj`). |
+| `e.input.missing.evidence.registry.seal.f` | Judged at the presented head, a presented registry event is anchored by a seal that does not name its registry, so withheld updates could not be detected (`@3rgwvpsj`). |
 | `e.state.pending.anchor.r` | No anchoring seal in the issuer's KEL as held — the anchor may be in flight, so nothing is established. |
 | `e.state.pending.observation.r` | heti's view of a consulted KEL is older than the caller's `recency` bound. |
 | `e.state.conflict.acdc.revoked.f` | The verified head records the credential revoked — a refusal, never a warning. |
@@ -871,6 +875,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.input.format.grant.f` | Not an IPEX grant heti can act on; the envelope refused before anything inside is judged. |
 | `e.feature.unsupported.ipex.f` | A negotiation verb — apply, offer, agree — deferred and refused by name (tick `3fyx`). |
 | `e.proof.presenter.f` | A targeted credential presented by a party that is neither its issuee nor its issuer (`@8sgnrd8g`). |
+| `e.input.missing.issuee.f` | `admit` or `admit_offline` was given a credential whose issuee position is concealed, so neither its targeting nor its presenter can be decided (`@2zj4n54h`). |
 | `e.proof.sig.grant.f` | The grant's signature does not verify against its sender's **current** key state (upstream-ledger `5lnt`). |
 
 `e.proof.request.sig.f` is a structural finding, not just a table row: it already lives in

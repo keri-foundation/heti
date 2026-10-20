@@ -1378,9 +1378,9 @@ def revoke_command(arguments: list[str], session: Session) -> int:
         f"{name} revoked that credential.\n"
         f"The registry says so from now on, so anybody who gathers it — including anyone who "
         f"has already been shown the credential — reads it as revoked when they next look.\n"
-        f"The holder has NOT been told. Nobody has conveyed the grown chain to them, so their "
-        f"own copy still re-checks as issued until somebody does; heti moves nothing between "
-        f"parties and this act is no exception.\n"
+        f"The holder has NOT been told. Nobody has conveyed the grown chain to them, so once "
+        f"they gather your key history their own copy re-checks as unknown, not revoked, until "
+        f"somebody does; heti moves nothing between parties and this act is no exception.\n"
     )
     return 0
 
@@ -2753,8 +2753,9 @@ def _assembled_revocation(box, session, described, revocation, alias, signatures
         f"{_registry_words(box, described, console.style)}.\n"
         f"The registry says so from now on, so anybody who gathers it — including anyone who "
         f"has already been shown the credential — reads it as revoked when they next look.\n"
-        f"The holder has NOT been told. Nobody has conveyed the grown chain to them, so their "
-        f"own copy still re-checks as issued until somebody does.\n"
+        f"The holder has NOT been told. Nobody has conveyed the grown chain to them, so once "
+        f"they gather your key history their own copy re-checks as unknown, not revoked, until "
+        f"somebody does.\n"
         + _unnamed(described, alias)
     )
 
@@ -3195,8 +3196,8 @@ def _revocation_screen(box, described, acting: str, style: Style) -> str:
         "",
         f"It is recorded in the registry {_registry_words(box, described, style)}.",
         "The holder is not told by this. Anybody who gathers the registry reads it as revoked "
-        "from then on, and their own copy re-checks as issued until somebody conveys the grown "
-        "chain to them — heti moves nothing between parties.",
+        "from then on, and their own copy re-checks as unknown, never as issued, until somebody "
+        "conveys the grown chain to them — heti moves nothing between parties.",
         "",
     ]
     lines += _tel_lines(box, described, style, verb="this revocation into it")

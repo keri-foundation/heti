@@ -1067,6 +1067,30 @@ UNANCHORED = ErrorCode(
          "once the anchor has actually been written.",
 )
 
+REGISTRY_WITHHELD = ErrorCode(
+    "e.input.missing.evidence.registry.f",
+    "The issuer's key history anchors registry updates that were not presented, so I cannot "
+    "say where that credential stands now.",
+    detail="The issuer's KEL seals {count} event(s) of registry {regid} that are not in the "
+           "presented evidence for {said}, the first being {event}. Any of them could be a "
+           "revocation, so the presented head is not the current state.",
+    args=("said", "regid", "count", "event"),
+    hint="Present the registry's whole chain as it stands now, or judge the credential as of a "
+         "recorded position with as_of (@3rgwvpsj).",
+)
+
+REGISTRY_SEALS_UNTIED = ErrorCode(
+    "e.input.missing.evidence.registry.seal.f",
+    "The issuer anchors that registry's events without naming the registry, so I cannot tell "
+    "whether any of its updates were withheld.",
+    detail="Event {event} of registry {regid}, presented for {said}, is anchored in the issuer's "
+           "KEL by a seal that does not name the registry. A revocation anchored the same way "
+           "would be invisible to me, so the presented head cannot stand for the current state.",
+    args=("said", "regid", "event"),
+    hint="Judge the credential as of a recorded position with as_of, or have the issuer anchor "
+         "registry events as {i, s, d} event seals (@3rgwvpsj).",
+)
+
 ANCHOR_SUPERSEDED = ErrorCode(
     "e.state.conflict.anchor.superseded.f",
     "The issuer's recovery superseded the key event that anchored that artifact.",
@@ -1266,6 +1290,17 @@ STRANGER_PRESENTER = ErrorCode(
     hint="Verifying the bytes alone would still succeed — that is what makes a stolen "
          "credential dangerous. Presenter-binding is exactly what the IPEX path adds "
          "(@8sgnrd8g), so it refuses here rather than describing.",
+)
+
+ISSUEE_UNDISCLOSED = ErrorCode(
+    "e.input.missing.issuee.f",
+    "That credential hides whether it names an issuee, so I cannot tell who may present it.",
+    detail="The grant presents {said} with its {where} concealed, which is where an issuee would "
+           "be named. A credential that names nobody and one whose issuee was withheld read the "
+           "same from here, and only the first may be presented by anybody.",
+    args=("said", "where"),
+    hint="Present the credential with its issuee disclosed: the attribute section expanded, or "
+         "an aggregate's element 1 revealed, as heti's disclose always does (@2zj4n54h).",
 )
 
 # --- the group ceremony: propose, review, join, assemble (@7eqlgph8, @8se38kck, @0zv3wt9w) ---

@@ -639,7 +639,8 @@ def _names_registry(serder) -> bool:
 
 
 def _positioned(said, near, chain, entries, rule, *, bound=True):
-    """Choose a prefix of the presented TEL; a missing event cannot become its head.
+    """Choose a prefix of the presented TEL, and say whether it is the presented head; a missing
+    event cannot become the head.
 
     ``bound`` says whether the credential names its registry (``rd``). A sequence number names a
     slot in some registry, so for a credential that does not say which, the presenter would pick
@@ -653,7 +654,7 @@ def _positioned(said, near, chain, entries, rule, *, bound=True):
     if position is None:
         raise errors.AS_OF_MISSING(said=said)
     if position is HEAD:
-        return updates
+        return updates, True
     if isinstance(position, bool):
         raise TypeError("a rule position must be HEAD, a sequence number, or an event SAID")
     if isinstance(position, int):
@@ -665,14 +666,14 @@ def _positioned(said, near, chain, entries, rule, *, bound=True):
             raise errors.AS_OF_UNBOUND(said=said, position=position)
         if position > head:
             raise errors.AS_OF_BEYOND_EVIDENCE(position=position, said=said, head=head)
-        return [event for event in updates if _sn(event) <= position]
+        return [event for event in updates if _sn(event) <= position], False
     if isinstance(position, str):
         _reject_time_addressing(position)
         match = next((event for event in events if event.said == position), None)
         if match is None:
             raise errors.AS_OF_BEYOND_EVIDENCE(position=position, said=said, head=head)
         return [event for event in updates
-                if _sn(event) <= _sn(match)]
+                if _sn(event) <= _sn(match)], False
     if isinstance(position, (date, datetime)):
         _reject_time_addressing(position)
     raise TypeError("a rule position must be HEAD, a sequence number, or an event SAID")
@@ -760,12 +761,14 @@ async def verify(*, lockbox, acdc, tel, recency, timeout, far=None, blinders=Non
     rip, _ = chain
     if couple is not None:
         raise errors.DIRECT_REGISTRY_CONFLICT(said=serder.said, regid=rip.said)
-    judged = _positioned(serder.said, True, chain, entries, chosen,
-                         bound=_names_registry(serder))
+    judged, at_head = _positioned(serder.said, True, chain, entries, chosen,
+                                  bound=_names_registry(serder))
     record = _vetted(rip, judged, database=database, acdc=serder,
                      fresh=observation.fresh, blinders=blinders)
     if record.state == REVOKED:  # a state neither issued nor revoked still passes: ~2lbg
         raise errors.ACDC_REVOKED(said=serder.said, regid=record.regid)
+    if at_head:
+        _demand_whole(database, issuer, serder, chain)
     walked, observed, ward, far_links = await _walked(lockbox, serder, prepared, observation,
                                                       recency=recency, timeout=timeout,
                                                       entries=entries, rule=chosen)
@@ -1151,8 +1154,11 @@ def _standing(database, far, evidence, blinders, *, entries, rule, fresh):
     rip, updates = chain
     if couple is not None:
         raise errors.DIRECT_REGISTRY_CONFLICT(said=far.said, regid=rip.said)
-    judged = _positioned(far.said, False, chain, entries, rule, bound=_names_registry(far))
+    judged, at_head = _positioned(far.said, False, chain, entries, rule,
+                                  bound=_names_registry(far))
     record = _vetted(rip, judged, database=database, acdc=far, fresh=fresh, blinders=blinders)
+    if at_head and record.state != REVOKED:
+        _demand_whole(database, issuer, far, chain)
     if record.state == REVOKED:
         verdict = chaining.invalid(f"registry {record.regid} says {far.said} is revoked",
                                    cause=record)
@@ -1643,26 +1649,71 @@ def _seals(database, issuer):
     superseded, including a superseded run's later interactions, which keripy leaves in the index
     above the recovered head. The first superseded event carrying a digest is the one reported.
     """
-    try:
-        # Read through keripy's kever cache as the fork does; ``get`` would skip the store.
-        kever = database.kevers[issuer]
-    except KeyError:
-        return frozenset(), {}
     standing, superseded = set(), {}
-    for _, sn, dig in database.kels.getAllItemIter(keys=issuer):
-        event = database.evts.get(keys=(issuer, dig))
-        if event is None:
-            continue
+    for sn, event, stands in _kel(database, issuer):
         # A seal's ``d`` is the issuer's to write and KERI does not type it; only a string can
         # name an event (hostile pass on bakobo/heti#44).
         digests = [digest for digest in regeventing.sealDigests(event)
                    if isinstance(digest, str)]
-        if sn <= kever.sn and dig == database.kels.getLast(keys=issuer, on=sn):
+        if stands:
             standing.update(digests)
         else:
             for digest in digests:
                 superseded.setdefault(digest, (sn, event.said))
     return frozenset(standing), superseded
+
+
+def _kel(database, issuer):
+    """Each stored event of the issuer's KEL as ``(sn, event, stands)``, one walk of the store.
+
+    An entry stands when it is the last at its sequence number and that number is not beyond the
+    current head; every other entry was superseded. An index entry without its event body is
+    skipped, since it seals nothing.
+    """
+    try:
+        # Read through keripy's kever cache as the fork does; ``get`` would skip the store.
+        kever = database.kevers[issuer]
+    except KeyError:
+        return
+    for _, sn, dig in database.kels.getAllItemIter(keys=issuer):
+        event = database.evts.get(keys=(issuer, dig))
+        if event is None:
+            continue
+        yield sn, event, sn <= kever.sn and dig == database.kels.getLast(keys=issuer, on=sn)
+
+
+def _registry_seals(database, issuer, regid):
+    """The digests standing events of the issuer's KEL seal as events of registry ``regid``.
+
+    Only a mapping seal whose ``i`` names the registry counts, which is the ``{i, s, d}`` shape
+    heti anchors every registry event in (@7wd9j4m4). A bare digest, or a seal without ``i``,
+    cannot be tied to any registry and is not counted (@3rgwvpsj).
+    """
+    return [seal["d"] for _, event, stands in _kel(database, issuer) if stands
+            for seal in event.sad.get("a") or ()
+            if isinstance(seal, Mapping) and seal.get("i") == regid
+            and isinstance(seal.get("d"), str)]
+
+
+def _demand_whole(database, issuer, acdc, chain):
+    """Refuse a chain judged at its presented head while the issuer's KEL seals events of its
+    registry that were not presented, any of which could be a revocation (@3rgwvpsj).
+
+    That reading needs the issuer to name the registry in its seals. One that anchors a presented
+    event any other way, a bare digest say, could anchor a revocation the same way and leave
+    nothing here to find, so the chain's completeness cannot be judged and it refuses.
+    """
+    rip, updates = chain
+    presented = {rip.said, *(event.said for event in updates)}
+    sealed = _registry_seals(database, issuer, rip.said)
+    untied = [said for said in (rip.said, *(event.said for event in updates))
+              if said not in sealed]
+    if untied:
+        raise errors.REGISTRY_SEALS_UNTIED(said=acdc.said, regid=rip.said, event=untied[0])
+    withheld = [said for said in sealed if said not in presented]
+    if withheld:
+        raise errors.REGISTRY_WITHHELD(said=acdc.said, regid=rip.said, count=len(withheld),
+                                       event=withheld[0])
 
 
 def _unanchored(database, issuer, acdc, saids, *, fresh):

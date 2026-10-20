@@ -134,7 +134,7 @@ async def admit_offline(*, facet, grant, kel, challenge, source, freshness, rece
                                          blinders=blinders)
     finally:
         verifying._PLANNED.reset(held)
-    issuer, issuee = credential.sad["i"], credential.iseaid
+    issuer, issuee = credential.sad["i"], ipex.bound_issuee(credential)
     if issuee is not None and sender not in (issuee, issuer):
         raise errors.STRANGER_PRESENTER(presenter=sender, issuee=issuee, issuer=issuer)
 
