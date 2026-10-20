@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from keri.acdc import ipexing
-from keri.core import Diger, Prefixer, exchange as build
+from keri.core import Diger, Parser, Prefixer, exchange as build
 from keri.help import helping
 from keri.kering import KeriError, Kinds, Vrsn_2_0
 
@@ -95,15 +95,19 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
     if isinstance(nests, (bytes, bytearray, str)):
         raise TypeError("nests must be a sequence of bytes, one message with its attachments "
                         "each.")
-    # Materialized once, so a generator is not spent by the check and then carried as nothing.
-    nests = tuple(nests)
-    if not all(isinstance(nest, (bytes, bytearray)) for nest in nests):
-        raise TypeError("nests must be a sequence of bytes, one message with its attachments "
-                        "each.")
+    # Read once, item by item, so a generator is neither spent by a check and then carried as
+    # nothing nor read past the item that refuses (#62).
+    taken, size = [], 0
+    for nest in nests:
+        if not isinstance(nest, (bytes, bytearray)):
+            raise TypeError("nests must be a sequence of bytes, one message with its "
+                            "attachments each.")
+        size += len(nest)
+        if size > _BYTES_LIMIT:
+            raise errors.EXCHANGE_OVERSIZE(size=size, limit=_BYTES_LIMIT)
+        taken.append(bytes(nest))
+    nests = taken
     p = prior_said(prior)
-    size = sum(len(nest) for nest in nests)
-    if size > _BYTES_LIMIT:
-        raise errors.EXCHANGE_OVERSIZE(size=size, limit=_BYTES_LIMIT)
     attributes = dict(attributes)
     try:
         body_size = (len(json.dumps(attributes, separators=(",", ":"),
@@ -116,17 +120,21 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
 
     framed = []
     for index, nest in enumerate(nests):
-        nest = bytes(nest)
         if nest.startswith(_GENUS):
             # A heti artifact as returned, so a grant or another exchange nests unchanged.
             nest = nest[len(_GENUS):]
         try:
             normal = bytes(ipexing._normalizeNestedStream(nest))
-            # An already-framed group is passed through on its leading counter alone, so read
-            # the message inside it too (#62).
-            ipexing._streamSerder(normal)
+            # An already-framed group is passed through on its leading counter alone, so keripy's
+            # own parser must read exactly one whole message out of it: a truncated frame, or one
+            # with anything after it, reads as none or as two (#62).
+            doms = Parser(version=Vrsn_2_0).parse(ims=bytearray(normal), framed=True,
+                                                  processive=False)
         except (KeriError, ValueError) as cause:
             raise errors.MALFORMED_NEST(index=index, cause=str(cause)) from cause
+        if not doms or len(doms) != 1:
+            raise errors.MALFORMED_NEST(
+                index=index, cause="it does not frame exactly one whole message")
         framed.append(normal)
 
     from .facets import GROUP_SINGLE_SIGNATURE, _demand_live

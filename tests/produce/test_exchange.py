@@ -313,7 +313,10 @@ async def test_x7_a_recipient_that_is_not_one_qb64_aid_is_refused(agent, request
 async def test_x8_a_truncated_or_trailing_framed_nest_is_refused(agent, requester, raises_code):
     inner = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
     framed = inner.wire[len(GENUS):]
-    for nest in (framed[:-8], framed + b"junk", framed + framed):
+    # The last three begin a second frame, or carry stray bytes, after a whole one: a streaming
+    # parser could park those as a partial rather than refuse, so they are pinned here.
+    for nest in (framed[:-8], framed + b"junk", framed + framed,
+                 framed + framed[:len(framed) // 2], framed + framed[:4], framed + bytes([255])):
         with raises_code(errors.MALFORMED_NEST):
             agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[nest])
 
