@@ -423,16 +423,17 @@ async def test_x9_an_empty_nest_is_refused_as_it_is_read(agent, requester, raise
     assert "Nested message 0" in str(caught.value)
 
 
-def _deep(levels):
-    value = []
-    for _ in range(levels):
-        value = [value]
-    return value
-
-
-@pytest.mark.parametrize("key", ["x", 1], ids=["str-key", "int-key"])
 async def test_x9_attributes_nested_past_the_encoder_s_depth_are_refused_as_the_callers(
-        agent, requester, key):
-    """json.dumps raises RecursionError on a deep enough value, whatever its keys (#65)."""
+        agent, requester, monkeypatch):
+    """json.dumps raises RecursionError on a value nested deep enough, whatever its keys (#65).
+
+    Raised by a stand-in rather than a real deep value: how deep the encoder gets before it
+    refuses depends on the C stack the interpreter was given, and a 100,000-level value took a
+    GitHub runner down part way through the suite where it passed here in seconds.
+    """
+    def too_deep(*args, **kwargs):
+        raise RecursionError("Stack overflow while encoding a JSON object")
+
+    monkeypatch.setattr(exchanging.json, "dumps", too_deep)
     with pytest.raises(TypeError, match="attributes must be"):
-        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={key: _deep(100_000)})
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={"x": [[]]})
