@@ -374,7 +374,9 @@ async def test_x9_an_unframed_nest_with_anything_after_its_message_is_refused(
     attachments = framed[group.byteSize() + body.byteSize() + body.byteCount():]
     assert attachments, "the inner exchange carries its signature group"
     for nest in (raw + b"junk", raw + raw, raw + attachments + b"junk",
-                 raw + attachments[:-4], raw + attachments + raw):
+                 raw + attachments[:-4], raw + attachments + raw,
+                 # A genus counter's count is not a size, so it cannot vouch for what follows.
+                 raw + b"-_AAACAA" + b"x" * 32768):
         with raises_code(errors.MALFORMED_NEST):
             agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[nest])
 
