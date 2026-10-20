@@ -369,11 +369,7 @@ async def admit(*, facet, grant, recency, timeout, message,
                                      recency=recency, timeout=timeout, far=far,
                                      blinders=blinders)
 
-    issuer = credential.sad["i"]
-    # The fork's own answer, never a hand-read of `a` (@u75gb3uv): an aggregate ACDC has
-    # no attribute section at all -- `a` and `A` are an alternate pair -- and names its issuee in
-    # a blinded block inside `A`, which `iseaid` reads and a lookup here would miss.
-    issuee = credential.iseaid
+    issuer, issuee = credential.sad["i"], bound_issuee(credential)
     if issuee is not None and sender not in (issuee, issuer):
         raise errors.STRANGER_PRESENTER(presenter=sender, issuee=issuee, issuer=issuer)
 
@@ -446,6 +442,29 @@ class _Unsigned:
 
     def sign(self, ser, **_):
         return [Siger(raw=bytes(64), code=IdrDex.Ed25519_Sig, index=0)]
+
+
+def bound_issuee(credential) -> str | None:
+    """The issuee presenter-binding holds a sender to, or ``None`` for an affidavit; refused by
+    name when the presented bytes hide which of the two the credential is (@2zj4n54h).
+
+    The answer is the fork's own, never a hand-read of ``a`` (@u75gb3uv): an aggregate has no
+    attribute section at all and names its issuee in a blinded block inside ``A``, which
+    ``iseaid`` reads and a lookup here would miss. But ``iseaid`` also reads ``None`` where the
+    position it reads is concealed, and a credential whose issuee was withheld is not an
+    affidavit: taking it for one let anybody present a stolen credential. So a concealed
+    position refuses before the fork is asked.
+    """
+    sad = credential.sad
+    if isinstance(sad.get("a"), str):
+        raise errors.ISSUEE_UNDISCLOSED(said=credential.said, where="attribute section")
+    aggregate = sad.get("A")
+    if isinstance(aggregate, str):
+        raise errors.ISSUEE_UNDISCLOSED(said=credential.said, where="aggregate section")
+    if isinstance(aggregate, list) and len(aggregate) > 1 and not isinstance(aggregate[1], Mapping):
+        raise errors.ISSUEE_UNDISCLOSED(said=credential.said,
+                                        where="aggregate's issuee block (element 1)")
+    return credential.iseaid
 
 
 def _handoff(facet, *, serder, recipient, tel) -> tuple[str, ...]:

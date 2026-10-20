@@ -1067,6 +1067,7 @@ UNANCHORED = ErrorCode(
          "once the anchor has actually been written.",
 )
 
+
 ANCHOR_SUPERSEDED = ErrorCode(
     "e.state.conflict.anchor.superseded.f",
     "The issuer's recovery superseded the key event that anchored that artifact.",
@@ -1266,6 +1267,17 @@ STRANGER_PRESENTER = ErrorCode(
     hint="Verifying the bytes alone would still succeed — that is what makes a stolen "
          "credential dangerous. Presenter-binding is exactly what the IPEX path adds "
          "(@8sgnrd8g), so it refuses here rather than describing.",
+)
+
+ISSUEE_UNDISCLOSED = ErrorCode(
+    "e.input.missing.issuee.f",
+    "That credential hides whether it names an issuee, so I cannot tell who may present it.",
+    detail="The grant presents {said} with its {where} concealed, which is where an issuee would "
+           "be named. A credential that names nobody and one whose issuee was withheld read the "
+           "same from here, and only the first may be presented by anybody.",
+    args=("said", "where"),
+    hint="Present the credential with its issuee disclosed: the attribute section expanded, or "
+         "an aggregate's element 1 revealed, as heti's disclose always does (@2zj4n54h).",
 )
 
 # --- the group ceremony: propose, review, join, assemble (@7eqlgph8, @8se38kck, @0zv3wt9w) ---

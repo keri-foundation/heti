@@ -722,6 +722,129 @@ async def test_i12_an_aggregate_naming_no_issuee_is_still_an_affidavit(
     assert verifier.credentials(role="held") == ()
 
 
+
+# --- I13: a credential whose issuee position is concealed (@2zj4n54h) ---
+
+
+def _concealed(acdc: bytes, **section) -> bytes:
+    """The same credential with one section replaced by a reduction of it; the SAID is unchanged,
+    because a most-compact SAID commits to every reduction of a section at once."""
+    full = serdering.SerderACDC(raw=acdc[len(GENUS):])
+    reduced = serdering.SerderACDC(sad=dict(full.sad, **section), makify=True)
+    assert reduced.said == full.said, "the control: a reduction, not a different credential"
+    return GENUS + reduced.raw
+
+
+def _withheld_issuee(acdc: bytes) -> bytes:
+    """An aggregate disclosure that keeps every block but element 1, which travels as its SAID:
+    the form sedi-1 case ACDC-0129 presents (tick 5tzo)."""
+    full = serdering.SerderACDC(raw=acdc[len(GENUS):])
+    aggor = Aggor(ael=[full.sad["A"][0], *full.sad["A"][1:]], kind=Kinds.json)
+    shown = [index for index in range(2, len(full.sad["A"]))]
+    stripped, _ = aggor.disclose(indices=shown)
+    assert isinstance(stripped[1], str) and all(isinstance(b, dict) for b in stripped[2:])
+    return _concealed(acdc, A=stripped)
+
+
+async def test_i13_a_stranger_cannot_present_an_aggregate_whose_issuee_is_withheld(
+        box, issuer, holder, verifier, aggregate_schema, monkeypatch, raises_code):
+    """I13, tick 5tzo (kcs sedi-1 ACDC-0129). ``iseaid`` reads None for a withheld element 1
+    exactly as for an aggregate that names nobody, so a binding that only fires on a readable
+    issuee let a stranger present a targeted aggregate by withholding the block that targets it.
+    Refused as missing input, which sedi-1 grades incomplete, and nothing is signed for it."""
+    acdc, tel, blinder = await _aggregate_issuance(box, issuer, aggregate_schema,
+                                                   elements=_ael(holder.aid))
+    stranger = await box.mint(**NONE)
+    wire = stranger.grant(acdc=_withheld_issuee(acdc), tel=tel, recipient=verifier.aid,
+                          blinders=blinder)
+
+    from heti.anchored.produce import ipex
+
+    def unsigned(**kwargs):
+        raise AssertionError("nothing may be signed for a refused grant")
+
+    monkeypatch.setattr(ipex.ipexing, "admit", unsigned)
+    with raises_code(errors.ISSUEE_UNDISCLOSED) as caught:
+        await verifier.admit(grant=wire, recency=60)
+    assert caught.value.code.startswith("e.input.missing."), "graded incomplete, never invalid"
+    assert not caught.value.retryable, "the same grant can never disclose more than it does"
+
+
+async def test_i13_even_the_issuee_cannot_present_its_aggregate_with_the_issuee_withheld(
+        box, issuer, holder, verifier, aggregate_schema, raises_code):
+    """I13. The rule is about what the bytes let a verifier decide, and a sender cannot make a
+    withheld block decidable by being the right party: the holder's own grant refuses too."""
+    acdc, tel, blinder = await _aggregate_issuance(box, issuer, aggregate_schema,
+                                                   elements=_ael(holder.aid))
+    wire = holder.grant(acdc=_withheld_issuee(acdc), tel=tel, recipient=verifier.aid,
+                        blinders=blinder)
+
+    with raises_code(errors.ISSUEE_UNDISCLOSED):
+        await verifier.admit(grant=wire, recency=60)
+
+
+async def test_i13_a_wholly_compacted_aggregate_section_refuses_the_same_way(
+        box, issuer, holder, verifier, raises_code):
+    """I13. Compacting the whole ``A`` to its AGID hides element 1 along with everything else.
+    The schema admits the compact form, as one written in the spec's ``oneOf`` style does; a
+    schema that demands the array refuses it earlier, which no verifier may count on."""
+    compactable = box.learn_schema(raw=scheming.Schemer(sed={
+        "$id": "", "title": "An aggregate that may travel compact", "type": "object",
+        "properties": {"A": {"type": ["array", "string"]},
+                       "e": {"type": ["object", "string"]},
+                       "r": {"type": ["object", "string"]}},
+        "required": ["A"]}).raw)
+    acdc, tel, blinder = await _aggregate_issuance(box, issuer, compactable,
+                                                   elements=_ael(holder.aid))
+    agid = serdering.SerderACDC(raw=acdc[len(GENUS):]).sad["A"][0]
+    stranger = await box.mint(**NONE)
+    wire = stranger.grant(acdc=_concealed(acdc, A=agid), tel=tel, recipient=verifier.aid,
+                          blinders=blinder)
+
+    with raises_code(errors.ISSUEE_UNDISCLOSED):
+        await verifier.admit(grant=wire, recency=60)
+
+
+async def test_i13_a_stranger_cannot_present_a_credential_whose_attributes_are_compacted(
+        box, issuer, holder, verifier, raises_code):
+    """I13, tick 6m4b (Q-KQ4D). The attribute form of the same hole: heti's own ``disclose``
+    compacts ``a`` to its SAID on request, ``iseaid`` then reads None, and the stranger who
+    holds the bytes was admitted as though the credential were an affidavit."""
+    from .test_compaction import BODY, _raw
+
+    schema = box.learn_schema(raw=_raw())
+    issuance = await issuer.issue(schema=schema, attributes=dict(BODY), issuee=holder.aid)
+    compacted = produce.disclose(acdc=issuance.acdc, conceal=("a",))
+    assert serdering.SerderACDC(raw=compacted[len(GENUS):]).iseaid is None
+    stranger = await box.mint(**NONE)
+    wire = stranger.grant(acdc=compacted, tel=issuance.chain, recipient=verifier.aid,
+                          blinders=issuance.blinder)
+
+    with raises_code(errors.ISSUEE_UNDISCLOSED):
+        await verifier.admit(grant=wire, recency=60)
+
+
+async def test_i13_an_aggregate_naming_nobody_stays_an_affidavit_with_a_block_withheld(
+        box, issuer, holder, verifier, aggregate_schema):
+    """I13's control. Withholding a block that is not element 1 hides no issuee, so an
+    aggregate whose element 1 is disclosed and names nobody is still an affidavit any party may
+    convey; without this row the fix could pass by refusing every partial disclosure."""
+    unnamed = ["", dict(d="", u=Noncer().qb64, over21=True),
+               dict(d="", u=Noncer().qb64, over18=True)]
+    acdc, tel, blinder = await _aggregate_issuance(box, issuer, aggregate_schema,
+                                                   elements=unnamed)
+    full = serdering.SerderACDC(raw=acdc[len(GENUS):])
+    stripped, _ = Aggor(ael=full.sad["A"], kind=Kinds.json).disclose(indices=[1])
+    stranger = await box.mint(**NONE)
+    wire = stranger.grant(acdc=_concealed(acdc, A=stripped), tel=tel, recipient=verifier.aid,
+                          blinders=blinder)
+
+    result = await verifier.admit(grant=wire, recency=60)
+
+    assert result.verdict.state == "issued"
+    assert result.presenter is None
+
+
 # --- I7: spurn asserts nothing ---
 
 

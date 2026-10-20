@@ -132,6 +132,22 @@ async def test_a_credential_presented_by_a_stranger_is_refused(party, raises_cod
         await party.admit(party.grant(presenter=stranger), kel=stranger.kel())
 
 
+async def test_a_credential_whose_issuee_is_concealed_is_refused(party, raises_code):
+    """@2zj4n54h offline: a compacted attribute section hides whether the credential names an
+    issuee, and the face-to-face path binds a presenter exactly as the online one does."""
+    from produce.test_compaction import BODY, _raw
+
+    schema = party.box.learn_schema(raw=_raw())
+    issuance = await party.issuer.issue(schema=schema, attributes=dict(BODY),
+                                        issuee=party.holder.aid)
+    _serve(issuance.regid, issuance.chain)
+    compacted = produce.disclose(acdc=issuance.acdc, conceal=("a",))
+    stranger = await party.box.mint(**NONE)
+    with raises_code(errors.ISSUEE_UNDISCLOSED):
+        await party.admit(party.grant(presenter=stranger, acdc=compacted, tel=issuance.chain,
+                                      blinders=issuance.blinder), kel=stranger.kel())
+
+
 async def test_a_kel_over_the_bound_is_refused_before_it_is_parsed(party, raises_code,
                                                                   monkeypatch):
     monkeypatch.setattr(offline_admit, "_KEL_LIMIT", 16)
