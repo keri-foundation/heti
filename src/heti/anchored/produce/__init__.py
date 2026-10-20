@@ -13,6 +13,7 @@ preserves, and it is enforced structurally rather than by review.
 
 from . import keripatch  # noqa: F401  replaces one keripy method until the pin moves (tick 6ftf)
 from .algorithms import Algorithm
+from .copies import ONE_TIME, Presentation
 from .archive import CONTACT, WITNESS, Backup, Reresolution, Restoration
 from .courier import CREDENTIAL, DELEGATE, MULTISIG, Courier, Delivery
 from .credentials import HELD, ISSUED, CredentialEntry
@@ -45,4 +46,4 @@ __all__ = ["AT_ACT", "CURRENT", "HEAD", "LinkStanding",
            "Issuance", "Lockbox", "MULTISIG", "Membership", "Observation", "OtherFacet", "OwnFacet", "Pending",
            "Registry", "Reresolution", "Restoration", "Revocation", "SchemaEntry", "SchemaField",
            "TESTNET", "WITNESS", "SignedAcdcVerdict", "WardAuthorizationEvidence",
-           "new_recovery_code"]
+           "new_recovery_code", "ONE_TIME", "Presentation"]

@@ -48,6 +48,7 @@ from heti.anchored.consume.resolve import establishes, forked_at, genusify, read
 from . import archive as archiving
 from . import (algorithms, credentials, declaring, designation, errors, escrow, grouping, keystate,
                pending, schemas, sealing, witnessing)
+from . import copies as copies_
 from .algorithms import Algorithm
 from .bridge import Bridge
 from .facets import OtherFacet, OwnFacet
@@ -149,6 +150,13 @@ class Lockbox:
         self._contacts = organizing.Organizer(hby=hby)
         self._registries = None
         self._retained = None
+        self._copy_bindings = None
+        self._presenting = threading.Lock()
+        self._claiming_copies: set[str] = set()
+        self._claiming_contexts: dict[str, str] = {}
+        """Copies and contexts a presentation is claiming right now, so a second one in flight
+        never takes either (@6ffesq9d). In memory: a claim interrupted by a crash leaves its
+        seal in the KEL, which is the record that outlives the process."""
         self._closed = False
         self._sealing_key: bytes | None = None
         self._observed: dict[str, float] = {}
@@ -546,6 +554,26 @@ class Lockbox:
         if group:
             return grouping.GroupFacet(lockbox=self, aid=named)
         return OtherFacet(lockbox=self, aid=named)
+
+    async def present(self, *, copies, schema: str, recipient: str, context=None, far=None,
+                      message: str = "", challenge: str | None = None):
+        """Grant a credential from the copy a context owns, binding a fresh one on first contact.
+
+        ``copies`` names this lockbox's own holder AIDs that each hold one copy of a credential
+        of ``schema``. The context is ``recipient``'s AID unless ``context`` names another:
+        ``ONE_TIME`` for a fresh copy no context is shown again, or a label of the caller's that
+        groups verifiers which are not one-to-one with AIDs. A copy belongs to at most one
+        context, ever, and when a new context finds no fresh copy this refuses rather than
+        reusing one (@6ffesq9d).
+
+        A first contact anchors a digest seal of the grant in the copy's KEL before returning,
+        so it waits on the copy's witnesses; returning to a context writes nothing and needs no
+        network. Returns a :class:`Presentation` whose ``grant`` the caller conveys.
+        ``OwnFacet.grant`` stays the unrestricted, unrecorded manual path.
+        """
+        return await copies_.present(lockbox=self, copies=copies, schema=schema,
+                                     recipient=recipient, context=context, far=far,
+                                     message=message, challenge=challenge)
 
     def remember(self, *, aid: str, alias: str | None = None) -> OtherFacet:
         """Write an identifier that carries its own key into the address book, under an alias.
@@ -1208,6 +1236,13 @@ class Lockbox:
         if self._retained is None:
             self._retained = credentials.store(reger=self._reger)
         return self._retained
+
+    @property
+    def _bindings(self):
+        """Which copy each context owns, both ways, beside retention and lazy like it (@6ffesq9d)."""
+        if self._copy_bindings is None:
+            self._copy_bindings = copies_.store(reger=self._reger)
+        return self._copy_bindings
 
     def _ingest(self, serder) -> None:
         """Run one of this lockbox's own registry events through keripy's issuer engine (@7wd9j4m4).
