@@ -744,6 +744,8 @@ def _guarded_verbs(box, facet):
         "issue_signed": lambda: facet.issue_signed(schema="E" + "B" * 43, issuee=facet.aid,
                                                    attributes={}, nonce="n"),
         "grant": lambda: facet.grant(recipient=facet.aid, acdc=b"", message=""),
+        "exchange": lambda: facet.exchange(route="/overture/receipt", recipient=facet.aid,
+                                           attributes={}),
         "admit_offline": lambda: facet.admit_offline(grant=b"", kel=b"", challenge="",
                                                      source="", freshness=None, recency=None),
         "spurn": lambda: facet.spurn(grant=b""),
@@ -756,7 +758,7 @@ def _guarded_verbs(box, facet):
 
 
 @pytest.mark.parametrize("verb", [
-    "sign", "sign_request", "sign_response", "issue_signed", "grant", "admit_offline",
+    "sign", "sign_request", "sign_response", "issue_signed", "grant", "exchange", "admit_offline",
     "spurn", "propose_group", "join_group", "assemble_group", "a courier send",
     "a courier fetch",
 ])
@@ -822,6 +824,128 @@ async def test_grant_async_on_a_software_identifier_is_grant(box):
 async def test_an_external_grant_checks_its_arguments_before_asking_the_signer(facet, signer):
     with pytest.raises(TypeError, match="conveys a credential"):
         await facet.grant_async(recipient=facet.aid)
+
+
+async def test_an_external_grant_with_prior_carries_p_and_is_admitted(box, facet):
+    """grant_async takes prior= as grant does, and signs it in as p (@27crntey)."""
+    holder = await box.mint(alias="holder", **NONE)
+    issuance = await _issued(box, issuer=facet, issuee=holder.aid)
+    batch = holder.exchange(route="/overture/batch", recipient=facet.aid,
+                            attributes={"version": "1.0"})
+
+    grant = await facet.grant_async(recipient=holder.aid, issuance=issuance, prior=batch.said)
+
+    assert _exn_signature(grant)[0].sad["p"] == batch.said
+    assert (await holder.admit(grant=grant, recency=60)).presenter == facet.aid
+
+
+async def test_grant_async_with_prior_on_a_software_identifier_is_grant(box):
+    issuer = await box.mint(alias="issuer", **NONE)
+    holder = await box.mint(alias="holder", **NONE)
+    issuance = await _issued(box, issuer=issuer, issuee=holder.aid)
+    batch = holder.exchange(route="/overture/batch", recipient=issuer.aid,
+                            attributes={"version": "1.0"})
+
+    grant = await issuer.grant_async(recipient=holder.aid, issuance=issuance, prior=batch.said)
+
+    assert _exn_signature(grant)[0].sad["p"] == batch.said
+
+
+async def test_an_external_grant_refuses_a_bad_prior_before_asking_the_signer(box, facet):
+    holder = await box.mint(alias="holder", **NONE)
+    issuance = await _issued(box, issuer=facet, issuee=holder.aid)
+    gated = box._signers[facet.aid].signer
+    asked = []
+    original = gated.sign
+
+    async def counting(*, data):
+        asked.append(data)
+        return await original(data=data)
+
+    gated.sign = counting
+    with pytest.raises(TypeError, match="prior must be"):
+        await facet.grant_async(recipient=holder.aid, issuance=issuance, prior="not-a-said")
+    assert asked == []
+
+
+async def test_an_external_exchange_is_signed_by_its_signer_and_keripy_accepts_it(box, facet):
+    """exchange_async is exchange for a facet an external signer holds: the same body, framed
+    the same way, carrying prior and nests, and stock keripy verifies its signature."""
+    from .test_exchange import _keripy, _parsed
+
+    requester = await box.mint(alias="requester", **NONE)
+    batch = requester.exchange(route="/overture/batch", recipient=facet.aid,
+                               attributes={"version": "1.0"})
+
+    built = await facet.exchange_async(route="/overture/receipt", recipient=requester.aid,
+                                       attributes={"version": "1.0"}, prior=batch.said,
+                                       nests=[batch.wire], stamp="2026-10-20T12:00:00.000000+00:00")
+
+    assert isinstance(built, produce.Exchange)
+    accepted = _keripy(facet.kel(), built.wire)
+    assert list(accepted) == [built.said]
+    assert accepted[built.said]["p"] == batch.said and accepted[built.said]["i"] == facet.aid
+    dom = _parsed(built.wire)
+    assert [nest.serder.said for nest in dom.nests] == [batch.said]
+    assert dom.tsgs[0][2].qb64 == box._hby.kevers[facet.aid].lastEst.d
+
+
+async def test_exchange_async_on_a_software_identifier_is_exchange(box):
+    from .test_exchange import _keripy
+
+    agent = await box.mint(alias="agent", **NONE)
+    requester = await box.mint(alias="requester", **NONE)
+
+    built = await agent.exchange_async(route="/overture/receipt", recipient=requester.aid,
+                                       attributes={"version": "1.0"})
+
+    assert list(_keripy(agent.kel(), built.wire)) == [built.said]
+
+
+async def test_an_external_exchange_checks_its_arguments_before_asking_the_signer(box, facet):
+    requester = await box.mint(alias="requester", **NONE)
+    signer = box._signers[facet.aid].signer
+    asked = []
+    original = signer.sign
+
+    async def counting(*, data):
+        asked.append(data)
+        return await original(data=data)
+
+    signer.sign = counting
+    with pytest.raises(TypeError, match="prior must be"):
+        await facet.exchange_async(route="/overture/receipt", recipient=requester.aid,
+                                   attributes={}, prior="not-a-said")
+    with pytest.raises(TypeError, match="IPEX"):
+        await facet.exchange_async(route="/ipex/grant", recipient=requester.aid, attributes={})
+    assert asked == []
+
+
+class _ParkOne(_Gated):
+    """Parks the first signature asked for while the gate is shut, and lets every other one by."""
+
+    async def sign(self, *, data):
+        if not self.gate.is_set() and not self.waiting:
+            self.waiting += 1
+            await self.gate.wait()
+        return await self.inner.sign(data=data)
+
+
+async def test_an_external_exchange_whose_kel_moved_while_signing_is_refused(box, raises_code):
+    parked = _ParkOne(SoftwareSigner())
+    facet = await box.mint(**NONE, signer=parked)
+    requester = await box.mint(alias="requester", **NONE)
+    parked.gate.clear()
+
+    pending = asyncio.ensure_future(facet.exchange_async(
+        route="/overture/receipt", recipient=requester.aid, attributes={}))
+    while not parked.waiting:
+        await asyncio.sleep(0)
+    await facet.rotate()
+    parked.gate.set()
+
+    with raises_code(errors.KEL_MOVED):
+        await pending
 
 
 async def test_an_external_verifier_admits_and_the_receipt_is_its_signers(box, facet, signer):
