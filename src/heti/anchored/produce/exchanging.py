@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from keri.acdc import ipexing
-from keri.core import Diger, exchange as build
+from keri.core import Diger, Prefixer, exchange as build
 from keri.help import helping
 from keri.kering import KeriError, Kinds, Vrsn_2_0
 
@@ -56,12 +56,23 @@ def prior_said(prior) -> str:
         return ""
     if isinstance(prior, str) and prior:
         try:
-            Diger(qb64=prior)
+            whole = Diger(qb64=prior).qb64 == prior
         except (KeriError, ValueError):
-            pass
-        else:
+            whole = False
+        if whole:
+            # Whole, not a digest followed by text the parser would leave unread (#62).
             return prior
     raise TypeError("prior must be the qb64 SAID of the exn this one answers, or None.")
+
+
+def _whole_aid(aid) -> bool:
+    """Whether ``aid`` is exactly one qb64 identifier prefix, with nothing after it."""
+    if not isinstance(aid, str) or not aid:
+        return False
+    try:
+        return Prefixer(qb64=aid).qb64 == aid
+    except (KeriError, ValueError):
+        return False
 
 
 def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exchange:
@@ -72,8 +83,8 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
     if route == "/ipex" or route.startswith("/ipex/"):
         raise TypeError(f"route {route} is IPEX, whose only doors are grant, admit and spurn: "
                         "they carry the checks a bare exchange would skip.")
-    if not isinstance(recipient, str) or not recipient:
-        raise TypeError("recipient is the AID the exchange is addressed to, a non-empty str.")
+    if not _whole_aid(recipient):
+        raise TypeError("recipient is the AID the exchange is addressed to, one qb64 prefix.")
     if not isinstance(attributes, Mapping):
         raise TypeError(f"attributes must be a mapping, not {type(attributes).__name__}")
     if stamp is not None:
@@ -81,8 +92,12 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
             helping.fromIso8601(stamp)
         except (TypeError, ValueError):
             raise TypeError("stamp must be an ISO 8601 time as a str, or None for now.") from None
-    if isinstance(nests, (bytes, bytearray, str)) or not all(
-            isinstance(nest, (bytes, bytearray)) for nest in nests):
+    if isinstance(nests, (bytes, bytearray, str)):
+        raise TypeError("nests must be a sequence of bytes, one message with its attachments "
+                        "each.")
+    # Materialized once, so a generator is not spent by the check and then carried as nothing.
+    nests = tuple(nests)
+    if not all(isinstance(nest, (bytes, bytearray)) for nest in nests):
         raise TypeError("nests must be a sequence of bytes, one message with its attachments "
                         "each.")
     p = prior_said(prior)
@@ -90,8 +105,12 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
     if size > _BYTES_LIMIT:
         raise errors.EXCHANGE_OVERSIZE(size=size, limit=_BYTES_LIMIT)
     attributes = dict(attributes)
-    body_size = (len(json.dumps(attributes, separators=(",", ":"), ensure_ascii=False).encode())
-                 + len(json.dumps([recipient, route], ensure_ascii=False).encode()))
+    try:
+        body_size = (len(json.dumps(attributes, separators=(",", ":"),
+                                    ensure_ascii=False).encode())
+                     + len(json.dumps([recipient, route], ensure_ascii=False).encode()))
+    except (TypeError, ValueError) as cause:  # UnicodeEncodeError is a ValueError
+        raise TypeError(f"attributes must be JSON a KERI body can carry: {cause}") from None
     if body_size + _EXN_FIXED_FIELDS > _BODY_LIMIT:
         raise errors.EXCHANGE_BODY_OVERSIZE(size=body_size + _EXN_FIXED_FIELDS, limit=_BODY_LIMIT)
 
@@ -102,9 +121,13 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
             # A heti artifact as returned, so a grant or another exchange nests unchanged.
             nest = nest[len(_GENUS):]
         try:
-            framed.append(bytes(ipexing._normalizeNestedStream(nest)))
+            normal = bytes(ipexing._normalizeNestedStream(nest))
+            # An already-framed group is passed through on its leading counter alone, so read
+            # the message inside it too (#62).
+            ipexing._streamSerder(normal)
         except (KeriError, ValueError) as cause:
             raise errors.MALFORMED_NEST(index=index, cause=str(cause)) from cause
+        framed.append(normal)
 
     from .facets import GROUP_SINGLE_SIGNATURE, _demand_live
     from .grouping import GroupFacet, own_facet
