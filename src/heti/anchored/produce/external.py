@@ -18,9 +18,9 @@ import secrets
 from dataclasses import dataclass
 
 from keri.app import habbing
-from keri.core import Diger, MtrDex, Siger, Verfer, eventing
+from keri.core import Diger, MtrDex, Number, Siger, Verfer, eventing, messagize
 from keri.core.indexing import IdrDex
-from keri.kering import Kinds, TraitDex
+from keri.kering import Kinds, TraitDex, Vrsn_2_0
 
 from . import errors, signers
 
@@ -136,6 +136,41 @@ async def signature(binding: Binding, verkey: str, data: bytes) -> Siger:
     if not (isinstance(raw, (bytes, bytearray)) and verfer.verify(sig=bytes(raw), ser=data)):
         raise errors.SIGNER_SIGNATURE(verkey=verkey)
     return Siger(raw=bytes(raw), code=_SIGNATURE_CODES[verfer.code], index=0, verfer=verfer)
+
+
+async def current(box, aid: str, data: bytes):
+    """The signer's signature over ``data`` by the current key, and the establishment it names.
+
+    Refused with ``KEL_MOVED`` if an establishment event changed the key while the signer was
+    signing: the signature would name an event the key history has moved past, and a verifier
+    reading current key state would refuse it (@57vqcqh6).
+    """
+    hab = box._hab(aid)
+    last = hab.kever.lastEst
+    try:
+        siger = await signature(bound(box, aid), hab.kever.verfers[0].qb64, data)
+    except errors.BakoboError as failure:
+        # A signer that rotated meanwhile signs with its new key, which fails against the old one;
+        # that is the race, which a retry resolves, not a signer that cannot sign.
+        if failure.code == errors.SIGNER_SIGNATURE.code and hab.kever.lastEst.d != last.d:
+            raise errors.KEL_MOVED(aid=aid, sn=last.s) from None
+        raise
+    if hab.kever.lastEst.d != last.d:
+        raise errors.KEL_MOVED(aid=aid, sn=last.s)
+    return siger, last
+
+
+async def signed_exn(box, aid: str, serder, *, nests=None) -> bytes:
+    """An exn signed by the external signer, messagized as keripy's ``ipexing._sign`` does it.
+
+    Only the signature differs from the keystore path: a transferable signature group naming the
+    establishment event that holds the signing key, and the nested substreams after it.
+    """
+    siger, last = await current(box, aid, bytes(serder.raw))
+    kever = box._hab(aid).kever
+    return bytes(messagize(serder=serder,
+                           tsgs=[(kever.prefixer, Number(sn=last.s), Diger(qb64=last.d), [siger])],
+                           nests=nests or None, framed=False, gvrsn=Vrsn_2_0))
 
 
 def _demand_unmoved(hab, sn: int, prior: str) -> None:

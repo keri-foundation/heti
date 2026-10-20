@@ -744,7 +744,6 @@ def _guarded_verbs(box, facet):
         "issue_signed": lambda: facet.issue_signed(schema="E" + "B" * 43, issuee=facet.aid,
                                                    attributes={}, nonce="n"),
         "grant": lambda: facet.grant(recipient=facet.aid, acdc=b"", message=""),
-        "admit": lambda: facet.admit(grant=b"", recency=None),
         "admit_offline": lambda: facet.admit_offline(grant=b"", kel=b"", challenge="",
                                                      source="", freshness=None, recency=None),
         "spurn": lambda: facet.spurn(grant=b""),
@@ -757,7 +756,7 @@ def _guarded_verbs(box, facet):
 
 
 @pytest.mark.parametrize("verb", [
-    "sign", "sign_request", "sign_response", "issue_signed", "grant", "admit", "admit_offline",
+    "sign", "sign_request", "sign_response", "issue_signed", "grant", "admit_offline",
     "spurn", "propose_group", "join_group", "assemble_group", "a courier send",
     "a courier fetch",
 ])
@@ -779,3 +778,214 @@ async def test_the_guard_lets_a_software_identifier_through(box):
 
     facets.demand_held(box, software.aid, "anything")
     facets.demand_held(box, "E" + "C" * 43, "an identifier this lockbox does not hold")
+
+
+# --- E7: granting, admitting and answering, awaited (~47g6) ---
+
+def _exn_signature(stream: bytes):
+    """The exn body and the attachments after it."""
+    from keri.core import serdering
+
+    body = stream[stream.index(b"{"):]
+    serder = serdering.SerderKERI(raw=body)
+    return serder, body[serder.size:]
+
+
+async def _issued(box, *, issuer, issuee):
+    from .test_registries import ATTRS, SCHEMA_RAW
+
+    schema = box.learn_schema(raw=SCHEMA_RAW)
+    return await issuer.issue(schema=schema, attributes=ATTRS, issuee=issuee)
+
+
+async def test_an_external_issuer_grants_and_its_grant_is_admitted(box, facet):
+    holder = await box.mint(alias="holder", **NONE)
+    issuance = await _issued(box, issuer=facet, issuee=holder.aid)
+
+    grant = await facet.grant_async(recipient=holder.aid, issuance=issuance)
+    result = await holder.admit(grant=grant, recency=60)
+
+    assert result.verdict.state == "issued" and result.presenter == facet.aid
+
+
+async def test_grant_async_on_a_software_identifier_is_grant(box):
+    issuer = await box.mint(alias="issuer", **NONE)
+    holder = await box.mint(alias="holder", **NONE)
+    issuance = await _issued(box, issuer=issuer, issuee=holder.aid)
+
+    result = await holder.admit(grant=await issuer.grant_async(recipient=holder.aid,
+                                                               issuance=issuance), recency=60)
+
+    assert result.verdict.state == "issued"
+
+
+async def test_an_external_grant_checks_its_arguments_before_asking_the_signer(facet, signer):
+    with pytest.raises(TypeError, match="conveys a credential"):
+        await facet.grant_async(recipient=facet.aid)
+
+
+async def test_an_external_verifier_admits_and_the_receipt_is_its_signers(box, facet, signer):
+    issuer = await box.mint(alias="issuer", **NONE)
+    holder = await box.mint(alias="holder", **NONE)
+    issuance = await _issued(box, issuer=issuer, issuee=holder.aid)
+
+    result = await facet.admit(grant=issuer.grant(recipient=facet.aid, issuance=issuance),
+                               recency=60)
+
+    assert result.verdict.state == "issued"
+    serder, attachments = _exn_signature(result.admit)
+    assert serder.sad["i"] == facet.aid and serder.sad["r"] == "/ipex/admit"
+    from keri.core import Counter, Diger, Number, Prefixer, Siger
+
+    rest = bytearray(attachments)
+    Counter(qb64b=rest, strip=True, version=serder.gvrsn)  # attachment group
+    Counter(qb64b=rest, strip=True, version=serder.gvrsn)  # transferable signature group
+    Prefixer(qb64b=rest, strip=True)
+    Number(qb64b=rest, strip=True)
+    Diger(qb64b=rest, strip=True)
+    Counter(qb64b=rest, strip=True, version=serder.gvrsn)  # controller signatures
+    siger = Siger(qb64b=rest, strip=True)
+    assert Verfer(qb64=(await signer.keys()).verkey).verify(sig=siger.raw, ser=serder.raw)
+
+
+async def test_an_external_issuee_refuses_the_sealed_salt_rather_than_keep_what_it_cannot_read(
+        box, facet, raises_code):
+    issuer = await box.mint(alias="issuer", **NONE)
+    issuance = await _issued(box, issuer=issuer, issuee=facet.aid)
+
+    with raises_code(errors.EXTERNAL_SIGNER_UNSUPPORTED) as caught:
+        await facet.admit(grant=issuer.grant(recipient=facet.aid, issuance=issuance),
+                          recency=60)
+
+    assert "opening a sealed registry salt" in str(caught.value)
+    assert facet.credentials(role="held") == ()
+
+
+async def test_an_external_identifier_refuses_an_anchored_admit(facet, raises_code):
+    from types import SimpleNamespace
+
+    from heti.anchored.produce import ipex
+
+    asking = SimpleNamespace(sad={"a": {"m": "", "ax": [True]}})
+    with raises_code(errors.EXTERNAL_SIGNER_UNSUPPORTED) as caught:
+        await ipex._admit_exn(facet, message="", grant=asking)
+
+    assert "an anchored admit" in str(caught.value)
+
+
+class _ParkFirst(SoftwareSigner):
+    """Parks the first signature it is asked for once armed, and signs everything after it.
+
+    ``early`` signs before parking, with the key current then, as an HSM that answers late does;
+    otherwise it signs after, with whatever key a rotation meanwhile left it holding.
+    """
+
+    def __init__(self, early: bool) -> None:
+        super().__init__()
+        self.early = early
+        self.armed = False
+        self.parked = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def sign(self, *, data):
+        if not self.armed:
+            return await super().sign(data=data)
+        self.armed = False
+        made = await super().sign(data=data) if self.early else None
+        self.parked.set()
+        await self.release.wait()
+        return made if self.early else await super().sign(data=data)
+
+
+@pytest.mark.parametrize("early", [True, False], ids=["signed-by-the-old-key", "by-the-new"])
+async def test_a_grant_whose_key_rotated_while_signing_is_refused(box, raises_code, early):
+    parking = _ParkFirst(early)
+    facet = await box.mint(**NONE, signer=parking)
+    holder = await box.mint(alias="holder", **NONE)
+    issuance = await _issued(box, issuer=facet, issuee=holder.aid)
+    parking.armed = True
+
+    granting = asyncio.ensure_future(facet.grant_async(recipient=holder.aid,
+                                                       issuance=issuance))
+    await parking.parked.wait()
+    await facet.rotate()
+    parking.release.set()
+
+    with raises_code(errors.KEL_MOVED):
+        await granting
+
+
+async def test_a_grant_whose_signature_does_not_verify_is_refused(box, raises_code):
+    faulty = _Faulty(_garbage)
+    facet = await box.mint(**NONE, signer=faulty)
+    holder = await box.mint(alias="holder", **NONE)
+    issuance = await _issued(box, issuer=facet, issuee=holder.aid)
+    faulty.arm()
+
+    with raises_code(errors.SIGNER_SIGNATURE):
+        await facet.grant_async(recipient=holder.aid, issuance=issuance)
+
+
+def _fiki_request():
+    import fiki
+
+    signed = fiki.sign_request(key=fiki.Key.generate(), method="POST",
+                               url="https://example.test/v1/imbu/revocations", body=b"{}")
+    return fiki.Request(method="POST", url="https://example.test/v1/imbu/revocations",
+                        headers=signed, body=b"{}")
+
+
+def _verified_response(facet, headers, request, body):
+    import fiki
+
+    current = Verfer(qb64=facet.key_state.keys[0]).raw
+    return fiki.verify_response(
+        status=200, headers=headers, body=body, request=request, max_age=300,
+        resolve=lambda keyid: current if keyid == facet.aid else None,
+        minimum=fiki.RESPONSE_MINIMUM, expected_keyid=facet.aid)
+
+
+async def test_an_external_identifier_signs_a_response_that_verifies(facet):
+    import fiki
+
+    request = _fiki_request()
+    headers = await facet.sign_response_async(status=200, request=request, body=b"{}")
+
+    verdict = _verified_response(facet, headers, request, b"{}")
+    assert verdict.keyid == facet.aid and fiki.req("signature") in verdict.covered
+
+
+async def test_sign_response_async_on_a_software_identifier_is_sign_response(box):
+    software = await box.mint(**NONE)
+    request = _fiki_request()
+
+    headers = await software.sign_response_async(status=200, request=request, body=b"{}")
+
+    assert _verified_response(software, headers, request, b"{}").keyid == software.aid
+
+
+async def test_an_external_response_still_refuses_what_sign_response_refuses(facet,
+                                                                              raises_code):
+    await facet.abandon()
+
+    with raises_code(errors.ABANDONED):
+        await facet.sign_response_async(status=200)
+
+
+async def test_a_response_whose_signature_does_not_verify_is_refused(box, raises_code):
+    faulty = _Faulty(_garbage)
+    facet = await box.mint(**NONE, signer=faulty)
+    faulty.arm()
+
+    with raises_code(errors.SIGNER_SIGNATURE):
+        await facet.sign_response_async(status=200, request=_fiki_request(), body=b"{}")
+
+
+def test_the_second_fiki_pass_refuses_a_base_other_than_the_one_signed():
+    from heti.anchored.produce import facets
+
+    signed = facets._Signed(b"the base", b"s" * 64)
+
+    assert signed.sign(b"the base") == b"s" * 64
+    with pytest.raises(RuntimeError, match="different signature base"):
+        signed.sign(b"another base")

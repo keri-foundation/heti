@@ -1834,8 +1834,8 @@ EXTERNAL_SIGNER_UNSUPPORTED = ErrorCode(
     "This identifier's keys are held by an external signer, and that act cannot use one yet.",
     detail="{aid}'s keys are held by an external signer, and {act} cannot await one yet.",
     args=("aid", "act"),
-    hint="sign_async signs bytes with an external signer; the other verbs are getting awaited "
-         "forms one at a time.",
+    hint="sign_async, grant_async and sign_response_async are the awaited forms of sign, grant "
+         "and sign_response; the other verbs are getting awaited forms one at a time.",
 )
 
 SIGNER_DETACHED = ErrorCode(

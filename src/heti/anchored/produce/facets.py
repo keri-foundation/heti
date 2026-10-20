@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
+import time
 from collections.abc import Mapping
 from urllib.parse import urlsplit
 
@@ -478,11 +479,44 @@ class OwnFacet(Facet):
         key, since a transferable prefix embeds only its inception key.
         """
         import fiki
+
+        self._demand_held("sign_response")
+        return fiki.sign_response(key=_RawSigner(self._lockbox._hab(self._aid)),
+                                  **self._response(status=status, request=request,
+                                                   headers=headers, body=body, covered=covered))
+
+    async def sign_response_async(self, *, status: int, request=None,
+                                  headers: Mapping | None = None, body: bytes | None = None,
+                                  covered=None) -> dict[str, str]:
+        """:meth:`sign_response`, awaited, so it works whoever holds the key (@57vqcqh6).
+
+        For a key this lockbox holds it is exactly :meth:`sign_response`. For one an external
+        signer holds, fiki builds the signature base twice with ``created`` pinned: first with a
+        key that only records it, then, once the signer has signed that base, with a key that
+        hands the signature back and refuses any other base. fiki stays the one place the base is
+        built.
+        """
+        import fiki
+
+        self._lockbox._open_or_raise()
+        if not external.is_external(self._lockbox._hab(self._aid)):
+            return self.sign_response(status=status, request=request, headers=headers,
+                                      body=body, covered=covered)
+        given = self._response(status=status, request=request, headers=headers, body=body,
+                               covered=covered)
+        given["created"] = int(time.time())
+        recorded = _RecordedBase()
+        fiki.sign_response(key=recorded, **given)
+        siger, _ = await external.current(self._lockbox, self._aid, recorded.base)
+        return fiki.sign_response(key=_Signed(recorded.base, siger.raw), **given)
+
+    def _response(self, *, status, request, headers, body, covered) -> dict:
+        """The checks every response signature makes, and the arguments fiki signs it with."""
+        import fiki
         from .grouping import GroupFacet, own_facet
 
         if isinstance(own_facet(lockbox=self._lockbox, aid=self._aid), GroupFacet):
             raise GROUP_SINGLE_SIGNATURE(aid=self._aid)
-        self._demand_held("sign_response")
         _demand_live(self.key_state)
         self._demand_approved()
         if self.algorithm is not algorithms.Algorithm.ED25519:
@@ -498,11 +532,9 @@ class OwnFacet(Facet):
                 covered.append("content-digest")
             if request.body:
                 covered.append(fiki.req("content-digest"))
-        return fiki.sign_response(
-            key=_RawSigner(self._lockbox._hab(self._aid)), status=status, request=request,
-            headers=headers, body=body, covered=covered, keyid=self._aid,
-            minimum=fiki.RESPONSE_MINIMUM if request is not None else None,
-        )
+        return dict(status=status, request=request, headers=headers, body=body, covered=covered,
+                    keyid=self._aid,
+                    minimum=fiki.RESPONSE_MINIMUM if request is not None else None)
 
     def issue_signed(self, *, schema: str, issuee: str, attributes: Mapping,
                      nonce: str) -> bytes:
@@ -998,6 +1030,25 @@ class OwnFacet(Facet):
                           tel=tel, far=far, message=message, blinders=blinders,
                           challenge=challenge)
 
+    async def grant_async(self, *, recipient, issuance=None, acdc=None, tel=None, far=None,
+                          message: str = "", blinders=None,
+                          challenge: str | None = None) -> bytes:
+        """:meth:`grant`, awaited, so it works whoever holds the key (@57vqcqh6).
+
+        For a key this lockbox holds it is exactly :meth:`grant`. For one an external signer
+        holds, heti builds the same exn, awaits the signer holding no lock, and verifies the
+        signature against the current key, refusing with ``e.state.conflict.kel.moved.r`` if a
+        rotation changed that key while the signer was signing.
+        """
+        from . import ipex
+
+        given = dict(recipient=recipient, issuance=issuance, acdc=acdc, tel=tel, far=far,
+                     message=message, blinders=blinders, challenge=challenge)
+        self._lockbox._open_or_raise()
+        if not external.is_external(self._lockbox._hab(self._aid)):
+            return self.grant(**given)
+        return await ipex.grant_external(facet=self, **given)
+
     async def issue_direct(self, *, schema: str, attributes, issuee: str | None = None,
                            edge=None, rules=None, compact_rules: bool = False,
                            nonce: str | bool | None = None,
@@ -1050,7 +1101,6 @@ class OwnFacet(Facet):
         """
         from . import ipex
 
-        self._demand_held("admit")
         return await ipex.admit(facet=self, grant=grant, recency=recency, timeout=timeout,
                                 message=message, retention=retention, blinders=blinders)
 
@@ -1284,8 +1334,9 @@ class OwnFacet(Facet):
 def demand_held(lockbox, aid: str, act: str) -> None:
     """Refuse ``act`` for an identifier whose keys an external signer holds (@57vqcqh6).
 
-    Each refusal lasts until its verb has an awaited form: grant and sign_response first (~47g6),
-    then the rest (~62oe).
+    Each refusal lasts until its verb has an awaited form. grant and sign_response have theirs,
+    grant_async and sign_response_async, so the synchronous verbs still refuse; the rest wait on
+    ~62oe.
     """
     lockbox._open_or_raise()
     if external.is_external(lockbox._hby.habs.get(aid)):
@@ -1308,6 +1359,35 @@ class _RawSigner:
 
     def sign(self, data: bytes) -> bytes:
         return self._hab.sign(ser=data, indexed=False)[0].raw
+
+
+class _RecordedBase:
+    """A fiki key that records the signature base it is handed and signs nothing.
+
+    Its placeholder is discarded with the headers it went into; the base goes to the signer.
+    """
+
+    base: bytes = b""
+
+    def sign(self, data: bytes) -> bytes:
+        self.base = bytes(data)
+        return bytes(64)
+
+
+class _Signed:
+    """A fiki key holding one signature an external signer made, over one base.
+
+    A second base would mean fiki built something other than what was signed, so it refuses
+    rather than attach the signature to it.
+    """
+
+    def __init__(self, base: bytes, signature: bytes):
+        self._base, self._signature = base, signature
+
+    def sign(self, data: bytes) -> bytes:
+        if bytes(data) != self._base:
+            raise RuntimeError("fiki built a different signature base the second time")
+        return self._signature
 
 
 def _demand_live(state: KeyState) -> None:
