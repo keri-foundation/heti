@@ -305,3 +305,30 @@ async def test_x7_a_recipient_that_is_not_one_qb64_aid_is_refused(agent, request
         agent.exchange(route=ROUTE, recipient=recipient, attributes={})
     with pytest.raises(TypeError, match="recipient"):
         agent.exchange(route=ROUTE, recipient=requester.aid + "x", attributes={})
+
+
+# --- X8: the fix-diff pass on #62 ---
+
+
+async def test_x8_a_truncated_or_trailing_framed_nest_is_refused(agent, requester, raises_code):
+    inner = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
+    framed = inner.wire[len(GENUS):]
+    for nest in (framed[:-8], framed + b"junk", framed + framed):
+        with raises_code(errors.MALFORMED_NEST):
+            agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[nest])
+
+
+def _then_explode(*items):
+    yield from items
+    raise RuntimeError("the generator was read past the item that should have refused")
+
+
+async def test_x8_a_nest_generator_stops_at_the_first_refusal(
+        agent, requester, monkeypatch, raises_code):
+    with pytest.raises(TypeError, match="nests"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
+                       nests=_then_explode(object()))
+    monkeypatch.setattr(exchanging, "_BYTES_LIMIT", 100)
+    with raises_code(errors.EXCHANGE_OVERSIZE):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
+                       nests=_then_explode(b"x" * 60, b"x" * 41))
