@@ -1142,7 +1142,7 @@ async def test_a_public_own_facet_alias_cannot_sign_alone_for_a_group(
     with raises_code(facets.GROUP_SINGLE_SIGNATURE):
         alias.issue_signed(schema="unused", issuee="unused", attributes={}, nonce="unused")
     with raises_code(facets.GROUP_SINGLE_SIGNATURE):
-        alias.exchange(route="/overture/receipt", recipient="E" * 44, attributes={})
+        alias.exchange(route="/overture/receipt", recipient=ga.group.aid, attributes={})
 
 
 async def test_a_public_own_facet_alias_for_a_solo_aid_can_issue_directly(

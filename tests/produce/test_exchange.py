@@ -264,3 +264,44 @@ def test_the_exchange_ceiling_is_the_grant_s():
 
     assert exchanging._BYTES_LIMIT == ipex._GRANT_BYTES_LIMIT
     assert exchanging._BODY_LIMIT == ipex._EXN_BODY_LIMIT
+
+
+# --- X7: the hostile pass on #62 ---
+
+
+async def test_x7_nests_given_as_a_generator_are_all_carried(agent, requester):
+    inner = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
+    outer = agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
+                           nests=(nest for nest in [inner.wire]))
+    assert [nest.serder.said for nest in _parsed(outer.wire).nests] == [inner.said]
+
+
+async def test_x7_a_framed_group_holding_no_message_is_refused_by_name(
+        agent, requester, raises_code):
+    from keri.core import Counter as Count
+
+    hollow = bytes(Count.enclose(qb64=b"junk", code=Codens.BodyWithAttachmentGroup,
+                                 version=Vrsn_2_0))
+    with raises_code(errors.MALFORMED_NEST):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[hollow])
+
+
+async def test_x7_a_prior_with_trailing_text_is_refused(agent, requester):
+    said = agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}).said
+    with pytest.raises(TypeError, match="prior must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, prior=said + "junk")
+
+
+@pytest.mark.parametrize("attributes", [{"x": object()}, {"x": "\ud800"}])
+async def test_x7_attributes_json_cannot_carry_are_refused_as_the_callers(
+        agent, requester, attributes):
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes=attributes)
+
+
+@pytest.mark.parametrize("recipient", ["not-an-AID", "E" * 3])
+async def test_x7_a_recipient_that_is_not_one_qb64_aid_is_refused(agent, requester, recipient):
+    with pytest.raises(TypeError, match="recipient"):
+        agent.exchange(route=ROUTE, recipient=recipient, attributes={})
+    with pytest.raises(TypeError, match="recipient"):
+        agent.exchange(route=ROUTE, recipient=requester.aid + "x", attributes={})
