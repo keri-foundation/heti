@@ -1142,3 +1142,35 @@ def test_a_grant_message_that_is_absent_or_not_text_is_none_never_empty(attribut
     from heti.anchored.produce import ipex
 
     assert ipex._signed_message(attributes) == expected
+
+
+# --- I-prior: a grant answering an Overture batch points at it (@27crntey, Overture 8.1) ---
+
+
+async def test_a_grant_with_prior_carries_p_exactly_and_still_admits(
+        issuer, holder, issuance):
+    from .test_exchange import _keripy
+
+    batch = holder.exchange(route="/overture/batch", recipient=issuer.aid,
+                            attributes={"version": "1.0"})
+    wire = issuer.grant(issuance=issuance, recipient=holder.aid, prior=batch.said)
+    assert _parsed(wire).serder.sad["p"] == batch.said
+    accepted = _keripy(issuer.kel(), wire)
+    assert [sad["p"] for sad in accepted.values()] == [batch.said], \
+        "stock keripy verifies the grant's signature over a body carrying p"
+    assert (await holder.admit(grant=wire, recency=60)).grant_said == _parsed(wire).serder.said
+
+
+async def test_a_grant_without_prior_leaves_p_empty_as_before(issuer, holder, issuance):
+    assert _parsed(issuer.grant(issuance=issuance, recipient=holder.aid)).serder.sad["p"] == ""
+
+
+@pytest.mark.parametrize("prior", ["", "not-a-said", 7])
+async def test_a_grant_prior_that_is_not_a_said_is_refused_before_signing(
+        issuer, holder, issuance, prior, monkeypatch):
+    def must_not_sign(**kwargs):
+        raise AssertionError("a bad prior reached the signer")
+
+    monkeypatch.setattr(ipexing, "_sign", must_not_sign)
+    with pytest.raises(TypeError, match="prior must be"):
+        issuer.grant(issuance=issuance, recipient=holder.aid, prior=prior)

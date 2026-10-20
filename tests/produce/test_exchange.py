@@ -1,0 +1,337 @@
+"""OwnFacet.exchange: an arbitrary signed exn, for imbu's Overture agent (`this.i` @27crntey).
+
+imbu holds no keripy import, so the receipts and status reports it sends as the State's Overture
+agent are built and signed here. Every row that produces a message hands it to keripy's own
+``Parser``, ``Kevery`` and ``Exchanger`` in a database that has never seen the sender, with the
+sender's KEL as the only other input: the proof that heti's output is a message keripy accepts is
+keripy accepting it, not heti re-reading its own bytes.
+"""
+
+import pytest
+from keri import Vrsn_2_0
+from keri.app import habbing
+from keri.core import Counter, Kevery, Parser, Salter, serdering
+from keri.core.counting import Codens
+from keri.peer import exchanging as keripy_exchanging
+
+from heti.anchored import produce
+from heti.anchored.produce import errors, exchanging
+
+from .test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw
+
+NONE = dict(witnesses=(), toad=0)
+STAMP = "2026-10-20T12:00:00.000000+00:00"
+ROUTE = "/overture/receipt"
+
+
+@pytest.fixture
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as opened:
+        yield opened
+
+
+@pytest.fixture
+async def agent(box):
+    return await box.mint(**NONE)
+
+
+@pytest.fixture
+async def requester(box):
+    return await box.mint(**NONE)
+
+
+def _receipts(said="EAbc"):
+    return {"version": "1.0",
+            "receipts": [{"meaning": "admitted", "said": said,
+                          "keptUntil": "2026-11-15T00:00:00.000000+00:00"}]}
+
+
+def _keripy(kel: bytes, wire: bytes):
+    """What a stranger running stock keripy makes of ``wire``: the stored exn, or None.
+
+    A database that has never seen the sender learns its key state from ``kel`` through Kevery,
+    then parses ``wire`` with an Exchanger that has no route handlers, so nothing but keripy's
+    generic signature check stands between the message and its store.
+    """
+    with habbing.openHby(name="stranger", temp=True, salt=Salter(raw=b"0123456789abcdef").qb64) as hby:
+        kevery = Kevery(db=hby.db, lax=False, local=False)
+        exchanger = keripy_exchanging.Exchanger(hby=hby, handlers=[])
+        Parser(kvy=kevery).parse(ims=bytearray(kel))
+        Parser(kvy=kevery, exc=exchanger, version=Vrsn_2_0).parse(ims=bytearray(wire))
+        return {keys[0]: dict(serder.sad) for keys, serder in hby.db.exns.getTopItemIter()}
+
+
+def _parsed(wire: bytes):
+    body = wire[len(GENUS):] if wire.startswith(GENUS) else wire
+    doms = Parser(version=Vrsn_2_0).parse(ims=bytearray(body), framed=True, processive=False)
+    assert doms is not None and len(doms) == 1
+    return doms[0]
+
+
+# --- X1: what the verb builds, and that keripy accepts it ---
+
+
+async def test_x1_exchange_builds_a_signed_v2_exn_that_stock_keripy_accepts(agent, requester):
+    built = agent.exchange(route=ROUTE, recipient=requester.aid, attributes=_receipts(),
+                           stamp=STAMP)
+
+    assert isinstance(built, produce.Exchange)
+    accepted = _keripy(agent.kel(), built.wire)
+    assert list(accepted) == [built.said], "keripy verified the signature and stored the exn"
+    sad = accepted[built.said]
+    assert sad["t"] == "exn" and sad["v"].startswith("KERICAA") and "JSON" in sad["v"]
+    assert sad["i"] == agent.aid and sad["ri"] == requester.aid
+    assert sad["r"] == ROUTE and sad["dt"] == STAMP
+    assert sad["a"] == _receipts()
+    assert sad["x"] == "" and sad["p"] == "" and sad["q"] == {}
+
+
+async def test_x1_the_wire_is_one_message_plus_attachments_group_with_a_json_body(
+        agent, requester):
+    """Overture spec 4.3: a -B group enclosing a JSON body in a -H group, then attachments,
+    genus-pinned the way every heti artifact opens."""
+    wire = agent.exchange(route=ROUTE, recipient=requester.aid, attributes=_receipts()).wire
+
+    assert wire.startswith(GENUS)
+    group = Counter(qb64b=wire[len(GENUS):], version=Vrsn_2_0)
+    assert group.name in (Codens.BodyWithAttachmentGroup, Codens.BigBodyWithAttachmentGroup)
+    assert len(wire) - len(GENUS) == group.byteSize() + group.byteCount()
+    body = Counter(qb64b=wire[len(GENUS) + group.byteSize():], version=Vrsn_2_0)
+    assert body.name in (Codens.NonNativeBodyGroup, Codens.BigNonNativeBodyGroup)
+
+
+async def test_x1_dt_defaults_to_now_and_the_said_is_the_body_s(agent, requester):
+    built = agent.exchange(route=ROUTE, recipient=requester.aid, attributes={"version": "1.0"})
+    dom = _parsed(built.wire)
+    assert dom.serder.said == built.said
+    assert dom.serder.sad["dt"].startswith("20")
+    assert len(dom.tsgs) == 1
+    prefixer, number, diger, sigers = dom.tsgs[0]
+    assert prefixer.qb64 == agent.aid and len(sigers) == 1
+    assert diger.qb64 == agent._lockbox._hby.kevers[agent.aid].lastEst.d
+
+
+# --- X2: keripy really checks the signature, so X1 proves something ---
+
+
+async def test_x2_a_signature_over_other_bytes_is_refused_by_stock_keripy(agent, requester):
+    wire = agent.exchange(route=ROUTE, recipient=requester.aid, attributes=_receipts(),
+                          stamp=STAMP).wire
+    siger = _parsed(wire).tsgs[0][3][0].qb64b
+    other = agent.sign(data=b"some other message")
+    assert len(other) == len(siger) and other != siger
+    tampered = wire.replace(siger, other)
+    assert tampered != wire
+    assert _keripy(agent.kel(), tampered) == {}
+
+
+# --- X3: prior= is the exn's p, and nothing else ---
+
+
+async def test_x3_prior_becomes_p_exactly(agent, requester):
+    batch = agent.exchange(route="/overture/batch", recipient=requester.aid,
+                           attributes={"version": "1.0"})
+    answer = agent.exchange(route=ROUTE, recipient=requester.aid, attributes=_receipts(),
+                            prior=batch.said)
+    accepted = _keripy(agent.kel(), answer.wire)
+    assert accepted[answer.said]["p"] == batch.said
+
+
+@pytest.mark.parametrize("prior", ["", "not-a-said", 7, b"E" * 44])
+async def test_x3_a_prior_that_is_not_a_said_is_refused_before_signing(
+        agent, requester, prior, monkeypatch):
+    def must_not_sign(*args, **kwargs):
+        raise AssertionError("a bad prior reached the signer")
+
+    monkeypatch.setattr(type(agent._lockbox._hab(agent.aid)), "sign", must_not_sign)
+    with pytest.raises(TypeError, match="prior must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, prior=prior)
+
+
+# --- X4: nests ride the way the grant carries its chain ---
+
+
+async def test_x4_nests_ride_as_groups_and_keripy_still_accepts_the_carrier(
+        box, agent, requester):
+    schema = box.learn_schema(raw=SCHEMA_RAW)
+    issuance = await agent.issue(schema=schema, attributes=ATTRS, issuee=requester.aid)
+    inner = requester.exchange(route="/overture/batch", recipient=agent.aid,
+                               attributes={"version": "1.0"})
+    acdc = serdering.SerderACDC(raw=_acdc_raw(issuance))
+
+    outer = agent.exchange(route="/overture/status", recipient=requester.aid,
+                           attributes={"version": "1.0", "statuses": [
+                               {"said": inner.said, "status": "completed",
+                                "results": [{"said": acdc.said}]}]},
+                           nests=[inner.wire, issuance.acdc])
+
+    dom = _parsed(outer.wire)
+    assert [nest.serder.said for nest in dom.nests] == [inner.said, acdc.said]
+    assert len(dom.nests[0].tsgs) == 1, "the nested message keeps its own signatures"
+    assert list(_keripy(agent.kel(), outer.wire)) == [outer.said]
+
+
+async def test_x4_a_nest_that_is_not_a_message_is_refused_by_name(
+        agent, requester, raises_code):
+    with raises_code(errors.MALFORMED_NEST):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[b"junk"])
+    with pytest.raises(TypeError, match="nests"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=["str"])
+    with pytest.raises(TypeError, match="nests"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=b"bytes")
+
+
+# --- X5: the caller's fields are checked, and bounded before anything is parsed or signed ---
+
+
+@pytest.mark.parametrize("route", [None, "", "overture/receipt", "/ipex/grant", "/ipex"])
+async def test_x5_a_route_must_be_a_path_outside_ipex(agent, requester, route):
+    with pytest.raises(TypeError, match="route"):
+        agent.exchange(route=route, recipient=requester.aid, attributes={})
+
+
+@pytest.mark.parametrize("recipient", [None, ""])
+async def test_x5_a_recipient_is_a_non_empty_aid(agent, recipient):
+    with pytest.raises(TypeError, match="recipient"):
+        agent.exchange(route=ROUTE, recipient=recipient, attributes={})
+
+
+async def test_x5_attributes_are_a_mapping_and_a_stamp_is_iso8601(agent, requester):
+    with pytest.raises(TypeError, match="attributes"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes=["a"])
+    for stamp in (7, "yesterday"):
+        with pytest.raises(TypeError, match="stamp"):
+            agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, stamp=stamp)
+
+
+async def test_x5_nests_past_the_envelope_are_refused_before_parsing(
+        agent, requester, monkeypatch, raises_code):
+    monkeypatch.setattr(exchanging, "_BYTES_LIMIT", 100)
+
+    def must_not_parse(stream):
+        raise AssertionError("an oversized nest reached the parser")
+
+    monkeypatch.setattr(exchanging.ipexing, "_normalizeNestedStream", must_not_parse)
+    with raises_code(errors.EXCHANGE_OVERSIZE):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
+                       nests=[b"x" * 60, b"x" * 41])
+
+
+async def test_x5_the_signed_wire_is_bounded_again(agent, requester, monkeypatch, raises_code):
+    """Each nest within the envelope can still add up past it with the body around them."""
+    inner = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
+    monkeypatch.setattr(exchanging, "_BYTES_LIMIT", len(inner.wire) + 10)
+    with raises_code(errors.EXCHANGE_OVERSIZE):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[inner.wire])
+
+
+async def test_x5_a_body_one_keri_message_cannot_carry_is_refused_before_signing(
+        agent, requester, monkeypatch, raises_code):
+    def must_not_sign(*args, **kwargs):
+        raise AssertionError("an oversized body reached the signer")
+
+    monkeypatch.setattr(type(agent._lockbox._hab(agent.aid)), "sign", must_not_sign)
+    with raises_code(errors.EXCHANGE_BODY_OVERSIZE):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={"m": "x" * (64 ** 4)})
+    with raises_code(errors.EXCHANGE_BODY_OVERSIZE):
+        agent.exchange(route="/" + "r" * (64 ** 4), recipient=requester.aid, attributes={})
+
+
+# --- X6: who may sign ---
+
+
+async def test_x6_an_unapproved_delegated_facet_signs_nothing(box, requester, raises_code):
+    delegator = await box.mint(**NONE)
+    delegated = await box.mint(delegator=delegator.aid, **NONE)
+    with raises_code(errors.PENDING_APPROVAL):
+        delegated.exchange(route=ROUTE, recipient=requester.aid, attributes={})
+
+
+async def test_x6_an_abandoned_facet_signs_nothing(agent, requester, raises_code):
+    await agent.abandon()
+    with raises_code(errors.ABANDONED):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={})
+
+
+async def test_x6_a_closed_lockbox_signs_nothing(box, agent, requester, raises_code):
+    box.close()
+    with raises_code(errors.LOCKBOX_CLOSED):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={})
+
+
+def test_the_exchange_ceiling_is_the_grant_s():
+    from heti.anchored.produce import ipex
+
+    assert exchanging._BYTES_LIMIT == ipex._GRANT_BYTES_LIMIT
+    assert exchanging._BODY_LIMIT == ipex._EXN_BODY_LIMIT
+
+
+# --- X7: the hostile pass on #62 ---
+
+
+async def test_x7_nests_given_as_a_generator_are_all_carried(agent, requester):
+    inner = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
+    outer = agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
+                           nests=(nest for nest in [inner.wire]))
+    assert [nest.serder.said for nest in _parsed(outer.wire).nests] == [inner.said]
+
+
+async def test_x7_a_framed_group_holding_no_message_is_refused_by_name(
+        agent, requester, raises_code):
+    from keri.core import Counter as Count
+
+    hollow = bytes(Count.enclose(qb64=b"junk", code=Codens.BodyWithAttachmentGroup,
+                                 version=Vrsn_2_0))
+    with raises_code(errors.MALFORMED_NEST):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[hollow])
+
+
+async def test_x7_a_prior_with_trailing_text_is_refused(agent, requester):
+    said = agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}).said
+    with pytest.raises(TypeError, match="prior must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, prior=said + "junk")
+
+
+@pytest.mark.parametrize("attributes", [{"x": object()}, {"x": "\ud800"}])
+async def test_x7_attributes_json_cannot_carry_are_refused_as_the_callers(
+        agent, requester, attributes):
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes=attributes)
+
+
+@pytest.mark.parametrize("recipient", ["not-an-AID", "E" * 3])
+async def test_x7_a_recipient_that_is_not_one_qb64_aid_is_refused(agent, requester, recipient):
+    with pytest.raises(TypeError, match="recipient"):
+        agent.exchange(route=ROUTE, recipient=recipient, attributes={})
+    with pytest.raises(TypeError, match="recipient"):
+        agent.exchange(route=ROUTE, recipient=requester.aid + "x", attributes={})
+
+
+# --- X8: the fix-diff pass on #62 ---
+
+
+async def test_x8_a_truncated_or_trailing_framed_nest_is_refused(agent, requester, raises_code):
+    inner = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
+    framed = inner.wire[len(GENUS):]
+    # The last three begin a second frame, or carry stray bytes, after a whole one: a streaming
+    # parser could park those as a partial rather than refuse, so they are pinned here.
+    for nest in (framed[:-8], framed + b"junk", framed + framed,
+                 framed + framed[:len(framed) // 2], framed + framed[:4], framed + bytes([255])):
+        with raises_code(errors.MALFORMED_NEST):
+            agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[nest])
+
+
+def _then_explode(*items):
+    yield from items
+    raise RuntimeError("the generator was read past the item that should have refused")
+
+
+async def test_x8_a_nest_generator_stops_at_the_first_refusal(
+        agent, requester, monkeypatch, raises_code):
+    with pytest.raises(TypeError, match="nests"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
+                       nests=_then_explode(object()))
+    monkeypatch.setattr(exchanging, "_BYTES_LIMIT", 100)
+    with raises_code(errors.EXCHANGE_OVERSIZE):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
+                       nests=_then_explode(b"x" * 60, b"x" * 41))

@@ -162,10 +162,13 @@ class AdmitResult:
 
 
 def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=None,
-          challenge=None) -> bytes:
+          challenge=None, prior=None) -> bytes:
     """The body of :meth:`OwnFacet.grant`: build and sign the grant exn, return the bytes."""
+    from .exchanging import prior_said
+
     lockbox = facet._lockbox
     lockbox._open_or_raise()
+    prior = prior_said(prior)
     if issuance is not None:
         if acdc is not None or tel is not None:
             raise TypeError(
@@ -266,7 +269,7 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=
         raise errors.GRANT_BODY_OVERSIZE(size=body_size + _EXN_FIXED_FIELDS,
                                          limit=_EXN_BODY_LIMIT)
     exn = exchange(
-        sender=hab.pre, receiver=recipient, xid=Diger(ser=Noncer().qb64b).qb64,
+        sender=hab.pre, receiver=recipient, xid=Diger(ser=Noncer().qb64b).qb64, prior=prior,
         route="/ipex/grant", pvrsn=Vrsn_2_0, gvrsn=Vrsn_2_0, kind=hab.kever.serder.kind,
         attributes=attributes,
     )
