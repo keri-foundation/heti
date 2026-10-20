@@ -1155,7 +1155,7 @@ async def test_a_grant_with_prior_carries_p_exactly_and_still_admits(
                             attributes={"version": "1.0"})
     wire = issuer.grant(issuance=issuance, recipient=holder.aid, prior=batch.said)
     assert _parsed(wire).serder.sad["p"] == batch.said
-    accepted = _keripy(issuer.kel, wire)
+    accepted = _keripy(issuer.kel(), wire)
     assert [sad["p"] for sad in accepted.values()] == [batch.said], \
         "stock keripy verifies the grant's signature over a body carrying p"
     assert (await holder.admit(grant=wire, recency=60)).grant_said == _parsed(wire).serder.said

@@ -11,7 +11,7 @@ import pytest
 from keri import Vrsn_2_0
 from keri.app import habbing
 from keri.core import Counter, Kevery, Parser, Salter, serdering
-from keri.kering import Codens
+from keri.core.counting import Codens
 from keri.peer import exchanging as keripy_exchanging
 
 from heti.anchored import produce
@@ -58,8 +58,7 @@ def _keripy(kel: bytes, wire: bytes):
         exchanger = keripy_exchanging.Exchanger(hby=hby, handlers=[])
         Parser(kvy=kevery).parse(ims=bytearray(kel))
         Parser(kvy=kevery, exc=exchanger, version=Vrsn_2_0).parse(ims=bytearray(wire))
-        return {said: dict(hby.db.exns.get(keys=(said,)).sad)
-                for (said,), _ in hby.db.exns.getItemIter()}
+        return {keys[0]: dict(serder.sad) for keys, serder in hby.db.exns.getTopItemIter()}
 
 
 def _parsed(wire: bytes):
@@ -77,10 +76,10 @@ async def test_x1_exchange_builds_a_signed_v2_exn_that_stock_keripy_accepts(agen
                            stamp=STAMP)
 
     assert isinstance(built, produce.Exchange)
-    accepted = _keripy(agent.kel, built.wire)
+    accepted = _keripy(agent.kel(), built.wire)
     assert list(accepted) == [built.said], "keripy verified the signature and stored the exn"
     sad = accepted[built.said]
-    assert sad["t"] == "exn" and sad["v"].startswith("KERICAAJSONA")
+    assert sad["t"] == "exn" and sad["v"].startswith("KERICAA") and "JSON" in sad["v"]
     assert sad["i"] == agent.aid and sad["ri"] == requester.aid
     assert sad["r"] == ROUTE and sad["dt"] == STAMP
     assert sad["a"] == _receipts()
@@ -95,10 +94,10 @@ async def test_x1_the_wire_is_one_message_plus_attachments_group_with_a_json_bod
 
     assert wire.startswith(GENUS)
     group = Counter(qb64b=wire[len(GENUS):], version=Vrsn_2_0)
-    assert group.code in (Codens.BodyWithAttachmentGroup, Codens.BigBodyWithAttachmentGroup)
+    assert group.name in (Codens.BodyWithAttachmentGroup, Codens.BigBodyWithAttachmentGroup)
     assert len(wire) - len(GENUS) == group.byteSize() + group.byteCount()
     body = Counter(qb64b=wire[len(GENUS) + group.byteSize():], version=Vrsn_2_0)
-    assert body.code in (Codens.NonNativeBodyGroup, Codens.BigNonNativeBodyGroup)
+    assert body.name in (Codens.NonNativeBodyGroup, Codens.BigNonNativeBodyGroup)
 
 
 async def test_x1_dt_defaults_to_now_and_the_said_is_the_body_s(agent, requester):
@@ -112,15 +111,18 @@ async def test_x1_dt_defaults_to_now_and_the_said_is_the_body_s(agent, requester
     assert diger.qb64 == agent._lockbox._hby.kevers[agent.aid].lastEst.d
 
 
-# --- X2: a signature keripy refuses is one heti did not make ---
+# --- X2: keripy really checks the signature, so X1 proves something ---
 
 
-async def test_x2_a_tampered_body_is_refused_by_stock_keripy(agent, requester):
+async def test_x2_a_signature_over_other_bytes_is_refused_by_stock_keripy(agent, requester):
     wire = agent.exchange(route=ROUTE, recipient=requester.aid, attributes=_receipts(),
                           stamp=STAMP).wire
-    tampered = wire.replace(b'"admitted"', b'"admitteD"')
+    siger = _parsed(wire).tsgs[0][3][0].qb64b
+    other = agent.sign(data=b"some other message")
+    assert len(other) == len(siger) and other != siger
+    tampered = wire.replace(siger, other)
     assert tampered != wire
-    assert _keripy(agent.kel, tampered) == {}
+    assert _keripy(agent.kel(), tampered) == {}
 
 
 # --- X3: prior= is the exn's p, and nothing else ---
@@ -131,7 +133,7 @@ async def test_x3_prior_becomes_p_exactly(agent, requester):
                            attributes={"version": "1.0"})
     answer = agent.exchange(route=ROUTE, recipient=requester.aid, attributes=_receipts(),
                             prior=batch.said)
-    accepted = _keripy(agent.kel, answer.wire)
+    accepted = _keripy(agent.kel(), answer.wire)
     assert accepted[answer.said]["p"] == batch.said
 
 
@@ -166,7 +168,7 @@ async def test_x4_nests_ride_as_groups_and_keripy_still_accepts_the_carrier(
     dom = _parsed(outer.wire)
     assert [nest.serder.said for nest in dom.nests] == [inner.said, acdc.said]
     assert len(dom.nests[0].tsgs) == 1, "the nested message keeps its own signatures"
-    assert list(_keripy(agent.kel, outer.wire)) == [outer.said]
+    assert list(_keripy(agent.kel(), outer.wire)) == [outer.said]
 
 
 async def test_x4_a_nest_that_is_not_a_message_is_refused_by_name(
