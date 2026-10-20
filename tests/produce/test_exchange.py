@@ -437,3 +437,25 @@ async def test_x9_attributes_nested_past_the_encoder_s_depth_are_refused_as_the_
     monkeypatch.setattr(exchanging.json, "dumps", too_deep)
     with pytest.raises(TypeError, match="attributes must be"):
         agent.exchange(route=ROUTE, recipient=requester.aid, attributes={"x": [[]]})
+
+
+def _nested(levels):
+    """attributes nested ``levels`` deep, counting the attributes mapping itself as one."""
+    value = []
+    for _ in range(levels - 2):
+        value = [value]
+    return {"x": value}
+
+
+async def test_x9_attributes_are_carried_up_to_the_depth_limit(agent, requester):
+    built = agent.exchange(route=ROUTE, recipient=requester.aid,
+                           attributes=_nested(64))
+    assert list(_keripy(agent.kel(), built.wire)) == [built.said]
+
+
+@pytest.mark.parametrize("levels", [65, 500])
+async def test_x9_attributes_past_the_depth_limit_are_refused_before_keripy_recurses(
+        agent, requester, levels):
+    """json.dumps takes 500 levels, and keripy's builder then fails uncoded (#65)."""
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes=_nested(levels))
