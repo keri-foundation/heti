@@ -355,6 +355,23 @@ async def test_x9_attribute_keys_that_are_not_str_are_refused_before_signing(
         agent.exchange(route=ROUTE, recipient=requester.aid, attributes=attributes)
 
 
+class _Key(str):
+    """A str subclass, which json.dumps writes as the plain string it holds."""
+
+
+async def test_x9_a_str_subclass_key_is_refused_like_any_other_non_str(agent, requester):
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid,
+                       attributes={"x": "first", _Key("x"): "second"})
+
+
+async def test_x9_circular_attributes_are_refused_rather_than_walked_forever(agent, requester):
+    looped = {}
+    looped["self"] = looped
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={"a": looped})
+
+
 async def test_x9_an_unframed_nest_is_carried_when_it_is_one_message(agent, requester):
     inner = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
     raw = bytes(_parsed(inner.wire).serder.raw)
