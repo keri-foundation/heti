@@ -148,7 +148,8 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
         body_size = (len(json.dumps(attributes, separators=(",", ":"),
                                     ensure_ascii=False).encode())
                      + len(json.dumps([recipient, route, stamp], ensure_ascii=False).encode()))
-    except (TypeError, ValueError) as cause:  # UnicodeEncodeError is a ValueError
+    # UnicodeEncodeError is a ValueError; RecursionError is the encoder past its depth (#65).
+    except (TypeError, ValueError, RecursionError) as cause:
         raise TypeError(f"attributes must be JSON a KERI body can carry: {cause}") from None
     # After json.dumps, which refuses a circular value, so the walk ends. JSON keys are strings,
     # so json.dumps folds 1 and "1", or "x" and a str subclass holding "x", into one key and
