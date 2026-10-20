@@ -474,8 +474,11 @@ def disclose(*, acdc: bytes, reveal: Sequence[int] = (),
 
 class Lockbox:
     def learn_schema(self, *, raw: bytes) -> str: ...   # immutable tier: SAID-keyed, self-addressing, idempotent
+    # strict_direct=True (default): a credential with no registry evidence needs a schema that
+    # forbids rd and a {d} seal (sedi-1); False reads it as ACDC v1.0 does (`@8k0xerwm`)
     async def verify_acdc(self, *, acdc, tel=None, recency, timeout=None,
-                          far=None, blinders=None, as_of=None, rule=None) -> AcdcVerdict: ...
+                          far=None, blinders=None, as_of=None, rule=None,
+                          strict_direct=True) -> AcdcVerdict: ...
     async def verify_signed_acdc(self, *, acdc: bytes, recency: float,
                                  timeout: float | None = None) -> SignedAcdcVerdict: ...
     async def verify_nonce_seal(self, *, aid: str, nonce: str, recency: float,
@@ -492,10 +495,11 @@ class OwnFacet(Facet):
     async def incept_registry(self, *, timeout=None) -> Registry: ...
     async def revoke(self, *, said, timeout=None) -> Revocation: ...
     async def churn(self, *, said, timeout=None) -> Revocation: ...  # a no-op blinded update
-    # registry-less, sealed {d}; only under a schema whose top level lists no rd and closes with
-    # additionalProperties false, the only kind verify_acdc accepts without a registry (`@8k0xerwm`)
+    # registry-less, sealed {d}; by default only under a schema whose top level lists no rd and
+    # closes with additionalProperties false; strict_direct=False lifts that (`@8k0xerwm`)
     async def issue_direct(self, *, schema, attributes, issuee=None, edge=None,
-                           rules=None, compact_rules=False, nonce=None, timeout=None) -> DirectIssuance: ...
+                           rules=None, compact_rules=False, nonce=None, timeout=None,
+                           strict_direct=True) -> DirectIssuance: ...
     def registries(self) -> tuple[Registry, ...]: ...   # every registry it incepted, used or empty; this facet's only (`@3v6pr7st`)
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
               far=None, message="", blinders=None, challenge=None,
@@ -873,7 +877,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.feature.unsupported.group.direct.f` | A group has no joint anchoring ceremony for registry-less direct issuance. |
 | `e.proof.anchor.f` | The only seal sits in somebody else's KEL: an endorsement, not a commitment. |
 | `e.proof.anchor.shape.f` | A credential presented with no registry evidence is named in its issuer's KEL only by a seal of another shape — `{s, d}`, `{i, s, d}` or a bare digest — and only the digest seal `{d}` commits it (`@8k0xerwm`). |
-| `e.proof.credential.registry.f` | A credential with no registry stands under a schema that does not forbid `rd`, so it could have named a registry and its direct seal does not commit it; `issue_direct` refuses to issue under such a schema (`@8k0xerwm`). |
+| `e.proof.credential.registry.f` | A credential with no registry stands under a schema that does not forbid `rd`, so it could have named a registry and its direct seal does not commit it; `issue_direct` refuses to issue under such a schema; neither applies with `strict_direct=False` (`@8k0xerwm`). |
 | `e.input.missing.evidence.registry.f` | Judged at the presented head, the issuer's KEL seals events of the credential's registry that the presented chain lacks, any of which could be a revocation (`@3rgwvpsj`). |
 | `e.input.missing.evidence.registry.seal.f` | Judged at the presented head, a presented registry event is anchored by a seal that does not name its registry, so withheld updates could not be detected (`@3rgwvpsj`). |
 | `e.state.pending.anchor.r` | No anchoring seal in the issuer's KEL as held — the anchor may be in flight, so nothing is established. |

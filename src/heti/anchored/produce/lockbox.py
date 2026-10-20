@@ -1175,7 +1175,8 @@ class Lockbox:
     # --- the verify half: bytes in, one verdict out (@5j6lwe52) ---
 
     async def verify_acdc(self, *, acdc, tel=None, recency, timeout: float | None = None,
-                          far=None, blinders=None, as_of=None, rule=None):
+                          far=None, blinders=None, as_of=None, rule=None,
+                          strict_direct: bool = True):
         """Verify an ACDC from bytes, gathering the issuer's KEL for itself.
 
         ``acdc`` is the credential, in any serialization ``SerderACDC`` parses, genus-pinned or
@@ -1210,6 +1211,11 @@ class Lockbox:
         chooses which state is judged, so a presenter-chosen position is a presenter-chosen
         verdict, exactly as a request-asserted KEL ``as_of`` would be (@nh3txp).
 
+        ``strict_direct`` selects the rule for a credential presented without registry evidence,
+        near or far. ``True``, the default, is sedi-1's: its schema must forbid ``rd`` and only the
+        digest seal ``{d}`` of its SAID commits it. ``False`` is ACDC v1.0's: any schema, and any
+        seal of the issuer's whose digest is the SAID (@8k0xerwm).
+
         Returns an :class:`~heti.anchored.produce.AcdcVerdict` — what was verified and nothing
         more, and never a presenter claim: bytes have no presenter, so verifying a targeted
         ACDC this way proves what the artifact is, not who conveys it (@8wgrc4ld).
@@ -1218,7 +1224,7 @@ class Lockbox:
 
         return await verifying.verify(lockbox=self, acdc=acdc, tel=tel, recency=recency,
                                       timeout=timeout, far=far, blinders=blinders,
-                                      as_of=as_of, rule=rule)
+                                      as_of=as_of, rule=rule, strict_direct=strict_direct)
 
     async def verify_current_acdc(self, *, acdc, source, freshness, recency,
                                   timeout: float | None = None, far=None, blinders=None,
