@@ -2989,7 +2989,10 @@ def _satisfied(lockbox, gid: str, exn, sigers) -> bool:
 
 
 def propose_grant(*, facet, recipient, said, message) -> bytes:
-    """Build this member's copy of a joint grant, endorse it, and return the bytes."""
+    """Build this member's copy of a joint grant, endorse it, and return the bytes.
+
+    Takes no ``prior`` yet, unlike the lone grant (~7pad).
+    """
     lockbox = facet._lockbox
     lockbox._open_or_raise()
     facet._demand_approved()
