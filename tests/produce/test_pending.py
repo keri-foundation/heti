@@ -508,33 +508,27 @@ async def test_a_rotation_row_still_names_who_owes_it_after_a_restart(
         assert row.missing == (bob.aid,)
 
 
-def test_the_owed_are_named_from_the_parties_that_could_sign_and_never_a_remote_group():
-    """The restart fix's hostile pass, p1.1 and p1.2. A remote group shares its first member's key
-    and carries no ``mhab`` here, and an identifier no party here could sign as is never loaded."""
+def test_the_owed_are_named_from_stored_key_state_and_never_a_remote_group():
+    """The restart fix's hostile passes on the land. Every party is read off the stored records,
+    so a member learned without a contact is named and no kever is rebuilt (``kevers`` is absent
+    here, so touching it fails). A remote group carries no ``mhab`` here: with two keys it names
+    nothing, cut to one it loses the key to the member on the roster in force, and a key two
+    parties off the roster share is left unnamed rather than guessed at."""
     from types import SimpleNamespace
 
     from heti.anchored.produce import pending
 
-    from .test_readthrough import _AfterRestart
-
-    def kever(*keys):
-        return SimpleNamespace(verfers=[SimpleNamespace(qb64=key) for key in keys])
-
-    class Watched(_AfterRestart):
-        def __contains__(self, aid):
-            assert aid != "Estranger", "every stored key state was walked"
-            return super().__contains__(aid)
-
-    kevers = Watched(Egroup=kever("Ka", "Kb"), Ealice=kever("Ka"), Ebob=kever("Kb"),
-                     Etheirs=kever("Kb", "Kc"), Estranger=kever("Ks"))
+    states = {"Egroup": ["Ka", "Kb"], "Ealice": ["Ka"], "Ebob": ["Kb"], "Etheirs": ["Kb", "Kc"],
+              "Eremote": ["Kb"], "Enew": ["Kn"], "Etwin": ["Kt"], "Etwain": ["Kt"]}
     lockbox = SimpleNamespace(
         _hab=lambda aid: SimpleNamespace(smids=["Ealice", "Ebob"], rmids=["Ealice", "Ebob"]),
-        _hby=SimpleNamespace(kevers=kevers, habs={"Egroup": SimpleNamespace(mhab=object()),
-                                                  "Ealice": SimpleNamespace(mhab=None)}),
-        _contacts=SimpleNamespace(list=lambda: [{"id": "Etheirs"}, {"id": "Ebob"},
-                                                {"id": "Eunresolved"}]))
-    assert pending._unsigned(lockbox, "Egroup", ["Ka", "Kb"], {0}) == ("Ebob",)
-    assert pending._unsigned(lockbox, "Egroup", ["Ka", "Kb"], set()) == ("Ealice", "Ebob")
+        _hby=SimpleNamespace(
+            db=SimpleNamespace(states=SimpleNamespace(getTopItemIter=lambda: iter(
+                [((aid,), SimpleNamespace(k=keys)) for aid, keys in states.items()]))),
+            habs={"Egroup": SimpleNamespace(mhab=object()), "Ealice": SimpleNamespace(mhab=None)}))
+    keys = ["Ka", "Kb", "Kn", "Kt"]
+    assert pending._unsigned(lockbox, "Egroup", keys, {0}) == ("Ebob", "Enew")
+    assert pending._unsigned(lockbox, "Egroup", keys, set()) == ("Ealice", "Ebob", "Enew")
 
 
 async def test_an_inception_and_a_rotation_are_never_the_same_row(boss, staff, pool):

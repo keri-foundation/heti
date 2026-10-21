@@ -30,7 +30,7 @@ import itertools
 
 from keri.core import serdering
 
-from . import readthrough, witnessing
+from . import witnessing
 from .facets import OwnFacet
 
 __all__ = ["DELEGATION_APPROVAL", "MULTISIG_ANCHOR", "MULTISIG_INCEPTION",
@@ -376,22 +376,23 @@ def _unsigned(lockbox, aid: str, keys, signed) -> tuple[str, ...]:
     # queue says an identifier owes itself a signature. Which member it misnames depends on
     # insertion order, so the defect appears about half the time — it shipped, and the live smoke
     # is what caught it. A group this lockbox holds is known by its ``mhab``; one it does not hold
-    # carries no such mark, so a party names a key only when that key is its whole key list, which
-    # no group of two or more is.
-    # The candidates are the parties that could have signed, each read through so a restart loses
-    # none: this lockbox's own facets, the group's roster in force, and the contacts, where a member
-    # a rotation adds was met. Not every stored key state, which costs a load per identifier ever
-    # learned for every row (hostile pass on the land, p1.1 and p1.2).
+    # carries no such mark, so a party names a key only when that key is its whole key list, and a
+    # key two parties hold (a remote group cut to one member) goes to the one on the roster in
+    # force, or to nobody.
+    # Read off the stored key-state records, not ``kevers``: the records are every party this
+    # lockbox has learned, restart or no (a member a rotation adds need not be a contact), and
+    # reading one rebuilds no kever (hostile passes on the land, p1.1, p1.2, p2.1, p2.2).
     hab = lockbox._hab(aid)
-    candidates = dict.fromkeys(
-        [*lockbox._hby.habs, *hab.smids, *(hab.rmids or ()),
-         *(entry["id"] for entry in lockbox._contacts.list())])
+    roster = {*hab.smids, *(hab.rmids or ())}
+    owners = {}
+    for (known,), state in lockbox._hby.db.states.getTopItemIter():
+        if len(state.k) == 1 and getattr(lockbox._hby.habs.get(known), "mhab", None) is None:
+            owners.setdefault(state.k[0], []).append(known)
     mine = {}
-    for known in candidates:
-        state = readthrough.kever(lockbox._hby.kevers, known)
-        if (state is not None and len(state.verfers) == 1
-                and getattr(lockbox._hby.habs.get(known), "mhab", None) is None):
-            mine[state.verfers[0].qb64] = known
+    for key, parties in owners.items():
+        named = parties if len(parties) == 1 else [party for party in parties if party in roster]
+        if len(named) == 1:
+            mine[key] = named[0]
     return tuple(
         mine[key] for index, key in enumerate(keys)
         if index not in signed and key in mine
