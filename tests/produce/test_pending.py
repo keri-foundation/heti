@@ -496,6 +496,18 @@ async def test_an_assembled_rotation_leaves_the_queue_empty_again(boss, staff, p
     assert [row for row in boss.pending() if row.act == ROTATION] == []
 
 
+async def test_a_rotation_row_still_names_who_owes_it_after_a_restart(
+        boss, staff, pool, home, passcode):
+    """Q21 across a close. A reopened lockbox holds only its own key state in memory, and keripy's
+    ``kevers.items()`` walks memory alone, so the member still owed went unnamed (imbu ad3b07c)."""
+    _, bob, _, _ = await rotating(boss, staff, pool)
+    boss.close()
+
+    with produce.Lockbox.open(path=home, passcode=passcode, timeout=8.0) as reopened:
+        (row,) = [row for row in reopened.pending() if row.act == ROTATION]
+        assert row.missing == (bob.aid,)
+
+
 async def test_an_inception_and_a_rotation_are_never_the_same_row(boss, staff, pool):
     """Q23. The two multisig rows key on opposite facts, and one group is only ever in one.
 
