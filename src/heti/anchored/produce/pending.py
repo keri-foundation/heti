@@ -324,7 +324,7 @@ def _anchoring(lockbox, aid: str) -> tuple[Pending, ...]:
         waiting_on_me=False,
         held=len(signed),
         needed=_fewest(kever.tholder.sith),
-        missing=_unsigned(lockbox, [verfer.qb64 for verfer in kever.verfers], signed),
+        missing=_unsigned(lockbox, aid, [verfer.qb64 for verfer in kever.verfers], signed),
     ),)
 
 
@@ -358,11 +358,11 @@ def _rotation(lockbox, aid: str) -> tuple[Pending, ...]:
         waiting_on_me=False,
         held=len(signed),
         needed=_fewest(body.ked["kt"]),
-        missing=_unsigned(lockbox, body.ked["k"], signed),
+        missing=_unsigned(lockbox, aid, body.ked["k"], signed),
     ),)
 
 
-def _unsigned(lockbox, keys, signed) -> tuple[str, ...]:
+def _unsigned(lockbox, aid: str, keys, signed) -> tuple[str, ...]:
     """The members still owed, named by resolving the event's own keys back to identifiers.
 
     A rotation may change the roster, so the roster in force is not the one the event commits, and
@@ -371,19 +371,27 @@ def _unsigned(lockbox, keys, signed) -> tuple[str, ...]:
     order to derive the event at all. A key that resolves to nobody is left unnamed rather than
     guessed at — the count in :attr:`Pending.needed` still tells the truth.
     """
-    # No guard on ``verfers``: an accepted key event always establishes at least one current key,
-    # so a kever without one is a state that cannot occur — and a branch nothing can exercise is
-    # one nobody can ever prove correct, as well as a hole in the coverage gate.
     # Groups are excluded, and that is the whole correctness of this map. A group's own current
     # keys ARE its members' keys, so a group in here maps a member's key to the group and the
     # queue says an identifier owes itself a signature. Which member it misnames depends on
     # insertion order, so the defect appears about half the time — it shipped, and the live smoke
-    # is what caught it.
-    mine = {
-        state.verfers[0].qb64: known
-        for known, state in readthrough.stored(lockbox._hby.kevers)
-        if getattr(lockbox._hby.habs.get(known), "mhab", None) is None
-    }
+    # is what caught it. A group this lockbox holds is known by its ``mhab``; one it does not hold
+    # carries no such mark, so a party names a key only when that key is its whole key list, which
+    # no group of two or more is.
+    # The candidates are the parties that could have signed, each read through so a restart loses
+    # none: this lockbox's own facets, the group's roster in force, and the contacts, where a member
+    # a rotation adds was met. Not every stored key state, which costs a load per identifier ever
+    # learned for every row (hostile pass on the land, p1.1 and p1.2).
+    hab = lockbox._hab(aid)
+    candidates = dict.fromkeys(
+        [*lockbox._hby.habs, *hab.smids, *(hab.rmids or ()),
+         *(entry["id"] for entry in lockbox._contacts.list())])
+    mine = {}
+    for known in candidates:
+        state = readthrough.kever(lockbox._hby.kevers, known)
+        if (state is not None and len(state.verfers) == 1
+                and getattr(lockbox._hby.habs.get(known), "mhab", None) is None):
+            mine[state.verfers[0].qb64] = known
     return tuple(
         mine[key] for index, key in enumerate(keys)
         if index not in signed and key in mine

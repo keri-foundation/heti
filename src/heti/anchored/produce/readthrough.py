@@ -17,13 +17,3 @@ def kever(kevers, aid: str):
     """``aid``'s kever, loaded from the database if it is not in memory, or None if not held."""
     return kevers[aid] if aid in kevers else None
 
-
-def stored(kevers):
-    """Every identifier whose key state the database holds, with its kever, each read through.
-
-    Walks the stored states rather than the mapping, which after a restart holds only what has
-    been touched since. A state keripy cannot rebuild a kever from is skipped, as ``in`` skips it.
-    """
-    for (aid,), _ in kevers.db.states.getTopItemIter():
-        if (held := kever(kevers, aid)) is not None:
-            yield aid, held
