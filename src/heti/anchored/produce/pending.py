@@ -371,19 +371,24 @@ def _unsigned(lockbox, keys, signed) -> tuple[str, ...]:
     order to derive the event at all. A key that resolves to nobody is left unnamed rather than
     guessed at — the count in :attr:`Pending.needed` still tells the truth.
     """
-    # No guard on ``verfers``: an accepted key event always establishes at least one current key,
-    # so a kever without one is a state that cannot occur — and a branch nothing can exercise is
-    # one nobody can ever prove correct, as well as a hole in the coverage gate.
     # Groups are excluded, and that is the whole correctness of this map. A group's own current
     # keys ARE its members' keys, so a group in here maps a member's key to the group and the
     # queue says an identifier owes itself a signature. Which member it misnames depends on
     # insertion order, so the defect appears about half the time — it shipped, and the live smoke
-    # is what caught it.
-    mine = {
-        state.verfers[0].qb64: known
-        for known, state in lockbox._hby.kevers.items()
-        if getattr(lockbox._hby.habs.get(known), "mhab", None) is None
-    }
+    # is what caught it. A group this lockbox holds is known by its ``mhab``; one it does not hold
+    # carries no such mark, so a party names a key only when that key is its whole key list, and a
+    # key two parties hold (a remote group cut to one member, a replacement reusing a departing
+    # member's key) names nobody: neither roster can break the tie, since a rotation's keys belong
+    # to the roster it proposes and the one in force is the one it replaces.
+    # Read off the stored key-state records, not ``kevers``: the records are every party this
+    # lockbox has learned, restart or no (a member a rotation adds need not be a contact), and
+    # reading one rebuilds no kever (hostile passes on the land, p1.1, p1.2, p2.1, p2.2, p3.1). It
+    # is still one scan of every record per row (~2hik).
+    owners = {}
+    for (known,), state in lockbox._hby.db.states.getTopItemIter():
+        if len(state.k) == 1 and getattr(lockbox._hby.habs.get(known), "mhab", None) is None:
+            owners.setdefault(state.k[0], []).append(known)
+    mine = {key: parties[0] for key, parties in owners.items() if len(parties) == 1}
     return tuple(
         mine[key] for index, key in enumerate(keys)
         if index not in signed and key in mine

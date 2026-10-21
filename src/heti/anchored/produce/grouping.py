@@ -98,7 +98,7 @@ from keri.help import nowIso8601
 from keri.kering import Ilks, Kinds, MissingSignatureError, Version
 from keri.peer.exchanging import serializeParsedSubstream
 
-from . import designation, errors, fitness
+from . import designation, errors, fitness, readthrough
 from .facets import OtherFacet, OwnFacet, _demand_live
 
 __all__ = ["GroupFacet", "GroupGrant", "GroupIssuance", "GroupMember", "GroupProposal",
@@ -2187,7 +2187,7 @@ def _resuming(lockbox, described) -> bool:
     stand down once the act has landed. Without this a second assembly of a settled registry
     ceremony reports a collision with the registry it produced itself.
     """
-    kever = lockbox._hby.kevers.get(described.gid)
+    kever = readthrough.kever(lockbox._hby.kevers, described.gid)
     return kever is not None and kever.serder.said == described.said
 
 
@@ -2458,7 +2458,7 @@ def _landed_tel(lockbox, described) -> bool:
     witnesses. Acceptance is drained once the anchor settles at toad, and what a member keeps is
     gated on the TEL separately, by :func:`_committed`.
     """
-    kever = lockbox._hby.kevers.get(described.gid)
+    kever = readthrough.kever(lockbox._hby.kevers, described.gid)
     return kever is not None and kever.serder.said == described.said
 
 

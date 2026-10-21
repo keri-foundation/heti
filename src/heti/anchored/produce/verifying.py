@@ -37,7 +37,7 @@ from heti.anchored.consume.resolve import (_reject_time_addressing, meets_thresh
                                            read_key_state, satisfied_by)
 from heti.anchored.errors import UNWATCHED, WATCHER_TIMEOUT
 
-from . import errors, fitness, keystate, observed, schemas
+from . import errors, fitness, keystate, observed, readthrough, schemas
 from .registries import REVOKED, _demand_strict_direct
 
 __all__ = ["AT_ACT", "CURRENT", "HEAD", "AcdcVerdict", "LinkStanding", "Observation",
@@ -924,6 +924,11 @@ def _prepare_walk(lockbox, serder, presented):
     return nodes, table, reached
 
 
+def _delegator(database, aid):
+    """The identifier that delegated ``aid``, if this lockbox holds its key state and it has one."""
+    return getattr(readthrough.kever(database.kevers, aid), "delpre", None)
+
+
 def _reject_unneeded_as_of(entries, near, prepared):
     """Only links this verification actually judges may have supplied positions."""
     needed = {near} if near is not None else set()
@@ -972,7 +977,7 @@ async def _walked(lockbox, serder, prepared, observation, *, recency, timeout,
             serder, nodes={said: table[said] for said in reached},
             standing=lambda far: standings[far.said],
             schemas=lambda said: lockbox._schema(said),
-            delegators=lambda aid: getattr(database.kevers.get(aid), "delpre", None))
+            delegators=lambda aid: _delegator(database, aid))
     except edging.EdgeShapeError as failure:
         raise errors.EDGE_MALFORMED(said=serder.said, cause=str(failure)) from failure
     _judged(serder, verdict)

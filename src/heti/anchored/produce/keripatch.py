@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from keri.core import coring, eventing, serdering
 
+from . import readthrough
+
 ORIGINAL = eventing.Kever.locallyContributedIndices
 """keripy's own method, kept so the guard test can ask whether it is still needed."""
 
@@ -51,7 +53,7 @@ def witness_state(self, pre, sn):
     whose stored witness list is the kever's current one, so the answer is read straight off it.
     Anything earlier, or a prefix with no kever, goes to keripy's own method unchanged.
     """
-    kever = self.kevers.get(pre)
+    kever = readthrough.kever(self.kevers, pre)
     if kever is not None and sn >= kever.lastEst.s:
         return [coring.Prefixer(qb64=witness) for witness in kever.wits]
     return ORIGINAL_WITNESS_STATE(self, pre, sn)

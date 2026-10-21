@@ -57,7 +57,7 @@ from keri.kering import Ilks, Version, Vrsn_2_0
 from heti.anchored.consume.resolve import (meets_threshold, read_key_state,
                                            satisfied_by)
 
-from . import credentials, errors, escrow, external, verifying
+from . import credentials, errors, escrow, external, readthrough, verifying
 from . import lockbox as boxing
 
 __all__ = ["AdmitResult", "HeldGrant"]
@@ -491,7 +491,7 @@ def _handoff(facet, *, serder, recipient, tel) -> tuple[str, ...]:
     salt = blinding.held(lockbox=lockbox, aid=facet.aid, regid=serder.sad["rd"])
     if salt is None:
         return ()
-    kever = lockbox._hby.kevers.get(recipient)
+    kever = readthrough.kever(lockbox._hby.kevers, recipient)
     if kever is None:
         # An issuee this lockbox holds no key history for, whether a contact or a party it has
         # never met, has no current keys to seal to (@24n8tv37). The grant still carries the
