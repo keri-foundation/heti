@@ -324,7 +324,7 @@ def _anchoring(lockbox, aid: str) -> tuple[Pending, ...]:
         waiting_on_me=False,
         held=len(signed),
         needed=_fewest(kever.tholder.sith),
-        missing=_unsigned(lockbox, aid, [verfer.qb64 for verfer in kever.verfers], signed),
+        missing=_unsigned(lockbox, [verfer.qb64 for verfer in kever.verfers], signed),
     ),)
 
 
@@ -358,11 +358,11 @@ def _rotation(lockbox, aid: str) -> tuple[Pending, ...]:
         waiting_on_me=False,
         held=len(signed),
         needed=_fewest(body.ked["kt"]),
-        missing=_unsigned(lockbox, aid, body.ked["k"], signed),
+        missing=_unsigned(lockbox, body.ked["k"], signed),
     ),)
 
 
-def _unsigned(lockbox, aid: str, keys, signed) -> tuple[str, ...]:
+def _unsigned(lockbox, keys, signed) -> tuple[str, ...]:
     """The members still owed, named by resolving the event's own keys back to identifiers.
 
     A rotation may change the roster, so the roster in force is not the one the event commits, and
@@ -377,22 +377,18 @@ def _unsigned(lockbox, aid: str, keys, signed) -> tuple[str, ...]:
     # insertion order, so the defect appears about half the time — it shipped, and the live smoke
     # is what caught it. A group this lockbox holds is known by its ``mhab``; one it does not hold
     # carries no such mark, so a party names a key only when that key is its whole key list, and a
-    # key two parties hold (a remote group cut to one member) goes to the one on the roster in
-    # force, or to nobody.
+    # key two parties hold (a remote group cut to one member, a replacement reusing a departing
+    # member's key) names nobody: neither roster can break the tie, since a rotation's keys belong
+    # to the roster it proposes and the one in force is the one it replaces.
     # Read off the stored key-state records, not ``kevers``: the records are every party this
     # lockbox has learned, restart or no (a member a rotation adds need not be a contact), and
-    # reading one rebuilds no kever (hostile passes on the land, p1.1, p1.2, p2.1, p2.2).
-    hab = lockbox._hab(aid)
-    roster = {*hab.smids, *(hab.rmids or ())}
+    # reading one rebuilds no kever (hostile passes on the land, p1.1, p1.2, p2.1, p2.2, p3.1). It
+    # is still one scan of every record per row (~2hik).
     owners = {}
     for (known,), state in lockbox._hby.db.states.getTopItemIter():
         if len(state.k) == 1 and getattr(lockbox._hby.habs.get(known), "mhab", None) is None:
             owners.setdefault(state.k[0], []).append(known)
-    mine = {}
-    for key, parties in owners.items():
-        named = parties if len(parties) == 1 else [party for party in parties if party in roster]
-        if len(named) == 1:
-            mine[key] = named[0]
+    mine = {key: parties[0] for key, parties in owners.items() if len(parties) == 1}
     return tuple(
         mine[key] for index, key in enumerate(keys)
         if index not in signed and key in mine
