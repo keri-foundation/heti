@@ -50,7 +50,7 @@ from heti.anchored.consume.resolve import establishes, forked_at, genusify, read
 
 from . import archive as archiving
 from . import (algorithms, credentials, declaring, designation, errors, escrow, external, grouping,
-               keystate, notifying, pending, schemas, sealing, witnessing)
+               keystate, notifying, pending, readthrough, schemas, sealing, witnessing)
 from .algorithms import Algorithm
 from .lanes import Lanes
 from .facets import OtherFacet, OwnFacet, demand_held
@@ -747,7 +747,7 @@ class Lockbox:
         return vouches
 
     def _head(self, aid: str):
-        kever = self._hby.kevers.get(aid)
+        kever = readthrough.kever(self._hby.kevers, aid)
         return None if kever is None else (kever.sn, kever.serder.said)
 
     def _refuse_if_forked(self, aid: str, segment) -> None:
@@ -1553,13 +1553,9 @@ class Lockbox:
         bootstrap = (self._contacts.get(aid) or {}).get(OOBI_FIELD)
         if bootstrap:
             found.append(bootstrap)
-        # keripy's kevers mapping reads through to the database on `[]` and on `in`, and
-        # deliberately does NOT on `.get` — measured 2026-08-16 in `basing.statedict`, whose
-        # `get` returns the default whenever the key is not already in memory. So `.get` here
-        # answered ``None`` for every contact in a freshly opened lockbox, and this method
-        # silently collapsed to the bootstrap URL alone. keripy's own callers all spell it
-        # this way, which is the tell.
-        kever = self._hby.kevers[aid] if aid in self._hby.kevers else None
+        # Read through (see readthrough): `.get` collapsed this to the bootstrap URL alone for
+        # every contact in a freshly opened lockbox, measured 2026-08-16.
+        kever = readthrough.kever(self._hby.kevers, aid)
         for witness_aid in (kever.wits if kever else ()):
             for url in _endpoints(self._hby.db, witness_aid):
                 found.append(f"{url.rstrip('/')}/oobi/{aid}/witness/{witness_aid}")

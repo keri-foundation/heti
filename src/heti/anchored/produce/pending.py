@@ -30,7 +30,7 @@ import itertools
 
 from keri.core import serdering
 
-from . import witnessing
+from . import readthrough, witnessing
 from .facets import OwnFacet
 
 __all__ = ["DELEGATION_APPROVAL", "MULTISIG_ANCHOR", "MULTISIG_INCEPTION",
@@ -381,7 +381,7 @@ def _unsigned(lockbox, keys, signed) -> tuple[str, ...]:
     # is what caught it.
     mine = {
         state.verfers[0].qb64: known
-        for known, state in lockbox._hby.kevers.items()
+        for known, state in readthrough.stored(lockbox._hby.kevers)
         if getattr(lockbox._hby.habs.get(known), "mhab", None) is None
     }
     return tuple(

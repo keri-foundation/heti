@@ -29,7 +29,7 @@ from keri.core.mapping import Aggor, Compactor
 from keri.help import nowIso8601
 from keri.kering import Ilks, Kinds, Version
 
-from . import credentials, errors, fitness
+from . import credentials, errors, fitness, readthrough
 from .facets import OwnFacet, _demand_live
 
 __all__ = ["DirectIssuance", "Issuance", "Registry", "Revocation"]
@@ -951,7 +951,7 @@ def _demand_aid(aid, *, role: str = "issuee") -> None:
 
 def _known_keys(lockbox, aid: str):
     """``aid``'s current keys if this lockbox holds its key state, else None."""
-    kever = lockbox._hby.kevers.get(aid)
+    kever = readthrough.kever(lockbox._hby.kevers, aid)
     return None if kever is None else tuple(verfer.qb64 for verfer in kever.verfers)
 
 

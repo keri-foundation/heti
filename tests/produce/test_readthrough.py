@@ -125,6 +125,13 @@ def test_every_stored_key_state_is_read_through(restarted):
     assert known[restarted.holder.aid].prefixer.qb64 == restarted.holder.aid
 
 
+def test_a_stored_state_keripy_cannot_rebuild_is_skipped_as_in_skips_it():
+    kevers = _AfterRestart(Eheld=SimpleNamespace())
+    kevers.db = SimpleNamespace(states=SimpleNamespace(
+        getTopItemIter=lambda: iter([(("Eheld",), None), (("Elost",), None)])))
+    assert [aid for aid, _ in readthrough.stored(kevers)] == ["Eheld"]
+
+
 def _misreads(tree: ast.AST, methods):
     for node in ast.walk(tree):
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
