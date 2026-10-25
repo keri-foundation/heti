@@ -335,3 +335,165 @@ async def test_x8_a_nest_generator_stops_at_the_first_refusal(
     with raises_code(errors.EXCHANGE_OVERSIZE):
         agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
                        nests=_then_explode(b"x" * 60, b"x" * 41))
+
+
+# --- X9: the hostile pass on #64, deferred to main (~3o65, ~5kue, ~3x6z, ~353e) ---
+
+
+@pytest.mark.parametrize("attributes", [
+    {1: "first", "1": "second"}, {"x": {1: "a"}}, {"x": [{None: "a"}]},
+], ids=["colliding", "nested", "in-a-list"])
+async def test_x9_attribute_keys_that_are_not_str_are_refused_before_signing(
+        agent, requester, attributes, monkeypatch):
+    """JSON keys are strings, so json.dumps turns 1 into "1" and a body holding both is one a
+    peer cannot parse (~3o65)."""
+    def must_not_sign(*args, **kwargs):
+        raise AssertionError("a body a peer cannot parse reached the signer")
+
+    monkeypatch.setattr(type(agent._lockbox._hab(agent.aid)), "sign", must_not_sign)
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes=attributes)
+
+
+class _Key(str):
+    """A str subclass that is its own dict key, which json.dumps still writes as the plain string
+    it holds: equal to nothing but itself, so a dict keeps it beside an equal str."""
+
+    __hash__ = object.__hash__
+
+    def __eq__(self, other):
+        return self is other
+
+
+async def test_x9_a_str_subclass_key_is_refused_like_any_other_non_str(agent, requester):
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid,
+                       attributes={"x": "first", _Key("x"): "second"})
+
+
+async def test_x9_circular_attributes_are_refused_rather_than_walked_forever(agent, requester):
+    looped = {}
+    looped["self"] = looped
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={"a": looped})
+
+
+async def test_x9_an_unframed_nest_is_carried_when_it_is_one_message(agent, requester):
+    inner = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
+    raw = bytes(_parsed(inner.wire).serder.raw)
+    outer = agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[raw])
+    assert [nest.serder.said for nest in _parsed(outer.wire).nests] == [inner.said]
+
+
+async def test_x9_an_unframed_nest_with_anything_after_its_message_is_refused(
+        agent, requester, raises_code):
+    """An unframed nest's tail is taken as its attachments, which must be whole CESR groups:
+    stray bytes or a second message would ride inside the frame unread (~5kue)."""
+    inner = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
+    raw = bytes(_parsed(inner.wire).serder.raw)
+    framed = inner.wire[len(GENUS):]
+    group = Counter(qb64b=framed, version=Vrsn_2_0)
+    body = Counter(qb64b=framed[group.byteSize():], version=Vrsn_2_0)
+    attachments = framed[group.byteSize() + body.byteSize() + body.byteCount():]
+    assert attachments, "the inner exchange carries its signature group"
+    for nest in (raw + b"junk", raw + raw, raw + attachments + b"junk",
+                 raw + attachments[:-4], raw + attachments + raw,
+                 # A genus counter's count is not a size, so it cannot vouch for what follows.
+                 raw + b"-_AAACAA" + b"x" * 32768):
+        with raises_code(errors.MALFORMED_NEST):
+            agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[nest])
+
+
+async def test_x9_the_stamp_counts_toward_the_body_limit(
+        agent, requester, monkeypatch, raises_code):
+    """A long fractional second is still ISO 8601, and it is signed into the body (~3x6z)."""
+    monkeypatch.setattr(exchanging, "_BODY_LIMIT", exchanging._EXN_FIXED_FIELDS + 300)
+    agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, stamp=STAMP)
+    with raises_code(errors.EXCHANGE_BODY_OVERSIZE):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
+                       stamp="2026-10-20T12:00:00." + "0" * 1000 + "+00:00")
+
+
+async def test_x9_an_empty_nest_is_refused_as_it_is_read(agent, requester, raises_code):
+    """Empty nests add nothing to the byte bound, so a stream of them was read without end before
+    any was checked (~353e)."""
+    with raises_code(errors.MALFORMED_NEST) as caught:
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
+                       nests=_then_explode(b"", b""))
+    assert "Nested message 0" in str(caught.value)
+
+
+async def test_x9_attributes_nested_past_the_encoder_s_depth_are_refused_as_the_callers(
+        agent, requester, monkeypatch):
+    """json.dumps raises RecursionError on a value nested deep enough, whatever its keys (#65).
+
+    Raised by a stand-in rather than a real deep value: how deep the encoder gets before it
+    refuses depends on the C stack the interpreter was given, and a 100,000-level value took a
+    GitHub runner down part way through the suite where it passed here in seconds.
+    """
+    def too_deep(*args, **kwargs):
+        raise RecursionError("Stack overflow while encoding a JSON object")
+
+    monkeypatch.setattr(exchanging.json, "dumps", too_deep)
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={"x": [[]]})
+
+
+def _nested(levels):
+    """attributes nested ``levels`` deep, counting the attributes mapping itself as one."""
+    value = []
+    for _ in range(levels - 2):
+        value = [value]
+    return {"x": value}
+
+
+async def test_x9_attributes_are_carried_up_to_the_depth_limit(agent, requester):
+    built = agent.exchange(route=ROUTE, recipient=requester.aid,
+                           attributes=_nested(64))
+    assert list(_keripy(agent.kel(), built.wire)) == [built.said]
+
+
+@pytest.mark.parametrize("levels", [65, 500])
+async def test_x9_attributes_past_the_depth_limit_are_refused_before_keripy_recurses(
+        agent, requester, levels):
+    """json.dumps takes 500 levels, and keripy's builder then fails uncoded (#65)."""
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes=_nested(levels))
+
+
+class _Hiding(dict):
+    """A dict whose iteration hides its entries, which json.dumps writes from the dict itself."""
+
+    def __iter__(self):
+        return iter(())
+
+    def values(self):
+        return []
+
+
+class _HidingList(list):
+    """A list whose iteration hides its items, which json.dumps writes from the list itself."""
+
+    def __iter__(self):
+        return iter(())
+
+
+async def test_x9_a_mapping_subclass_cannot_hide_a_key_from_the_check(agent, requester):
+    hidden = _Hiding()
+    dict.__setitem__(hidden, 1, "first")
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid,
+                       attributes={"x": {"1": "second"}, "y": hidden})
+
+
+async def test_x9_a_list_subclass_cannot_hide_depth_from_the_check(agent, requester):
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid,
+                       attributes={"x": _HidingList([_nested(500)["x"]])})
+
+
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+async def test_x9_a_number_json_has_no_spelling_for_is_refused(agent, requester, number):
+    """json.dumps writes NaN and Infinity, which no strict JSON parser reads (#65)."""
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={"a": [number]})

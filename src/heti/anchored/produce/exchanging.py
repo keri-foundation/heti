@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from keri.acdc import ipexing
-from keri.core import Diger, Parser, Prefixer, exchange as build
+from keri.core import Counter, Diger, Parser, Prefixer, exchange as build
 from keri.help import helping
 from keri.kering import KeriError, Kinds, Vrsn_2_0
 
@@ -38,6 +38,10 @@ heti fetch door would accept (tick 44qa)."""
 
 _BODY_LIMIT = _EXN_BODY_LIMIT
 """What one KERI v2 message body can carry, refused by name before keripy fails uncoded."""
+
+_DEPTH_LIMIT = 64
+"""How deeply attributes may nest. keripy's builder recurses in Python and fails uncoded somewhere
+past 450 levels, where exactly depending on how deep the caller already is (#65)."""
 
 
 @dataclass(frozen=True)
@@ -75,6 +79,43 @@ def _whole_aid(aid) -> bool:
         return False
 
 
+def _str_keys(value) -> bool:
+    """Whether ``value`` holds only plain dicts, lists and tuples as containers, every dict keyed
+    by plain str alone, nested no deeper than :data:`_DEPTH_LIMIT`, counting itself as one."""
+    pending = [(value, 1)]
+    while pending:
+        item, depth = pending.pop()
+        if isinstance(item, (Mapping, list, tuple)):
+            # Plain containers only: json.dumps writes a subclass from its underlying storage, so
+            # one that overrides iteration would show this walk other contents than it signs (#65).
+            if type(item) not in (dict, list, tuple) or depth > _DEPTH_LIMIT:
+                return False
+        if isinstance(item, Mapping):
+            if not all(type(key) is str for key in item):
+                return False
+            pending.extend((child, depth + 1) for child in item.values())
+        elif isinstance(item, (list, tuple)):
+            pending.extend((child, depth + 1) for child in item)
+    return True
+
+
+def _demand_whole_tail(nest: bytes) -> None:
+    """Refuse an unframed nest whose bytes after its message are not whole CESR v2 groups.
+
+    keripy's normalizer takes everything after the body as the nest's attachments and frames it
+    with them, and its parser reads what it recognises and leaves the rest, so stray bytes or a
+    second message would ride inside the frame unread (~5kue). Each v2 counter states its own
+    size, so the tail is walked group by group and must end exactly.
+    """
+    tail = memoryview(nest)[ipexing._streamSerder(nest).size:]
+    while tail:
+        counter = Counter(qb64b=bytes(tail[:8]), version=Vrsn_2_0)
+        step = counter.byteSize() + counter.byteCount()
+        if step > len(tail):
+            raise ValueError("its attachments end part way through a group")
+        tail = tail[step:]
+
+
 def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exchange:
     """The body of :meth:`OwnFacet.exchange`: check, bound, build, sign."""
     facet._lockbox._open_or_raise()
@@ -98,10 +139,14 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
     # Read once, item by item, so a generator is neither spent by a check and then carried as
     # nothing nor read past the item that refuses (#62).
     taken, size = [], 0
-    for nest in nests:
+    for index, nest in enumerate(nests):
         if not isinstance(nest, (bytes, bytearray)):
             raise TypeError("nests must be a sequence of bytes, one message with its "
                             "attachments each.")
+        if not nest:
+            # An empty nest adds nothing to the byte bound, which is what otherwise limits how
+            # many a call reads (~353e).
+            raise errors.MALFORMED_NEST(index=index, cause="it is empty")
         size += len(nest)
         if size > _BYTES_LIMIT:
             raise errors.EXCHANGE_OVERSIZE(size=size, limit=_BYTES_LIMIT)
@@ -110,11 +155,21 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
     p = prior_said(prior)
     attributes = dict(attributes)
     try:
-        body_size = (len(json.dumps(attributes, separators=(",", ":"),
-                                    ensure_ascii=False).encode())
-                     + len(json.dumps([recipient, route], ensure_ascii=False).encode()))
-    except (TypeError, ValueError) as cause:  # UnicodeEncodeError is a ValueError
+        # allow_nan=False: NaN and Infinity have no JSON spelling, and a strict peer refuses one.
+        body_size = (len(json.dumps(attributes, separators=(",", ":"), ensure_ascii=False,
+                                    allow_nan=False).encode())
+                     + len(json.dumps([recipient, route, stamp], ensure_ascii=False).encode()))
+    # UnicodeEncodeError is a ValueError; RecursionError is the encoder past its depth (#65).
+    except (TypeError, ValueError, RecursionError) as cause:
         raise TypeError(f"attributes must be JSON a KERI body can carry: {cause}") from None
+    # After json.dumps, which refuses a circular value, so the walk ends. JSON keys are strings,
+    # so json.dumps folds 1 and "1", or "x" and a str subclass holding "x", into one key and
+    # signs a body a peer cannot parse (~3o65, #65). The same walk bounds the depth, because
+    # json.dumps takes far deeper values than keripy's builder can (#65).
+    if not _str_keys(attributes):
+        raise TypeError("attributes must be JSON a KERI body can carry: plain dicts, lists and "
+                        f"tuples, every key a str itself, nested at most {_DEPTH_LIMIT} levels "
+                        "deep.")
     if body_size + _EXN_FIXED_FIELDS > _BODY_LIMIT:
         raise errors.EXCHANGE_BODY_OVERSIZE(size=body_size + _EXN_FIXED_FIELDS, limit=_BODY_LIMIT)
 
@@ -124,6 +179,8 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
             # A heti artifact as returned, so a grant or another exchange nests unchanged.
             nest = nest[len(_GENUS):]
         try:
+            if not ipexing._isNestedStream(nest):
+                _demand_whole_tail(nest)
             normal = bytes(ipexing._normalizeNestedStream(nest))
             # An already-framed group is passed through on its leading counter alone, so keripy's
             # own parser must read exactly one whole message out of it: a truncated frame, or one
