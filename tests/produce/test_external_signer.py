@@ -902,7 +902,8 @@ async def test_exchange_async_on_a_software_identifier_is_exchange(box):
     assert list(_keripy(agent.kel(), built.wire)) == [built.said]
 
 
-async def test_an_external_exchange_checks_its_arguments_before_asking_the_signer(box, facet):
+async def test_an_external_exchange_checks_its_arguments_before_asking_the_signer(
+        box, facet, raises_code):
     requester = await box.mint(alias="requester", **NONE)
     signer = box._signers[facet.aid].signer
     asked = []
@@ -918,6 +919,14 @@ async def test_an_external_exchange_checks_its_arguments_before_asking_the_signe
                                    attributes={}, prior="not-a-said")
     with pytest.raises(TypeError, match="IPEX"):
         await facet.exchange_async(route="/ipex/grant", recipient=requester.aid, attributes={})
+    # #65's hardening lives in the builder both signing paths share.
+    for attributes in ({1: "first", "1": "second"}, {"a": float("nan")}):
+        with pytest.raises(TypeError, match="attributes must be"):
+            await facet.exchange_async(route="/overture/receipt", recipient=requester.aid,
+                                       attributes=attributes)
+    with raises_code(errors.MALFORMED_NEST):
+        await facet.exchange_async(route="/overture/receipt", recipient=requester.aid,
+                                   attributes={}, nests=[b""])
     assert asked == []
 
 

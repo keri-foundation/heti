@@ -1978,3 +1978,50 @@ KEL_MOVED = ErrorCode(
     args=("aid", "sn"),
     hint="Retryable: the next attempt builds its event on the new latest one.",
 )
+
+# --- presenting from a set of copies (@6ffesq9d) ---
+
+NO_FRESH_COPY = ErrorCode(
+    # `state.missing`: the request is well-formed and what is absent is an unused copy. Never
+    # answered by reusing one, which is the whole point of having copies.
+    "e.state.missing.fresh-copy.f",
+    "None of the copies offered is fresh, so I cannot present to a new context without reusing one.",
+    detail="No copy named holds an unbound, unclaimed credential of schema {schema}. A copy "
+           "belongs to at most one context, ever.",
+    args=("schema",),
+    hint="Get more copies issued and offer them, or present to a context that already owns one.",
+)
+
+CONTEXT_COPY_NOT_OFFERED = ErrorCode(
+    "e.state.conflict.context-copy.f",
+    "This context already owns a copy that was not among the copies offered, so I will not bind "
+    "it a second one.",
+    hint="Offer the copy this context owns, or present under a different context.",
+)
+
+CONTEXT_COPY_LACKS_SCHEMA = ErrorCode(
+    # A context owns one copy across schemas, because the holder AID is the correlator; binding
+    # it a second copy for another schema would hand one context two holder AIDs to recognise.
+    "e.state.missing.context-credential.f",
+    "The copy this context owns holds no credential of that schema, so I cannot present it here.",
+    detail="{aid} is the copy this context owns, and it holds nothing of schema {schema}.",
+    args=("aid", "schema"),
+    hint="Have that schema issued to the copy this context owns, or present under another context.",
+)
+
+AMBIGUOUS_COPY = ErrorCode(
+    "e.state.conflict.copy-credentials.f",
+    "That identifier holds more than one credential of this schema, so I cannot tell which is "
+    "its copy.",
+    detail="{aid} holds {count} credentials of the schema; a copy holds exactly one.",
+    args=("aid", "count"),
+    hint="Forget the extra credential, or leave this identifier out of the copies offered.",
+)
+
+COPY_CLAIM_PENDING = ErrorCode(
+    "e.state.pending.copy-claim.r",
+    "The copy's claim is not in its key history yet, so the grant has not been returned.",
+    detail="The seal claiming {aid} did not land after two attempts to anchor it.",
+    args=("aid",),
+    hint="Retry once the copy's witnesses are reachable; the same context returns to this copy.",
+)
