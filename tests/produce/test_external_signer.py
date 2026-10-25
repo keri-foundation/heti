@@ -930,6 +930,22 @@ async def test_an_external_exchange_checks_its_arguments_before_asking_the_signe
     assert asked == []
 
 
+async def test_an_external_exchange_carries_a_nest_as_keripy_read_it(box, facet):
+    """#68's re-emission (@3ml9qhpc) lives in the builder both signing paths share."""
+    from .test_exchange import GENUS, _hiding, _parsed
+
+    requester = await box.mint(alias="requester", **NONE)
+    carrier = requester.exchange(route="/overture/batch", recipient=facet.aid, attributes={})
+    hidden = requester.exchange(route="/overture/hidden", recipient=facet.aid, attributes={})
+    nest = _hiding(bytes(_parsed(carrier.wire).serder.raw), hidden.wire)
+
+    built = await facet.exchange_async(route="/overture/receipt", recipient=requester.aid,
+                                       attributes={}, nests=[nest])
+
+    assert [dom.serder.said for dom in _parsed(built.wire).nests] == [carrier.said]
+    assert hidden.wire[len(GENUS):] not in built.wire
+
+
 class _ParkOne(_Gated):
     """Parks the first signature asked for while the gate is shut, and lets every other one by."""
 
