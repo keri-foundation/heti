@@ -490,3 +490,10 @@ async def test_x9_a_list_subclass_cannot_hide_depth_from_the_check(agent, reques
     with pytest.raises(TypeError, match="attributes must be"):
         agent.exchange(route=ROUTE, recipient=requester.aid,
                        attributes={"x": _HidingList([_nested(500)["x"]])})
+
+
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+async def test_x9_a_number_json_has_no_spelling_for_is_refused(agent, requester, number):
+    """json.dumps writes NaN and Infinity, which no strict JSON parser reads (#65)."""
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={"a": [number]})
