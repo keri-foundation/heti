@@ -922,3 +922,36 @@ async def test_a_failed_edge_outranks_a_far_issuer_whose_kel_is_absent(
         await verify({"again": {"n": either.said, "o": "NI2I"},
                       "utahAgent": {"n": _said(agent), "o": "I2I"}},
                      [(GENUS + either.raw, tel, blinder), _pair(pats), _pair(agent)])
+
+    # Nor does it hide a pin on its own edge that the far node fails (tick 4wjx).
+    pinned = await stranger.issue(
+        schema=schema, attributes=ATTRS, issuee=sue.aid,
+        edge={"link": {"n": _said(pats), "s": schema, "o": "DI2I"}})
+    with raises_code(errors.EDGE_UNSATISFIED) as caught:
+        await verify({"again": {"n": _said(pinned), "o": "NI2I"},
+                      "utahAgent": {"n": _said(agent), "o": "I2I"}},
+                     [_pair(pinned), _pair(pats), _pair(agent)])
+    assert schema in caught.value.detail
+
+
+async def test_an_undecided_operator_does_not_hide_a_failing_schema_pin(box, sedi, raises_code):
+    """tick 4wjx. The fork reads a pin only after a decided relation, and an unrecognized
+    operator returns before pins at all; a failing pin on that edge is still a failure."""
+    wrong = await sedi.sue.issue(
+        schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
+        edge={"link": {"n": _said(sedi.agent), "s": sedi.schema, "o": "XYZ"}})
+    with raises_code(errors.EDGE_UNSATISFIED) as caught:
+        await box.verify_acdc(acdc=wrong.acdc, tel=wrong.chain, recency=60,
+                              far=[_pair(sedi.agent)], blinders=wrong.blinder)
+    assert sedi.schema in caught.value.detail
+
+    # The controls: a pin the far node satisfies leaves it undecided, and so does a pin heti
+    # cannot resolve, which is unresolved rather than failed.
+    for pin in (sedi.agency_schema, E):
+        odd = await sedi.sue.issue(
+            schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
+            edge={"link": {"n": _said(sedi.agent), "s": pin, "o": "XYZ"}})
+        with pytest.raises(errors.BakoboError) as caught:
+            await box.verify_acdc(acdc=odd.acdc, tel=odd.chain, recency=60,
+                                  far=[_pair(sedi.agent)], blinders=odd.blinder)
+        assert caught.value.code in (errors.EDGE_UNDECIDABLE.code, errors.UNKNOWN_SCHEMA.code)
