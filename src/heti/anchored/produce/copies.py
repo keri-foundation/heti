@@ -124,13 +124,15 @@ async def present(*, lockbox, copies, schema, recipient, context=None, far=None,
         # again, so no grant leaves on a claim only this lockbox has seen. A settled copy,
         # the usual case, returns at once and needs no network.
         await facet._settle_prior(None)
-        wire = facet.grant(acdc=entry.acdc, tel=entry.tel, blinders=entry.blinders,
-                           recipient=recipient, far=far, message=message, challenge=challenge)
+        wire = await facet.grant_async(acdc=entry.acdc, tel=entry.tel, blinders=entry.blinders,
+                                       recipient=recipient, far=far, message=message,
+                                       challenge=challenge)
         return Presentation(copy=facet.aid, credential=entry.said, grant=wire, bound=False)
 
     try:
-        wire = facet.grant(acdc=entry.acdc, tel=entry.tel, blinders=entry.blinders,
-                           recipient=recipient, far=far, message=message, challenge=challenge)
+        wire = await facet.grant_async(acdc=entry.acdc, tel=entry.tel, blinders=entry.blinders,
+                                       recipient=recipient, far=far, message=message,
+                                       challenge=challenge)
         said = _grant_said(wire)
         try:
             await _claim(facet, said)
