@@ -514,3 +514,121 @@ async def test_x9_a_number_json_has_no_spelling_for_is_refused(agent, requester,
     """json.dumps writes NaN and Infinity, which no strict JSON parser reads (#65)."""
     with pytest.raises(TypeError, match="attributes must be"):
         agent.exchange(route=ROUTE, recipient=requester.aid, attributes={"a": [number]})
+
+
+# --- X10: a nest is carried as what keripy read, re-emitted (@3ml9qhpc, ~6h6z) ---
+
+
+def _hiding(carrier_raw: bytes, hidden_wire: bytes) -> bytes:
+    """A message body, an empty signature group, then a -C group holding a whole second message,
+    which keripy's parser flushes unread as an attachment group 'invalid here'."""
+    from keri.core import Counter as Count
+
+    hidden = bytes(Count.enclose(qb64=hidden_wire[len(GENUS):], code=Codens.AttachmentGroup,
+                                 version=Vrsn_2_0))
+    return carrier_raw + b"-KAA" + hidden
+
+
+@pytest.mark.parametrize("framing", ["unframed", "framed"])
+async def test_x10_a_message_hidden_in_an_attachment_group_is_not_carried(
+        agent, requester, framing):
+    from keri.acdc import ipexing
+
+    carrier = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
+    hidden = requester.exchange(route="/overture/hidden", recipient=agent.aid,
+                                attributes={"version": "1.0"})
+    nest = _hiding(bytes(_parsed(carrier.wire).serder.raw), hidden.wire)
+    if framing == "framed":
+        nest = GENUS + bytes(ipexing._normalizeNestedStream(nest))
+
+    outer = agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[nest])
+
+    assert [dom.serder.said for dom in _parsed(outer.wire).nests] == [carrier.said]
+    assert hidden.wire[len(GENUS):] in nest, "the nest given does carry the hidden message"
+    assert hidden.wire[len(GENUS):] not in outer.wire, "the unread message did not travel"
+    assert list(_keripy(agent.kel(), outer.wire)) == [outer.said]
+
+
+def _carried(outer_wire: bytes, index: int = 0) -> bytes:
+    """The bytes heti carried for one nest, found in the wire rather than rebuilt by heti."""
+    from keri.core import eventing
+
+    dom = _parsed(outer_wire).nests[index]
+    rebuilt = bytes(eventing.messagize(serder=dom.serder, tsgs=dom.tsgs or None,
+                                       nests=None, nested=True, gvrsn=Vrsn_2_0))
+    assert rebuilt in outer_wire
+    return rebuilt
+
+
+async def test_x10_a_heti_grant_round_trips_with_its_signature_and_said(
+        box, agent, requester):
+    schema = box.learn_schema(raw=SCHEMA_RAW)
+    issuance = await agent.issue(schema=schema, attributes=ATTRS, issuee=requester.aid)
+    grant = agent.grant(issuance=issuance, recipient=requester.aid)
+    given = _parsed(grant)
+
+    outer = agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[grant])
+
+    carried = _parsed(outer.wire).nests[0]
+    assert carried.serder.said == given.serder.said
+    assert [nest.serder.said for nest in carried.nests] == [n.serder.said for n in given.nests]
+    (prefixer, _, _, sigers), = carried.tsgs
+    verfer = agent._lockbox._hby.kevers[agent.aid].verfers[0]
+    assert prefixer.qb64 == agent.aid
+    assert verfer.verify(sig=sigers[0].raw, ser=carried.serder.raw)
+    assert list(_keripy(agent.kel(), outer.wire)) == [outer.said]
+
+
+def _refused_kinds():
+    from keri.core import Dater, Diger, Labeler, Noncer, Number, Prefixer, Texter, Verser
+
+    digest, nonce = Diger(ser=b"x").qb64b, Noncer().qb64b
+    state = Labeler(text="issued").qb64b
+    aid = Prefixer(qb64="EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z").qb64b
+    return {
+        "frcs": (Codens.FirstSeenReplayCouples, Number(num=1).qb64b + Dater().qb64b),
+        "sscs": (Codens.SealSourceCouples, Number(num=1).qb64b + digest),
+        "ssts": (Codens.SealSourceTriples, aid + Number(num=1).qb64b + digest),
+        "tdcs": (Codens.TypedDigestSealCouples, Verser().qb64b + nonce),
+        "bsqs": (Codens.BlindedStateQuadruples, digest + nonce + nonce + state),
+        "bsss": (Codens.BoundStateSextuples,
+                 digest + nonce + nonce + state + Number(num=1).qb64b + nonce),
+        "tmqs": (Codens.TypedMediaQuadruples,
+                 digest + nonce + Labeler(text="json").qb64b + Texter(text="{}").qb64b),
+        "essrs": (Codens.ESSRPayloadGroup, Texter(text="sealed").qb64b),
+        "ptds": (Codens.PathedMaterialCouples, Texter(text="x").qb64b),
+    }
+
+
+@pytest.mark.parametrize("kind", sorted(_refused_kinds()))
+async def test_x10_an_attachment_kind_heti_cannot_re_emit_is_refused_by_name(
+        agent, requester, raises_code, kind):
+    """Re-emitting such a nest without that part would change what it says (@3ml9qhpc)."""
+    from keri.core import Counter as Count
+
+    code, items = _refused_kinds()[kind]
+    carrier = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
+    group = bytes(Count.enclose(qb64=items, code=code, version=Vrsn_2_0))
+    nest = bytes(_parsed(carrier.wire).serder.raw) + group
+    assert getattr(Parser(version=Vrsn_2_0).parse(
+        ims=bytearray(exchanging.ipexing._normalizeNestedStream(nest)), framed=True,
+        processive=False)[0], kind), "keripy reads the group as that kind"
+
+    with raises_code(errors.MALFORMED_NEST) as caught:
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[nest])
+    assert kind in str(caught.value)
+
+
+async def test_x10_a_nest_too_deep_for_the_parser_is_refused_not_raised(
+        agent, requester, monkeypatch, raises_code):
+    class Recursing:
+        def __init__(self, **kwargs):
+            pass
+
+        def parse(self, **kwargs):
+            raise RecursionError("maximum recursion depth exceeded")
+
+    inner = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
+    monkeypatch.setattr(exchanging, "Parser", Recursing)
+    with raises_code(errors.MALFORMED_NEST):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[inner.wire])
