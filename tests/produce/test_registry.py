@@ -35,6 +35,8 @@ _TAXONOMY = {
 _GRAMMAR = re.compile(r"^[ew](\.[a-z0-9]+(-[a-z0-9]+)*)+\.[fr]$")
 
 _MINTED_HERE = {
+    "NO_FRESH_COPY", "CONTEXT_COPY_NOT_OFFERED", "CONTEXT_COPY_LACKS_SCHEMA", "AMBIGUOUS_COPY",
+    "COPY_CLAIM_PENDING",
     "BAD_PASSCODE", "SHORT_PASSCODE", "LOCKBOX_EXISTS", "LOCKBOX_OPEN", "LOCKBOX_CLOSED",
     "LOCKBOX_BUSY", "LOCKBOX_HELD", "LOCKBOX_LOOP",
     "MALFORMED_RECOVERY", "WRONG_RECOVERY", "RECOVERY_REQUIRED", "NO_RECOVERY_SET",
@@ -172,6 +174,11 @@ def test_codes_are_unique():
 # --- E1, E2: every code is raised, and nothing decorative sits here ---
 
 RAISED_BY = {
+    "NO_FRESH_COPY": "test_copies.py",
+    "CONTEXT_COPY_NOT_OFFERED": "test_copies.py",
+    "CONTEXT_COPY_LACKS_SCHEMA": "test_copies.py",
+    "AMBIGUOUS_COPY": "test_copies.py",
+    "COPY_CLAIM_PENDING": "test_copies.py",
     "BAD_PASSCODE": "test_lockbox.py",
     "MALFORMED_RECOVERY": "test_recovery_code.py",
     "WRONG_RECOVERY": "test_recovery_code.py",
@@ -430,7 +437,7 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_twenty_four_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_twenty_five_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
@@ -458,6 +465,7 @@ def test_exactly_twenty_four_codes_are_retryable_and_each_names_a_remedy():
         "e.env.signer.timeout.r",           # nothing was written; a later attempt rebuilds
         "e.env.signer.unavailable.r",       # nothing was written; the signer may come back
         "e.state.conflict.kel.moved.r",     # a retry builds on the new latest event
+        "e.state.pending.copy-claim.r",     # the copy's witnesses may answer the claim later
     }
 
 
