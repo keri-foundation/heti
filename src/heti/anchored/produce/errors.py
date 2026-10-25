@@ -2037,3 +2037,15 @@ COPY_CLAIM_PENDING = ErrorCode(
     args=("aid",),
     hint="Retry once the copy's witnesses are reachable; the same context returns to this copy.",
 )
+
+COPY_CLAIM_RACED = ErrorCode(
+    # `state.conflict`: another act's seal reached the copy's key history before this claim did,
+    # so the copy is spent and this presentation does not own it (@7ev5mwcf).
+    "e.state.conflict.copy-claim.r",
+    "Another act claimed that copy while this presentation was claiming it, so no grant was "
+    "returned.",
+    detail="A digest seal reached {aid}'s key history before this presentation's claim did, so "
+           "the copy is spent and this context was not bound to it.",
+    args=("aid",),
+    hint="Retry: the next attempt chooses another fresh copy.",
+)
