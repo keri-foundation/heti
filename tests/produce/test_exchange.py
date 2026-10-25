@@ -206,15 +206,26 @@ async def test_x5_attributes_are_a_mapping_and_a_stamp_is_iso8601(agent, request
 
 async def test_x5_nests_past_the_envelope_are_refused_before_parsing(
         agent, requester, monkeypatch, raises_code):
-    monkeypatch.setattr(exchanging, "_BYTES_LIMIT", 100)
+    """Each nest is parsed as it is read (~4hlx), but never the one that crosses the envelope."""
+    inner = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
+    monkeypatch.setattr(exchanging, "_BYTES_LIMIT", len(inner.wire) + 40)
+    real, parsed = exchanging.ipexing._normalizeNestedStream, []
 
-    def must_not_parse(stream):
-        raise AssertionError("an oversized nest reached the parser")
+    def watching(stream):
+        assert len(stream) < 41 or bytes(stream) != b"x" * 41, "an oversized nest was parsed"
+        parsed.append(bytes(stream))
+        return real(stream)
 
-    monkeypatch.setattr(exchanging.ipexing, "_normalizeNestedStream", must_not_parse)
+    monkeypatch.setattr(exchanging.ipexing, "_normalizeNestedStream", watching)
     with raises_code(errors.EXCHANGE_OVERSIZE):
         agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
-                       nests=[b"x" * 60, b"x" * 41])
+                       nests=[inner.wire, b"x" * 41])
+    assert len(parsed) == 1
+    parsed.clear()
+    monkeypatch.setattr(exchanging, "_BYTES_LIMIT", 40)
+    with raises_code(errors.EXCHANGE_OVERSIZE):
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={}, nests=[b"x" * 41])
+    assert parsed == []
 
 
 async def test_x5_the_signed_wire_is_bounded_again(agent, requester, monkeypatch, raises_code):
@@ -331,10 +342,16 @@ async def test_x8_a_nest_generator_stops_at_the_first_refusal(
     with pytest.raises(TypeError, match="nests"):
         agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
                        nests=_then_explode(object()))
-    monkeypatch.setattr(exchanging, "_BYTES_LIMIT", 100)
+    inner = requester.exchange(route="/overture/batch", recipient=agent.aid, attributes={})
+    monkeypatch.setattr(exchanging, "_BYTES_LIMIT", len(inner.wire) + 40)
     with raises_code(errors.EXCHANGE_OVERSIZE):
         agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
-                       nests=_then_explode(b"x" * 60, b"x" * 41))
+                       nests=_then_explode(inner.wire, b"x" * 41))
+    # A malformed nest stops the read too, so tiny nests are never buffered by the million (~4hlx).
+    with raises_code(errors.MALFORMED_NEST) as caught:
+        agent.exchange(route=ROUTE, recipient=requester.aid, attributes={},
+                       nests=_then_explode(b"x", b"x"))
+    assert "Nested message 0" in str(caught.value)
 
 
 # --- X9: the hostile pass on #64, deferred to main (~3o65, ~5kue, ~3x6z, ~353e) ---
