@@ -908,3 +908,9 @@ async def test_a_failed_edge_outranks_a_far_issuer_whose_kel_is_absent(
                       "again": {"n": _said(delegating), "o": "NI2I"},
                       "utahAgent": {"n": _said(agent), "o": "I2I"}},
                      [_pair(unseen), _pair(delegating), _pair(pats), _pair(agent)])
+    # And that DI2I does not hide a failure that holds whichever way it would have gone.
+    with raises_code(errors.EDGE_UNSATISFIED) as caught:
+        await verify({"again": {"n": _said(delegating), "o": "NI2I"},
+                      "utahAgent": {"n": _said(pats), "o": "I2I"}},
+                     [_pair(delegating), _pair(pats)])
+    assert "I2I" in caught.value.detail

@@ -1217,8 +1217,17 @@ _IssueeConcealed = namedtuple("_IssueeConcealed", "said where")
 """The cause on a far node whose issuee a default operator needed and the bytes conceal."""
 
 
-class _Unseen(Exception):
-    """A DI2I asked for the delegator of an issuer whose key state was set aside."""
+class _Anyone:
+    """The delegator of an issuer whose key state was set aside, read as delegated from whoever
+    a DI2I asks about: the world in which the missing key state would have satisfied it."""
+
+    def __eq__(self, other):
+        return True
+
+    __hash__ = object.__hash__
+
+
+_ANYONE = _Anyone()
 
 
 _UNRESOLVED = ("e.input.missing.", "e.feature.unsupported.")
@@ -1295,22 +1304,27 @@ def _outranked(serder, reached, table, standings, aside, lockbox, unseen) -> Non
     reaches with that node unknown outranks it (sedi-1 failure-precedence, @48sfwh2p), and
     otherwise the set-aside refusal stands, so nothing unverified is outvoted (@7x58x34w).
 
-    A delegator lookup for an issuer whose key state was set aside cannot be answered from what
-    heti holds, and answering "not delegated" would manufacture a failure out of missing
-    evidence, so the walk stops there and the set-aside refusal stands.
+    A DI2I that asks for the delegator of an issuer whose key state was set aside cannot be
+    answered from what heti holds, and answering "not delegated" would manufacture a failure out
+    of missing evidence. So when one is asked, the edges are judged again in the world where
+    every such delegation holds, and only a failure found in both worlds decides: it does not
+    turn on the missing key state.
     """
     database = lockbox._hby.db
+    asked = []
 
-    def delegators(aid):
-        if aid in unseen:
-            raise _Unseen(aid)
-        return _delegator(database, aid)
+    def judged(holds):
+        def delegators(aid):
+            if aid in unseen:
+                asked.append(aid)
+                return _ANYONE if holds else None
+            return _delegator(database, aid)
+        return _edges(serder, reached, table, standings, lockbox, delegators)
 
-    try:
-        verdict = _edges(serder, reached, table, standings, lockbox, delegators)
-    except _Unseen:
-        verdict = None
-    if verdict is not None and verdict.verdict == chaining.Verdicts.invalid:
+    verdict = judged(False)
+    if asked and verdict.verdict == chaining.Verdicts.invalid:
+        verdict = judged(True)
+    if verdict.verdict == chaining.Verdicts.invalid:
         _judged(serder, verdict)
     raise next(iter(aside.values()))
 
