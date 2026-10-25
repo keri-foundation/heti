@@ -951,7 +951,6 @@ async def test_an_undecided_operator_does_not_hide_a_failing_schema_pin(box, sed
         odd = await sedi.sue.issue(
             schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
             edge={"link": {"n": _said(sedi.agent), "s": pin, "o": "XYZ"}})
-        with pytest.raises(errors.BakoboError) as caught:
+        with raises_code(errors.EDGE_UNDECIDABLE):
             await box.verify_acdc(acdc=odd.acdc, tel=odd.chain, recency=60,
                                   far=[_pair(sedi.agent)], blinders=odd.blinder)
-        assert caught.value.code in (errors.EDGE_UNDECIDABLE.code, errors.UNKNOWN_SCHEMA.code)

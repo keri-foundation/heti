@@ -1224,7 +1224,23 @@ class _Unseen(Exception):
 class _Walker(edging._Walker):
     """The fork's walker, but a DI2I that needs the delegation of an issuer whose key state was
     set aside is undecided rather than failed: answering "not delegated" from missing evidence
-    would manufacture a failure, and an undecided relation is what the lattice can combine."""
+    would manufacture a failure, and an undecided relation is what the lattice can combine. And
+    an undecided edge still has its schema pins judged, since the fork reads them only after a
+    decided relation and a failing pin is a failure all the same (@48sfwh2p, tick 4wjx)."""
+
+    def leaf(self, edge, *, near, pins):
+        verdict = super().leaf(edge, near=near, pins=pins)
+        far = self.nodes.get(edge["n"])
+        if verdict.verdict != chaining.Verdicts.unknown or far is None:
+            return verdict
+        pins = pins + ((edge["s"],) if "s" in edge else ())
+        try:
+            pinned = self.pinned([edging._pin(pin) for pin in pins], far=far)
+        except errors.BakoboError:
+            return verdict  # a pin heti cannot resolve is unresolved too, not a failure
+        if pinned is not None and pinned.verdict == chaining.Verdicts.invalid:
+            return pinned
+        return verdict
 
     def relation(self, ops, dop, *, near, far):
         try:
