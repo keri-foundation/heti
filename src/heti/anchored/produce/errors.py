@@ -929,6 +929,18 @@ EDGE_UNDECIDABLE = ErrorCode(
          "undecided, and undecided is not accepted.",
 )
 
+FAR_ISSUEE_UNDISCLOSED = ErrorCode(
+    "e.input.missing.issuee.farnode.f",
+    "That credential's chain rests on one whose issuee is hidden, so I cannot tell which rule "
+    "its edge applies.",
+    detail="The ACDC {said} has an edge with no operator to {far}, which was presented with its "
+           "{where} concealed. With no operator, the edge demands I2I if that credential names an "
+           "issuee and NI2I if it names none, and from these bytes I cannot tell which.",
+    args=("said", "far", "where"),
+    hint="Present the far node with its issuee disclosed: the attribute section expanded, or an "
+         "aggregate's element 1 revealed (@48sfwh2p).",
+)
+
 EDGE_MALFORMED = ErrorCode(
     "e.input.format.acdc.edges.f",
     "That credential's edge section is not shaped like one, so I refuse it.",

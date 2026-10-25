@@ -853,7 +853,8 @@ async def test_under_or_a_failed_edge_outranks_an_operator_heti_cannot_evaluate(
 async def test_a_failed_edge_outranks_a_far_node_whose_registry_is_not_yet_anchored(
         box, sedi, raises_code):
     """A far node that cannot be verified yet is set aside rather than refusing first, so a
-    sibling edge that fails outright decides; with no failure it still refuses retryably."""
+    sibling edge that fails outright decides; with no failure it still refuses retryably. The
+    sibling is DI2I, so deciding it reads the delegation of an issuer heti does hold."""
     unanchored, pair = await _far_in_state(sedi, "issued", anchored=False)
     pats = await sedi.utah.issue(schema=sedi.agency_schema, attributes=AGENCY,
                                  issuee=sedi.gal.aid)
@@ -861,7 +862,7 @@ async def test_a_failed_edge_outranks_a_far_node_whose_registry_is_not_yet_ancho
         core = await sedi.sue.issue(
             schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
             edge={"first": {"n": unanchored.said, "o": "I2I"},
-                  "second": {"n": _said(second), "o": "I2I"}})
+                  "second": {"n": _said(second), "o": "DI2I"}})
         with raises_code(refusal):
             await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60,
                                   far=[pair, _pair(second)], blinders=core.blinder)

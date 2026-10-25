@@ -458,15 +458,9 @@ def bound_issuee(credential) -> str | None:
     affidavit: taking it for one let anybody present a stolen credential. So a concealed
     position refuses before the fork is asked.
     """
-    sad = credential.sad
-    if isinstance(sad.get("a"), str):
-        raise errors.ISSUEE_UNDISCLOSED(said=credential.said, where="attribute section")
-    aggregate = sad.get("A")
-    if isinstance(aggregate, str):
-        raise errors.ISSUEE_UNDISCLOSED(said=credential.said, where="aggregate section")
-    if isinstance(aggregate, list) and len(aggregate) > 1 and not isinstance(aggregate[1], Mapping):
-        raise errors.ISSUEE_UNDISCLOSED(said=credential.said,
-                                        where="aggregate's issuee block (element 1)")
+    where = verifying._concealed_issuee(credential.sad)
+    if where is not None:
+        raise errors.ISSUEE_UNDISCLOSED(said=credential.said, where=where)
     return credential.iseaid
 
 
