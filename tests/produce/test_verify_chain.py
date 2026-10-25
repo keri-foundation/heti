@@ -713,3 +713,197 @@ async def test_an_inline_schema_pin_accepts_a_non_json_far_node(box, sedi, kind)
     verdict = await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60, far=[pair],
                                     blinders=core.blinder)
     assert verdict.walked == (far.said,)
+
+
+# --- a default operator over a concealed issuee, and failure precedence (@48sfwh2p) ---
+
+
+async def _compactable(sedi, issuer, issuee, edge=None):
+    """A credential whose schema lets it travel with ``a`` compacted to its SAID."""
+    from .test_compaction import BODY, _raw
+
+    schema = sedi.box.learn_schema(raw=_raw())
+    return await issuer.issue(schema=schema, attributes=dict(BODY), issuee=issuee, edge=edge)
+
+
+def _compacted(issuance):
+    """The far node with its attribute section compacted: the same SAID, its issuee hidden."""
+    return (produce.disclose(acdc=issuance.acdc, conceal=("a",)), issuance.chain,
+            issuance.blinder)
+
+
+async def test_a_default_operator_over_a_compacted_far_node_is_undecidable(
+        box, sedi, raises_code):
+    """sedi-1 default-operator: with no operator, I2I if the far node has an issuee and NI2I if
+    it has none. A compacted attribute section hides which, so the edge cannot be decided,
+    whether or not the far node was in fact issued to the near issuer."""
+    for issuee in (sedi.sue.aid, sedi.gal.aid):
+        agent = await _compactable(sedi, sedi.utah, issuee)
+        core = await sedi.sue.issue(schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
+                                    edge={"utahAgent": {"n": _said(agent)}})
+        with raises_code(errors.FAR_ISSUEE_UNDISCLOSED) as caught:
+            await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60,
+                                  far=[_compacted(agent)], blinders=core.blinder)
+        assert _said(agent) in caught.value.detail
+        assert caught.value.code.startswith("e.input.missing."), "incomplete, never invalid"
+        assert caught.value.retryable is False, "the same bytes never disclose more"
+
+    # The controls: presented whole, the default is I2I and decides both ways.
+    held = await _compactable(sedi, sedi.utah, sedi.sue.aid)
+    core = await sedi.sue.issue(schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
+                                edge={"utahAgent": {"n": _said(held)}})
+    verdict = await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60,
+                                    far=[_pair(held)], blinders=core.blinder)
+    assert verdict.walked == (_said(held),)
+    stray = await _compactable(sedi, sedi.utah, sedi.gal.aid)
+    core = await sedi.sue.issue(schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
+                                edge={"utahAgent": {"n": _said(stray)}})
+    with raises_code(errors.EDGE_UNSATISFIED) as caught:
+        await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60,
+                              far=[_pair(stray)], blinders=core.blinder)
+    assert "I2I" in caught.value.detail
+
+
+async def test_a_compacted_far_node_two_edges_down_is_undecidable_at_the_root(
+        box, sedi, raises_code):
+    """The concealed node's unknown climbs the chain: root -> F -> T, both edges defaulted."""
+    far = await _compactable(sedi, sedi.utah, sedi.sue.aid)
+    middle = await sedi.sue.issue(schema=sedi.schema, attributes=ATTRS, issuee=sedi.gal.aid,
+                                  edge={"le": {"n": _said(far)}})
+    root = await sedi.gal.issue(schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
+                                edge={"le": {"n": _said(middle)}})
+    verdict = await box.verify_acdc(acdc=root.acdc, tel=root.chain, recency=60,
+                                    far=[_pair(middle), _pair(far)], blinders=root.blinder)
+    assert verdict.walked == (_said(middle), _said(far))
+    with raises_code(errors.FAR_ISSUEE_UNDISCLOSED):
+        await box.verify_acdc(acdc=root.acdc, tel=root.chain, recency=60,
+                              far=[_pair(middle), _compacted(far)], blinders=root.blinder)
+
+
+async def test_an_explicit_operator_over_a_compacted_far_node_is_judged_as_before(
+        box, sedi, raises_code):
+    """Only the default reads the issuee to choose: an explicit NI2I asserts nothing about it
+    and stands, and an explicit I2I fails closed, as the fork answers it."""
+    agent = await _compactable(sedi, sedi.utah, sedi.sue.aid)
+    loose = await sedi.sue.issue(schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
+                                 edge={"utahAgent": {"n": _said(agent), "o": "NI2I"}})
+    verdict = await box.verify_acdc(acdc=loose.acdc, tel=loose.chain, recency=60,
+                                    far=[_compacted(agent)], blinders=loose.blinder)
+    assert verdict.walked == (_said(agent),)
+    strict = await sedi.issue_core(sedi.guy.aid, agent=agent, op="I2I")
+    with raises_code(errors.EDGE_UNSATISFIED):
+        await box.verify_acdc(acdc=strict.acdc, tel=strict.chain, recency=60,
+                              far=[_compacted(agent)], blinders=strict.blinder)
+
+
+async def test_or_is_still_carried_past_a_concealed_member_by_one_that_stands(box, sedi):
+    """The concealed edge goes through the lattice like any other undecidable one, so a
+    sibling that stands carries the group."""
+    hidden = await _compactable(sedi, sedi.utah, sedi.sue.aid)
+    acdc, tel, blinder = await _hand_issued(sedi, sedi.sue, lambda regid: messaging.acdcmap(
+        israid=sedi.sue.aid, regid=regid, schema=sedi.schema,
+        attribute=dict(ATTRS, i=sedi.guy.aid),
+        edge=_saidified_edge({"d": "", "o": "OR",
+                             "first": {"n": _said(hidden)},
+                             "second": {"n": _said(sedi.agent), "o": "I2I"}})))
+    verdict = await box.verify_acdc(acdc=GENUS + acdc.raw, tel=tel, recency=60,
+                                    blinders=blinder,
+                                    far=[_compacted(hidden), _pair(sedi.agent)])
+    assert set(verdict.walked) == {_said(hidden), _said(sedi.agent)}
+
+
+async def _or_of(sedi, first, second):
+    """Sue -> Guy under an OR of two hand-written edges."""
+    acdc, tel, blinder = await _hand_issued(sedi, sedi.sue, lambda regid: messaging.acdcmap(
+        israid=sedi.sue.aid, regid=regid, schema=sedi.schema,
+        attribute=dict(ATTRS, i=sedi.guy.aid),
+        edge=_saidified_edge({"d": "", "o": "OR", "first": first, "second": second})))
+    return GENUS + acdc.raw, tel, blinder
+
+
+async def test_under_or_a_failed_edge_outranks_an_operator_heti_cannot_evaluate(
+        box, sedi, raises_code):
+    """sedi-1 failure-precedence: neither alternative is valid, and one failed outright, so
+    the group fails rather than waiting on the one nobody can evaluate."""
+    pats = await sedi.utah.issue(schema=sedi.agency_schema, attributes=AGENCY,
+                                 issuee=sedi.gal.aid)
+    acdc, tel, blinder = await _or_of(sedi, {"n": _said(sedi.agent), "o": "XYZ"},
+                                      {"n": _said(pats), "o": "I2I"})
+    with raises_code(errors.EDGE_UNSATISFIED) as caught:
+        await box.verify_acdc(acdc=acdc, tel=tel, recency=60, blinders=blinder,
+                              far=[_pair(sedi.agent), _pair(pats)])
+    assert "I2I" in caught.value.detail
+
+    # The controls: a member that stands still carries it, and with no failure the operator
+    # nobody evaluates still leaves the group undecided.
+    second = await sedi.utah.issue(schema=sedi.agency_schema, attributes=AGENCY,
+                                   issuee=sedi.sue.aid)
+    acdc, tel, blinder = await _or_of(sedi, {"n": _said(sedi.agent), "o": "XYZ"},
+                                      {"n": _said(second), "o": "I2I"})
+    verdict = await box.verify_acdc(acdc=acdc, tel=tel, recency=60, blinders=blinder,
+                                    far=[_pair(sedi.agent), _pair(second)])
+    assert set(verdict.walked) == {_said(sedi.agent), _said(second)}
+    acdc, tel, blinder = await _or_of(sedi, {"n": _said(sedi.agent), "o": "XYZ"},
+                                      {"n": _said(second), "o": "ABC"})
+    with raises_code(errors.EDGE_UNDECIDABLE):
+        await box.verify_acdc(acdc=acdc, tel=tel, recency=60, blinders=blinder,
+                              far=[_pair(sedi.agent), _pair(second)])
+
+
+async def test_a_failed_edge_outranks_a_far_node_whose_registry_is_not_yet_anchored(
+        box, sedi, raises_code):
+    """A far node that cannot be verified yet is set aside rather than refusing first, so a
+    sibling edge that fails outright decides; with no failure it still refuses retryably."""
+    unanchored, pair = await _far_in_state(sedi, "issued", anchored=False)
+    pats = await sedi.utah.issue(schema=sedi.agency_schema, attributes=AGENCY,
+                                 issuee=sedi.gal.aid)
+    for second, refusal in ((pats, errors.EDGE_UNSATISFIED), (sedi.agent, errors.UNANCHORED)):
+        core = await sedi.sue.issue(
+            schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
+            edge={"first": {"n": unanchored.said, "o": "I2I"},
+                  "second": {"n": _said(second), "o": "I2I"}})
+        with raises_code(refusal):
+            await box.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60,
+                                  far=[pair, _pair(second)], blinders=core.blinder)
+
+
+async def test_a_failed_edge_outranks_a_far_issuer_whose_kel_is_absent(
+        box, verifier, pool, raises_code):
+    """sedi-1 failure-precedence over a far issuer's KEL the verifier cannot gather: the I2I
+    that fails on the other edge decides. A DI2I that would need the absent KEL to answer
+    cannot manufacture that failure, and a second far node of the same issuer is set aside
+    with the first."""
+    utah, witnesses = await _issuing_party(box, pool)
+    sue, _ = await _issuing_party(box, pool)
+    stranger = await box.mint(**NONE)
+    agency_schema = box.learn_schema(raw=AGENCY_RAW)
+    schema = box.learn_schema(raw=SCHEMA_RAW)
+    pats = await utah.issue(schema=agency_schema, attributes=AGENCY, issuee=E, timeout=8.0)
+    agent = await utah.issue(schema=agency_schema, attributes=AGENCY, issuee=sue.aid,
+                             timeout=8.0)
+    unseen = await stranger.issue(schema=agency_schema, attributes=AGENCY, issuee=sue.aid)
+    delegating = await stranger.issue(
+        schema=schema, attributes=ATTRS, issuee=sue.aid,
+        edge={"link": {"n": _said(pats), "o": "DI2I"}})
+
+    verifier.learn_schema(raw=AGENCY_RAW)
+    verifier.learn_schema(raw=SCHEMA_RAW)
+    await verifier.add_other(oobi=_witness_oobi(pool, sue.aid, witnesses[0]))
+    await verifier.add_other(oobi=_witness_oobi(pool, utah.aid, witnesses[0]))
+
+    async def verify(edges, far):
+        core = await sue.issue(schema=schema, attributes=ATTRS, issuee=E, timeout=8.0,
+                               edge=edges)
+        await verifier.verify_acdc(acdc=core.acdc, tel=core.chain, recency=60, far=far,
+                                   blinders=core.blinder)
+
+    with raises_code(errors.EDGE_UNSATISFIED) as caught:
+        await verify({"unseen": {"n": _said(unseen), "o": "NI2I"},
+                      "utahAgent": {"n": _said(pats), "o": "I2I"}},
+                     [_pair(unseen), _pair(pats)])
+    assert "I2I" in caught.value.detail
+    with raises_code(errors.MISSING_KEL):
+        await verify({"unseen": {"n": _said(unseen), "o": "NI2I"},
+                      "again": {"n": _said(delegating), "o": "NI2I"},
+                      "utahAgent": {"n": _said(agent), "o": "I2I"}},
+                     [_pair(unseen), _pair(delegating), _pair(pats), _pair(agent)])
