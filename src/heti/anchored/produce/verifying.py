@@ -1217,17 +1217,22 @@ _IssueeConcealed = namedtuple("_IssueeConcealed", "said where")
 """The cause on a far node whose issuee a default operator needed and the bytes conceal."""
 
 
-class _Anyone:
-    """The delegator of an issuer whose key state was set aside, read as delegated from whoever
-    a DI2I asks about: the world in which the missing key state would have satisfied it."""
-
-    def __eq__(self, other):
-        return True
-
-    __hash__ = object.__hash__
+class _Unseen(Exception):
+    """A DI2I asked for the delegator of an issuer whose key state was set aside."""
 
 
-_ANYONE = _Anyone()
+class _Walker(edging._Walker):
+    """The fork's walker, but a DI2I that needs the delegation of an issuer whose key state was
+    set aside is undecided rather than failed: answering "not delegated" from missing evidence
+    would manufacture a failure, and an undecided relation is what the lattice can combine."""
+
+    def relation(self, ops, dop, *, near, far):
+        try:
+            return super().relation(ops, dop, near=near, far=far)
+        except _Unseen as unseen:
+            return chaining.unknown(f"{dop} edge to node {far.said} turns on the delegation of "
+                                    f"{unseen.args[0]}, whose key state is not verified",
+                                    retryable=True)
 
 
 _UNRESOLVED = ("e.input.missing.", "e.feature.unsupported.")
@@ -1288,13 +1293,14 @@ def _concealed_defaults(serder, reached, table):
 
 
 def _edges(serder, reached, table, standings, lockbox, delegators):
-    """The fork's verdict over the edges, under heti's reducer table."""
+    """The verdict over the edges: the fork's walker (``edging.verifyEdges`` minus its key
+    check, which ``table`` keyed by SAID already satisfies), under heti's reducer table."""
+    walker = _Walker(nodes={said: table[said] for said in reached},
+                     standing=lambda far: standings[far.said],
+                     schemas=lambda said: lockbox._schema(said),
+                     delegators=delegators, reducers=_REDUCERS)
     try:
-        return edging.verifyEdges(
-            serder, nodes={said: table[said] for said in reached},
-            standing=lambda far: standings[far.said],
-            schemas=lambda said: lockbox._schema(said),
-            delegators=delegators, reducers=_REDUCERS)
+        return walker.section(serder)
     except edging.EdgeShapeError as failure:
         raise errors.EDGE_MALFORMED(said=serder.said, cause=str(failure)) from failure
 
@@ -1303,27 +1309,16 @@ def _outranked(serder, reached, table, standings, aside, lockbox, unseen) -> Non
     """Refuse with what the edges decide when a far node was set aside: a failure the lattice
     reaches with that node unknown outranks it (sedi-1 failure-precedence, @48sfwh2p), and
     otherwise the set-aside refusal stands, so nothing unverified is outvoted (@7x58x34w).
-
-    A DI2I that asks for the delegator of an issuer whose key state was set aside cannot be
-    answered from what heti holds, and answering "not delegated" would manufacture a failure out
-    of missing evidence. So when one is asked, the edges are judged again in the world where
-    every such delegation holds, and only a failure found in both worlds decides: it does not
-    turn on the missing key state.
+    A DI2I that needs the delegation of an issuer set aside is undecided, never failed.
     """
     database = lockbox._hby.db
-    asked = []
 
-    def judged(holds):
-        def delegators(aid):
-            if aid in unseen:
-                asked.append(aid)
-                return _ANYONE if holds else None
-            return _delegator(database, aid)
-        return _edges(serder, reached, table, standings, lockbox, delegators)
+    def delegators(aid):
+        if aid in unseen:
+            raise _Unseen(aid)
+        return _delegator(database, aid)
 
-    verdict = judged(False)
-    if asked and verdict.verdict == chaining.Verdicts.invalid:
-        verdict = judged(True)
+    verdict = _edges(serder, reached, table, standings, lockbox, delegators)
     if verdict.verdict == chaining.Verdicts.invalid:
         _judged(serder, verdict)
     raise next(iter(aside.values()))
