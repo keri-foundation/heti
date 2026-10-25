@@ -414,3 +414,31 @@ async def test_the_grant_said_elsewhere_in_the_kel_is_not_a_claim(
     monkeypatch.setattr(produce.OwnFacet, "anchor", wrong_shape)
     with raises_code(errors.COPY_CLAIM_PENDING):
         await box.present(copies=[copy.aid], schema=schema, recipient=verifiers[0].aid)
+
+
+async def test_a_copy_another_act_claims_while_the_claim_is_in_flight_is_not_returned(
+        box, issuer, schema, verifiers, monkeypatch, raises_code):
+    """~3xgs: freshness is judged before the claim's anchor is awaited, so another digest seal
+    can reach the copy's KEL first; that copy is spent, and present must not return it."""
+    first, second = await _copies(box, issuer, schema, 2)
+    real = produce.OwnFacet.anchor
+    raced = []
+
+    async def overtaken(self, **kwargs):
+        if not raced:
+            raced.append(self.aid)
+            # Another act anchors a digest-only seal in the same copy while the claim waits.
+            await real(self, seals=({"d": Diger(ser=b"another act").qb64},))
+        return await real(self, **kwargs)
+
+    monkeypatch.setattr(produce.OwnFacet, "anchor", overtaken)
+    with raises_code(errors.COPY_CLAIM_RACED):
+        await box.present(copies=[first.aid, second.aid], schema=schema,
+                          recipient=verifiers[0].aid)
+    monkeypatch.setattr(produce.OwnFacet, "anchor", real)
+
+    assert box._bindings.by_context.get(keys=(Diger(ser=verifiers[0].aid.encode()).qb64,)) is None
+    # The next attempt takes the other copy, which nothing claimed.
+    again = await box.present(copies=[first.aid, second.aid], schema=schema,
+                              recipient=verifiers[0].aid)
+    assert again.bound and again.copy == second.aid and raced == [first.aid]

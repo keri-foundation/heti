@@ -18,12 +18,13 @@ rule demanding every nest's SAID in the body would refuse a conforming message.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from keri.acdc import ipexing
-from keri.core import Counter, Diger, Parser, Prefixer, exchange as build
+from keri.core import Counter, Diger, Parser, Prefixer, exchange as build, messagize
 from keri.help import helping
 from keri.kering import KeriError, Kinds, Vrsn_2_0
 
@@ -116,6 +117,56 @@ def _demand_whole_tail(nest: bytes) -> None:
         tail = tail[step:]
 
 
+def _framed(index: int, nest: bytes) -> bytes:
+    """One nest as the message + attachments group it is carried as, or MALFORMED_NEST."""
+    if nest.startswith(_GENUS):
+        # A heti artifact as returned, so a grant or another exchange nests unchanged.
+        nest = nest[len(_GENUS):]
+    try:
+        if not ipexing._isNestedStream(nest):
+            _demand_whole_tail(nest)
+        normal = bytes(ipexing._normalizeNestedStream(nest))
+        # An already-framed group is passed through on its leading counter alone, so keripy's
+        # own parser must read exactly one whole message out of it: a truncated frame, or one
+        # with anything after it, reads as none or as two (#62).
+        doms = Parser(version=Vrsn_2_0).parse(ims=bytearray(normal), framed=True,
+                                              processive=False)
+    # RecursionError: groups nested deeper than the parser can follow (@3ml9qhpc).
+    except (KeriError, ValueError, RecursionError) as cause:
+        raise errors.MALFORMED_NEST(index=index, cause=str(cause)) from cause
+    if not doms or len(doms) != 1:
+        raise errors.MALFORMED_NEST(
+            index=index, cause="it does not frame exactly one whole message")
+    try:
+        return _reemitted(doms[0])
+    except (KeriError, ValueError) as cause:
+        raise errors.MALFORMED_NEST(index=index, cause=str(cause)) from cause
+
+
+_EMITTED = ("serder", "sigers", "tsgs", "lsgs", "wigers", "cigars", "nests", "local")
+"""What keripy's messagize can write back of a parsed message; any other part refuses (@3ml9qhpc)."""
+
+
+def _reemitted(dom) -> bytes:
+    """A parsed nest written back from what keripy read, so nothing it skipped travels (@3ml9qhpc).
+
+    keripy's parser flushes an attachment group it meets inside an attachment section, and stops
+    early at some codes, without error, so the bytes given can carry content no parser reads.
+    Writing the nest back from the parse carries exactly what was read, whatever the skip rules.
+    """
+    for field in dataclasses.fields(dom):
+        if field.name not in _EMITTED and getattr(dom, field.name):
+            raise ValueError(f"it carries {field.name}, which heti cannot carry intact")
+    if not (dom.sigers or dom.tsgs or dom.lsgs or dom.wigers or dom.cigars or dom.nests):
+        # The empty-group form keripy's own normalizer gives a message with no attachments.
+        return bytes(ipexing._normalizeNestedStream(bytes(dom.serder.raw)))
+    return bytes(messagize(serder=dom.serder, sigers=dom.sigers or None, tsgs=dom.tsgs or None,
+                           lsgs=dom.lsgs or None, wigers=dom.wigers or None,
+                           cigars=dom.cigars or None,
+                           nests=[_reemitted(nest) for nest in dom.nests] or None,
+                           nested=True, gvrsn=Vrsn_2_0))
+
+
 def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exchange:
     """The body of :meth:`OwnFacet.exchange`: check, bound, build, sign."""
     facet._lockbox._open_or_raise()
@@ -138,7 +189,9 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
                         "each.")
     # Read once, item by item, so a generator is neither spent by a check and then carried as
     # nothing nor read past the item that refuses (#62).
-    taken, size = [], 0
+    # Each nest is parsed as soon as it is read, so the first malformed one stops the read and
+    # tiny nests are never buffered by the million up to the byte bound (~4hlx).
+    framed, size = [], 0
     for index, nest in enumerate(nests):
         if not isinstance(nest, (bytes, bytearray)):
             raise TypeError("nests must be a sequence of bytes, one message with its "
@@ -150,8 +203,7 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
         size += len(nest)
         if size > _BYTES_LIMIT:
             raise errors.EXCHANGE_OVERSIZE(size=size, limit=_BYTES_LIMIT)
-        taken.append(bytes(nest))
-    nests = taken
+        framed.append(_framed(index, bytes(nest)))
     p = prior_said(prior)
     attributes = dict(attributes)
     try:
@@ -173,26 +225,6 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
     if body_size + _EXN_FIXED_FIELDS > _BODY_LIMIT:
         raise errors.EXCHANGE_BODY_OVERSIZE(size=body_size + _EXN_FIXED_FIELDS, limit=_BODY_LIMIT)
 
-    framed = []
-    for index, nest in enumerate(nests):
-        if nest.startswith(_GENUS):
-            # A heti artifact as returned, so a grant or another exchange nests unchanged.
-            nest = nest[len(_GENUS):]
-        try:
-            if not ipexing._isNestedStream(nest):
-                _demand_whole_tail(nest)
-            normal = bytes(ipexing._normalizeNestedStream(nest))
-            # An already-framed group is passed through on its leading counter alone, so keripy's
-            # own parser must read exactly one whole message out of it: a truncated frame, or one
-            # with anything after it, reads as none or as two (#62).
-            doms = Parser(version=Vrsn_2_0).parse(ims=bytearray(normal), framed=True,
-                                                  processive=False)
-        except (KeriError, ValueError) as cause:
-            raise errors.MALFORMED_NEST(index=index, cause=str(cause)) from cause
-        if not doms or len(doms) != 1:
-            raise errors.MALFORMED_NEST(
-                index=index, cause="it does not frame exactly one whole message")
-        framed.append(normal)
 
     from .facets import GROUP_SINGLE_SIGNATURE, _demand_live
     from .grouping import GroupFacet, own_facet

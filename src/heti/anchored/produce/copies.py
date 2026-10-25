@@ -134,12 +134,16 @@ async def present(*, lockbox, copies, schema, recipient, context=None, far=None,
         said = _grant_said(wire)
         try:
             await _claim(facet, said)
+            if not _first_claim(facet, said):
+                # Another act's seal reached the copy while this claim was awaited, so the copy
+                # was spent before this presentation owned it (@7ev5mwcf).
+                raise errors.COPY_CLAIM_RACED(aid=facet.aid)
         finally:
             # A seal that reached the KEL claims the copy whether or not its witnesses answered,
             # so the context owns it from then on and a retry returns to it rather than stranding
             # it; that retry drives the claim to its witnesses before any grant leaves. A
             # ONE_TIME copy is owned by nothing, which its seal alone already says.
-            if key is not None and _sealed(facet, said):
+            if key is not None and _first_claim(facet, said):
                 bindings.by_copy.pin(keys=(facet.aid,), val=key)
                 bindings.by_context.pin(keys=(key,), val=facet.aid)
     finally:
@@ -228,6 +232,12 @@ def _claimed(facet) -> bool:
 def _sealed(facet, said: str) -> bool:
     """Whether the copy's KEL anchors exactly this grant's claim, read as a seal, not as bytes."""
     return said in _digest_seals(facet)
+
+
+def _first_claim(facet, said: str) -> bool:
+    """Whether this grant's claim is the first digest seal the copy's KEL anchors, which is what
+    makes the copy this claim's rather than spent by whatever sealed it first (@7ev5mwcf)."""
+    return next(_digest_seals(facet), None) == said
 
 
 async def _claim(facet, said: str) -> None:
