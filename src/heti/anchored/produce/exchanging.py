@@ -18,12 +18,13 @@ rule demanding every nest's SAID in the body would refuse a conforming message.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from keri.acdc import ipexing
-from keri.core import Counter, Diger, Parser, Prefixer, exchange as build
+from keri.core import Counter, Diger, Parser, Prefixer, exchange as build, messagize
 from keri.help import helping
 from keri.kering import KeriError, Kinds, Vrsn_2_0
 
@@ -130,12 +131,40 @@ def _framed(index: int, nest: bytes) -> bytes:
         # with anything after it, reads as none or as two (#62).
         doms = Parser(version=Vrsn_2_0).parse(ims=bytearray(normal), framed=True,
                                               processive=False)
-    except (KeriError, ValueError) as cause:
+    # RecursionError: groups nested deeper than the parser can follow (@3ml9qhpc).
+    except (KeriError, ValueError, RecursionError) as cause:
         raise errors.MALFORMED_NEST(index=index, cause=str(cause)) from cause
     if not doms or len(doms) != 1:
         raise errors.MALFORMED_NEST(
             index=index, cause="it does not frame exactly one whole message")
-    return normal
+    try:
+        return _reemitted(doms[0])
+    except (KeriError, ValueError) as cause:
+        raise errors.MALFORMED_NEST(index=index, cause=str(cause)) from cause
+
+
+_EMITTED = ("serder", "sigers", "tsgs", "lsgs", "wigers", "cigars", "nests", "local")
+"""What keripy's messagize can write back of a parsed message; any other part refuses (@3ml9qhpc)."""
+
+
+def _reemitted(dom) -> bytes:
+    """A parsed nest written back from what keripy read, so nothing it skipped travels (@3ml9qhpc).
+
+    keripy's parser flushes an attachment group it meets inside an attachment section, and stops
+    early at some codes, without error, so the bytes given can carry content no parser reads.
+    Writing the nest back from the parse carries exactly what was read, whatever the skip rules.
+    """
+    for field in dataclasses.fields(dom):
+        if field.name not in _EMITTED and getattr(dom, field.name):
+            raise ValueError(f"it carries {field.name}, which heti cannot carry intact")
+    if not (dom.sigers or dom.tsgs or dom.lsgs or dom.wigers or dom.cigars or dom.nests):
+        # The empty-group form keripy's own normalizer gives a message with no attachments.
+        return bytes(ipexing._normalizeNestedStream(bytes(dom.serder.raw)))
+    return bytes(messagize(serder=dom.serder, sigers=dom.sigers or None, tsgs=dom.tsgs or None,
+                           lsgs=dom.lsgs or None, wigers=dom.wigers or None,
+                           cigars=dom.cigars or None,
+                           nests=[_reemitted(nest) for nest in dom.nests] or None,
+                           nested=True, gvrsn=Vrsn_2_0))
 
 
 def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exchange:
