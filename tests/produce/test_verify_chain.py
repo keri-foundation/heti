@@ -945,6 +945,16 @@ async def test_an_undecided_operator_does_not_hide_a_failing_schema_pin(box, sed
                               far=[_pair(sedi.agent)], blinders=wrong.blinder)
     assert sedi.schema in caught.value.detail
 
+    # A group pin heti cannot resolve, ahead of the failing one, does not hide it.
+    acdc, tel, blinder = await _hand_issued(sedi, sedi.sue, lambda regid: messaging.acdcmap(
+        israid=sedi.sue.aid, regid=regid, schema=sedi.schema,
+        attribute=dict(ATTRS, i=sedi.guy.aid),
+        edge=_saidified_edge({"d": "", "s": E,
+                             "link": {"n": _said(sedi.agent), "s": sedi.schema, "o": "XYZ"}})))
+    with raises_code(errors.EDGE_UNSATISFIED):
+        await box.verify_acdc(acdc=GENUS + acdc.raw, tel=tel, recency=60,
+                              far=[_pair(sedi.agent)], blinders=blinder)
+
     # The controls: a pin the far node satisfies leaves it undecided, and so does a pin heti
     # cannot resolve, which is unresolved rather than failed.
     for pin in (sedi.agency_schema, E):

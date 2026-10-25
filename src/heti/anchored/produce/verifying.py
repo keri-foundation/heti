@@ -1233,13 +1233,15 @@ class _Walker(edging._Walker):
         far = self.nodes.get(edge["n"])
         if verdict.verdict != chaining.Verdicts.unknown or far is None:
             return verdict
-        pins = pins + ((edge["s"],) if "s" in edge else ())
-        try:
-            pinned = self.pinned([edging._pin(pin) for pin in pins], far=far)
-        except errors.BakoboError:
-            return verdict  # a pin heti cannot resolve is unresolved too, not a failure
-        if pinned is not None and pinned.verdict == chaining.Verdicts.invalid:
-            return pinned
+        # One pin at a time: the fork's pinned() stops at the first it cannot resolve, and a
+        # pin heti cannot resolve is unresolved, which must not hide a later one that fails.
+        for pin in pins + ((edge["s"],) if "s" in edge else ()):
+            try:
+                pinned = self.pinned([edging._pin(pin)], far=far)
+            except errors.BakoboError:
+                continue
+            if pinned is not None and pinned.verdict == chaining.Verdicts.invalid:
+                return pinned
         return verdict
 
     def relation(self, ops, dop, *, near, far):
