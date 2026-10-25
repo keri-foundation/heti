@@ -414,3 +414,30 @@ async def test_the_grant_said_elsewhere_in_the_kel_is_not_a_claim(
     monkeypatch.setattr(produce.OwnFacet, "anchor", wrong_shape)
     with raises_code(errors.COPY_CLAIM_PENDING):
         await box.present(copies=[copy.aid], schema=schema, recipient=verifiers[0].aid)
+
+
+async def test_a_copy_an_external_signer_holds_is_presented_and_returned_to(
+        box, issuer, verifiers):
+    """present grants through grant_async, so a copy whose keys an external signer holds can be
+    shown, first contact and return alike (heti#67, where #66 met @57vqcqh6)."""
+    from keri.core import scheming
+
+    from heti.anchored.produce.signers import SoftwareSigner
+
+    schema = box.learn_schema(raw=scheming.Schemer(sed={
+        "$id": "", "type": "object", "additionalProperties": False,
+        "properties": {name: {} for name in ("v", "t", "d", "i", "s", "a")},
+        "required": ["v", "t", "d", "i", "s", "a"],
+    }).raw)
+    copy = await box.mint(**NONE, signer=SoftwareSigner())
+    # Direct, because an external issuee cannot yet open a registry's sealed salt (@57vqcqh6).
+    issued = await issuer.issue_direct(schema=schema, attributes=ATTRS, issuee=copy.aid)
+    await copy.admit(grant=issuer.grant(issuance=issued, recipient=copy.aid), recency=60)
+    verifier = verifiers[0]
+
+    first = await box.present(copies=[copy.aid], schema=schema, recipient=verifier.aid)
+    again = await box.present(copies=[copy.aid], schema=schema, recipient=verifier.aid)
+
+    assert first.bound and not again.bound and first.copy == again.copy == copy.aid
+    assert copy.aid in await _admitted(verifier, first)
+    assert copy.aid in await _admitted(verifier, again)
