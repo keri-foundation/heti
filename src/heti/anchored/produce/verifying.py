@@ -23,6 +23,7 @@ import re
 from contextvars import ContextVar
 from dataclasses import replace
 from datetime import date, datetime
+from collections import namedtuple
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -957,29 +958,44 @@ async def _walked(lockbox, serder, prepared, observation, *, recency, timeout,
 
     database = lockbox._hby.db
     observed, standings, links = [observation], {}, []
+    aside, unseen = {}, {}  # far SAID, and issuer, -> the unresolved refusal set aside
     for said in reached:
         far, evidence, blinders = nodes[said]
         aid = far.sad["i"]
-        if aid not in {seen.aid for seen in observed}:
-            observed.append(await _observe(lockbox, aid, recency, timeout))
-        fresh = next(seen for seen in observed if seen.aid == aid).fresh
-        standing, link = _standing(database, far, lockbox._schema(far.sad["s"]), evidence,
-                                   blinders, entries=entries, rule=rule, fresh=fresh,
-                                   strict_direct=strict_direct)
+        try:
+            if aid in unseen:
+                raise unseen[aid]
+            if aid not in {seen.aid for seen in observed}:
+                try:
+                    observed.append(await _observe(lockbox, aid, recency, timeout))
+                except errors.BakoboError as failure:
+                    unseen[aid] = failure
+                    raise
+            fresh = next(seen for seen in observed if seen.aid == aid).fresh
+            standing, link = _standing(database, far, lockbox._schema(far.sad["s"]), evidence,
+                                       blinders, entries=entries, rule=rule, fresh=fresh,
+                                       strict_direct=strict_direct)
+        except errors.BakoboError as failure:
+            if not _unresolved(failure):
+                raise
+            aside[said] = failure
+            standings[said] = chaining.unknown(f"far node {said} is not verified: {failure}",
+                                               retryable=failure.retryable)
+            continue
         standings[said] = standing
         if link is not None:
             links.append(link)
+    for said, where in _concealed_defaults(serder, reached, table):
+        standings[said] = chaining.reduceAnd([standings[said], chaining.unknown(
+            f"far node {said} hides its issuee", retryable=False,
+            cause=_IssueeConcealed(said, where))])
+    if aside:
+        _outranked(serder, reached, table, standings, aside, lockbox, unseen)
     _presentation_registry(lockbox, serder, table)
     ward = _ward_bindings(lockbox, serder, reached, table)
 
-    try:
-        verdict = edging.verifyEdges(
-            serder, nodes={said: table[said] for said in reached},
-            standing=lambda far: standings[far.said],
-            schemas=lambda said: lockbox._schema(said),
-            delegators=lambda aid: _delegator(database, aid))
-    except edging.EdgeShapeError as failure:
-        raise errors.EDGE_MALFORMED(said=serder.said, cause=str(failure)) from failure
+    verdict = _edges(serder, reached, table, standings, lockbox,
+                     lambda aid: _delegator(database, aid))
     _judged(serder, verdict)
     # After the fork's judgment, so a pin naming a schema heti does not hold keeps its own
     # refusal; before acceptance, so a lookalike far node never passes (@2zf2zue9).
@@ -1183,6 +1199,131 @@ def _standing(database, far, schemer, evidence, blinders, *, entries, rule, fres
     return verdict, _link(far, record, chain, database=database, fresh=fresh)
 
 
+def _reduce_or(verdicts):
+    """sedi-1's OR: valid when any member is, else invalid when any member failed, and only
+    then undecided. The fork's Kleene OR lets an undecided member outrank a failed one, and
+    failure-precedence says a failure outranks what cannot be evaluated (@48sfwh2p)."""
+    failed = [verdict for verdict in verdicts if verdict.verdict == chaining.Verdicts.invalid]
+    if failed and not any(verdict.verdict == chaining.Verdicts.valid for verdict in verdicts):
+        return chaining.reduceOr(failed)
+    return chaining.reduceOr(verdicts)
+
+
+_REDUCERS = dict(chaining.MAryReducers, OR=_reduce_or)
+"""The m-ary table heti reduces edge groups under: the fork's AND, sedi-1's OR."""
+
+
+_IssueeConcealed = namedtuple("_IssueeConcealed", "said where")
+"""The cause on a far node whose issuee a default operator needed and the bytes conceal."""
+
+
+class _Unseen(Exception):
+    """A DI2I asked for the delegator of an issuer whose key state was set aside."""
+
+
+class _Walker(edging._Walker):
+    """The fork's walker, but a DI2I that needs the delegation of an issuer whose key state was
+    set aside is undecided rather than failed: answering "not delegated" from missing evidence
+    would manufacture a failure, and an undecided relation is what the lattice can combine."""
+
+    def relation(self, ops, dop, *, near, far):
+        try:
+            return super().relation(ops, dop, near=near, far=far)
+        except _Unseen as unseen:
+            return chaining.unknown(f"{dop} edge to node {far.said} turns on the delegation of "
+                                    f"{unseen.args[0]}, whose key state is not verified",
+                                    retryable=True)
+
+
+_UNRESOLVED = ("e.input.missing.", "e.feature.unsupported.")
+
+
+def _unresolved(failure) -> bool:
+    """Whether a refusal says something could not be evaluated, rather than that it failed: it
+    may clear on retry, or it names missing input or a rule heti does not evaluate."""
+    return failure.retryable or failure.code.startswith(_UNRESOLVED)
+
+
+def _concealed_issuee(sad) -> str | None:
+    """Where an ACDC's bytes conceal the position its issuee would be named in, or None.
+
+    ``iseaid`` reads None both for a credential that names nobody and for one whose issuee
+    position travels as a SAID, so every reader that turns on the difference asks here first:
+    admit's presenter-binding (@2zj4n54h) and the default edge operator (@48sfwh2p).
+    """
+    if isinstance(sad.get("a"), str):
+        return "attribute section"
+    aggregate = sad.get("A")
+    if isinstance(aggregate, str):
+        return "aggregate section"
+    if isinstance(aggregate, list) and len(aggregate) > 1 and not isinstance(aggregate[1], Mapping):
+        return "aggregate's issuee block (element 1)"
+    return None
+
+
+def _defaulted(section):
+    """Yield the far-node SAID of every edge in a section whose operator the default decides:
+    none of I2I, NI2I, DI2I or E1E, and nothing the fork refuses to read before choosing.
+    Shapes are the fork's to refuse, so anything unreadable is passed over here."""
+    groups = [block for block in (section if isinstance(section, list) else [section])
+              if isinstance(block, Mapping)]
+    while groups:
+        group = groups.pop()
+        if "n" not in group:
+            groups.extend(member for label, member in group.items()
+                          if label not in edging.EdgeSectionLabels and isinstance(member, Mapping))
+            continue
+        op = group.get("o")
+        ops = [] if op is None else [op] if isinstance(op, str) else op
+        if (isinstance(ops, list) and all(isinstance(cand, str) and cand in edging.UnaryOps
+                                          for cand in ops)
+                and not any(cand in edging.DefaultSuppressingOps for cand in ops)):
+            yield group["n"]
+
+
+def _concealed_defaults(serder, reached, table):
+    """Each reached far node a default operator reads the issuee of, where its bytes hide it."""
+    found = {}
+    for node in (serder, *(table[said] for said in reached)):
+        for said in _defaulted(node.sad.get("e")):
+            where = _concealed_issuee(table[said].sad) if said in table else None
+            if where is not None:
+                found[said] = where
+    return found.items()
+
+
+def _edges(serder, reached, table, standings, lockbox, delegators):
+    """The verdict over the edges: the fork's walker (``edging.verifyEdges`` minus its key
+    check, which ``table`` keyed by SAID already satisfies), under heti's reducer table."""
+    walker = _Walker(nodes={said: table[said] for said in reached},
+                     standing=lambda far: standings[far.said],
+                     schemas=lambda said: lockbox._schema(said),
+                     delegators=delegators, reducers=_REDUCERS)
+    try:
+        return walker.section(serder)
+    except edging.EdgeShapeError as failure:
+        raise errors.EDGE_MALFORMED(said=serder.said, cause=str(failure)) from failure
+
+
+def _outranked(serder, reached, table, standings, aside, lockbox, unseen) -> None:
+    """Refuse with what the edges decide when a far node was set aside: a failure the lattice
+    reaches with that node unknown outranks it (sedi-1 failure-precedence, @48sfwh2p), and
+    otherwise the set-aside refusal stands, so nothing unverified is outvoted (@7x58x34w).
+    A DI2I that needs the delegation of an issuer set aside is undecided, never failed.
+    """
+    database = lockbox._hby.db
+
+    def delegators(aid):
+        if aid in unseen:
+            raise _Unseen(aid)
+        return _delegator(database, aid)
+
+    verdict = _edges(serder, reached, table, standings, lockbox, delegators)
+    if verdict.verdict == chaining.Verdicts.invalid:
+        _judged(serder, verdict)
+    raise next(iter(aside.values()))
+
+
 def _judged(serder, verdict) -> None:
     """Accept a valid section verdict, or refuse by what decided it."""
     if verdict.verdict == chaining.Verdicts.valid:
@@ -1198,6 +1339,10 @@ def _judged(serder, verdict) -> None:
                if isinstance(cause, edging.FarNodeAbsent)]
     if missing:
         raise errors.FAR_NODE_MISSING(said=serder.said, missing=", ".join(missing))
+    concealed = [cause for cause in verdict.causes if isinstance(cause, _IssueeConcealed)]
+    if concealed:
+        raise errors.FAR_ISSUEE_UNDISCLOSED(said=serder.said, far=concealed[0].said,
+                                            where=concealed[0].where)
     raise errors.EDGE_UNDECIDABLE(said=serder.said, cause=verdict.reason)
 
 
