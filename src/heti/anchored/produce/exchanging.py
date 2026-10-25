@@ -80,13 +80,16 @@ def _whole_aid(aid) -> bool:
 
 
 def _str_keys(value) -> bool:
-    """Whether every mapping inside ``value`` is keyed by plain str alone, and ``value`` nests
-    no deeper than :data:`_DEPTH_LIMIT`, counting itself as one level."""
+    """Whether ``value`` holds only plain dicts, lists and tuples as containers, every dict keyed
+    by plain str alone, nested no deeper than :data:`_DEPTH_LIMIT`, counting itself as one."""
     pending = [(value, 1)]
     while pending:
         item, depth = pending.pop()
-        if isinstance(item, (Mapping, list, tuple)) and depth > _DEPTH_LIMIT:
-            return False
+        if isinstance(item, (Mapping, list, tuple)):
+            # Plain containers only: json.dumps writes a subclass from its underlying storage, so
+            # one that overrides iteration would show this walk other contents than it signs (#65).
+            if type(item) not in (dict, list, tuple) or depth > _DEPTH_LIMIT:
+                return False
         if isinstance(item, Mapping):
             if not all(type(key) is str for key in item):
                 return False
@@ -163,8 +166,9 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
     # signs a body a peer cannot parse (~3o65, #65). The same walk bounds the depth, because
     # json.dumps takes far deeper values than keripy's builder can (#65).
     if not _str_keys(attributes):
-        raise TypeError("attributes must be JSON a KERI body can carry: every key a str itself, "
-                        f"nested at most {_DEPTH_LIMIT} levels deep.")
+        raise TypeError("attributes must be JSON a KERI body can carry: plain dicts, lists and "
+                        f"tuples, every key a str itself, nested at most {_DEPTH_LIMIT} levels "
+                        "deep.")
     if body_size + _EXN_FIXED_FIELDS > _BODY_LIMIT:
         raise errors.EXCHANGE_BODY_OVERSIZE(size=body_size + _EXN_FIXED_FIELDS, limit=_BODY_LIMIT)
 
