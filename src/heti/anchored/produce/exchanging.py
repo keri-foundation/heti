@@ -155,8 +155,9 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
     p = prior_said(prior)
     attributes = dict(attributes)
     try:
-        body_size = (len(json.dumps(attributes, separators=(",", ":"),
-                                    ensure_ascii=False).encode())
+        # allow_nan=False: NaN and Infinity have no JSON spelling, and a strict peer refuses one.
+        body_size = (len(json.dumps(attributes, separators=(",", ":"), ensure_ascii=False,
+                                    allow_nan=False).encode())
                      + len(json.dumps([recipient, route, stamp], ensure_ascii=False).encode()))
     # UnicodeEncodeError is a ValueError; RecursionError is the encoder past its depth (#65).
     except (TypeError, ValueError, RecursionError) as cause:
