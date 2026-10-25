@@ -459,3 +459,34 @@ async def test_x9_attributes_past_the_depth_limit_are_refused_before_keripy_recu
     """json.dumps takes 500 levels, and keripy's builder then fails uncoded (#65)."""
     with pytest.raises(TypeError, match="attributes must be"):
         agent.exchange(route=ROUTE, recipient=requester.aid, attributes=_nested(levels))
+
+
+class _Hiding(dict):
+    """A dict whose iteration hides its entries, which json.dumps writes from the dict itself."""
+
+    def __iter__(self):
+        return iter(())
+
+    def values(self):
+        return []
+
+
+class _HidingList(list):
+    """A list whose iteration hides its items, which json.dumps writes from the list itself."""
+
+    def __iter__(self):
+        return iter(())
+
+
+async def test_x9_a_mapping_subclass_cannot_hide_a_key_from_the_check(agent, requester):
+    hidden = _Hiding()
+    dict.__setitem__(hidden, 1, "first")
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid,
+                       attributes={"x": {"1": "second"}, "y": hidden})
+
+
+async def test_x9_a_list_subclass_cannot_hide_depth_from_the_check(agent, requester):
+    with pytest.raises(TypeError, match="attributes must be"):
+        agent.exchange(route=ROUTE, recipient=requester.aid,
+                       attributes={"x": _HidingList([_nested(500)["x"]])})
