@@ -975,6 +975,8 @@ class Lockbox:
         holds (@02wuqkny).
         """
         self._open_or_raise()
+        if delegator is not None:
+            _demand_delegator(delegator)
         binding = None
         if signer is None:
             if signer_timeout is not None:
@@ -1473,6 +1475,10 @@ class Lockbox:
             _absorb_replies(self._hby.db, approval)
             if delegator not in self._hby.kevers:
                 raise errors.MISSING_KEL(aid=delegator)
+            # A validator drops a delegated event whose delegator carries DND, and keripy skips that
+            # here because this lockbox owns the delegatee's event (@02wuqkny).
+            if self._hby.kevers[delegator].doNotDelegate:
+                raise errors.DELEGATION_FORBIDDEN(aid=aid, delegator=delegator)
             seal = dict(i=aid, s=hab.kever.serder.ked["s"], d=hab.kever.serder.said)
             sealing = self._hby.db.fetchLastSealingEventByEventSeal(delegator, seal=seal)
             if sealing is None:
@@ -1613,6 +1619,22 @@ class Lockbox:
 
 
 # --- module-level helpers, kept out of the class so the public surface stays the surface ---
+
+
+def _demand_delegator(delegator) -> None:
+    """Refuse a ``delegator=`` that is not a canonical identifier prefix, before anything is made.
+
+    Before, because an external signer's ``incept`` cannot be undone: refusing afterwards would
+    leave that signer holding keys no identifier uses, and a corrected retry refusing it (@02wuqkny).
+    """
+    if not isinstance(delegator, str):
+        raise TypeError(f"delegator must be an identifier prefix, not {type(delegator).__name__}")
+    try:
+        canonical = coring.Prefixer(qb64=delegator).qb64
+    except Exception:
+        canonical = None
+    if canonical != delegator:
+        raise ValueError(f"delegator must be an identifier prefix, not {delegator!r}")
 
 
 def _check_policy(key_state) -> None:
