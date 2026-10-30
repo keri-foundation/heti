@@ -328,3 +328,24 @@ async def test_a_key_history_with_nothing_awaiting_approval_is_refused(boss, sta
         await top.approve(request=top.kel())
 
     assert raised.value.code == errors.MALFORMED_REQUEST.code
+
+
+async def test_an_approval_from_a_delegator_that_forbids_delegation_is_refused(boss, staff, pool):
+    """K13b. A delegatee owns its own dip, so keripy skips the DND drop a validator MUST make
+    (@9uedl5cg); a seal from such a delegator, written by any means, must not make it approved."""
+    top, sub = await delegation(boss, staff, pool, do_not_delegate=True)
+    event = sub.events()[-1]
+    await top.anchor(seals=[dict(i=sub.aid, s=format(event.sn, "x"), d=event.said)])
+
+    with pytest.raises(errors.BakoboError) as raised:
+        await sub.accept(approval=top.kel())
+
+    assert raised.value.code == errors.DELEGATION_FORBIDDEN.code
+    assert sub.approved is False
+
+
+async def test_a_delegator_that_is_not_an_identifier_is_refused_at_mint(staff):
+    """K13c. Checked before anything is made, so nothing is half-built (@02wuqkny)."""
+    for wrong in ("wrong", 7, "E" + "A" * 43 + "trailing"):
+        with pytest.raises((TypeError, ValueError), match="delegator"):
+            await staff.mint(witnesses=(), toad=0, delegator=wrong)

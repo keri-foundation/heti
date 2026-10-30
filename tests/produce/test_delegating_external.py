@@ -282,3 +282,25 @@ async def test_a_signer_attaches_to_a_delegatee_still_awaiting_approval(
         assert sub.approved is False
         await complete(top, sub)
         assert sub.approved is True
+
+
+async def test_an_approval_from_a_delegator_that_forbids_delegation_is_refused(
+        boss, staff, pool, spill, raises_code):
+    top = await boss.mint(witnesses=await known(boss, pool), toad=2, do_not_delegate=True)
+    sub = await staff.mint(witnesses=await known(staff, pool), toad=2, delegator=top.aid,
+                           signer=enclave(spill))
+    event = sub.events()[-1]
+    await top.anchor(seals=[dict(i=sub.aid, s=format(event.sn, "x"), d=event.said)])
+
+    with raises_code(errors.DELEGATION_FORBIDDEN):
+        await sub.accept(approval=top.kel())
+    assert sub.approved is False
+
+
+async def test_a_malformed_delegator_is_refused_before_the_signer_makes_keys(staff, spill):
+    signer = signers.SoftwareSigner()
+
+    with pytest.raises(ValueError, match="delegator"):
+        await staff.mint(witnesses=(), toad=0, delegator="wrong", signer=signer)
+
+    assert signer.index is None, "the signer was asked for nothing"
