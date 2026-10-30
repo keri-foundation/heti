@@ -970,7 +970,9 @@ class Lockbox:
         code has nothing to seal, so passing either alongside it is a mistake. ``signer_timeout``
         bounds every operation of that signer in this session, and is absent by default because a
         person may be the one signing. The binding lasts while this lockbox is open; after a
-        reopen, :meth:`attach_signer` binds it again.
+        reopen, :meth:`attach_signer` binds it again. With ``delegator`` as well, the inception is
+        a ``dip`` and the facet comes back unapproved, exactly as it does for keys this lockbox
+        holds (@02wuqkny).
         """
         self._open_or_raise()
         binding = None
@@ -984,9 +986,6 @@ class Lockbox:
             if recovery is not None:
                 raise TypeError("a recovery code seals next keys this lockbox holds, and an "
                                 "external signer holds its own; drop recovery=")
-            if delegator is not None:
-                raise errors.EXTERNAL_SIGNER_UNSUPPORTED(aid="a new delegated identifier",
-                                                         act="a delegated inception")
         key = sealing.resolve(self, recovery) if binding is None else None
         if alias is not None and not isinstance(alias, str):
             raise TypeError(f"alias must be a str, not {type(alias).__name__}")
@@ -1003,7 +1002,8 @@ class Lockbox:
                 aid = await external.incept(self, binding=binding, wits=designated,
                                             toad=threshold,
                                             establishment_only=bool(establishment_only),
-                                            do_not_delegate=bool(do_not_delegate))
+                                            do_not_delegate=bool(do_not_delegate),
+                                            delegator=delegator)
                 self._signers[aid] = binding
             else:
                 # Inside the transient span, so neither key keripy creates here is ever written

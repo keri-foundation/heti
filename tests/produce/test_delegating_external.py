@@ -127,9 +127,10 @@ def _ilks(facet):
     return [event.ilk for event in facet.events()]
 
 
-def _verified(facet):
-    return resolve_key_state(
-        aid=facet.aid, evidence=Evidence(parts=(Segment(stream=facet.kel(), source=None),)))
+def _verified(facet, delegator):
+    """Key state a third party establishes from the two KELs alone, delegation chain included."""
+    return resolve_key_state(aid=facet.aid, evidence=Evidence(parts=(
+        Segment(stream=facet.kel(), source=None), Segment(stream=delegator.kel(), source=None))))
 
 
 def _demand_unspilled(spill, *, box, emitted, home):
@@ -198,7 +199,7 @@ async def test_the_ceremony_completes_and_no_seed_leaves_the_signer(boss, staff,
 
     assert sub.approved is True and state.delegator == top.aid
     assert signature
-    assert _verified(sub).key_state.delegator == top.aid
+    assert _verified(sub, top).key_state.delegator == top.aid
     _demand_unspilled(spill, box=staff, emitted=(request, approval, sub.kel(), signature),
                       home=staff_home)
 
@@ -227,7 +228,7 @@ async def test_rotating_an_external_delegatee_is_a_drt_that_needs_approving_agai
 
     await complete(top, sub)
     assert sub.approved is True
-    assert _verified(sub).key_state.sn == 1
+    assert _verified(sub, top).key_state.sn == 1
 
 
 async def test_abandoning_an_external_delegatee_is_a_drt_to_nothing(boss, staff, pool, spill):
