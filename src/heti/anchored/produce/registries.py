@@ -119,6 +119,32 @@ def _demand_compact_flag(compact) -> None:
         )
 
 
+class _ReadOnFirstUse:
+    """A bytes field filled by a zero-argument callable on its first read, then kept (@7jv6je6c).
+
+    The constructor takes the bytes themselves or the callable; heti passes ``facet.kel``, so an
+    artifact nobody reads the KEL of never clones it. Equality and repr read it like any field.
+    """
+
+    def __set_name__(self, owner, name: str) -> None:
+        self._slot = f"_{name}"
+
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            raise AttributeError(self._slot)  # no default: the field stays required
+        value = instance.__dict__[self._slot]
+        if callable(value):
+            value = bytes(value())
+            instance.__dict__[self._slot] = value
+        return value
+
+    def __set__(self, instance, value) -> None:
+        if not isinstance(value, (bytes, bytearray)) and not callable(value):
+            raise TypeError(f"kel is bytes, or a callable returning them, not "
+                            f"{type(value).__name__}")
+        instance.__dict__[self._slot] = value
+
+
 @dataclass(frozen=True)
 class Issuance:
     """What an issuer hands over: genus-pinned artifacts and their credential SAID.
@@ -131,7 +157,8 @@ class Issuance:
 
     acdc: bytes
     chain: bytes
-    kel: bytes
+    kel: bytes = _ReadOnFirstUse()
+    """Read from the lockbox on first use, so it is the KEL as it stands then (@7jv6je6c)."""
     said: str
     """The issued credential's SAID, available without parsing its pinned bytes."""
 
@@ -157,7 +184,7 @@ class DirectIssuance:
     """A credential sealed directly in its issuer's KEL, with no registry chain."""
 
     acdc: bytes
-    kel: bytes
+    kel: bytes = _ReadOnFirstUse()
     said: str
     chain: None = None
     nonced: tuple[str, ...] = ()
@@ -218,7 +245,7 @@ async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
         if kept is not None:
             acdc, nonced = built(credentials._read(kept).sad)
             if acdc.said == prior_said:
-                return DirectIssuance(acdc=kept, kel=facet.kel(), said=acdc.said,
+                return DirectIssuance(acdc=kept, kel=facet.kel, said=acdc.said,
                                       nonced=nonced)
         raise errors.PRIOR_SETTLED(aid=facet.aid)
     before = hab.kever.sner.num
@@ -234,7 +261,7 @@ async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
                              acdc=_pinned(acdc.raw), tel=None)
     if not sealed:
         raise errors.UNANCHORED(said=acdc.said)
-    return DirectIssuance(acdc=_pinned(acdc.raw), kel=facet.kel(), said=acdc.said,
+    return DirectIssuance(acdc=_pinned(acdc.raw), kel=facet.kel, said=acdc.said,
                           nonced=nonced)
 
 
@@ -247,7 +274,7 @@ class Revocation:
     """
 
     chain: bytes
-    kel: bytes
+    kel: bytes = _ReadOnFirstUse()
 
 
 class Registry:
@@ -375,7 +402,7 @@ class Registry:
         credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
                          acdc=_pinned(acdc.raw), tel=self.chain(), blinders=[blinder])
         blinding.finish(lockbox=lockbox, aid=self._aid)
-        return Issuance(acdc=_pinned(acdc.raw), chain=self.chain(), kel=facet.kel(),
+        return Issuance(acdc=_pinned(acdc.raw), chain=self.chain(), kel=facet.kel,
                         said=acdc.said, nonced=nonced, regid=self._regid,
                         blinder=blinder.qb64)
 
@@ -928,7 +955,7 @@ async def blinded_act(*, facet, said: str, revoking: bool, timeout) -> Revocatio
     chain = registry.chain()
     credentials.renew(lockbox=lockbox, aid=facet.aid, role=credentials.ISSUED, said=said,
                       tel=chain)
-    return Revocation(chain=chain, kel=facet.kel())
+    return Revocation(chain=chain, kel=facet.kel)
 
 
 def _demand_aid(aid, *, role: str = "issuee") -> None:
