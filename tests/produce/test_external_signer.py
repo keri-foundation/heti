@@ -279,13 +279,6 @@ async def test_a_signer_timeout_needs_a_signer(box):
         await box.mint(**NONE, signer_timeout=5.0)
 
 
-async def test_a_delegated_external_identifier_is_refused_in_v1(box, raises_code):
-    delegator = await box.mint(**NONE)
-
-    with raises_code(errors.EXTERNAL_SIGNER_UNSUPPORTED):
-        await box.mint(**NONE, signer=SoftwareSigner(), delegator=delegator.aid)
-
-
 async def test_a_signer_and_an_algorithm_together_are_a_mistake(box):
     with pytest.raises(TypeError, match="algorithm"):
         await box.mint(**NONE, signer=SoftwareSigner(), algorithm="ed25519")

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from keri.app import habbing
 from keri.core import Diger, MtrDex, Number, Siger, Verfer, eventing, messagize
 from keri.core.indexing import IdrDex
-from keri.kering import Kinds, TraitDex, Vrsn_2_0
+from keri.kering import Ilks, Kinds, TraitDex, Vrsn_2_0
 
 from . import errors, signers
 
@@ -30,7 +30,7 @@ _SIGNATURE_CODES = {
 }
 """The transferable key codes heti accepts from a signer, and the indexed signature each makes.
 
-One key per identifier in v1 (@5t0f8uuy); multi-key signers and delegated inception are ~4u3u."""
+One key per identifier in v1 (@5t0f8uuy); multi-key signers are ~4u3u."""
 
 
 @dataclass(frozen=True)
@@ -181,8 +181,12 @@ def _demand_unmoved(hab, sn: int, prior: str) -> None:
 # --- inception ---
 
 async def incept(box, *, binding: Binding, wits, toad: int, establishment_only: bool,
-                 do_not_delegate: bool) -> str:
+                 do_not_delegate: bool, delegator: str | None = None) -> str:
     """Make a new identifier from the signer's keys, and return its prefix.
+
+    With a ``delegator`` the event is a ``dip`` naming it, which keripy accepts locally because a
+    SignifyHab is locally owned, so the identifier exists unapproved as @8vhr5458 says it should.
+    The signer is asked nothing different: delegation is in the event, not the key (@02wuqkny).
 
     JSON, as keripy's own ``Hab`` makes it: the fork's ``eventing.incept`` defaults a v2 event to
     native CESR, which heti's witnesses refuse to read as a message, and every later event of the
@@ -201,7 +205,7 @@ async def incept(box, *, binding: Binding, wits, toad: int, establishment_only: 
         cnfg.append(TraitDex.DoNotDelegate)
     serder = eventing.incept(keys=[made.verkey], isith="1", ndigs=[made.next_digest], nsith="1",
                              toad=toad, wits=list(wits), cnfg=cnfg, code=MtrDex.Blake3_256,
-                             kind=Kinds.json)
+                             kind=Kinds.json, delpre=delegator)
     siger = await signature(binding, made.verkey, serder.raw)
     with box._locks.environment:
         hab = box._hby.makeSignifyHab(name=secrets.token_urlsafe(9), serder=serder,
@@ -268,6 +272,8 @@ async def rotate(box, aid: str, *, toad: int, cuts=(), adds=(), last: bool = Fal
     The promotion names the key it replaces, so a signer asked twice from the same state (two
     rotations at once, or a retry racing one a deadline abandoned) promotes once and refuses the
     other, which then finds the signer one rotation ahead and finishes from there.
+
+    A delegated identifier's rotation is a ``drt``, which its delegator must seal (@02wuqkny).
     """
     binding = bound(box, aid)
     hab = box._hab(aid)
@@ -290,7 +296,8 @@ async def rotate(box, aid: str, *, toad: int, cuts=(), adds=(), last: bool = Fal
     serder = eventing.rotate(pre=aid, keys=[promoted.verkey], dig=prior, sn=sn + 1, isith="1",
                              ndigs=upcoming, nsith="0" if last else "1", toad=toad,
                              wits=list(kever.wits), cuts=list(cuts or ()), adds=list(adds or ()),
-                             version=kever.serder.pvrsn, kind=kever.serder.kind)
+                             version=kever.serder.pvrsn, kind=kever.serder.kind,
+                             ilk=Ilks.rot if kever.delpre is None else Ilks.drt)
     siger = await signature(binding, promoted.verkey, serder.raw)
     with box._locks.for_aid(aid):
         _demand_unmoved(hab, sn, prior)

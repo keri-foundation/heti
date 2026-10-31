@@ -94,6 +94,7 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
     produce_errors.NOT_DELEGATED: "delegation request/accept: the identifier has no delegator",
     produce_errors.PENDING_APPROVAL: "rotate/abandon/delegation accept: no approval on record",
     produce_errors.WRONG_DELEGATOR: "delegation approve: the request names another delegator",
+    produce_errors.DELEGATION_FORBIDDEN: "delegation accept: the delegator carries DND",
     produce_errors.MALFORMED_REQUEST: "delegation approve: the file holds nothing to approve",
     produce_errors.UNSAFE_WITNESS_CHANGE: "delegation approve: the rotation replaces the pool",
     produce_errors.TRAIT_FORBIDS: "delegation approve, acting as an establishment-only "

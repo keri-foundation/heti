@@ -475,6 +475,16 @@ PENDING_APPROVAL = ErrorCode(
          "keripy accepts a delegatee's own event locally, so the facet looks ready before it is.",
 )
 
+DELEGATION_FORBIDDEN = ErrorCode(
+    "e.state.conflict.delegation-forbidden.f",
+    "That delegator forbids delegation, so its seal approves nothing.",
+    detail="{delegator} carries the DND trait, and a validator must drop every event it would "
+           "delegate. {aid} would look approved here and be established by nobody else.",
+    args=("aid", "delegator"),
+    hint="DND is fixed at the delegator's inception, so no approval from it can ever count. "
+         "Incept again naming a delegator that allows delegation.",
+)
+
 WRONG_DELEGATOR = ErrorCode(
     "e.state.conflict.delegator.f",
     "That request asks a different identifier to approve it, so this one will not.",

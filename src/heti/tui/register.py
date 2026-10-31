@@ -624,6 +624,13 @@ REGISTER: dict[str, Wording] = {
              "`delegation request <alias> <file>`, send that file to them, and finish with "
              "`delegation accept <alias> <file>` when they send one back.",
     ),
+    "e.state.conflict.delegation-forbidden.f": Wording(
+        title="Your delegator forbids delegation, so its approval doesn't count.",
+        detail="{delegator} was created with the DND trait, which means nobody else will accept "
+               "anything it delegates. {aid} would look approved here and nowhere else.",
+        hint="That trait is settled when {delegator} is created and cannot change. Create your "
+             "identifier again naming a delegator that allows delegation.",
+    ),
     "e.state.conflict.delegator.f": Wording(
         title="That request asks a different identifier to approve it, so the one you are "
               "acting as will not.",
