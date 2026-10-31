@@ -379,3 +379,16 @@ async def test_a_non_transferable_delegator_is_refused_at_mint(staff):
     witness = Signer(transferable=False).verfer.qb64
     with pytest.raises(ValueError, match="delegator"):
         await staff.mint(witnesses=(), toad=0, delegator=witness)
+
+
+async def test_a_seal_whose_delegator_cannot_be_read_does_not_count(boss, staff, pool):
+    """K13f. Fail closed: with the delegator's key state gone, the DND test cannot run, so the
+    seal on record approves nothing (@02wuqkny)."""
+    top, sub = await delegation(boss, staff, pool)
+    await complete(top, sub)
+    assert sub.approved is True
+
+    staff._hby.db.states.rem(keys=top.aid)
+    dict.pop(staff._hby.kevers, top.aid, None)
+
+    assert sub.approved is False
