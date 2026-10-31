@@ -76,8 +76,11 @@ class SealIndex:
 
     Built lazily and extended on every lookup over the events written since, so a lookup costs
     the new events and the seal's own entries rather than the KEL. A KEL rewritten beneath it, which
-    is what a recovery rotation does, is noticed by its last establishment event or by the event at
-    the index's high-water mark having changed, and the index is then built again from sn 0.
+    is what a recovery rotation does, is noticed by the event at the index's high-water mark having
+    changed or by an establishment event at or below it, and the index is then built again from
+    sn 0; an ordinary rotation lands above the mark and only extends it. An event whose body was
+    missing when it was reached is a gap, read again on each lookup until the body is there, as
+    keripy's walk would find it then.
     """
 
     def __init__(self) -> None:
@@ -85,22 +88,36 @@ class SealIndex:
         self._through = -1
         self._said = None
         self._establishment = None
+        self._gaps: set[int] = set()
 
     def lookup(self, kel, seal: tuple, start: int) -> list[int]:
         """The sequence numbers at or after ``start`` whose last event carried ``seal`` when seen.
 
-        ``kel`` is a view with ``last(on)``, ``items(start)`` and ``establishment()``.
+        ``kel`` is a view with ``last(on)``, ``items(start)``, ``seals_at(on)`` and
+        ``establishment()``, the last of which is the (sn, SAID) of the latest establishment event.
         """
         establishment = kel.establishment()
-        if establishment != self._establishment or (
-                self._through >= 0 and kel.last(self._through) != self._said):
+        if self._through >= 0 and (
+                kel.last(self._through) != self._said or
+                (establishment != self._establishment and establishment[0] <= self._through)):
             self.__init__()
-            self._establishment = establishment
+        self._establishment = establishment
+        for on in sorted(self._gaps):
+            seals = kel.seals_at(on)
+            if seals is not None:
+                self._gaps.discard(on)
+                self._add(on, seals)
         for on, said, seals in kel.items(self._through + 1):
-            for one in seals:
-                self._sns.setdefault(one, []).append(on)
+            if seals is None:
+                self._gaps.add(on)
+            else:
+                self._add(on, seals)
             self._through, self._said = on, said
-        return [on for on in self._sns.get(seal, ()) if on >= start]
+        return sorted(on for on in self._sns.get(seal, ()) if on >= start)
+
+    def _add(self, on: int, seals) -> None:
+        for one in seals:
+            self._sns.setdefault(one, []).append(on)
 
 
 class _View:
@@ -114,8 +131,15 @@ class _View:
 
     def items(self, start: int):
         for _, on, said in self._db.kels.getLastItemIter(keys=self._preb, on=start):
-            serder = self._db.evts.get(keys=(self._preb, said))
-            yield on, said, () if serder is None else tuple(_keyed(serder.seals))
+            yield on, said, self._seals(said)
+
+    def seals_at(self, on: int):
+        said = self.last(on)
+        return None if said is None else self._seals(said)
+
+    def _seals(self, said):
+        serder = self._db.evts.get(keys=(self._preb, said))
+        return None if serder is None else tuple(_keyed(serder.seals))
 
     def establishment(self):
         return self._kever.lastEst.s, self._kever.lastEst.d
@@ -158,7 +182,11 @@ def sealing_event(self, pre, seal, sn=0):
     if type(sn) is not int or sn < 0:
         return ORIGINAL_SEALING(self, pre, seal, sn)
     preb = pre.encode() if isinstance(pre, str) else bytes(pre)
-    kever = readthrough.kever(self.kevers, preb.decode())
+    try:
+        aid = preb.decode()
+    except UnicodeDecodeError:
+        return ORIGINAL_SEALING(self, pre, seal, sn)
+    kever = readthrough.kever(self.kevers, aid)
     if kever is None:
         return ORIGINAL_SEALING(self, pre, seal, sn)
     with _LOCK:

@@ -243,32 +243,93 @@ async def test_a_start_that_is_not_a_plain_sequence_number_goes_to_keripy(box):
 
 
 class _Kel:
-    """A KEL the index can be pointed at, whose history a test may rewrite as a recovery would."""
+    """A KEL the index can be pointed at, whose history a test may rewrite as a recovery would.
+
+    Each event is (said, seals, establishment); seals of None is an event whose body is missing.
+    """
 
     def __init__(self, *events):
-        self.events = list(events)  # (said, seals) per sn, the last event at each
+        self.events = list(events)
+        self.read = 0
 
     def last(self, on):
         return self.events[on][0] if 0 <= on < len(self.events) else None
 
     def items(self, start):
         for on in range(start, len(self.events)):
+            self.read += 1
             yield on, self.events[on][0], self.events[on][1]
 
+    def seals_at(self, on):
+        self.read += 1
+        return self.events[on][1] if 0 <= on < len(self.events) else None
+
     def establishment(self):
-        return len(self.events)
+        on = max(n for n, event in enumerate(self.events) if event[2])
+        return on, self.events[on][0]
+
+
+SEAL = ("Ereg", "0", "Etel")
 
 
 def test_a_kel_rewritten_beneath_the_index_is_reindexed():
-    seal = ("Ereg", "0", "Etel")
-    kel = _Kel(("Eicp", ()), ("Eone", (seal,)))
+    kel = _Kel(("Eicp", (), True), ("Eone", (SEAL,), False))
     index = keripatch.SealIndex()
-    assert index.lookup(kel, seal, 0) == [1]
-    kel.events = [("Eicp", ()), ("Erot", ()), ("Ethree", (seal,))]  # recovered: sn 1 replaced
-    assert index.lookup(kel, seal, 0) == [2]
-    kel.events = [("Eicp", (seal,))]  # shorter than the index
-    assert index.lookup(kel, seal, 0) == [0]
-    assert index.lookup(kel, seal, 1) == []
+    assert index.lookup(kel, SEAL, 0) == [1]
+    # Recovered: a rotation at sn 1 supersedes the interaction event the index holds there.
+    kel.events = [("Eicp", (), True), ("Erot", (), True), ("Ethree", (SEAL,), False)]
+    assert index.lookup(kel, SEAL, 0) == [2]
+    kel.events = [("Eicp", (SEAL,), True)]  # shorter than the index
+    assert index.lookup(kel, SEAL, 0) == [0]
+    assert index.lookup(kel, SEAL, 1) == []
+
+
+def test_a_rotation_after_the_indexed_history_extends_the_index_without_rereading_it():
+    """An ordinary rotation adds an establishment event past what the index holds; nothing it
+    holds was superseded, so only the new events are read (hostile pass 1, finding 1)."""
+    events = [("Eicp", (), True)] + [(f"E{n}", (), False) for n in range(1, 1000)]
+    kel = _Kel(*events)
+    index = keripatch.SealIndex()
+    assert index.lookup(kel, SEAL, 0) == []
+    kel.events += [("Erot", (), True), ("Eafter", (SEAL,), False)]
+    kel.read = 0
+    assert index.lookup(kel, SEAL, 0) == [1001]
+    assert kel.read == 2
+
+
+def test_an_event_whose_body_was_missing_is_indexed_once_it_is_there():
+    """keripy's walk skips a missing body and finds it once restored; so must the index
+    (hostile pass 1, finding 2)."""
+    kel = _Kel(("Eicp", (), True), ("Eone", None, False), ("Etwo", (), False))
+    index = keripatch.SealIndex()
+    assert index.lookup(kel, SEAL, 0) == []
+    assert index.lookup(kel, SEAL, 0) == [], "still missing, still a gap"
+    kel.events[1] = ("Eone", (SEAL,), False)
+    assert index.lookup(kel, SEAL, 0) == [1]
+    kel.read = 0
+    assert index.lookup(kel, SEAL, 0) == [1]
+    assert kel.read == 0, "a gap once filled is not read again"
+
+
+async def test_a_restored_event_body_is_found_as_keripy_finds_it(box):
+    issuer = await box.mint(**NONE)
+    seal = _seal(_said("r"), 0, _said("e"))
+    await issuer.anchor(seals=(seal,))
+    db = box._hby.db
+    preb, said = issuer.aid.encode(), box._hby.kevers[issuer.aid].serder.said
+    body = db.evts.get(keys=(preb, said))
+    db.evts.rem(keys=(preb, said))
+    assert _agree(db, issuer.aid, seal) is None
+    db.evts.put(keys=(preb, said), val=body)
+    assert _agree(db, issuer.aid, seal) is not None
+
+
+async def test_a_prefix_that_is_not_utf8_finds_nothing_as_keripy_finds_nothing(box):
+    """hostile pass 1, finding 4: refused the way keripy's own walk refuses it."""
+    issuer = await box.mint(**NONE)
+    seal = _seal(_said("r"), 0, _said("e"))
+    await issuer.anchor(seals=(seal,))
+    assert _agree(box._hby.db, b"\xff", seal) is None
 
 
 def test_a_seal_in_an_event_whose_value_cannot_be_hashed_is_not_indexed():
