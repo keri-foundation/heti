@@ -2501,7 +2501,7 @@ def _yielded_issuance(lockbox, described: GroupIssuance, alias):
     salt = blinding.salt(lockbox=lockbox, aid=described.gid, regid=described.regid)
     blinder = blinding.blind(salt=salt, sn=1, acdc=described.said_acdc, state=ISSUED)
     issuance = Issuance(acdc=_pinned(described.events[0].raw), chain=registry.chain(),
-                        kel=facet.kel(), said=described.said_acdc, regid=described.regid,
+                        kel=facet.kel, said=described.said_acdc, regid=described.regid,
                         blinder=blinder.qb64)
     if _committed(lockbox, described, ISSUED):
         credentials.keep(lockbox=lockbox, aid=described.gid, role=credentials.ISSUED,
@@ -2531,7 +2531,7 @@ def _yielded_revocation(lockbox, described: GroupRevocation, alias):
     del alias
     registry = Registry(lockbox=lockbox, aid=described.gid, regid=described.regid)
     facet = OwnFacet(lockbox=lockbox, aid=described.gid)
-    revocation = Revocation(chain=registry.chain(), kel=facet.kel())
+    revocation = Revocation(chain=registry.chain(), kel=facet.kel)
     credentials.renew(lockbox=lockbox, aid=described.gid, role=credentials.ISSUED,
                       said=described.said_acdc, tel=revocation.chain)
     return revocation
