@@ -351,3 +351,25 @@ async def test_a_candidate_that_is_no_longer_the_last_event_at_its_sn_is_not_tru
     monkeypatch.setattr(db.kels, "getLast", lambda keys, on=0: None if on == anchored
                         else real(keys=keys, on=on))
     assert keripatch.sealing_event(db, issuer.aid, seal) is None
+
+
+async def test_an_event_body_that_cannot_be_read_is_skipped_as_keripy_skips_it(box, monkeypatch):
+    """land hostile pass 2, finding 1: keripy's walk skips an event whose body fails to read, so
+    the index treats it as missing rather than letting the failure escape."""
+    issuer = await box.mint(**NONE)
+    seal = _seal(_said("r"), 0, _said("e"))
+    await issuer.anchor(seals=(seal,))
+    db = box._hby.db
+    said = box._hby.kevers[issuer.aid].serder.said
+    real = db.evts.get
+
+    def broken(keys, *args, **kwargs):
+        if keys[1] in (said, said.encode()):
+            raise ValueError("a body that does not parse")
+        return real(keys, *args, **kwargs)
+
+    monkeypatch.setattr(db.evts, "get", broken)
+    assert _agree(db, issuer.aid, seal) is None
+    assert _agree(db, issuer.aid, seal) is None, "still unreadable on the gap's retry"
+    monkeypatch.setattr(db.evts, "get", real)
+    assert _agree(db, issuer.aid, seal) is not None

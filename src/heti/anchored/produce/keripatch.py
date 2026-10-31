@@ -138,11 +138,19 @@ class _View:
         return None if said is None else self._seals(said)
 
     def _seals(self, said):
-        serder = self._db.evts.get(keys=(self._preb, said))
+        serder = _event(self._db, self._preb, said)
         return None if serder is None else tuple(_keyed(serder.seals))
 
     def establishment(self):
         return self._kever.lastEst.s, self._kever.lastEst.d
+
+
+def _event(db, preb: bytes, said):
+    """The event's body, or None when it is missing or cannot be read, as keripy's walk skips it."""
+    try:
+        return db.evts.get(keys=(preb, said))
+    except Exception:
+        return None
 
 
 def _keyed(seals):
@@ -195,7 +203,7 @@ def sealing_event(self, pre, seal, sn=0):
         candidates = index.lookup(_View(self, preb, kever), wanted, sn)
     for on in candidates:
         said = self.kels.getLast(keys=preb, on=on)
-        serder = None if said is None else self.evts.get(keys=(preb, said))
+        serder = None if said is None else _event(self, preb, said)
         if serder is None or wanted not in set(_keyed(serder.seals)):
             continue  # no longer the last event there, or no longer carrying the seal
         if self.fullyWitnessed(serder):
