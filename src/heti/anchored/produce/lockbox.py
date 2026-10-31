@@ -873,7 +873,9 @@ class Lockbox:
         write and never across an await.
         """
         # One deadline for the whole loop (land hostile pass 2): each witness asked in turn is
-        # given what the ones before it left, never the whole timeout again.
+        # given its share of what the ones before it left, never the whole timeout again, and a
+        # share rather than all of it for the reason the bootstrap divides its time — one
+        # silent witness must not consume the deadline before the others are tried (@7xvdw8yv).
         deadline = time.monotonic() + timeout
         asked, taught = set(credited), set()
         while True:
@@ -903,7 +905,8 @@ class Lockbox:
 
             witness = reachable[0]
             asked.add(witness)
-            if await self._ask_witness(aid, witness, deadline - time.monotonic()):
+            share = (deadline - time.monotonic()) / len(reachable)
+            if await self._ask_witness(aid, witness, share):
                 credited.add(witness)
             with self._locks.environment:
                 state = self._established(aid)

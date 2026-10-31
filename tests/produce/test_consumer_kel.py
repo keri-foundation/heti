@@ -379,7 +379,8 @@ async def test_witnesses_asked_one_after_another_share_one_deadline(
         box, stranger, trio, monkeypatch, raises_code):
     """Land hostile pass 2: corroboration gave every witness it asked in turn the whole time that
     was left, so two slow witnesses could each take nearly all of it and the refresh succeed well
-    past its deadline. Each witness asked now gets only what the one before it left."""
+    past its deadline. Each witness asked now gets its share of what the one before it left: half
+    of 2.5 s while two remain to ask, then the 1.0 s the first did not use."""
     for aid in trio.aids:
         await box.learn_witness(oobi=trio.oobi(aid))
     _, oobi = await introduce(stranger, trio, witnesses=3, toad=3 - 1)
@@ -397,4 +398,4 @@ async def test_witnesses_asked_one_after_another_share_one_deadline(
 
     with raises_code(errors.PENDING_CORROBORATION):
         await contact.refresh(timeout=2.5)
-    assert given == [2.5, 1.0]
+    assert given == [1.25, 1.0]
