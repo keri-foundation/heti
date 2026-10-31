@@ -13,7 +13,6 @@ its own registry without asking the issuer per event.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 from dataclasses import dataclass
 
 from keri.core import Blinder, BlindState, MtrDex
@@ -62,21 +61,6 @@ def in_flight(*, lockbox, aid: str) -> tuple[str, ...]:
         pending.pin(keys=(aid, legacy.decode()), val=legacy)
         pending.rem(keys=(aid,))
     return tuple(said.decode() for _, said in pending.getTopItemIter(keys=(aid,), topive=True))
-
-
-@contextmanager
-def flying(*, lockbox, aid: str, said: str):
-    """Mark the issue of ``said`` in flight, and hold it as a live call's while the block runs.
-
-    Reconciliation passes over a marker a live call holds, which is what keeps one issue from
-    recording a running peer's credential as interrupted (@6x3jtpzh). The marker itself outlives
-    the block unless :func:`finish` cleared it; the hold never does."""
-    begin(lockbox=lockbox, aid=aid, said=said)
-    lockbox._issuing.add((aid, said))
-    try:
-        yield
-    finally:
-        lockbox._issuing.discard((aid, said))
 
 
 def mint() -> str:

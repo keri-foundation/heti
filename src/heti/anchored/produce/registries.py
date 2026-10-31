@@ -361,7 +361,11 @@ class Registry:
         credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
                          acdc=_pinned(acdc.raw), tel=_pinned(bytes(rip.raw) + bytes(bup.raw)),
                          blinders=[blinder])
-        with blinding.flying(lockbox=lockbox, aid=self._aid, said=acdc.said):
+        blinding.begin(lockbox=lockbox, aid=self._aid, said=acdc.said)
+        # Held as this call's while it runs, so reconciliation leaves the marker to it; the marker
+        # outlives the call unless it reached finish, and the hold never does (@6x3jtpzh).
+        lockbox._issuing.add((self._aid, acdc.said))
+        try:
             anchored = (rip, bup) if incepting else (bup,)
             if incepting:
                 lockbox._ingest(rip)
@@ -375,6 +379,8 @@ class Registry:
             credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
                              acdc=_pinned(acdc.raw), tel=self.chain(), blinders=[blinder])
             blinding.finish(lockbox=lockbox, aid=self._aid, said=acdc.said)
+        finally:
+            lockbox._issuing.discard((self._aid, acdc.said))
         return Issuance(acdc=_pinned(acdc.raw), chain=self.chain(), kel=facet.kel(),
                         said=acdc.said, nonced=nonced, regid=self._regid,
                         blinder=blinder.qb64)

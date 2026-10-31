@@ -175,16 +175,14 @@ async def test_y2_issue_returns_genus_pinned_artifacts_that_vet_to_issued(box, f
     assert record.binding == "mutual", "the blinded td == acdc.d and acdc.rd == rip.d both hold"
 
 
-async def test_an_issue_during_anothers_witness_await_refuses_and_the_first_keeps_its_chain(
-        box, facet, schema, monkeypatch, raises_code):
-    """A later issue may arrive during the first one's witness await. It finds the first issue in
-    flight, records it — its anchor is written, so its update is ingested and its chain settled —
-    and refuses by name, retryably, rather than incepting a registry beside an act it has just
-    finished somebody else's half of. The first comes back with its own registry, and the retry
-    of the second gets one of its own: two credentials never share a chain now."""
+async def test_an_issue_during_anothers_anchor_issues_its_own_and_the_first_keeps_its_chain(
+        box, facet, schema, monkeypatch):
+    """A later issue may arrive while the first is between its anchor and its return. The first is
+    still running, so its marker is its own to clear (@6x3jtpzh): the later issue neither records
+    it nor reads it as this caller's retry, and each comes back with a registry of its own."""
     original = facet._anchor
     calls = 0
-    refused = []
+    nested = []
 
     async def then_the_second(seals, timeout):
         # Once a witness await was the window; an unwitnessed anchor has none now, so the second
@@ -193,16 +191,12 @@ async def test_an_issue_during_anothers_witness_await_refuses_and_the_first_keep
         calls += 1
         sn = await original(seals, timeout)
         if calls == 1:
-            with raises_code(errors.PRIOR_SETTLED) as caught:
-                await facet.issue(schema=schema, attributes={"name": "second"})
-            refused.append(caught.value)
+            nested.append(await facet.issue(schema=schema, attributes={"name": "second"}))
         return sn
 
     monkeypatch.setattr(facet, "_anchor", then_the_second)
     issued = await facet.issue(schema=schema, attributes={"name": "first"})
-    (caught,) = refused
-    assert caught.retryable
-    second = await facet.issue(schema=schema, attributes={"name": "second"})
+    (second,) = nested
 
     assert issued.said != second.said and issued.regid != second.regid
     for issuance in (issued, second):
