@@ -743,6 +743,18 @@ PRIOR_SETTLED = ErrorCode(
          "performs your act (@0jqunqv7).",
 )
 
+REPLAY_UNFINISHED = ErrorCode(
+    "e.state.pending.replay.r",
+    "I ran out of time replaying this identifier's key history, so I have not resolved it yet.",
+    detail="The deadline passed after I had replayed {replayed} of the {total} messages {oobi} "
+           "answered about {aid} that I did not already hold. I kept them, so asking again "
+           "replays only the rest.",
+    args=("aid", "oobi", "replayed", "total"),
+    hint="Retryable: ask again with the same timeout or a longer one. Each attempt replays only "
+         "what the one before it did not, so a key history too long for one deadline still "
+         "resolves in a few, and nothing reaches the address book until one finishes (@557x8ypw).",
+)
+
 PENDING_CORROBORATION = ErrorCode(
     "e.state.pending.corroboration.r",
     "Too few of this identifier's own witnesses answered for me to trust what I learned.",
