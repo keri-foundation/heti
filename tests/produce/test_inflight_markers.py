@@ -1,0 +1,161 @@
+"""Concurrent issue on one facet, and the in-flight markers that let a crash be recovered (@6x3jtpzh).
+
+An issue marks itself in flight before it anchors and clears the mark once its update is ingested,
+so a crash between the two leaves a marker the next act reconciles. Coalesced anchoring
+(@69ln7vtw) makes several issues on one facet in flight at once the intended case, and each needs
+a marker of its own (tick 7ssy).
+"""
+
+import asyncio
+
+from keri.kering import Ilks
+
+from heti.anchored import produce
+from heti.anchored.produce import blinding, credentials, errors, registries
+from heti.anchored.produce.facets import OwnFacet
+
+from .test_blinded_issuance import NONE, _events
+from .test_registries import ATTRS, SCHEMA_RAW
+
+
+class Crashed(Exception):
+    """What the patched anchor raises to stand for a process that died once its anchor settled."""
+
+
+def _held(monkeypatch, *, crash=False):
+    """Patch every anchor to wait on a gate of its own, before anchoring, so a test decides when
+    each one goes ahead; with ``crash`` each raises once its anchor has settled instead of
+    returning, so the issue never ingests its update or clears its marker."""
+    original = OwnFacet._anchor
+    gates = []
+
+    async def held(self, seals, timeout):
+        gate = asyncio.Event()
+        gates.append(gate)
+        await gate.wait()
+        sn = await original(self, seals, timeout)
+        if crash:
+            raise Crashed()
+        return sn
+
+    monkeypatch.setattr(OwnFacet, "_anchor", held)
+    return gates
+
+
+async def _until(predicate):
+    for _ in range(1000):
+        if predicate():
+            return
+        await asyncio.sleep(0)
+    raise AssertionError("the condition never came true")
+
+
+def _ilks(lockbox, aid, said):
+    """The events of ``said``'s registry as the registry store holds them, not as kept."""
+    kept = credentials.retained(lockbox=lockbox, aid=aid, role=credentials.ISSUED, said=said)
+    regid = credentials._read(kept).sad["rd"]
+    chain = registries.Registry(lockbox=lockbox, aid=aid, regid=regid).chain()
+    return [event.ilk for event in _events(chain)]
+
+
+async def test_concurrent_issues_on_one_facet_each_hold_a_marker_and_clear_only_their_own(
+        home, passcode, recovery, monkeypatch):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        issuer = await box.mint(alias="issuer", **NONE)
+        schema = box.learn_schema(raw=SCHEMA_RAW)
+        gates = _held(monkeypatch)
+        tasks = [asyncio.create_task(issuer.issue(schema=schema, attributes=ATTRS))
+                 for _ in range(4)]
+        await _until(lambda: len(gates) == 4)
+        marked = blinding.in_flight(lockbox=box, aid=issuer.aid)
+        assert len(set(marked)) == 4, "every issue in flight holds a marker of its own"
+        for left, (gate, task) in zip((3, 2, 1, 0), zip(gates, tasks)):
+            gate.set()
+            issuance = await task
+            assert issuance.said in marked
+            remaining = blinding.in_flight(lockbox=box, aid=issuer.aid)
+            assert issuance.said not in remaining and len(remaining) == left, \
+                "an issue that finishes clears its own marker and nobody else's"
+
+
+async def test_every_issue_a_crash_interrupts_is_reconciled_after_reopening(
+        home, passcode, recovery, monkeypatch, raises_code):
+    """The loss tick 7ssy measured: concurrent issues interrupted once their anchors settled each
+    leave a kept update, and the next act after a restart ingests every one of them."""
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        issuer = await box.mint(alias="issuer", **NONE)
+        schema = box.learn_schema(raw=SCHEMA_RAW)
+        aid = issuer.aid
+        gates = _held(monkeypatch, crash=True)
+        tasks = [asyncio.create_task(issuer.issue(schema=schema, attributes=ATTRS))
+                 for _ in range(4)]
+        await _until(lambda: len(gates) == 4)
+        for gate in gates:
+            gate.set()
+        outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+        assert all(isinstance(outcome, Crashed) for outcome in outcomes)
+        interrupted = blinding.in_flight(lockbox=box, aid=aid)
+        assert len(set(interrupted)) == 4
+    monkeypatch.undo()
+
+    with produce.Lockbox.open(path=home, passcode=passcode) as reopened:
+        for said in interrupted:
+            assert _ilks(reopened, aid, said) == [Ilks.rip], "the update was never ingested"
+        with raises_code(errors.PRIOR_SETTLED):
+            await reopened.facet(aid=aid).issue(schema=schema, attributes=ATTRS)
+        assert blinding.in_flight(lockbox=reopened, aid=aid) == ()
+        for said in interrupted:
+            assert _ilks(reopened, aid, said) == [Ilks.rip, Ilks.bup]
+
+
+async def test_an_issue_never_reconciles_a_running_peer_whose_anchor_has_settled(
+        home, passcode, recovery, monkeypatch):
+    """A peer still running owns its marker even once its anchor has settled. Reconciling it would
+    record the peer's credential as an interrupted issue and refuse this one with PRIOR_SETTLED,
+    reading a concurrent act as this caller's retry."""
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        issuer = await box.mint(alias="issuer", **NONE)
+        schema = box.learn_schema(raw=SCHEMA_RAW)
+        original = OwnFacet._anchor
+        settled, release = asyncio.Event(), asyncio.Event()
+
+        async def first_waits_after_settling(self, seals, timeout):
+            sn = await original(self, seals, timeout)
+            if not settled.is_set():
+                settled.set()
+                await release.wait()
+            return sn
+
+        monkeypatch.setattr(OwnFacet, "_anchor", first_waits_after_settling)
+        first = asyncio.create_task(issuer.issue(schema=schema, attributes=ATTRS))
+        await settled.wait()
+        second = await issuer.issue(schema=schema, attributes=ATTRS)
+        release.set()
+        issued = await first
+        assert issued.said != second.said
+        assert blinding.in_flight(lockbox=box, aid=issuer.aid) == ()
+        assert _ilks(box, issuer.aid, issued.said) == [Ilks.rip, Ilks.bup]
+
+
+async def test_a_marker_an_earlier_build_pinned_under_the_facet_alone_is_still_reconciled(
+        home, passcode, recovery, monkeypatch, raises_code):
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        issuer = await box.mint(alias="issuer", **NONE)
+        schema = box.learn_schema(raw=SCHEMA_RAW)
+        gates = _held(monkeypatch, crash=True)
+        task = asyncio.create_task(issuer.issue(schema=schema, attributes=ATTRS))
+        await _until(lambda: len(gates) == 1)
+        gates[0].set()
+        assert isinstance(*(await asyncio.gather(task, return_exceptions=True)), Crashed)
+        monkeypatch.undo()
+        (said,) = blinding.in_flight(lockbox=box, aid=issuer.aid)
+        pending = blinding.store(reger=box._reger).pending
+        pending.rem(keys=(issuer.aid, said))
+        pending.pin(keys=(issuer.aid,), val=said.encode())  # the shape before @6x3jtpzh
+
+        assert blinding.in_flight(lockbox=box, aid=issuer.aid) == (said,)
+        assert pending.get(keys=(issuer.aid,)) is None, "re-keyed the first time it is read"
+        with raises_code(errors.PRIOR_SETTLED):
+            await issuer.issue(schema=schema, attributes=ATTRS)
+        assert blinding.in_flight(lockbox=box, aid=issuer.aid) == ()
+        assert _ilks(box, issuer.aid, said) == [Ilks.rip, Ilks.bup]
