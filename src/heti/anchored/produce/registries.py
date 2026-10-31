@@ -1028,10 +1028,12 @@ def _reconcile_one(lockbox, aid: str, said: str) -> bool:
     lockbox._drain()
     chain = registry.chain()
     _, accepted = verifying._chain(chain)
-    if not {update.said for update in updates} <= {update.said for update in accepted}:
+    if not updates or not {update.said for update in updates} <= {
+            update.said for update in accepted}:
         # A registry incepted before the issue (@0w8jq8p5) is accepted while the update's own
         # anchor is still short of toad, so the inception alone proves nothing: the marker
-        # stays until the update is accepted (codex on the land of @6x3jtpzh).
+        # stays until the update is accepted, and a kept chain with no update in it never
+        # passes (codex on the land of @6x3jtpzh).
         return False
     credentials.renew(lockbox=lockbox, aid=aid, role=credentials.ISSUED, said=said, tel=chain)
     blinding.finish(lockbox=lockbox, aid=aid, said=said)
