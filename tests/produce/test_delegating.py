@@ -349,3 +349,33 @@ async def test_a_delegator_that_is_not_an_identifier_is_refused_at_mint(staff):
     for wrong in ("wrong", 7, "E" + "A" * 43 + "trailing"):
         with pytest.raises((TypeError, ValueError), match="delegator"):
             await staff.mint(witnesses=(), toad=0, delegator=wrong)
+
+
+async def test_an_approval_recorded_before_the_dnd_rule_stops_counting(boss, staff, pool):
+    """K13d. An approval a lockbox already holds under a DND delegator is not honoured either."""
+    from keri.core import coring
+
+    top, sub = await delegation(boss, staff, pool, do_not_delegate=True)
+    event = sub.events()[-1]
+    await top.anchor(seals=[dict(i=sub.aid, s=format(event.sn, "x"), d=event.said)])
+    # What an accept made before the DND rule existed would have left on record.
+    from heti.anchored.produce.lockbox import _absorb_replies
+    _absorb_replies(staff._hby.db, top.kel())
+    sealing = top.events()[-1]
+    staff._hby.db.aess.pin(keys=(sub.aid.encode(), event.said.encode()),
+                           val=(coring.Number(num=sealing.sn, code=coring.NumDex.Huge),
+                                coring.Diger(qb64=sealing.said)))
+
+    assert sub.approved is False
+    with pytest.raises(errors.BakoboError) as raised:
+        sub.sign(data=b"x")
+    assert raised.value.code == errors.PENDING_APPROVAL.code
+
+
+async def test_a_non_transferable_delegator_is_refused_at_mint(staff):
+    """K13e. A non-transferable identifier has no key history to seal anything into."""
+    from keri.core import Signer
+
+    witness = Signer(transferable=False).verfer.qb64
+    with pytest.raises(ValueError, match="delegator"):
+        await staff.mint(witnesses=(), toad=0, delegator=witness)
