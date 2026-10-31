@@ -1462,6 +1462,12 @@ class Lockbox:
         the latest event *is* the establishment event under decision.
         """
         hab = self._hab(aid)
+        # A DND delegator's seal approves nothing, including one recorded before accept refused
+        # them (@02wuqkny).
+        delpre = hab.kever.delpre
+        delegator = readthrough.kever(self._hby.kevers, delpre) if delpre else None
+        if delegator is not None and delegator.doNotDelegate:
+            return False
         return self._hby.db.aess.get(keys=(aid.encode(), hab.kever.lastEst.d.encode())) is not None
 
     async def _take_approval(self, aid: str, approval: bytes, *, timeout):
@@ -1622,7 +1628,7 @@ class Lockbox:
 
 
 def _demand_delegator(delegator) -> None:
-    """Refuse a ``delegator=`` that is not a canonical identifier prefix, before anything is made.
+    """Refuse a ``delegator=`` that is not a canonical, transferable prefix, before anything is made.
 
     Before, because an external signer's ``incept`` cannot be undone: refusing afterwards would
     leave that signer holding keys no identifier uses, and a corrected retry refusing it (@02wuqkny).
@@ -1630,11 +1636,14 @@ def _demand_delegator(delegator) -> None:
     if not isinstance(delegator, str):
         raise TypeError(f"delegator must be an identifier prefix, not {type(delegator).__name__}")
     try:
-        canonical = coring.Prefixer(qb64=delegator).qb64
+        prefixer = coring.Prefixer(qb64=delegator)
     except Exception:
-        canonical = None
-    if canonical != delegator:
+        prefixer = None
+    if prefixer is None or prefixer.qb64 != delegator:
         raise ValueError(f"delegator must be an identifier prefix, not {delegator!r}")
+    if not prefixer.transferable:
+        raise ValueError(f"delegator must be a transferable identifier, since {delegator} has no "
+                         f"key history to seal an approval into")
 
 
 def _check_policy(key_state) -> None:
