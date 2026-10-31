@@ -1,4 +1,4 @@
-"""Two keripy methods, replaced until heti's keripy pin can move (ticks 6ftf and the P2 row).
+"""Three keripy methods, replaced until heti's keripy pin can move (ticks 6ftf, the P2 row, @2efs0w8j).
 
 The decision and its reasoning are in ``this.i``, beneath @7z63w6ld. In brief: keripy's
 ``Kever.locallyContributedIndices`` — which ``valSigsWigsDel`` uses to drop a remotely supplied
@@ -14,7 +14,12 @@ that fails once keripy's own method stops raising, which is the signal to delete
 
 from __future__ import annotations
 
+import threading
+import weakref
+
 from keri.core import coring, eventing, serdering
+from keri.core.structing import SealEvent
+from keri.db import basing
 
 from . import readthrough
 
@@ -60,3 +65,150 @@ def witness_state(self, pre, sn):
 
 
 eventing.Kevery.fetchWitnessState = witness_state
+
+
+ORIGINAL_SEALING = basing.Baser.fetchLastSealingEventByEventSeal
+"""keripy's own forward walk from ``sn``, kept for the equivalence test."""
+
+
+class SealIndex:
+    """Which sequence numbers' last events carry each event seal, for one prefix (@2efs0w8j).
+
+    Built lazily and extended on every lookup over the events written since, so a lookup costs
+    the new events and the seal's own entries rather than the KEL. A KEL rewritten beneath it, which
+    is what a recovery rotation does, is noticed by the event at the index's high-water mark having
+    changed or by an establishment event at or below it, and the index is then built again from
+    sn 0; an ordinary rotation lands above the mark and only extends it. An event whose body was
+    missing when it was reached is a gap, read again on each lookup until the body is there, as
+    keripy's walk would find it then.
+    """
+
+    def __init__(self) -> None:
+        self._sns: dict[tuple, list[int]] = {}
+        self._through = -1
+        self._said = None
+        self._establishment = None
+        self._gaps: set[int] = set()
+
+    def lookup(self, kel, seal: tuple, start: int) -> list[int]:
+        """The sequence numbers at or after ``start`` whose last event carried ``seal`` when seen.
+
+        ``kel`` is a view with ``last(on)``, ``items(start)``, ``seals_at(on)`` and
+        ``establishment()``, the last of which is the (sn, SAID) of the latest establishment event.
+        """
+        establishment = kel.establishment()
+        if self._through >= 0 and (
+                kel.last(self._through) != self._said or
+                (establishment != self._establishment and establishment[0] <= self._through)):
+            self.__init__()
+        self._establishment = establishment
+        for on in sorted(self._gaps):
+            seals = kel.seals_at(on)
+            if seals is not None:
+                self._gaps.discard(on)
+                self._add(on, seals)
+        for on, said, seals in kel.items(self._through + 1):
+            if seals is None:
+                self._gaps.add(on)
+            else:
+                self._add(on, seals)
+            self._through, self._said = on, said
+        return sorted(on for on in self._sns.get(seal, ()) if on >= start)
+
+    def _add(self, on: int, seals) -> None:
+        for one in seals:
+            self._sns.setdefault(one, []).append(on)
+
+
+class _View:
+    """One prefix's KEL in a keripy Baser, as :class:`SealIndex` reads it."""
+
+    def __init__(self, db, preb: bytes, kever) -> None:
+        self._db, self._preb, self._kever = db, preb, kever
+
+    def last(self, on: int):
+        return self._db.kels.getLast(keys=self._preb, on=on)
+
+    def items(self, start: int):
+        for _, on, said in self._db.kels.getLastItemIter(keys=self._preb, on=start):
+            yield on, said, self._seals(said)
+
+    def seals_at(self, on: int):
+        said = self.last(on)
+        return None if said is None else self._seals(said)
+
+    def _seals(self, said):
+        serder = _event(self._db, self._preb, said)
+        return None if serder is None else tuple(_keyed(serder.seals))
+
+    def establishment(self):
+        return self._kever.lastEst.s, self._kever.lastEst.d
+
+
+def _event(db, preb: bytes, said):
+    """The event's body, or None when it is missing or cannot be read, as keripy's walk skips it."""
+    try:
+        return db.evts.get(keys=(preb, said))
+    except Exception:
+        return None
+
+
+def _keyed(seals):
+    """Each seal of an event that keripy would compare as a SealEvent, as a hashable key."""
+    for seal in seals or ():
+        if tuple(seal) == SealEvent._fields:
+            try:
+                yield _key(seal)
+            except TypeError:
+                continue
+
+
+def _key(seal) -> tuple:
+    key = tuple(seal[field] for field in SealEvent._fields)
+    hash(key)
+    return key
+
+
+_INDEXES: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+_LOCK = threading.Lock()
+
+
+def sealing_event(self, pre, seal, sn=0):
+    """keripy's ``fetchLastSealingEventByEventSeal``, answered through a :class:`SealIndex`.
+
+    The same answer: the first sequence number at or after ``sn`` whose last event carries the
+    seal and is fully witnessed, or None. Anything the index cannot answer exactly — a seal of
+    another shape, a value that cannot be hashed, an ``sn`` that is not a plain non-negative
+    integer, a prefix with no key state — goes to keripy's own walk.
+    """
+    if tuple(seal) != SealEvent._fields:
+        return None
+    try:
+        wanted = _key(seal)
+    except TypeError:
+        return ORIGINAL_SEALING(self, pre, seal, sn)
+    if type(sn) is not int or sn < 0:
+        return ORIGINAL_SEALING(self, pre, seal, sn)
+    preb = pre.encode() if isinstance(pre, str) else bytes(pre)
+    try:
+        aid = preb.decode()
+    except UnicodeDecodeError:
+        return ORIGINAL_SEALING(self, pre, seal, sn)
+    kever = readthrough.kever(self.kevers, aid)
+    if kever is None:
+        return ORIGINAL_SEALING(self, pre, seal, sn)
+    with _LOCK:
+        indexes = _INDEXES.setdefault(self, {})
+        index = indexes.setdefault(preb, SealIndex())
+        candidates = index.lookup(_View(self, preb, kever), wanted, sn)
+    for on in candidates:
+        said = self.kels.getLast(keys=preb, on=on)
+        serder = None if said is None else _event(self, preb, said)
+        if serder is None or wanted not in set(_keyed(serder.seals)):
+            continue  # no longer the last event there, or no longer carrying the seal
+        if self.fullyWitnessed(serder):
+            return serder
+    return None
+
+
+basing.Baser.fetchLastSealingEventByEventSeal = sealing_event
