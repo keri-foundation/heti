@@ -196,3 +196,22 @@ async def test_an_issue_into_an_incepted_registry_keeps_its_marker_until_its_own
             assert [event.ilk for event in _events(entry.tel)] == [Ilks.rip, Ilks.bup]
     finally:
         await pool.stop()
+
+
+async def test_a_kept_chain_cut_back_to_its_inception_keeps_the_marker(home, passcode, recovery):
+    """Codex on the land: a kept chain with no update in it would pass a check that every kept
+    update is accepted, vacuously. Nothing is recorded and the marker stays."""
+    from heti.anchored.produce.registries import _pinned
+
+    from .test_blinded_issuance import _events as events
+
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        issuer = await box.mint(alias="issuer", **NONE)
+        issued = await issuer.issue(schema=box.learn_schema(raw=SCHEMA_RAW), attributes=ATTRS)
+        rip = events(issued.chain)[0]
+        blinding.begin(lockbox=box, aid=issuer.aid, said=issued.said)
+        box._kept.tels.pin(keys=(issuer.aid, credentials.ISSUED, issued.said),
+                           val=_pinned(rip.raw))
+
+        assert registries._reconcile(box, issuer.aid) is False
+        assert blinding.in_flight(lockbox=box, aid=issuer.aid) == (issued.said,)
