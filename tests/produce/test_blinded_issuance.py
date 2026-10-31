@@ -506,8 +506,7 @@ async def test_an_issue_settled_by_another_act_is_still_recorded_and_refused(box
                                    timeout=4.0)
             pool.set(witnesses[1], PASS)
             await issuer.anchor(seals=({"d": A_DIGEST},), timeout=8.0)  # settles it, then acts
-            said = blinding.in_flight(lockbox=box, aid=issuer.aid)
-            assert said is not None, "the anchor settled, and the issue is not yet recorded"
+            (said,) = blinding.in_flight(lockbox=box, aid=issuer.aid)  # settled, not yet recorded
             if then == "issue":
                 with raises_code(errors.PRIOR_SETTLED):
                     await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid,
@@ -518,7 +517,7 @@ async def test_an_issue_settled_by_another_act_is_still_recorded_and_refused(box
                     [Ilks.rip, Ilks.bup, Ilks.bup]
             settled = {entry.said: entry for entry in issuer.credentials(role="issued")}
             assert len(_events(settled[said].tel)) >= 2
-            assert blinding.in_flight(lockbox=box, aid=issuer.aid) is None
+            assert blinding.in_flight(lockbox=box, aid=issuer.aid) == ()
     finally:
         await pool.stop()
 
@@ -644,7 +643,7 @@ async def test_an_anchor_that_resumed_instead_of_sealing_is_refused(box, monkeyp
         await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     with raises_code(errors.PRIOR_SETTLED):
         await issuer.churn(said=issuance.said)
-    assert blinding.in_flight(lockbox=box, aid=issuer.aid) is not None
+    assert blinding.in_flight(lockbox=box, aid=issuer.aid) != ()
 
 
 async def test_a_revoke_that_settles_an_interrupted_issue_keeps_its_update(box, raises_code):
@@ -660,13 +659,13 @@ async def test_a_revoke_that_settles_an_interrupted_issue_keeps_its_update(box, 
         pool.set(witnesses[1], DROP)
         with pytest.raises(errors.BakoboError):
             await issuer.issue(schema=schema, attributes=ATTRS, timeout=4.0)
-        said = blinding.in_flight(lockbox=box, aid=issuer.aid)
+        (said,) = blinding.in_flight(lockbox=box, aid=issuer.aid)
         pool.set(witnesses[1], PASS)
         with raises_code(errors.PRIOR_SETTLED):
             await issuer.revoke(said=said, timeout=8.0)
         (kept,) = issuer.credentials(role="issued")
         assert [event.ilk for event in _events(kept.tel)] == [Ilks.rip, Ilks.bup]
-        assert blinding.in_flight(lockbox=box, aid=issuer.aid) is None
+        assert blinding.in_flight(lockbox=box, aid=issuer.aid) == ()
         revocation = await issuer.revoke(said=said, timeout=8.0)
         assert len(_events(revocation.chain)) == 3
     finally:

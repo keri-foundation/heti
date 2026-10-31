@@ -165,6 +165,10 @@ class Lockbox:
         """Copies and contexts a presentation is claiming right now, so a second one in flight
         never takes either (@6ffesq9d). In memory: a claim interrupted by a crash leaves its
         seal in the KEL, which is the record that outlives the process."""
+        self._issuing: set[tuple[str, str]] = set()
+        """The (facet, credential) issues running in this process, whose in-flight markers
+        reconciliation leaves alone (@6x3jtpzh). In memory for @6ffesq9d's reason: what outlives
+        a crash is the marker itself, and a marker no running call holds is one to reconcile."""
         self._closed = False
         self._sealing_key: bytes | None = None
         self._signers: dict[str, external.Binding] = {}

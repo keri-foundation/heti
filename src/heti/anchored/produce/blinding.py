@@ -13,6 +13,7 @@ its own registry without asking the issuer per event.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from keri.core import Blinder, BlindState, MtrDex
@@ -38,19 +39,44 @@ def store(*, reger) -> _Salts:
 
 
 def begin(*, lockbox, aid: str, said: str) -> None:
-    """Mark ``said`` as the issue ``aid`` has in flight, until :func:`finish` clears it."""
-    store(reger=lockbox._reger).pending.pin(keys=(aid,), val=said.encode())
+    """Mark ``said`` as an issue ``aid`` has in flight, until :func:`finish` clears it.
+
+    Keyed by the credential as well as the facet, so concurrent issues on one facet each keep a
+    marker of their own (@6x3jtpzh)."""
+    store(reger=lockbox._reger).pending.pin(keys=(aid, said), val=said.encode())
 
 
-def finish(*, lockbox, aid: str) -> None:
-    """Clear ``aid``'s in-flight issue."""
-    store(reger=lockbox._reger).pending.rem(keys=(aid,))
+def finish(*, lockbox, aid: str, said: str) -> None:
+    """Clear ``aid``'s in-flight issue of ``said``, and no other."""
+    store(reger=lockbox._reger).pending.rem(keys=(aid, said))
 
 
-def in_flight(*, lockbox, aid: str) -> str | None:
-    """The SAID of the issue ``aid`` left in flight, or None."""
-    said = store(reger=lockbox._reger).pending.get(keys=(aid,))
-    return None if said is None else bytes(said).decode()
+def in_flight(*, lockbox, aid: str) -> tuple[str, ...]:
+    """The SAIDs of every issue ``aid`` has in flight, running or left by an interrupted call.
+
+    A marker an earlier build pinned under ``aid`` alone is re-keyed the first time it is read, so
+    an issue a crash interrupted under that build is still reconciled (@6x3jtpzh)."""
+    pending = store(reger=lockbox._reger).pending
+    legacy = pending.get(keys=(aid,))
+    if legacy is not None:
+        pending.pin(keys=(aid, legacy.decode()), val=legacy)
+        pending.rem(keys=(aid,))
+    return tuple(said.decode() for _, said in pending.getTopItemIter(keys=(aid,), topive=True))
+
+
+@contextmanager
+def flying(*, lockbox, aid: str, said: str):
+    """Mark the issue of ``said`` in flight, and hold it as a live call's while the block runs.
+
+    Reconciliation passes over a marker a live call holds, which is what keeps one issue from
+    recording a running peer's credential as interrupted (@6x3jtpzh). The marker itself outlives
+    the block unless :func:`finish` cleared it; the hold never does."""
+    begin(lockbox=lockbox, aid=aid, said=said)
+    lockbox._issuing.add((aid, said))
+    try:
+        yield
+    finally:
+        lockbox._issuing.discard((aid, said))
 
 
 def mint() -> str:

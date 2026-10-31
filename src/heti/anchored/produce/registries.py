@@ -361,20 +361,20 @@ class Registry:
         credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
                          acdc=_pinned(acdc.raw), tel=_pinned(bytes(rip.raw) + bytes(bup.raw)),
                          blinders=[blinder])
-        blinding.begin(lockbox=lockbox, aid=self._aid, said=acdc.said)
-        anchored = (rip, bup) if incepting else (bup,)
-        if incepting:
-            lockbox._ingest(rip)
-        sn = await facet._anchor(tuple(_tel_seal(event) for event in anchored), timeout)
-        _demand_sealed(lockbox, self._aid, sn, *(event.said for event in anchored))
-        lockbox._drain()
-        # keripy accepts an update only on a registry it has already accepted, so the blinded
-        # update is ingested once the shared anchor has settled the inception.
-        lockbox._ingest(bup)
-        lockbox._drain()
-        credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
-                         acdc=_pinned(acdc.raw), tel=self.chain(), blinders=[blinder])
-        blinding.finish(lockbox=lockbox, aid=self._aid)
+        with blinding.flying(lockbox=lockbox, aid=self._aid, said=acdc.said):
+            anchored = (rip, bup) if incepting else (bup,)
+            if incepting:
+                lockbox._ingest(rip)
+            sn = await facet._anchor(tuple(_tel_seal(event) for event in anchored), timeout)
+            _demand_sealed(lockbox, self._aid, sn, *(event.said for event in anchored))
+            lockbox._drain()
+            # keripy accepts an update only on a registry it has already accepted, so the blinded
+            # update is ingested once the shared anchor has settled the inception.
+            lockbox._ingest(bup)
+            lockbox._drain()
+            credentials.keep(lockbox=lockbox, aid=self._aid, role=credentials.ISSUED,
+                             acdc=_pinned(acdc.raw), tel=self.chain(), blinders=[blinder])
+            blinding.finish(lockbox=lockbox, aid=self._aid, said=acdc.said)
         return Issuance(acdc=_pinned(acdc.raw), chain=self.chain(), kel=facet.kel(),
                         said=acdc.said, nonced=nonced, regid=self._regid,
                         blinder=blinder.qb64)
@@ -972,7 +972,7 @@ def _demand_sealed(lockbox, aid: str, sn: int, *saids: str) -> None:
 
 
 def _reconcile(lockbox, aid: str) -> bool:
-    """Finish recording the issue ``aid`` left in flight, if its anchor has settled since.
+    """Finish recording every issue ``aid`` left in flight whose anchor has settled since.
 
     ``OwnFacet.issue`` keeps the credential and its unaccepted events, and marks the issue in
     flight, before anchoring; it ingests the update only once the anchor settles. An issue
@@ -980,20 +980,33 @@ def _reconcile(lockbox, aid: str) -> bool:
     next — and this ingests the kept update and records the settled chain, which is what lets
     the caller find the credential in ``credentials(role="issued")`` and grant it.
 
+    Each issue has a marker of its own, so every one a crash interrupted is walked; a marker an
+    issue still running in this process holds is passed over, since that call records its own
+    update (@6x3jtpzh). Returns True when an in-flight issue was found settled.
+    """
+    from . import blinding
+
+    found = False
+    for said in blinding.in_flight(lockbox=lockbox, aid=aid):
+        if (aid, said) not in lockbox._issuing:
+            found = _reconcile_one(lockbox, aid, said) or found
+    return found
+
+
+def _reconcile_one(lockbox, aid: str, said: str) -> bool:
+    """Record the in-flight issue of ``said`` if its anchor has settled, and say whether it had.
+
     The inception and the update are sealed by one anchor, so an accepted inception means the
-    update's anchor exists too. Returns True when an in-flight issue was found settled.
+    update's anchor exists too.
     """
     from . import blinding, credentials, verifying
 
-    said = blinding.in_flight(lockbox=lockbox, aid=aid)
-    if said is None:
-        return False
     lockbox._drain()
     kept = credentials.retained(lockbox=lockbox, aid=aid, role=credentials.ISSUED, said=said)
     if kept is None:
         # Forgotten while in flight. The kept copy was the only record of the update, so there
         # is nothing to ingest or record; the marker goes, or every later act would trip on it.
-        blinding.finish(lockbox=lockbox, aid=aid)
+        blinding.finish(lockbox=lockbox, aid=aid, said=said)
         return False
     tel = lockbox._kept.tels.get(keys=(aid, credentials.ISSUED, said))
     rip, updates = verifying._chain(tel)
@@ -1009,7 +1022,7 @@ def _reconcile(lockbox, aid: str) -> bool:
     lockbox._drain()
     credentials.renew(lockbox=lockbox, aid=aid, role=credentials.ISSUED, said=said,
                       tel=registry.chain())
-    blinding.finish(lockbox=lockbox, aid=aid)
+    blinding.finish(lockbox=lockbox, aid=aid, said=said)
     return True
 
 
