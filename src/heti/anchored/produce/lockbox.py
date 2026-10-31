@@ -1464,11 +1464,10 @@ class Lockbox:
         hab = self._hab(aid)
         # A DND delegator's seal approves nothing, including one recorded before accept refused
         # them, and a delegator whose key state cannot be read cannot be checked (@02wuqkny).
-        delpre = hab.kever.delpre
-        if delpre:
-            delegator = readthrough.kever(self._hby.kevers, delpre)
-            if delegator is None or delegator.doNotDelegate:
-                return False
+        # Asked only of a delegated identifier: ``approved`` answers a root one itself.
+        delegator = readthrough.kever(self._hby.kevers, hab.kever.delpre)
+        if delegator is None or delegator.doNotDelegate:
+            return False
         return self._hby.db.aess.get(keys=(aid.encode(), hab.kever.lastEst.d.encode())) is not None
 
     async def _take_approval(self, aid: str, approval: bytes, *, timeout):
