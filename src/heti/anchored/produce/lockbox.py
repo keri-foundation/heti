@@ -872,6 +872,9 @@ class Lockbox:
         the second of the two places keripy breaks per-AID independence. It is held around each
         write and never across an await.
         """
+        # One deadline for the whole loop (land hostile pass 2): each witness asked in turn is
+        # given what the ones before it left, never the whole timeout again.
+        deadline = time.monotonic() + timeout
         asked, taught = set(credited), set()
         while True:
             wanted = state.witness_threshold
@@ -889,7 +892,8 @@ class Lockbox:
             if not reachable:
                 if unasked and (teacher := self._who_knows_the_set(state, credited, host, taught)):
                     taught.add(teacher)
-                    await self._learn_where_witnesses_live(aid, teacher, timeout)
+                    await self._learn_where_witnesses_live(aid, teacher,
+                                                           deadline - time.monotonic())
                     continue
                 raise errors.PENDING_CORROBORATION(
                     aid=aid, threshold=wanted,
@@ -899,7 +903,7 @@ class Lockbox:
 
             witness = reachable[0]
             asked.add(witness)
-            if await self._ask_witness(aid, witness, timeout):
+            if await self._ask_witness(aid, witness, deadline - time.monotonic()):
                 credited.add(witness)
             with self._locks.environment:
                 state = self._established(aid)

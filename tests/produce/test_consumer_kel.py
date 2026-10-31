@@ -364,3 +364,37 @@ async def test_corroboration_is_given_only_what_the_replay_left_of_the_deadline(
 
     with raises_code(errors.PENDING_CORROBORATION):
         await contact.refresh(timeout=8.0)
+
+
+@pytest.fixture
+async def trio():
+    running = await Pool(count=3).start()
+    try:
+        yield running
+    finally:
+        await running.stop()
+
+
+async def test_witnesses_asked_one_after_another_share_one_deadline(
+        box, stranger, trio, monkeypatch, raises_code):
+    """Land hostile pass 2: corroboration gave every witness it asked in turn the whole time that
+    was left, so two slow witnesses could each take nearly all of it and the refresh succeed well
+    past its deadline. Each witness asked now gets only what the one before it left."""
+    for aid in trio.aids:
+        await box.learn_witness(oobi=trio.oobi(aid))
+    _, oobi = await introduce(stranger, trio, witnesses=3, toad=3 - 1)
+    contact = await box.add_other(oobi=oobi, alias="them")
+    clock = _Clock(step=0.0)
+    monkeypatch.setattr(boxing, "time", types.SimpleNamespace(monotonic=clock.monotonic))
+    given = []
+
+    async def slow(aid, witness, timeout):
+        given.append(timeout)
+        clock.now += 1.5
+        return False
+
+    monkeypatch.setattr(box, "_ask_witness", slow)
+
+    with raises_code(errors.PENDING_CORROBORATION):
+        await contact.refresh(timeout=2.5)
+    assert given == [2.5, 1.0]
