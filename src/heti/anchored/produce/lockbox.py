@@ -31,10 +31,11 @@ import threading
 import time
 import urllib.parse
 from collections.abc import Callable
+from typing import NamedTuple
 
 import httpx
 from keri import kering
-from keri.kering import Version
+from keri.kering import Ilks, Version, Vrsn_1_0, Vrsn_2_0
 from keri.acdc.regbasing import RegBaser
 from keri.acdc.registering import RegistryStore
 from keri.acdc.registraring import Registry as TelRegistry
@@ -711,20 +712,27 @@ class Lockbox:
                     raise
                 last_failure = failure
                 continue
-            if previous is not None and not establishes(aid=aid, stream=genusify(content)):
-                continue
-            where = candidate
-            break
+            # What corroboration is given is the time left when the answer arrived, as it always
+            # was; the replay is bounded by the deadline itself (@557x8ypw).
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise errors.OOBI_UNANSWERED(oobi=candidate, cause="the deadline expired")
+            carried = await self._replay(aid=aid, oobi=candidate, content=content,
+                                         deadline=deadline)
+            # A refresh credits an answer only if it agrees with the KEL already held, so a host
+            # that answered with something else does not stand in for the designated witnesses.
+            # A fork it revealed dominates, as it does everywhere (@d6gxvs): it never agrees, and
+            # it is reported below rather than passed over for the next candidate.
+            if (previous is None or _agrees(self._hby.db, aid, carried)
+                    or forked_at(db=self._hby.db, aid=aid)):
+                where = candidate
+                break
         else:
             if last_failure is not None:
                 raise last_failure
             raise errors.OOBI_UNANSWERED(oobi=where, cause="no designated witness answered")
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise errors.OOBI_UNANSWERED(oobi=where, cause="the deadline expired")
 
         with self._locks.environment:
-            _absorb_replies(self._hby.db, content)
             try:
                 state = self._established(aid)
             except errors.BakoboError as failure:
@@ -742,6 +750,30 @@ class Lockbox:
             credited={introducer} if introducer else set(),
             timeout=remaining,
         )
+
+    async def _replay(self, *, aid: str, oobi: str, content: bytes, deadline: float):
+        """Replay an answer into this lockbox in steps, and return what it carried (@557x8ypw).
+
+        Only what the lockbox does not already hold reaches keripy (:func:`_skim`), so a refresh
+        costs what is new. A first resolution has nothing to skip and is the one replay that can
+        be long, so the steps look at the deadline between them and yield to the event loop: a
+        key history too long for one deadline stops with what was replayed kept, and the retry
+        that ``e.state.pending.replay.r`` invites skims those events and starts after them.
+
+        The environment-wide lock is held for each step and never across the yield, for
+        @7xvdw8yv's reason: the parse writes through the shared ``Kevery``.
+        """
+        with self._locks.environment:
+            skimmed = _skim(self._hby.db, content)
+        total = len(skimmed.messages)
+        for index, step in enumerate(skimmed.steps(REPLAY_STEP)):
+            if index and time.monotonic() >= deadline:
+                raise errors.REPLAY_UNFINISHED(aid=aid, oobi=oobi, replayed=index * REPLAY_STEP,
+                                               total=total)
+            with self._locks.environment:
+                _parse(self._hby.db, step)
+            await asyncio.sleep(0)
+        return skimmed.carried
 
     def _take_watched(self, aid: str, segment, *, received: float) -> bool:
         """Replay a watcher's answer about ``aid`` as a gathered KEL is replayed, then date it.
@@ -915,21 +947,20 @@ class Lockbox:
     async def _ask_witness(self, aid: str, witness: str, timeout: float) -> bool:
         """Fetch one witness's answer about ``aid``, and say whether it contributed anything.
 
-        Contributed means the bytes establish this identifier **on their own** — the same test the
-        consume half applies per segment. A witness that answers about somebody else, or with
-        something that is not a stream at all, has not answered the question, and crediting it
-        toward the threshold would let one witness satisfy a quorum by replying with noise.
+        Contributed means the answer carries this identifier's inception and agrees with the KEL
+        the lockbox holds once it is replayed (:func:`_agrees`, @557x8ypw). A witness that answers
+        about somebody else, or with something that is not a stream at all, has not answered the
+        question, and crediting it toward the threshold would let one witness satisfy a quorum by
+        replying with noise.
         """
         for url in _endpoints(self._hby.db, witness):
             try:
                 content = await _fetch(f"{url.rstrip('/')}/oobi/{aid}/witness/{witness}", timeout)
             except errors.BakoboError:
                 continue
-            if not establishes(aid=aid, stream=genusify(content)):
-                continue
             with self._locks.environment:
-                _absorb_replies(self._hby.db, content)
-            return True
+                if _agrees(self._hby.db, aid, _absorb_replies(self._hby.db, content)):
+                    return True
         return False
 
     # --- making one ---
@@ -2012,19 +2043,145 @@ async def _fetch(oobi: str, timeout: float) -> bytes:
     return bytes(held)
 
 
-def _absorb_replies(db, stream: bytes, *, local: bool = False) -> None:
+def _absorb_replies(db, stream: bytes, *, local: bool = False) -> tuple:
     """Parse a witness's own introduction into this lockbox's database.
 
     Not lax about who signed what: the end-role and loc-scheme replies in an OOBI are signed by the
     witness, and the parser verifies them against the inception event carried alongside. What is
     unverified is dropped, so a URL that answers with somebody else's bytes teaches heti nothing.
+
+    Key events the lockbox already holds are skimmed off first (@557x8ypw), and what comes back is
+    every key event the stream carried, held or not, for :func:`_agrees` to judge.
     """
+    skimmed = _skim(db, stream)
+    _parse(db, skimmed.stream, local=local)
+    return skimmed.carried
+
+
+def _parse(db, stream: bytes, *, local: bool = False) -> None:
+    """Hand ``stream`` to keripy as it is, then let keripy's escrows run."""
     router = routing.Router()
     revery = routing.Revery(db=db, rtr=router, lax=False, local=False)
     kevery = eventing.Kevery(db=db, lax=False, local=local, rvy=revery)
     kevery.registerReplyRoutes(router=router)
     parsing.Parser(framed=True, kvy=kevery, rvy=revery).parse(ims=bytearray(stream), local=local)
     kevery.processEscrows()
+
+
+REPLAY_STEP = 100
+"""Messages heti hands keripy between two looks at the deadline (@557x8ypw).
+
+keripy accepts a new key event in about 2 ms on this pin, so a step is a fifth of a second: short
+enough that a deadline is overrun by at most that much and other coroutines are not starved, long
+enough that the yields between steps cost nothing worth measuring."""
+
+_KEY_EVENTS = frozenset({Ilks.icp, Ilks.rot, Ilks.ixn, Ilks.dip, Ilks.drt})
+"""The ilks keripy logs in a KEL, which are the only messages a skim may drop."""
+
+_GENERA = (Vrsn_1_0, Vrsn_2_0)
+
+
+class _Skimmed(NamedTuple):
+    """An answer with the key events the lockbox already holds taken out (@557x8ypw)."""
+
+    genus: bytes
+    """The genus pin the answer opened with, restated before every step so each frames alike."""
+
+    messages: tuple
+    """Each message kept, attachments and all, in the order the answer gave them."""
+
+    rest: bytes
+    """Whatever followed the last message heti could frame, passed through unread."""
+
+    carried: tuple
+    """``(prefix, sn, said)`` of every key event the answer carried, held or not."""
+
+    @property
+    def stream(self) -> bytes:
+        return self.genus + b"".join(self.messages) + self.rest
+
+    def steps(self, size: int) -> list[bytes]:
+        """The kept stream in steps of ``size`` messages; at least one, so escrows always run."""
+        chunks = [self.messages[at:at + size] for at in range(0, len(self.messages), size)]
+        chunks = chunks or [()]
+        return [self.genus + b"".join(chunk) + (self.rest if last else b"")
+                for last, chunk in ((index == len(chunks) - 1, chunk)
+                                    for index, chunk in enumerate(chunks))]
+
+
+def _skim(db, stream: bytes) -> _Skimmed:
+    """Take out of ``stream`` every key event this lockbox has already accepted (@557x8ypw).
+
+    keripy treats an event it holds as a likely duplicate and walks back to the last establishment
+    event to re-verify it, so replaying a held KEL of interaction events costs reads quadratic in
+    its length. Dropping those events before keripy sees them makes a refresh cost what is new.
+
+    Framing reads only what the bytes say about their own extent: the version string sizes the
+    body and the attachment group counts its quadlets. The first message heti cannot frame that
+    way ends the skim, and it and everything after it go to keripy untouched, so the skim can make
+    heti cheaper and never makes it refuse what keripy would have taken. An event is dropped only
+    if its claimed prefix, sequence number and SAID name an event the lockbox has accepted, and
+    never one of the lockbox's own prefixes, whose receipts may still be arriving. The claim is
+    not verified, because nothing dropped is believed: at worst a body that lies about its SAID is
+    dropped in favour of the event the lockbox already holds under it.
+    """
+    gvrsn, at = Version, 0
+    for genus in _GENERA:
+        pin = bytes(Counter.makeGVC(version=genus))
+        if stream.startswith(pin):
+            gvrsn, at = genus, len(pin)
+    head, view = stream[:at], memoryview(stream)
+    kept, carried = [], []
+    while at < len(stream):
+        framed = _frame(view, at, gvrsn)
+        if framed is None:
+            break
+        serder, end = framed
+        if serder.ilk in _KEY_EVENTS:
+            carried.append((serder.pre, serder.sn, serder.said))
+            if serder.pre not in db.prefixes and serder.said in db.kels.get(keys=serder.pre,
+                                                                            on=serder.sn):
+                at = end
+                continue
+        kept.append(bytes(view[at:end]))
+        at = end
+    return _Skimmed(genus=head, messages=tuple(kept), rest=bytes(view[at:]), carried=tuple(carried))
+
+
+def _frame(view, at: int, gvrsn):
+    """The message starting at ``at`` and where it ends, or ``None`` if heti cannot tell."""
+    try:
+        size = kering.smell(view[at:at + kering.SMELLSIZE]).size
+        serder = serdering.SerderKERI(raw=bytearray(view[at:at + size]), verify=False)
+        end = at + serder.size
+        if end < len(view) and view[end] == ord("-"):
+            counter = Counter(qb64b=bytes(view[end:end + _COUNTER_SPAN]), version=gvrsn)
+            if counter.name not in ("AttachmentGroup", "BigAttachmentGroup"):
+                return None
+            end += counter.byteSize() + counter.byteCount()
+    except Exception:
+        # Bytes heti cannot frame go to keripy as they are, and keripy decides what they are; a
+        # narrower catch could only turn a skim that gave up into a refusal keripy would not make.
+        return None
+    return (serder, end) if end <= len(view) else None
+
+
+_COUNTER_SPAN = 8
+"""Enough of the stream to hold the longest attachment-group counter, so one is read whole."""
+
+
+def _agrees(db, aid: str, carried) -> bool:
+    """Whether an answer about ``aid`` agrees with the KEL this lockbox holds, once replayed.
+
+    It must carry the identifier's inception, so it is a key history and not a fragment, and every
+    event it carries for ``aid`` must be in the lockbox's KEL at its sequence number afterwards, so
+    nothing it said was rejected. Stricter than replaying it alone, which credited an answer whose
+    later events keripy refused, and no more use to a replaying attacker than the genuine KEL,
+    which anybody can replay (@557x8ypw).
+    """
+    own = [(sn, said) for prefix, sn, said in carried if prefix == aid]
+    return (any(sn == 0 for sn, _ in own)
+            and all(said in db.kels.get(keys=aid, on=sn) for sn, said in own))
 
 
 def _endpoints(db, aid: str) -> tuple[str, ...]:

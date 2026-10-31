@@ -48,7 +48,7 @@ _MINTED_HERE = {
     "MALFORMED_CONTACT", "TRANSFERABLE_CONTACT", "NO_OOBI", "OVERSIZE",
     "DATA_OOBI", "ROLELESS_OOBI_EMPTY", "IDENTIFIER_OOBI",
     "OOBI_UNANSWERED", "NO_ENDPOINT", "ABANDONED", "ROTATION_DIGEST_MISMATCH",
-    "PENDING_CORROBORATION", "PENDING_APPROVAL", "WRONG_DELEGATOR", "DELEGATION_FORBIDDEN",
+    "PENDING_CORROBORATION", "REPLAY_UNFINISHED", "PENDING_APPROVAL", "WRONG_DELEGATOR", "DELEGATION_FORBIDDEN",
     "MALFORMED_REQUEST", "UNSAFE_WITNESS_CHANGE", "NOT_DELEGATED",
     "MALFORMED_SCHEMA", "UNKNOWN_SCHEMA", "MISNAMED_SCHEMA", "SCHEMA_DIALECT", "SCHEMA_MISMATCH",
     "MALFORMED_RULES", "MISSAIDED_RULES", "MISSAIDED_ATTRIBUTES",
@@ -223,6 +223,7 @@ RAISED_BY = {
     "MISSING_KEL": "test_others.py",
     "DUPLICITY": "test_others.py",
     "PENDING_CORROBORATION": "test_corroboration.py",
+    "REPLAY_UNFINISHED": "test_consumer_kel.py",
     "PENDING_APPROVAL": "test_delegating.py",
     "WRONG_DELEGATOR": "test_delegating.py",
     "DELEGATION_FORBIDDEN": "test_delegating.py",
@@ -440,7 +441,7 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_twenty_six_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_twenty_seven_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
@@ -452,6 +453,7 @@ def test_exactly_twenty_six_codes_are_retryable_and_each_names_a_remedy():
         "e.state.missing.kel.roleless.r",   # an identifier not yet witnessed may establish
         "e.env.oobi.timeout.r",             # nothing was written, so asking again is honest
         "e.state.pending.corroboration.r",  # a witness that was unreachable may reply later
+        "e.state.pending.replay.r",         # a retry replays only what the last one did not
         "e.state.pending.approval.r",       # the delegator may still seal it
         "e.state.pending.prior.r",          # the prior act settled; asking again performs yours
         "e.state.pending.anchor.r",         # the anchor may still be in flight (the maes posture)
