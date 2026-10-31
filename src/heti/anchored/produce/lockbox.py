@@ -974,9 +974,13 @@ class Lockbox:
         code has nothing to seal, so passing either alongside it is a mistake. ``signer_timeout``
         bounds every operation of that signer in this session, and is absent by default because a
         person may be the one signing. The binding lasts while this lockbox is open; after a
-        reopen, :meth:`attach_signer` binds it again.
+        reopen, :meth:`attach_signer` binds it again. With ``delegator`` as well, the inception is
+        a ``dip`` and the facet comes back unapproved, exactly as it does for keys this lockbox
+        holds (@02wuqkny).
         """
         self._open_or_raise()
+        if delegator is not None:
+            _demand_delegator(delegator)
         binding = None
         if signer is None:
             if signer_timeout is not None:
@@ -988,9 +992,6 @@ class Lockbox:
             if recovery is not None:
                 raise TypeError("a recovery code seals next keys this lockbox holds, and an "
                                 "external signer holds its own; drop recovery=")
-            if delegator is not None:
-                raise errors.EXTERNAL_SIGNER_UNSUPPORTED(aid="a new delegated identifier",
-                                                         act="a delegated inception")
         key = sealing.resolve(self, recovery) if binding is None else None
         if alias is not None and not isinstance(alias, str):
             raise TypeError(f"alias must be a str, not {type(alias).__name__}")
@@ -1007,7 +1008,8 @@ class Lockbox:
                 aid = await external.incept(self, binding=binding, wits=designated,
                                             toad=threshold,
                                             establishment_only=bool(establishment_only),
-                                            do_not_delegate=bool(do_not_delegate))
+                                            do_not_delegate=bool(do_not_delegate),
+                                            delegator=delegator)
                 self._signers[aid] = binding
             else:
                 # Inside the transient span, so neither key keripy creates here is ever written
@@ -1464,6 +1466,12 @@ class Lockbox:
         the latest event *is* the establishment event under decision.
         """
         hab = self._hab(aid)
+        # A DND delegator's seal approves nothing, including one recorded before accept refused
+        # them, and a delegator whose key state cannot be read cannot be checked (@02wuqkny).
+        # Asked only of a delegated identifier: ``approved`` answers a root one itself.
+        delegator = readthrough.kever(self._hby.kevers, hab.kever.delpre)
+        if delegator is None or delegator.doNotDelegate:
+            return False
         return self._hby.db.aess.get(keys=(aid.encode(), hab.kever.lastEst.d.encode())) is not None
 
     async def _take_approval(self, aid: str, approval: bytes, *, timeout):
@@ -1477,6 +1485,10 @@ class Lockbox:
             _absorb_replies(self._hby.db, approval)
             if delegator not in self._hby.kevers:
                 raise errors.MISSING_KEL(aid=delegator)
+            # A validator drops a delegated event whose delegator carries DND, and keripy skips that
+            # here because this lockbox owns the delegatee's event (@02wuqkny).
+            if self._hby.kevers[delegator].doNotDelegate:
+                raise errors.DELEGATION_FORBIDDEN(aid=aid, delegator=delegator)
             seal = dict(i=aid, s=hab.kever.serder.ked["s"], d=hab.kever.serder.said)
             sealing = self._hby.db.fetchLastSealingEventByEventSeal(delegator, seal=seal)
             if sealing is None:
@@ -1617,6 +1629,25 @@ class Lockbox:
 
 
 # --- module-level helpers, kept out of the class so the public surface stays the surface ---
+
+
+def _demand_delegator(delegator) -> None:
+    """Refuse a ``delegator=`` that is not a canonical, transferable prefix, before anything is made.
+
+    Before, because an external signer's ``incept`` cannot be undone: refusing afterwards would
+    leave that signer holding keys no identifier uses, and a corrected retry refusing it (@02wuqkny).
+    """
+    if not isinstance(delegator, str):
+        raise TypeError(f"delegator must be an identifier prefix, not {type(delegator).__name__}")
+    try:
+        prefixer = coring.Prefixer(qb64=delegator)
+    except Exception:
+        prefixer = None
+    if prefixer is None or prefixer.qb64 != delegator:
+        raise ValueError(f"delegator must be an identifier prefix, not {delegator!r}")
+    if not prefixer.transferable:
+        raise ValueError(f"delegator must be a transferable identifier, since {delegator} has no "
+                         f"key history to seal an approval into")
 
 
 def _check_policy(key_state) -> None:
