@@ -712,8 +712,6 @@ class Lockbox:
                     raise
                 last_failure = failure
                 continue
-            # What corroboration is given is the time left when the answer arrived, as it always
-            # was; the replay is bounded by the deadline itself (@557x8ypw).
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise errors.OOBI_UNANSWERED(oobi=candidate, cause="the deadline expired")
@@ -744,11 +742,13 @@ class Lockbox:
         # The introducing witness counts only if the state it just proved still designates it. An
         # OOBI written down before a witness rotation names somebody who no longer witnesses
         # anything, and that is the case this design exists for rather than an error (@7xvdw8yv).
+        # What is left of the one deadline, replay charged (land hostile pass 1): a replay that
+        # spent it leaves corroboration nothing, and an unanswered witness fails closed.
         introducer = _eid_in(where)
         return await self._corroborate(
             aid=aid, state=state, host=where,
             credited={introducer} if introducer else set(),
-            timeout=remaining,
+            timeout=deadline - time.monotonic(),
         )
 
     async def _replay(self, *, aid: str, oobi: str, content: bytes, deadline: float):
@@ -2136,11 +2136,11 @@ def _skim(db, stream: bytes) -> _Skimmed:
         framed = _frame(view, at, gvrsn)
         if framed is None:
             break
-        serder, end = framed
-        if serder.ilk in _KEY_EVENTS:
-            carried.append((serder.pre, serder.sn, serder.said))
-            if serder.pre not in db.prefixes and serder.said in db.kels.get(keys=serder.pre,
-                                                                            on=serder.sn):
+        event, end = framed
+        if event is not None:
+            prefix, sn, said = event
+            carried.append(event)
+            if prefix not in db.prefixes and said in db.kels.get(keys=prefix, on=sn):
                 at = end
                 continue
         kept.append(bytes(view[at:end]))
@@ -2149,10 +2149,15 @@ def _skim(db, stream: bytes) -> _Skimmed:
 
 
 def _frame(view, at: int, gvrsn):
-    """The message starting at ``at`` and where it ends, or ``None`` if heti cannot tell."""
+    """Where the message at ``at`` ends, with ``(prefix, sn, said)`` if it is a key event.
+
+    ``None`` if heti cannot tell. Every field is read inside the guard, since a body framed
+    without verification may say anything (land hostile pass 1: a malformed ``s`` raised).
+    """
     try:
         size = kering.smell(view[at:at + kering.SMELLSIZE]).size
         serder = serdering.SerderKERI(raw=bytearray(view[at:at + size]), verify=False)
+        event = ((serder.pre, serder.sn, serder.said) if serder.ilk in _KEY_EVENTS else None)
         end = at + serder.size
         if end < len(view) and view[end] == ord("-"):
             counter = Counter(qb64b=bytes(view[end:end + _COUNTER_SPAN]), version=gvrsn)
@@ -2163,7 +2168,7 @@ def _frame(view, at: int, gvrsn):
         # Bytes heti cannot frame go to keripy as they are, and keripy decides what they are; a
         # narrower catch could only turn a skim that gave up into a refusal keripy would not make.
         return None
-    return (serder, end) if end <= len(view) else None
+    return (event, end) if end <= len(view) else None
 
 
 _COUNTER_SPAN = 8

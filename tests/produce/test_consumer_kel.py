@@ -334,3 +334,33 @@ def test_a_message_with_no_attachments_is_framed_by_its_body_alone(box):
 
     assert skimmed.stream == stream[:genus]
     assert len(skimmed.carried) == 2
+
+
+def test_a_sequence_number_that_is_not_a_number_ends_the_skim_rather_than_escaping(box):
+    """Hostile pass 1 on the land: a body framed without verification still has to be read, and
+    reading a malformed ``s`` raised keripy's own exception out of the skim."""
+    held = _grown(Baseline.inception(witnesses=0), 1)
+    _held(box, held)
+    broken = held.stream().replace(b'"s":"1"', b'"s":"X"', 1)
+    assert broken != held.stream()
+
+    skimmed = boxing._skim(box._hby.db, broken)
+
+    assert skimmed.rest.startswith(b'{"v"') and b'"s":"X"' in skimmed.rest
+    assert len(skimmed.carried) == 1
+
+
+async def test_corroboration_is_given_only_what_the_replay_left_of_the_deadline(
+        box, stranger, pool, monkeypatch, raises_code):
+    """Hostile pass 1 on the land: the time a replay takes comes out of the same deadline, so a
+    replay that spent it leaves the corroborating witness nothing and the refresh fails closed."""
+    for aid in pool.aids:
+        await box.learn_witness(oobi=pool.oobi(aid))
+    theirs, oobi = await introduce(stranger, pool, witnesses=2, toad=2)
+    contact = await box.add_other(oobi=oobi, alias="them")
+    await theirs.anchor(seals=({"d": A_DIGEST},))
+    await settle()
+    _paced(monkeypatch, _Clock(step=9.0))
+
+    with raises_code(errors.PENDING_CORROBORATION):
+        await contact.refresh(timeout=8.0)
