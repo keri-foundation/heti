@@ -159,3 +159,40 @@ async def test_a_marker_an_earlier_build_pinned_under_the_facet_alone_is_still_r
             await issuer.issue(schema=schema, attributes=ATTRS)
         assert blinding.in_flight(lockbox=box, aid=issuer.aid) == ()
         assert _ilks(box, issuer.aid, said) == [Ilks.rip, Ilks.bup]
+
+
+async def test_an_issue_into_an_incepted_registry_keeps_its_marker_until_its_own_update_settles(
+        home, passcode, recovery, raises_code):
+    """Codex on the land: a registry incepted earlier (@0w8jq8p5) is accepted before the issue's
+    update is anchored, so an accepted inception does not mean the issue settled. Reconciling
+    before the update's anchor reaches toad records nothing and keeps the marker."""
+    import pytest
+
+    from .test_registries import _witnessed
+    from .witnesses import DROP, PASS, Pool
+
+    pool = await Pool(count=2).start()
+    try:
+        with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+            issuer, witnesses = await _witnessed(box, pool)
+            schema = box.learn_schema(raw=SCHEMA_RAW)
+            registry = await issuer.incept_registry(timeout=8.0)
+            pool.set(witnesses[1], DROP)
+            with pytest.raises(errors.BakoboError):
+                await issuer.issue(schema=schema, attributes=ATTRS, registry=registry.regid,
+                                   timeout=4.0)
+            (said,) = blinding.in_flight(lockbox=box, aid=issuer.aid)
+
+            assert registries._reconcile(box, issuer.aid) is False
+            assert blinding.in_flight(lockbox=box, aid=issuer.aid) == (said,)
+            assert _ilks(box, issuer.aid, said) == [Ilks.rip]
+
+            pool.set(witnesses[1], PASS)
+            with raises_code(errors.PRIOR_SETTLED):
+                await issuer.issue(schema=schema, attributes=ATTRS, timeout=8.0)
+            assert blinding.in_flight(lockbox=box, aid=issuer.aid) == ()
+            assert _ilks(box, issuer.aid, said) == [Ilks.rip, Ilks.bup]
+            (entry,) = issuer.credentials(role="issued")
+            assert [event.ilk for event in _events(entry.tel)] == [Ilks.rip, Ilks.bup]
+    finally:
+        await pool.stop()
