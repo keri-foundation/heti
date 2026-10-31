@@ -1002,8 +1002,8 @@ def _reconcile(lockbox, aid: str) -> bool:
 def _reconcile_one(lockbox, aid: str, said: str) -> bool:
     """Record the in-flight issue of ``said`` if its anchor has settled, and say whether it had.
 
-    The inception and the update are sealed by one anchor, so an accepted inception means the
-    update's anchor exists too.
+    Settled means the issue's own update is accepted, not merely its registry: a registry
+    incepted earlier is accepted before the update is anchored.
     """
     from . import blinding, credentials, verifying
 
@@ -1026,8 +1026,14 @@ def _reconcile_one(lockbox, aid: str, said: str) -> bool:
     for update in updates:
         lockbox._ingest(update)
     lockbox._drain()
-    credentials.renew(lockbox=lockbox, aid=aid, role=credentials.ISSUED, said=said,
-                      tel=registry.chain())
+    chain = registry.chain()
+    _, accepted = verifying._chain(chain)
+    if not {update.said for update in updates} <= {update.said for update in accepted}:
+        # A registry incepted before the issue (@0w8jq8p5) is accepted while the update's own
+        # anchor is still short of toad, so the inception alone proves nothing: the marker
+        # stays until the update is accepted (codex on the land of @6x3jtpzh).
+        return False
+    credentials.renew(lockbox=lockbox, aid=aid, role=credentials.ISSUED, said=said, tel=chain)
     blinding.finish(lockbox=lockbox, aid=aid, said=said)
     return True
 
