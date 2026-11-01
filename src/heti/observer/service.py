@@ -7,6 +7,7 @@ import asyncio
 import base64
 import binascii
 import logging
+import re
 import secrets
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -43,6 +44,11 @@ MAX_QUEUED_BATCHES = 64
 MAX_QUEUED_BYTES = 64 * 1024 * 1024
 GAP_GRACE = 5.0
 BATCH_JUDGE_TIMEOUT = 120.0
+
+_REGID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+"""A registry identifier's shape, as the read checks it (server.py). A head sent under any other
+name can never match the chain it carries, so it is never retained for a retry: retaining it would
+let the Registrar store names of any size (codex's hostile pass on this land)."""
 
 
 @dataclass
@@ -246,7 +252,7 @@ class Observer:
             return {"ignored": "superseded"}
         self.store.release(None if full else [head["registry"] for head in heads])
         kept = {regid: chain for regid, chain in retryable.items()
-                if regid not in verified and not any(
+                if _REGID.fullmatch(regid) and regid not in verified and not any(
                     item.batch["full"] or regid in item.registries for item in later)}
         if not self.store.retain(kept, due=now + RETRY_BASE, max_heads=MAX_PENDING_HEADS,
                                  max_bytes=MAX_PENDING_BYTES):

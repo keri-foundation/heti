@@ -33,6 +33,15 @@ _SCHEMA = (
 )
 
 
+_SIZE = "(length(CAST(regid AS BLOB)) + length(chain))"
+"""What one retained head costs against the byte cap: its registry name as well as its chain, since
+both come from the untrusted Registrar and both are stored (codex's hostile pass on this land)."""
+
+
+def _size(regid: str, chain: bytes) -> int:
+    return len(regid.encode()) + len(chain)
+
+
 class Retained(NamedTuple):
     """One head kept for a retry: unverified, so it is judged again and never answered from."""
 
@@ -93,7 +102,7 @@ class ObserverStore:
                                 ("seed", fiki.Key.generate().seed)):
                 self._db.execute("INSERT OR IGNORE INTO meta VALUES (?, ?)", (name, value))
             count, size, token = self._db.execute(
-                "SELECT count(*), coalesce(sum(length(chain)), 0), coalesce(max(token), 0) "
+                f"SELECT count(*), coalesce(sum({_SIZE}), 0), coalesce(max(token), 0) "
                 "FROM pending").fetchone()
         self._retained_count, self._retained_bytes, self._token = count, size, token
 
@@ -228,17 +237,18 @@ class ObserverStore:
         fitted = True
         with self._tx():
             for regid, chain in heads.items():
-                row = self._db.execute("SELECT length(chain) FROM pending WHERE regid=?",
+                row = self._db.execute(f"SELECT {_SIZE} FROM pending WHERE regid=?",
                                        (regid,)).fetchone()
                 count = self._retained_count - (row is not None)
                 size = self._retained_bytes - (row[0] if row is not None else 0)
-                if count + 1 > max_heads or size + len(chain) > max_bytes:
+                if count + 1 > max_heads or size + _size(regid, chain) > max_bytes:
                     fitted = False
                     continue
                 self._token += 1
                 self._db.execute("INSERT OR REPLACE INTO pending VALUES (?, ?, ?, 0, ?)",
                                  (regid, chain, due, self._token))
-                self._retained_count, self._retained_bytes = count + 1, size + len(chain)
+                self._retained_count = count + 1
+                self._retained_bytes = size + _size(regid, chain)
         return fitted
 
     def release(self, regids=None) -> None:
@@ -253,7 +263,7 @@ class ObserverStore:
             self._retained_count = self._retained_bytes = 0
             return
         for regid in regids:
-            row = self._db.execute("DELETE FROM pending WHERE regid=? RETURNING length(chain)",
+            row = self._db.execute(f"DELETE FROM pending WHERE regid=? RETURNING {_SIZE}",
                                    (regid,)).fetchone()
             if row is not None:
                 self._retained_count -= 1
@@ -263,7 +273,7 @@ class ObserverStore:
         """Forget a retained head only if it is still the retention a retry judged."""
         with self._tx():
             row = self._db.execute(
-                "DELETE FROM pending WHERE regid=? AND token=? RETURNING length(chain)",
+                f"DELETE FROM pending WHERE regid=? AND token=? RETURNING {_SIZE}",
                 (regid, token)).fetchone()
             if row is not None:
                 self._retained_count -= 1

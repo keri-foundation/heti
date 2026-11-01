@@ -375,6 +375,24 @@ async def test_a_retry_tick_judges_multiple_due_heads_but_only_its_work_limit(
     assert store.snapshot(heads[1][0])[2] is False
 
 
+@pytest.mark.parametrize("name", ["E" + "x" * 128, "E/../x", ""])
+async def test_a_head_under_a_name_no_registry_has_is_never_retained(
+        world, monkeypatch, name):
+    """codex's hostile pass on this land: such a name can never match its chain, so keeping it
+    would only let the Registrar store names of any size."""
+    box, issuer, regid, issuance, store, _, observer = world
+
+    async def stale(chain):
+        raise errors.MISSING_KEL(aid=issuer.aid)
+
+    monkeypatch.setattr(observer, "judge", stale)
+    report = await observer.receive(_batch(observer, 1, [
+        _head(name, issuer.aid, issuance.chain)], full=True), now=100.0)
+    assert name in report["refused"]
+    assert store.retained() == {}
+    assert store.sequence()[2] is False, "nothing was forgotten, so nothing resubscribes"
+
+
 async def test_a_retry_tick_gathers_one_kel_per_issuer_for_all_its_heads(
         world, passcode, tmp_path, monkeypatch, recovery):
     """@3prxc795: a stale issuer with many refused heads costs one gather a tick, not one per
