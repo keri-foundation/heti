@@ -463,7 +463,7 @@ def test_exactly_twenty_seven_codes_are_retryable_and_each_names_a_remedy():
         "e.env.observer.unavailable.r",     # an Observer that is restarting answers again
         "e.state.pending.registry.r",       # the Registrar's next full batch may carry it
         "e.state.pending.freshness.r",      # the next window's batch refreshes the Observer
-        "e.state.pending.resync.r",         # the resubscription's full batch 1 closes the gap
+        "e.state.pending.resync.r",         # a retried or resubscribed head closes the gap
         "e.state.pending.batch.backlog.r",  # the worker drains earlier accepted batches
         "e.env.registrar.unavailable.r",    # a Registrar unreachable now may answer later
         "e.state.conflict.lockbox.loop.r",  # the other loop's witnessed work finishes

@@ -7,6 +7,7 @@ import asyncio
 import base64
 import binascii
 import logging
+import re
 import secrets
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -26,14 +27,17 @@ logger = logging.getLogger(__name__)
 
 _batch_observations: ContextVar[dict[str, _BatchObservation] | None] = ContextVar(
     "observer_batch_observations", default=None)
-"""One KEL observation per issuer per batch (@4fgkgc3t's 2026-09-25 follow-up), set by `receive`
-around its head loop and read by `judge`. A ContextVar rather than a parameter because `judge` is
-also reached from `retry`, outside any batch, where each call must gather afresh: the default None
-means "no batch", so neither caller has to say which kind of call it is."""
+"""One KEL observation per issuer per batch (@4fgkgc3t's 2026-09-25 follow-up), or per retry tick
+(@3prxc795), set by `receive` around its head loop and by `retry` around its tick, and read by
+`judge`. A ContextVar rather than a parameter because `judge` is also called on its own, where it
+must gather afresh: the default None means "neither", so no caller has to say which it is."""
 
-MAX_PENDING_HEADS = 64
-MAX_PENDING_BYTES = 16 * 1024 * 1024
-RETRY_TICK_LIMIT = 8
+MAX_PENDING_HEADS = 250_000
+"""The most refused heads kept for a retry. They live in the store, not in memory, because the
+backlog to survive is a full batch's worth (@3prxc795); the cap is there because the Registrar is
+untrusted, and passing it resubscribes rather than forgetting a head."""
+MAX_PENDING_BYTES = 256 * 1024 * 1024
+RETRY_TICK_LIMIT = 64
 RETRY_BASE = 1.0
 RETRY_CEILING = 60.0
 MAX_QUEUED_BATCHES = 64
@@ -41,12 +45,10 @@ MAX_QUEUED_BYTES = 64 * 1024 * 1024
 GAP_GRACE = 5.0
 BATCH_JUDGE_TIMEOUT = 120.0
 
-
-@dataclass
-class _Pending:
-    chain: bytes
-    due: float
-    attempts: int = 0
+_REGID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+"""A registry identifier's shape, as the read checks it (server.py). A head sent under any other
+name can never match the chain it carries, so it is never retained for a retry: retaining it would
+let the Registrar store names of any size (codex's hostile pass on this land)."""
 
 
 @dataclass
@@ -92,7 +94,6 @@ class Observer:
 
     def __init__(self, *, store, lockbox, registrar, recency: float) -> None:
         self.store, self.lockbox, self.registrar, self.recency = store, lockbox, registrar, recency
-        self._pending: dict[str, _Pending] = {}
         self._queued: dict[int, _Queued] = {}
         self._queued_bytes = 0
         self._drain_task: asyncio.Task | None = None
@@ -114,11 +115,7 @@ class Observer:
         item = _Queued(batch, now, size, tuple(head["registry"] for head in heads))
         self._queued[number] = item
         self._queued_bytes += size
-        if batch["full"]:
-            self._pending.clear()
-        else:
-            for regid in item.registries:
-                self._pending.pop(regid, None)
+        self.store.release(None if batch["full"] else item.registries)
         expected = self.store.sequence()[0] + 1
         missing = False
         for queued_number in sorted(self._queued):
@@ -253,55 +250,61 @@ class Observer:
             queued_full=any(item.batch["full"] for item in later))
         if outcomes is None:  # recovered from, or overtaken, while its heads were judged
             return {"ignored": "superseded"}
-        if full:
-            self._pending.clear()
-        for head in heads:
-            regid = head["registry"]
-            self._pending.pop(regid, None)
-            if (regid in retryable and regid not in verified and not any(
-                    item.batch["full"] or regid in item.registries for item in later)):
-                chain = retryable[regid]
-                if len(self._pending) < MAX_PENDING_HEADS and (
-                        sum(len(item.chain) for item in self._pending.values()) + len(chain)
-                        <= MAX_PENDING_BYTES):
-                    self._pending[regid] = _Pending(chain, now + RETRY_BASE)
+        self.store.release(None if full else [head["registry"] for head in heads])
+        kept = {regid: chain for regid, chain in retryable.items()
+                if _REGID.fullmatch(regid) and regid not in verified and not any(
+                    item.batch["full"] or regid in item.registries for item in later)}
+        if not self.store.retain(kept, due=now + RETRY_BASE, max_heads=MAX_PENDING_HEADS,
+                                 max_bytes=MAX_PENDING_BYTES):
+            # Forgetting a refused head would leave its registry gapped for good (@3prxc795):
+            # resubscribe instead, so the next full batch 1 delivers every head again.
+            logger.warning("Too many refused heads to keep for a retry; resubscribing.")
+            self.store.open_gap()
         refused.update({regid: outcome for regid, outcome in outcomes.items()
                         if outcome not in ("kept", "same")})
         return {"kept": [regid for regid, outcome in outcomes.items()
                          if outcome in ("kept", "same")], "refused": refused}
 
     async def retry(self, *, now: float) -> None:
-        """Rejudge due transient refusals, with one bounded slice of work per tick."""
-        due = [(regid, item) for regid, item in self._pending.items() if item.due <= now]
-        for regid, item in due[:RETRY_TICK_LIMIT]:
-            if any(queued.batch["full"] or regid in queued.registries
-                   for queued in self._queued.values()):
-                continue
-            stamp = self.store.retry_stamp(regid)
-            try:
-                judged, issuer = await self.judge(item.chain)
-            except BakoboError as failure:
-                if self._pending.get(regid) is not item:
-                    continue
-                if failure.retryable:
-                    item.attempts += 1
-                    # The inner min is not dead: it bounds 2**n should RETRY_CEILING ever be raised.
-                    item.due = now + min(RETRY_CEILING, RETRY_BASE * 2 ** min(item.attempts, 16))
-                else:
-                    del self._pending[regid]
-                continue
-            if self._pending.get(regid) is not item:
-                continue
-            if judged == regid:
-                outcome = self.store.accept_retry(
-                    regid, issuer, item.chain, expected=stamp,
-                    queued_for=lambda: any(
-                        queued.batch["full"] or regid in queued.registries
-                        for queued in self._queued.values()))
-                if outcome is None:
-                    item.due = now + RETRY_BASE
-                    continue
-            del self._pending[regid]
+        """Rejudge due transient refusals, with one bounded slice of work per tick and one KEL
+        gather per issuer across it, until each verifies, fails for good, or is superseded
+        (@3prxc795)."""
+        token = _batch_observations.set({})
+        try:
+            for item in self.store.due(now, RETRY_TICK_LIMIT):
+                await self._retry_one(item, now)
+        finally:
+            _batch_observations.reset(token)
+
+    def _queued_for(self, regid: str) -> bool:
+        return any(queued.batch["full"] or regid in queued.registries
+                   for queued in self._queued.values())
+
+    async def _retry_one(self, item, now: float) -> None:
+        regid = item.regid
+        if self._queued_for(regid):
+            return
+        stamp = self.store.retry_stamp(regid)
+        try:
+            judged, issuer = await self.judge(item.chain)
+        except BakoboError as failure:
+            if failure.retryable:
+                attempts = item.attempts + 1
+                # The inner min is not dead: it bounds 2**n should RETRY_CEILING ever be raised.
+                self.store.reschedule(
+                    regid, item.token, attempts=attempts,
+                    due=now + min(RETRY_CEILING, RETRY_BASE * 2 ** min(attempts, 16)))
+            else:
+                self.store.release_if(regid, item.token)
+            return
+        if judged == regid:
+            outcome = self.store.accept_retry(regid, issuer, item.chain, expected=stamp,
+                                              queued_for=lambda: self._queued_for(regid))
+            if outcome is None:
+                self.store.reschedule(regid, item.token, due=now + RETRY_BASE,
+                                      attempts=item.attempts)
+                return
+        self.store.release_if(regid, item.token)
 
     async def resync(self) -> str | None:
         """Ask again while a gap is open: None when there is none, "resubscribed", or the code
@@ -340,7 +343,6 @@ class Observer:
         if self._missing_task is not None and self._missing_task is not asyncio.current_task():
             self._missing_task.cancel()
         self._missing_task = None
-        self._pending.clear()
         self.store.restart_sequence(nonce)
         return nonce
 

@@ -152,6 +152,29 @@ async def test_kel_gather_cache_ends_with_its_batch(world, monkeypatch):
     assert gathered == [issuer.aid, issuer.aid]
 
 
+async def test_judge_called_on_its_own_gathers_afresh_every_time(world, monkeypatch,
+                                                                  raises_code):
+    """Outside a batch or a retry tick nothing is shared, a failed gather included."""
+    box, issuer, regid, issuance, store, _, observer = world
+    gathered = []
+    observe = verifying._observe
+    fail = False
+
+    async def counted(lockbox, aid, recency, timeout):
+        gathered.append(aid)
+        if fail:
+            raise errors.MISSING_KEL(aid=aid)
+        return await observe(lockbox, aid, recency, timeout)
+
+    monkeypatch.setattr(verifying, "_observe", counted)
+    assert await observer.judge(issuance.chain) == (regid, issuer.aid)
+    assert await observer.judge(issuance.chain) == (regid, issuer.aid)
+    fail = True
+    with raises_code(errors.MISSING_KEL):
+        await observer.judge(issuance.chain)
+    assert gathered == [issuer.aid] * 3
+
+
 async def test_kel_gather_repeats_if_one_batch_outlives_recency(world, monkeypatch):
     box, issuer, regid, issuance, store, _, observer = world
     observer.recency = 5
@@ -352,6 +375,45 @@ async def test_a_retry_tick_judges_multiple_due_heads_but_only_its_work_limit(
     assert store.snapshot(heads[1][0])[2] is False
 
 
+@pytest.mark.parametrize("name", ["E" + "x" * 128, "E/../x", ""])
+async def test_a_head_under_a_name_no_registry_has_is_never_retained(
+        world, monkeypatch, name):
+    """codex's hostile pass on this land: such a name can never match its chain, so keeping it
+    would only let the Registrar store names of any size."""
+    box, issuer, regid, issuance, store, _, observer = world
+
+    async def stale(chain):
+        raise errors.MISSING_KEL(aid=issuer.aid)
+
+    monkeypatch.setattr(observer, "judge", stale)
+    report = await observer.receive(_batch(observer, 1, [
+        _head(name, issuer.aid, issuance.chain)], full=True), now=100.0)
+    assert name in report["refused"]
+    assert store.retained() == {}
+    assert store.sequence()[2] is False, "nothing was forgotten, so nothing resubscribes"
+
+
+async def test_a_retry_tick_gathers_one_kel_per_issuer_for_all_its_heads(
+        world, passcode, tmp_path, monkeypatch, recovery):
+    """@3prxc795: a stale issuer with many refused heads costs one gather a tick, not one per
+    head, and the next tick gathers afresh."""
+    *_, store, _, observer = world
+    heads = await _lagging_heads(world, passcode, tmp_path, count=2, recovery=recovery)
+    gathered = []
+
+    async def stale(lockbox, aid, recency, timeout):
+        gathered.append(aid)
+        raise errors.MISSING_KEL(aid=aid)
+
+    monkeypatch.setattr(verifying, "_observe", stale)
+    await observer.retry(now=101.0)
+    assert len(gathered) == 1
+    assert {regid for regid, _ in heads} == set(store.retained())
+    await observer.retry(now=1000.0)
+    assert len(gathered) == 2
+    assert all(attempts == 2 for _, attempts in store.retained().values())
+
+
 async def test_one_retry_tick_can_clear_two_independent_registry_gaps(
         world, passcode, tmp_path, recovery):
     *_, store, _, observer = world
@@ -360,22 +422,28 @@ async def test_one_retry_tick_can_clear_two_independent_registry_gaps(
     assert all(store.snapshot(regid)[2] is False for regid, _ in heads)
 
 
-async def test_retry_queue_has_a_head_count_cap(world, passcode, tmp_path, monkeypatch, recovery):
-    *_, store, _, observer = world
+async def test_a_head_past_the_retry_count_cap_resubscribes_rather_than_being_forgotten(
+        world, passcode, tmp_path, monkeypatch, recovery):
+    """@3prxc795: a refused head that cannot be kept would leave its registry gapped for good,
+    so the Observer opens the subscription's gap and the next full batch 1 delivers it again."""
+    *_, store, registrar, observer = world
     monkeypatch.setattr(observing, "MAX_PENDING_HEADS", 1)
     heads = await _lagging_heads(world, passcode, tmp_path, count=2, recovery=recovery)
-    assert len(observer._pending) == 1
-    await observer.retry(now=101.0)
-    assert store.snapshot(heads[0][0])[2] is False
-    assert store.snapshot(heads[1][0]) is None
+    assert list(store.retained()) == [heads[0][0]]
+    assert store.sequence()[2] is True
+    assert await observer.resync() == "resubscribed"
+    assert registrar.calls == ["unsubscribe", "subscribe"]
+    assert store.retained() == {}, "the new subscription's batch 1 repeats every head"
 
 
-async def test_retry_queue_has_a_byte_cap(world, passcode, tmp_path, monkeypatch, recovery):
+async def test_a_head_past_the_retry_byte_cap_resubscribes_rather_than_being_forgotten(
+        world, passcode, tmp_path, monkeypatch, recovery):
     *_, store, _, observer = world
     monkeypatch.setattr(observing, "MAX_PENDING_BYTES", 1)
     (head,) = await _lagging_heads(world, passcode, tmp_path, recovery=recovery)
-    assert observer._pending == {}
+    assert store.retained() == {}
     assert store.snapshot(head[0]) is None
+    assert store.sequence()[2] is True
 
 
 async def test_a_retry_that_turns_permanent_stays_gapped(world, passcode, tmp_path,
@@ -388,7 +456,7 @@ async def test_a_retry_that_turns_permanent_stays_gapped(world, passcode, tmp_pa
 
     monkeypatch.setattr(observer, "judge", permanent)
     await observer.retry(now=101.0)
-    assert observer._pending == {}
+    assert store.retained() == {}
     assert store.snapshot(head[0]) is None
 
 
@@ -432,25 +500,25 @@ async def test_a_retry_in_flight_cannot_restore_a_head_superseded_by_a_new_batch
     release.set()
     await in_flight
     assert store.snapshot(regid) == (issuance.chain, 102.0, False)
-    assert observer._pending == {}
+    assert store.retained() == {}
 
 
 async def test_a_queued_head_prevents_a_retry_even_if_a_pending_entry_survived(
         world, passcode, tmp_path, monkeypatch, recovery):
     box, issuer, regid, issuance, store, _, observer = world
     await _lagging_heads(world, passcode, tmp_path, recovery=recovery)
-    pending = observer._pending[regid]
     monkeypatch.setattr(observer, "_start_drain", lambda: None)
     await observer.enqueue(_batch(observer, 2, [_head(
         regid, issuer.aid, issuance.chain)]), now=102.0, size=100)
-    observer._pending[regid] = pending
+    assert store.retained() == {}, "a queued successor supersedes the retained head"
+    assert store.retain({regid: issuance.chain}, due=101.0, max_heads=1, max_bytes=1 << 20)
 
     async def forbidden(chain):
         raise AssertionError("a queued successor must take precedence over a retry")
 
     monkeypatch.setattr(observer, "judge", forbidden)
     await observer.retry(now=101.0)
-    assert observer._pending[regid] is pending
+    assert store.retained() == {regid: (101.0, 0)}
 
 
 async def test_retry_commit_aborts_if_the_subscription_gaps_during_judgment(
@@ -474,7 +542,43 @@ async def test_retry_commit_aborts_if_the_subscription_gaps_during_judgment(
         release.set()
     await in_flight
     assert store.snapshot(regid) is None
-    assert observer._pending[regid].due > 101.0
+    assert store.retained()[regid][0] > 101.0
+
+
+async def test_a_revocation_refused_once_behind_a_busy_retry_queue_still_reaches_the_verifier(
+        served, monkeypatch, raises_code):
+    """keri-bench tick 52qg (@3prxc795): a revocation head refused for a retryable reason, while
+    sixty-four other refused heads already wait, and never followed by another head, must still
+    be judged again and reach the verifier. It used to be dropped, and its registry stayed gapped
+    for good."""
+    server, key, world = served
+    box, issuer, regid, issuance, store, _, observer = world
+    await _issued(world)
+    revoked = await issuer.revoke(said=issuance.said)
+    judge = observer.judge
+    kel_stale = True
+
+    async def stale(chain):
+        if chain.startswith(b"busy") or (kel_stale and chain == revoked.chain):
+            raise errors.MISSING_KEL(aid=issuer.aid)
+        return await judge(chain)
+
+    monkeypatch.setattr(observer, "judge", stale)
+    busy = [_head(f"EBusy{n:04d}", issuer.aid, b"busy%d" % n) for n in range(64)]
+    report = await observer.receive(_batch(observer, 2, [
+        *busy, _head(regid, issuer.aid, revoked.chain)]), now=105.0)
+    assert regid in report["refused"]
+    with raises_code(errors.OBSERVER_GAP):
+        await box.verify_current_acdc(acdc=issuance.acdc, source=_source(server, store),
+                                      freshness=3600, recency=60, now=lambda: 106.0)
+    kel_stale = False
+    for tick in range(1, 40):
+        await observer.retry(now=105.0 + 60.0 * tick)
+    assert store.snapshot(regid) == (revoked.chain, 105.0, False)
+    with raises_code(errors.ACDC_REVOKED):
+        await box.verify_current_acdc(acdc=issuance.acdc, source=_source(server, store),
+                                      freshness=3600, recency=60, now=lambda: 106.0,
+                                      blinders=issuing.disclosures(issuer, issuance.said))
 
 
 async def test_a_chain_sent_under_another_registrys_name_is_refused(world):
@@ -839,7 +943,7 @@ async def test_an_older_refusal_is_not_requeued_after_a_newer_head_was_accepted(
         await observer.enqueue(_batch(observer, 1, [head], full=True), now=100.0, size=100)
         await observer.enqueue(_batch(observer, 2, [head]), now=101.0, size=100)
         await second_started.wait()
-        assert regid not in observer._pending
+        assert regid not in store.retained()
     finally:
         release.set()
     await observer.wait_idle()

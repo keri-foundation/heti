@@ -21,7 +21,7 @@ import fiki
 from heti.anchored.produce import errors
 from heti.anchored.produce.observed import sign_answer
 
-from .service import MalformedBatch
+from .service import _REGID, MalformedBatch
 
 MAX_BATCH = 16 * 1024 * 1024
 """The largest batch read. A full batch carries every head the Registrar holds."""
@@ -36,9 +36,9 @@ LOOPBACK = ("127.0.0.1", "::1", "localhost")
 """The only hosts the Observer listens on: its read answers a verifier on the same machine."""
 
 _NONCE = re.compile(r"[A-Za-z0-9_-]{16,64}")
-_REGID = re.compile(r"[A-Za-z0-9_-]{1,128}")
-"""A registry identifier is a qb64 SAID: base64url, and 128 characters covers the longest digest
-code. Bounded and shaped before the store sees it, as the nonce beside it is (@43yrwwmz)."""
+# _REGID: a registry identifier is a qb64 SAID: base64url, and 128 characters covers the longest
+# digest code. Bounded and shaped before the store sees it, as the nonce beside it is (@43yrwwmz).
+# Defined beside the Observer's retry, which holds names to the same shape.
 
 
 class ObserverServer:
