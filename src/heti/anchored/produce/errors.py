@@ -1873,8 +1873,11 @@ OBSERVER_STALE = ErrorCode(
 
 OBSERVER_GAP = ErrorCode(
     "e.state.pending.resync.r",
-    "The Observer missed a batch and is resynchronizing, so its registry state may be incomplete.",
-    hint="Retryable: the Observer resubscribes and the Registrar's next full batch closes the gap.",
+    "The Observer cannot vouch that its state for this registry is current: it missed a batch, or "
+    "it holds a newer head for this registry that it has not yet been able to verify.",
+    hint="Retryable: the Observer judges that head again, or resubscribes after a missed batch, "
+         "and the gap closes once a head for this registry verifies. A head that fails for good "
+         "keeps it open until the issuer publishes another.",
 )
 
 OBSERVER_UNAUTHENTICATED = ErrorCode(
