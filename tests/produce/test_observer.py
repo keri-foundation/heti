@@ -1631,3 +1631,30 @@ async def test_a_plan_that_never_uses_what_is_held_is_never_shortcut(remote, mon
     await observer.receive(_batch(observer, 2, [head]), now=101.0)
 
     assert gathered == [issuer.aid, issuer.aid]
+
+
+async def test_a_plan_that_asks_a_watcher_before_what_is_held_still_asks_it(remote, monkeypatch):
+    """The fix pass on the land (codex): a watcher may report a fork the held KEL does not show,
+    so the shortcut, which stands in for a witness gather, never skips one."""
+    import fiki
+
+    from heti.anchored import consume
+    from heti.anchored.produce import keystate
+
+    box, issuer, _, issuance, observer, clock = remote
+    watcher = consume.RemoteWatcher(url="http://127.0.0.1:1", aid=fiki.Key.generate().aid,
+                                    key=fiki.Key.generate())
+    box._key_state = keystate.Consult(keystate.AskWatcher(watcher), keystate.UseHeld())
+    asked = []
+
+    async def unreachable(step_watcher, aid, limit):
+        asked.append(aid)
+        from heti.anchored import errors as anchored_errors
+        raise anchored_errors.WATCHER_UNAVAILABLE(url=step_watcher.url, cause="ConnectError")
+
+    monkeypatch.setattr(verifying, "_read_watcher", unreachable)
+    report = await observer.receive(_batch(observer, 1, [
+        _head(issuance.regid, issuer.aid, issuance.chain)], full=True), now=100.0)
+
+    assert asked == [issuer.aid], "the watcher was asked before what is held was used"
+    assert report["kept"] == [issuance.regid]
