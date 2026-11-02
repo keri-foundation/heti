@@ -10,6 +10,8 @@ The oracle is what crossed the wire, observed at heti's one fetch seam: which UR
 asked, and how many of the contact's key events came back. A clock cannot be flaky about either.
 """
 
+from dataclasses import replace
+
 import pytest
 from keri.app import indirecting
 
@@ -159,18 +161,26 @@ async def test_a_recovery_below_the_held_head_is_delivered_through_the_cursor(
 
 
 async def test_a_witness_that_ignores_fn_answers_whole_and_still_corroborates(
-        box, issuer, pool, monkeypatch):
+        box, issuer, monkeypatch):
     """A stock keripy witness: fn is ignored and the whole history comes back, carrying the
-    inception, so it is judged as every answer was before and the refresh succeeds."""
-    facet, witnesses, contact = await _scene(box, issuer, pool, events=4)
+    inception, so it is judged as every answer was before and the refresh succeeds. The pool is
+    stood up after keripy's own endpoint is restored, because falcon binds a resource's methods
+    when the route is added."""
     monkeypatch.setattr(indirecting.QueryEnd, "on_get", keripatch.ORIGINAL_QUERY)
-    wire = _Wire(box, monkeypatch)
-    await _grow(facet, 2)
+    stock = await Pool(count=2).start()
+    try:
+        facet, witnesses, contact = await _scene(box, issuer, stock, events=4)
+        await _grow(facet, 2)
+        wire = _Wire(box, monkeypatch)
 
-    state = await contact.refresh(timeout=8.0)
+        state = await contact.refresh(timeout=8.0)
 
-    assert state.sn == 6
-    assert wire.events(facet.aid) == [7, 7]
+        assert state.sn == 6
+        assert all("/query?" in url for url in wire.urls())
+        assert wire.events(facet.aid) == [7, 7]
+        assert box._cursors[(facet.aid, witnesses[0])] == 7
+    finally:
+        await stock.stop()
 
 
 async def test_a_witness_whose_query_fails_is_asked_its_oobi_instead(
@@ -260,12 +270,32 @@ def test_an_answer_from_a_cursor_needs_no_inception_and_an_answer_from_nought_do
         boxing._absorb_replies(box._hby.db, held.stream())
     carried = list(boxing._skim(box._hby.db, held.stream()).carried)
     db = box._hby.db
-    unheld = (held.aid, 2, "E" + "z" * 43)
+    aid = held.aid
+    unheld = (aid, 2, "E" + "z" * 43)
 
-    assert boxing._credits(db, held.aid, carried, since=None)
-    assert boxing._credits(db, held.aid, carried[1:], since=1)
-    assert boxing._credits(db, held.aid, [], since=2), "nothing new is an answer"
-    assert not boxing._credits(db, held.aid, carried[1:], since=None), "a fragment"
-    assert not boxing._credits(db, held.aid, [], since=0), "from nought, nothing is no answer"
-    assert not boxing._credits(db, held.aid, [unheld], since=2)
-    assert boxing._credits(db, held.aid, carried, since=5), "a stock witness answered whole"
+    assert boxing._credits(db, aid, b"", carried, since=None)
+    assert boxing._credits(db, aid, b"", carried[1:], since=1)
+    assert boxing._credits(db, aid, b"", [], since=2), "nothing new is an answer"
+    assert not boxing._credits(db, aid, b"", carried[1:], since=None), "a fragment"
+    assert not boxing._credits(db, aid, b"", [], since=0), "from nought, nothing is no answer"
+    assert not boxing._credits(db, aid, b"", [unheld], since=2)
+    assert boxing._credits(db, aid, b"", carried, since=5), "a stock witness answered whole"
+
+
+def test_an_answer_from_a_cursor_about_somebody_else_or_not_cesr_does_not_count(box):
+    """Found by test_others' decoy row: with no event of the contact in it, every event it
+    carries for the contact is trivially accepted, so an answer about somebody else, or bytes
+    that are not a stream, would have counted as nothing new."""
+    from heti.testing import Baseline
+
+    held = Baseline.inception(witnesses=0).interact()
+    decoy = replace(Baseline.inception(witnesses=0), salt=b"somebody else!!!")
+    assert decoy.aid != held.aid
+    db = box._hby.db
+    with box._locks.environment:
+        boxing._absorb_replies(db, held.stream())
+        boxing._absorb_replies(db, decoy.stream())
+    theirs = list(boxing._skim(db, decoy.stream()).carried)
+
+    assert not boxing._credits(db, held.aid, decoy.stream(), theirs, since=2)
+    assert not boxing._credits(db, held.aid, b"this is not CESR", [], since=2)
