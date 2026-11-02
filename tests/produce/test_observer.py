@@ -1614,3 +1614,20 @@ async def test_a_chain_the_held_kel_refuses_is_judged_again_after_a_gather(remot
 
     assert report["kept"] == [issuance.regid]
     assert judged == [0, 1], "judged on the held KEL, then again after one gather"
+
+
+async def test_a_plan_that_never_uses_what_is_held_is_never_shortcut(remote, monkeypatch):
+    """Land hostile pass 1 (codex): a held instant left by an earlier gather let a chain through
+    under a plan that would never accept a held observation. Under AskWitnesses alone every batch
+    gathers, as it did before @6nwugfvw."""
+    from heti.anchored.produce import keystate
+
+    box, issuer, _, issuance, observer, clock = remote
+    box._key_state = keystate.Consult(keystate.AskWitnesses())
+    gathered = _gathers(box, monkeypatch)
+    head = _head(issuance.regid, issuer.aid, issuance.chain)
+
+    await observer.receive(_batch(observer, 1, [head], full=True), now=100.0)
+    await observer.receive(_batch(observer, 2, [head]), now=101.0)
+
+    assert gathered == [issuer.aid, issuer.aid]

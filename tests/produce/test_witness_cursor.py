@@ -95,8 +95,9 @@ async def _grow(facet, count):
 
 async def test_a_refresh_asks_each_witness_only_for_what_it_first_saw_since(
         box, issuer, pool, monkeypatch):
-    """THE BOUND. After 20 events and then 3 more, each witness is asked from the count it has
-    already served, and answers with exactly the 3 new events — not the 24 it holds."""
+    """THE BOUND. After 20 events and then 3 more, each witness is asked from one before the
+    count it has already served, and answers with the event heti took from it last and the 3 new
+    ones — not the 24 it holds."""
     facet, witnesses, contact = await _scene(box, issuer, pool, events=20)
     wire = _Wire(box, monkeypatch)
     await _grow(facet, 3)
@@ -106,11 +107,11 @@ async def test_a_refresh_asks_each_witness_only_for_what_it_first_saw_since(
     assert state.sn == 23
     for witness in witnesses:
         url = pool.relays[witness].url
-        assert f"{url}query?typ=kel&pre={facet.aid}&fn=21" in wire.urls(), wire.urls()
-    assert wire.events(facet.aid) == [3, 3], "each witness served what was new, and only that"
+        assert f"{url}query?typ=kel&pre={facet.aid}&fn=20" in wire.urls(), wire.urls()
+    assert wire.events(facet.aid) == [4, 4], "each witness served what was new, and only that"
 
 
-async def test_a_refresh_with_nothing_new_is_answered_empty_and_still_corroborates(
+async def test_a_refresh_with_nothing_new_is_answered_with_the_one_event_and_corroborates(
         box, issuer, pool, monkeypatch):
     facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
     wire = _Wire(box, monkeypatch)
@@ -118,7 +119,8 @@ async def test_a_refresh_with_nothing_new_is_answered_empty_and_still_corroborat
     state = await contact.refresh(timeout=8.0)
 
     assert state.sn == 2
-    assert [content for _, content in wire.asked] == [b"", b""]
+    assert all("/query?" in url for url in wire.urls()), wire.urls()
+    assert wire.events(facet.aid) == [1, 1]
     assert box._silence[facet.aid] == ()
 
 
@@ -131,7 +133,7 @@ async def test_the_cursor_carries_forward_across_refreshes(box, issuer, pool, mo
     await _grow(facet, 1)
 
     assert (await contact.refresh(timeout=8.0)).sn == 9
-    assert all(url.endswith("&fn=9") for url in wire.urls()), wire.urls()
+    assert all(url.endswith("&fn=8") for url in wire.urls()), wire.urls()
 
 
 # --- the property that rules out a sequence-number cursor ---
@@ -153,8 +155,8 @@ async def test_a_recovery_below_the_held_head_is_delivered_through_the_cursor(
     state = await contact.refresh(timeout=8.0)
 
     assert (state.sn, state.latest_ilk) == (2, "rot")
-    assert all("fn=4" in url for url in wire.urls()), wire.urls()
-    assert wire.events(facet.aid) == [1, 1], "the recovery, and nothing the consumer held"
+    assert all("fn=3" in url for url in wire.urls()), wire.urls()
+    assert wire.events(facet.aid) == [2, 2], "the thief's last event, then the recovery"
 
 
 # --- a witness that cannot or will not honour the cursor ---
@@ -178,7 +180,7 @@ async def test_a_witness_that_ignores_fn_answers_whole_and_still_corroborates(
         assert state.sn == 6
         assert all("/query?" in url for url in wire.urls())
         assert wire.events(facet.aid) == [7, 7]
-        assert box._cursors[(facet.aid, witnesses[0])] == 7
+        assert box._cursors[(facet.aid, witnesses[0])].count == 7
     finally:
         await stock.stop()
 
@@ -222,6 +224,56 @@ async def test_an_answer_from_the_cursor_carrying_an_event_keripy_rejects_does_n
         await contact.refresh(timeout=8.0)
 
 
+# --- a witness whose log no longer continues from the cursor (land hostile pass 1) ---
+
+
+async def test_an_answer_that_does_not_open_with_the_last_event_taken_drops_the_cursor(
+        box, issuer, pool, monkeypatch):
+    """A witness restored from a backup may first-see a recovery at an ordinal below the cursor,
+    and then the event at the cursor is no longer the one heti took there. Asked from one before
+    the count, an answer that does not open with that event is a break in the log: the cursor is
+    dropped, the witness's whole OOBI is asked instead, and the cursor is placed afresh. Modelled
+    by asking each witness one ordinal later than heti meant, so the answer opens on another
+    event."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=3)
+    original = boxing._fetch
+
+    async def shifted(url, timeout):
+        if "/query?" in url:
+            base, fn = url.rsplit("&fn=", 1)
+            url = f"{base}&fn={int(fn) + 1}"
+        return await original(url, timeout)
+
+    monkeypatch.setattr(boxing, "_fetch", shifted)
+    wire = _Wire(box, monkeypatch)
+    await _grow(facet, 2)
+
+    state = await contact.refresh(timeout=8.0)
+
+    assert state.sn == 5
+    kinds = ["query" if "/query?" in url else "oobi" for url in wire.urls()]
+    assert kinds == ["query", "oobi", "query", "oobi"], wire.urls()
+    assert box._cursors[(facet.aid, witnesses[0])].count == 6
+
+
+async def test_an_empty_answer_from_a_cursor_is_asked_again_whole(box, issuer, pool, monkeypatch):
+    """A 204, or a 200 with nothing in it, opens with no event at all, so it is the same break."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
+    original = boxing._fetch
+
+    async def emptied(url, timeout):
+        if "/query?" in url:
+            return b""
+        return await original(url, timeout)
+
+    monkeypatch.setattr(boxing, "_fetch", emptied)
+    wire = _Wire(box, monkeypatch)
+    await _grow(facet, 1)
+
+    assert (await contact.refresh(timeout=8.0)).sn == 3
+    assert ["/oobi/" in url for url in wire.urls()] == [False, True, False, True]
+
+
 # --- where a cursor may come from ---
 
 
@@ -238,7 +290,7 @@ async def test_a_host_that_is_not_the_witnesss_own_endpoint_places_no_cursor(
     await box.add_other(oobi=f"{elsewhere}oobi/{facet.aid}/witness/{witnesses[0]}")
 
     assert (facet.aid, witnesses[0]) not in box._cursors
-    assert box._cursors[(facet.aid, witnesses[1])] == 1
+    assert box._cursors[(facet.aid, witnesses[1])].count == 1
 
 
 # --- how far a cursor moves ---
@@ -262,6 +314,18 @@ def test_the_cursor_moves_over_the_accepted_prefix_and_stops_at_the_first_event_
     assert boxing._accepted(db, held.aid, []) == 0
 
 
+async def test_an_answer_whose_events_keripy_accepted_none_of_leaves_no_cursor(
+        box, issuer, pool):
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=1)
+    oobi = f"{pool.relays[witnesses[0]].url}oobi/{facet.aid}/witness/{witnesses[0]}"
+    held = box._cursors[(facet.aid, witnesses[0])]
+
+    box._advance(facet.aid, oobi, [(facet.aid, 0, "E" + "z" * 43)], None)
+
+    assert (facet.aid, witnesses[0]) not in box._cursors
+    assert held.count == 2
+
+
 def test_an_answer_from_a_cursor_needs_no_inception_and_an_answer_from_nought_does(box):
     from heti.testing import Baseline
 
@@ -275,7 +339,7 @@ def test_an_answer_from_a_cursor_needs_no_inception_and_an_answer_from_nought_do
 
     assert boxing._credits(db, aid, b"", carried, since=None)
     assert boxing._credits(db, aid, b"", carried[1:], since=1)
-    assert boxing._credits(db, aid, b"", [], since=2), "nothing new is an answer"
+    assert not boxing._credits(db, aid, b"", [], since=2), "a cursor's answer opens with an event"
     assert not boxing._credits(db, aid, b"", carried[1:], since=None), "a fragment"
     assert not boxing._credits(db, aid, b"", [], since=0), "from nought, nothing is no answer"
     assert not boxing._credits(db, aid, b"", [unheld], since=2)
