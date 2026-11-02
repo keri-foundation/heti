@@ -1011,7 +1011,7 @@ class Lockbox:
         else is not evidence of that witness's first-seen order and may not place its cursor.
         """
         witness = _eid_in(oobi)
-        kever = self._hby.kevers.get(aid)
+        kever = readthrough.kever(self._hby.kevers, aid)
         if witness is None or kever is None or witness not in kever.wits:
             return None
         here = _host(oobi)
