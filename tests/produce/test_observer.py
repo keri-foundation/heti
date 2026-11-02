@@ -1497,3 +1497,120 @@ async def test_an_unreadable_length_or_request_line_is_a_coded_refusal(served):
     garbage = await _raw(server, b"GET / HTTP/1.1 extra\r\n\r\n")
     # A request line http.server cannot parse gets an HTTP/0.9-style answer: the body alone.
     assert errors.BATCH_MALFORMED.code.encode() in garbage
+
+
+# --- @6nwugfvw: an observation within recency is reused across batches ---
+
+
+@pytest.fixture
+async def remote(home, passcode, tmp_path, recovery):
+    """An Observer whose issuer is somebody else's, behind a real witness, on a clock the test
+    moves, so a gather is a fetch from that witness and its age is the test's to choose."""
+    from .witnesses import Pool, settle
+
+    pool = await Pool(count=1).start()
+    clock = [1000.0]
+    try:
+        with produce.Lockbox.create(path=str(tmp_path / "issuer"), passcode=passcode,
+                                    timeout=8.0, recovery=recovery) as theirs, \
+                produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0,
+                                       recovery=recovery, now=lambda: clock[0]) as box:
+            witness = await theirs.learn_witness(oobi=pool.oobi(pool.aids[0]))
+            issuer = await theirs.mint(witnesses=(witness,), toad=1)
+            schema = theirs.learn_schema(raw=SCHEMA_RAW)
+            await box.learn_witness(oobi=pool.oobi(pool.aids[0]))
+            issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=issuer.aid)
+            await settle()
+            await box.add_other(
+                oobi=f"{pool.relays[witness].url}oobi/{issuer.aid}/witness/{witness}")
+            store = ObserverStore(tmp_path / "observer" / "observer.sqlite3")
+            observer = Observer(store=store, lockbox=box, registrar=FakeRegistrar(),
+                                recency=60)
+            await observer.recover()
+            yield box, issuer, schema, issuance, observer, clock
+            store.close()
+    finally:
+        await pool.stop()
+
+
+def _gathers(box, monkeypatch):
+    """Every time the Observer's lockbox goes to the issuer's witnesses."""
+    gathered = []
+    original = box._resolve_other
+
+    async def counted(**kwargs):
+        gathered.append(kwargs["aid"])
+        return await original(**kwargs)
+
+    monkeypatch.setattr(box, "_resolve_other", counted)
+    return gathered
+
+
+async def test_batches_within_recency_reuse_the_issuer_kel_without_asking_its_witnesses(
+        remote, monkeypatch):
+    """THE BOUND. The Observer gathered once to meet the issuer; two batches inside recency are
+    judged against that KEL, and nobody's witness is asked again."""
+    box, issuer, _, issuance, observer, clock = remote
+    gathered = _gathers(box, monkeypatch)
+    head = _head(issuance.regid, issuer.aid, issuance.chain)
+
+    clock[0] += 30
+    first = await observer.receive(_batch(observer, 1, [head], full=True), now=100.0)
+    second = await observer.receive(_batch(observer, 2, [head]), now=101.0)
+
+    assert first["kept"] == [issuance.regid] and second["refused"] == {}
+    assert gathered == []
+
+
+async def test_a_head_anchored_after_the_held_kel_is_judged_after_a_gather(remote, monkeypatch):
+    """The held KEL does not yet carry the new credential's anchor, so keripy says the anchor
+    is missing, and the Observer gathers rather than refusing a head it simply has not seen."""
+    box, issuer, schema, issuance, observer, clock = remote
+    later = await issuer.issue(schema=schema, attributes=ATTRS, issuee=issuer.aid)
+    from .witnesses import settle
+    await settle()
+    gathered = _gathers(box, monkeypatch)
+
+    report = await observer.receive(_batch(observer, 1, [
+        _head(issuance.regid, issuer.aid, issuance.chain),
+        _head(later.regid, issuer.aid, later.chain)], full=True), now=100.0)
+
+    assert sorted(report["kept"]) == sorted([issuance.regid, later.regid])
+    assert gathered == [issuer.aid], "one gather, for the head the held KEL could not judge"
+
+
+async def test_a_held_kel_older_than_recency_is_gathered_again(remote, monkeypatch):
+    box, issuer, _, issuance, observer, clock = remote
+    gathered = _gathers(box, monkeypatch)
+    clock[0] += 61
+
+    report = await observer.receive(_batch(observer, 1, [
+        _head(issuance.regid, issuer.aid, issuance.chain)], full=True), now=100.0)
+
+    assert report["kept"] == [issuance.regid]
+    assert gathered == [issuer.aid]
+
+
+async def test_a_chain_the_held_kel_refuses_is_judged_again_after_a_gather(remote, monkeypatch):
+    """Only an acceptance is taken from the held KEL. A chain it refuses for any reason, not only
+    a missing anchor, is gathered for and judged again, so a refusal always rests on a fresh
+    observation."""
+    from keri import kering
+
+    box, issuer, _, issuance, observer, clock = remote
+    gathered = _gathers(box, monkeypatch)
+    original = observing.regeventing.vet
+    judged = []
+
+    def refused_once(rip, updates, *, db):
+        judged.append(len(gathered))
+        if len(judged) == 1:
+            raise kering.ValidationError("refused on the held KEL")
+        return original(rip, updates, db=db)
+
+    monkeypatch.setattr(observing.regeventing, "vet", refused_once)
+    report = await observer.receive(_batch(observer, 1, [
+        _head(issuance.regid, issuer.aid, issuance.chain)], full=True), now=100.0)
+
+    assert report["kept"] == [issuance.regid]
+    assert judged == [0, 1], "judged on the held KEL, then again after one gather"
