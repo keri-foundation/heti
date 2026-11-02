@@ -246,6 +246,7 @@ def query(self, req, rep):
         raise falcon.HTTPBadRequest(
             description="a KEL query names a sequence number or a first-seen ordinal, not both")
     fn = req.get_param_as_int("fn", min_value=0)
+    # The answer is still built whole and held three times over, as keripy's own is (~3ylh).
     version = self.hab.kevers[pre].serder.pvrsn if pre in self.hab.kevers else Version
     events = bytearray()
     for message in self.hab.db.clonePreIter(pre=pre, fn=fn, version=version):
