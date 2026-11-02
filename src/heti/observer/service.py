@@ -231,15 +231,19 @@ class Observer:
         Never for the lockbox's own identifiers, whose gather asks nobody and so has nothing to
         save, nor for an issuer this process has not dated, which a gather must date first, nor
         under a key-state plan with no UseHeld step, which would never accept a held observation
-        (land hostile pass 1).
+        (land hostile pass 1), nor under one that asks a watcher before it, since a watcher may
+        report a fork the held KEL does not show (the land's fix pass).
         """
         lockbox = self.lockbox
         instant = lockbox._observed.get(issuer)
         if issuer in lockbox._hby.habs or instant is None:
             return False
-        if not any(isinstance(step, keystate.UseHeld)
-                   for step in keystate.checked(lockbox._key_state.plan(aid=issuer))):
-            return False  # a plan that never accepts what is held is never shortcut
+        steps = keystate.checked(lockbox._key_state.plan(aid=issuer))
+        held = next((at for at, step in enumerate(steps) if isinstance(step, keystate.UseHeld)),
+                    None)
+        if held is None or not all(isinstance(step, keystate.AskWitnesses)
+                                   for step in steps[:held]):
+            return False  # the shortcut stands in for a witness gather, and for nothing else
         return lockbox._now() - instant <= self.recency
 
     async def receive(self, batch, *, now: float, queued: bool = False) -> dict:
