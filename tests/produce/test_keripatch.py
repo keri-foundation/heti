@@ -92,3 +92,111 @@ async def test_the_witness_state_replacement_agrees_with_keripys_walk_at_every_e
 
 def _digest(label: str) -> str:
     return coring.Diger(ser=label.encode()).qb64
+
+
+# --- @6nwugfvw: a witness serves a key history from a first-seen ordinal ---
+
+
+async def _served_kel(home, passcode, recovery, events, ask):
+    """Stand one witness up, anchor ``events`` times through it, and run ``ask(url, aid, db)``."""
+    from heti.anchored import produce
+    from .witnesses import Pool, settle
+
+    pool = await Pool(count=1).start()
+    try:
+        with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0,
+                                    recovery=recovery) as box:
+            witness = await box.learn_witness(oobi=pool.oobi(pool.aids[0]))
+            facet = await box.mint(witnesses=(witness,), toad=1)
+            for label in range(events):
+                await facet.anchor(seals=({"d": _digest(f"e{label}")},))
+            await settle()
+            await ask(pool.relays[witness].url, facet.aid, pool._closers[0].db)
+    finally:
+        await pool.stop()
+
+
+async def _get(url, **params):
+    import httpx
+
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        return await client.get(f"{url}query", params=params)
+
+
+async def test_the_query_replacement_is_installed():
+    from keri.app import indirecting
+
+    assert indirecting.QueryEnd.on_get is keripatch.query
+
+
+async def test_keripys_own_query_end_still_ignores_fn(home, passcode, recovery, monkeypatch):
+    """THE GUARD. While this passes, keripy's /query serves the whole key history whatever fn
+    says, and heti's replacement is needed; when it fails, keripy honours fn — delete it."""
+    from keri.app import indirecting
+
+    monkeypatch.setattr(indirecting.QueryEnd, "on_get", keripatch.ORIGINAL_QUERY)
+
+    async def ask(url, aid, db):
+        whole = await _get(url, typ="kel", pre=aid)
+        later = await _get(url, typ="kel", pre=aid, fn=2)
+        assert whole.status_code == later.status_code == 200
+        if later.content != whole.content:
+            raise AssertionError("keripy now honours fn: remove keripatch.query")
+
+    await _served_kel(home, passcode, recovery, 3, ask)
+
+
+async def test_fn_serves_the_history_from_that_first_seen_ordinal(home, passcode, recovery):
+    """Byte for byte what keripy's own first-seen replay gives from that ordinal, at every
+    ordinal, and from nought exactly what the endpoint served before."""
+    async def ask(url, aid, db):
+        whole = await _get(url, typ="kel", pre=aid)
+        for fn in range(6):
+            answer = await _get(url, typ="kel", pre=aid, fn=fn)
+            assert answer.status_code == 200
+            assert answer.headers["content-type"] == "application/cesr"
+            assert answer.content == b"".join(bytes(m) for m in db.clonePreIter(pre=aid, fn=fn))
+            if fn == 0:
+                assert answer.content == whole.content
+        assert (await _get(url, typ="kel", pre=aid, fn=4)).content != b""
+
+    await _served_kel(home, passcode, recovery, 4, ask)
+
+
+async def test_fn_past_the_end_and_an_unknown_identifier_are_empty_answers(
+        home, passcode, recovery):
+    async def ask(url, aid, db):
+        past = await _get(url, typ="kel", pre=aid, fn=50)
+        unknown = await _get(url, typ="kel", pre="E" + "x" * 43, fn=0)
+        assert (past.status_code, past.content) == (200, b"")
+        assert (unknown.status_code, unknown.content) == (200, b"")
+
+    await _served_kel(home, passcode, recovery, 1, ask)
+
+
+async def test_fn_that_is_not_a_non_negative_integer_is_refused(home, passcode, recovery):
+    async def ask(url, aid, db):
+        for bad in ("-1", "x", "1.5"):
+            assert (await _get(url, typ="kel", pre=aid, fn=bad)).status_code == 400, bad
+
+    await _served_kel(home, passcode, recovery, 1, ask)
+
+
+async def test_fn_with_sn_or_without_pre_is_refused(home, passcode, recovery):
+    """sn names a sequence number and fn a first-seen ordinal, and an answer cannot start at
+    both, so naming both is refused rather than one silently winning."""
+    async def ask(url, aid, db):
+        assert (await _get(url, typ="kel", pre=aid, fn=0, sn=0)).status_code == 400
+        assert (await _get(url, typ="kel", fn=0)).status_code == 400
+
+    await _served_kel(home, passcode, recovery, 1, ask)
+
+
+async def test_without_fn_or_for_another_type_keripys_own_endpoint_answers(
+        home, passcode, recovery):
+    async def ask(url, aid, db):
+        assert (await _get(url, typ="kel", pre=aid, sn=1)).status_code == 200
+        assert (await _get(url, fn=0)).status_code == 400  # keripy's own: typ is required
+        assert (await _get(url, typ="nonsense", fn=0)).status_code == 400
+
+    await _served_kel(home, passcode, recovery, 1, ask)
