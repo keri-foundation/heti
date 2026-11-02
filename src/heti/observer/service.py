@@ -20,7 +20,7 @@ from keri.acdc import regeventing
 # parse (_chain), KEL gather (_observe) and refusal translation (_translated) rather than a second
 # copy that could drift. They stay underscored on purpose: they are shared inside heti, where both
 # callers hold the same invariants, and are not API for anyone outside it (verifying's __all__).
-from heti.anchored.produce import verifying
+from heti.anchored.produce import keystate, verifying
 from heti.errors import BakoboError
 
 logger = logging.getLogger(__name__)
@@ -29,8 +29,10 @@ _batch_observations: ContextVar[dict[str, _BatchObservation] | None] = ContextVa
     "observer_batch_observations", default=None)
 """One KEL observation per issuer per batch (@4fgkgc3t's 2026-09-25 follow-up), or per retry tick
 (@3prxc795), set by `receive` around its head loop and by `retry` around its tick, and read by
-`judge`. A ContextVar rather than a parameter because `judge` is also called on its own, where it
-must gather afresh: the default None means "neither", so no caller has to say which it is."""
+`judge`. A ContextVar rather than a parameter because `judge` is also called on its own, where
+nothing is shared: the default None means "neither", so no caller has to say which it is. Either
+way an issuer the lockbox observed within recency is judged first against what it holds, and
+gathered only if that cannot accept the chain (@6nwugfvw)."""
 
 MAX_PENDING_HEADS = 250_000
 """The most refused heads kept for a retry. They live in the store, not in memory, because the
@@ -192,6 +194,19 @@ class Observer:
         issuer = rip.sad["i"]
         observations = _batch_observations.get()
         cached = observations.get(issuer) if observations is not None else None
+        if cached is None and self._held(issuer):
+            # A held observation within recency is what any verify would accept, so the witnesses
+            # are not asked again for every batch (@6nwugfvw). Only an acceptance is taken from
+            # it: a chain the held KEL cannot vet, a head anchored after it above all, falls
+            # through to a gather, so a refusal always rests on a fresh observation.
+            try:
+                record = regeventing.vet(rip, updates, db=self.lockbox._hby.db)
+            except (kering.ValidationError, kering.InvalidValueError):
+                pass
+            else:
+                # Not cached for the batch: the next head may be anchored past the held KEL, and
+                # a cached observation would judge it without the gather it needs.
+                return record.regid, issuer
         if cached is None or _monotonic() - cached.at > self.recency:
             try:
                 observation = await verifying._observe(self.lockbox, issuer, self.recency, None)
@@ -209,6 +224,27 @@ class Observer:
         except (kering.ValidationError, kering.InvalidValueError) as failure:
             raise verifying._translated(failure, rip) from failure
         return record.regid, issuer
+
+    def _held(self, issuer: str) -> bool:
+        """Whether the lockbox's own observation of ``issuer`` is within recency (@6nwugfvw).
+
+        Never for the lockbox's own identifiers, whose gather asks nobody and so has nothing to
+        save, nor for an issuer this process has not dated, which a gather must date first, nor
+        under a key-state plan with no UseHeld step, which would never accept a held observation
+        (land hostile pass 1), nor under one that asks a watcher before it, since a watcher may
+        report a fork the held KEL does not show (the land's fix pass).
+        """
+        lockbox = self.lockbox
+        instant = lockbox._observed.get(issuer)
+        if issuer in lockbox._hby.habs or instant is None:
+            return False
+        steps = keystate.checked(lockbox._key_state.plan(aid=issuer))
+        held = next((at for at, step in enumerate(steps) if isinstance(step, keystate.UseHeld)),
+                    None)
+        if held is None or not all(isinstance(step, keystate.AskWitnesses)
+                                   for step in steps[:held]):
+            return False  # the shortcut stands in for a witness gather, and for nothing else
+        return lockbox._now() - instant <= self.recency
 
     async def receive(self, batch, *, now: float, queued: bool = False) -> dict:
         """Take one batch of the current subscription: in order, or ignore it as old or

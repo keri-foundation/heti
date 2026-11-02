@@ -1,0 +1,365 @@
+"""A refresh asks each witness only for what it first-saw past heti's cursor (@6nwugfvw).
+
+Measured for witness-kel-growth from keri-bench's bench-targets-2: every refresh downloaded the
+issuer's whole KEL from each witness it asked, and a witness builds that answer synchronously at
+about 0.45 ms an event, so near 22,000 events one fetch passed the 10 s deadline, abandoned answers
+piled up on the witness, and it grew to 8.4 GB. @557x8ypw made the consumer's replay cost what is
+new; this makes the witness's answer cost what is new.
+
+The oracle is what crossed the wire, observed at heti's one fetch seam: which URL each witness was
+asked, and how many of the contact's key events came back. A clock cannot be flaky about either.
+"""
+
+from dataclasses import replace
+
+import pytest
+from keri.app import indirecting
+
+from heti.anchored import produce
+from heti.anchored.produce import errors, keripatch
+from heti.anchored.produce import lockbox as boxing
+
+from .test_anchor import A_DIGEST
+from .test_recheck_after_recovery import _recover
+from .witnesses import Pool, settle
+
+
+@pytest.fixture
+def box(home, passcode, recovery):
+    with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0,
+                                recovery=recovery) as opened:
+        yield opened
+
+
+@pytest.fixture
+def issuer(tmp_path, passcode, recovery):
+    with produce.Lockbox.create(path=str(tmp_path / "issuer"), passcode=passcode,
+                                timeout=8.0, recovery=recovery) as opened:
+        yield opened
+
+
+@pytest.fixture
+async def pool():
+    running = await Pool(count=2).start()
+    try:
+        yield running
+    finally:
+        await running.stop()
+
+
+class _Wire:
+    """Every fetch heti makes, with how many of one identifier's key events each answer carried."""
+
+    def __init__(self, box, monkeypatch):
+        self.db = box._hby.db
+        self.asked = []
+        original = boxing._fetch
+
+        async def recording(url, timeout):
+            content = await original(url, timeout)
+            self.asked.append((url, content))
+            return content
+
+        monkeypatch.setattr(boxing, "_fetch", recording)
+
+    def events(self, aid):
+        return [sum(1 for prefix, _, _ in boxing._skim(self.db, content).carried if prefix == aid)
+                for _, content in self.asked]
+
+    def urls(self):
+        return [url for url, _ in self.asked]
+
+
+async def _scene(box, issuer, pool, *, events=0):
+    """An issuer designating both witnesses at toad 2, met by ``box`` through the first."""
+    witnesses = tuple([await issuer.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+    facet = await issuer.mint(witnesses=witnesses, toad=2, alias="issuer")
+    for aid in pool.aids:
+        await box.learn_witness(oobi=pool.oobi(aid))
+    for _ in range(events):
+        await facet.anchor(seals=({"d": A_DIGEST},))
+    await settle()
+    oobi = f"{pool.relays[witnesses[0]].url}oobi/{facet.aid}/witness/{witnesses[0]}"
+    contact = await box.add_other(oobi=oobi, alias="issuer")
+    return facet, witnesses, contact
+
+
+async def _grow(facet, count):
+    for _ in range(count):
+        await facet.anchor(seals=({"d": A_DIGEST},))
+    await settle()
+
+
+# --- the bound: a refresh asks each witness for what it first-saw since ---
+
+
+async def test_a_refresh_asks_each_witness_only_for_what_it_first_saw_since(
+        box, issuer, pool, monkeypatch):
+    """THE BOUND. After 20 events and then 3 more, each witness is asked from one before the
+    count it has already served, and answers with the event heti took from it last and the 3 new
+    ones — not the 24 it holds."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=20)
+    wire = _Wire(box, monkeypatch)
+    await _grow(facet, 3)
+
+    state = await contact.refresh(timeout=8.0)
+
+    assert state.sn == 23
+    for witness in witnesses:
+        url = pool.relays[witness].url
+        assert f"{url}query?typ=kel&pre={facet.aid}&fn=20" in wire.urls(), wire.urls()
+    assert wire.events(facet.aid) == [4, 4], "each witness served what was new, and only that"
+
+
+async def test_a_refresh_with_nothing_new_is_answered_with_the_one_event_and_corroborates(
+        box, issuer, pool, monkeypatch):
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
+    wire = _Wire(box, monkeypatch)
+
+    state = await contact.refresh(timeout=8.0)
+
+    assert state.sn == 2
+    assert all("/query?" in url for url in wire.urls()), wire.urls()
+    assert wire.events(facet.aid) == [1, 1]
+    assert box._silence[facet.aid] == ()
+
+
+async def test_the_cursor_carries_forward_across_refreshes(box, issuer, pool, monkeypatch):
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=1)
+    for grown in (2, 5):
+        await _grow(facet, grown)
+        await contact.refresh(timeout=8.0)
+    wire = _Wire(box, monkeypatch)
+    await _grow(facet, 1)
+
+    assert (await contact.refresh(timeout=8.0)).sn == 9
+    assert all(url.endswith("&fn=8") for url in wire.urls()), wire.urls()
+
+
+# --- the property that rules out a sequence-number cursor ---
+
+
+async def test_a_recovery_below_the_held_head_is_delivered_through_the_cursor(
+        box, issuer, pool, monkeypatch):
+    """The case @557x8ypw rejected an sn cursor for. The consumer holds two interactions a thief
+    made with the stolen key; the controller recovers at the first of them, so the KEL it stands
+    on ends below the held head. A witness first-sees the recovery after the events it supersedes,
+    so asking each witness from its cursor delivers it, and the consumer takes it up."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=1)
+    await _grow(facet, 2)  # the thief's two interactions, at 2 and 3
+    assert (await contact.refresh(timeout=8.0)).sn == 3
+    wire = _Wire(box, monkeypatch)
+
+    await _recover(issuer, facet, at=2)
+    await settle()
+    state = await contact.refresh(timeout=8.0)
+
+    assert (state.sn, state.latest_ilk) == (2, "rot")
+    assert all("fn=3" in url for url in wire.urls()), wire.urls()
+    assert wire.events(facet.aid) == [2, 2], "the thief's last event, then the recovery"
+
+
+# --- a witness that cannot or will not honour the cursor ---
+
+
+async def test_a_witness_that_ignores_fn_answers_whole_and_still_corroborates(
+        box, issuer, monkeypatch):
+    """A stock keripy witness: fn is ignored and the whole history comes back, carrying the
+    inception, so it is judged as every answer was before and the refresh succeeds. The pool is
+    stood up after keripy's own endpoint is restored, because falcon binds a resource's methods
+    when the route is added."""
+    monkeypatch.setattr(indirecting.QueryEnd, "on_get", keripatch.ORIGINAL_QUERY)
+    stock = await Pool(count=2).start()
+    try:
+        facet, witnesses, contact = await _scene(box, issuer, stock, events=4)
+        await _grow(facet, 2)
+        wire = _Wire(box, monkeypatch)
+
+        state = await contact.refresh(timeout=8.0)
+
+        assert state.sn == 6
+        assert all("/query?" in url for url in wire.urls())
+        assert wire.events(facet.aid) == [7, 7]
+        assert box._cursors[(facet.aid, witnesses[0])].count == 7
+    finally:
+        await stock.stop()
+
+
+async def test_a_witness_whose_query_fails_is_asked_its_oobi_instead(
+        box, issuer, pool, monkeypatch):
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
+    original = boxing._fetch
+
+    async def no_query(url, timeout):
+        if "/query?" in url:
+            raise errors.OOBI_UNANSWERED(oobi=url, cause="ConnectError")
+        return await original(url, timeout)
+
+    monkeypatch.setattr(boxing, "_fetch", no_query)
+    wire = _Wire(box, monkeypatch)
+    await _grow(facet, 1)
+
+    state = await contact.refresh(timeout=8.0)
+
+    assert state.sn == 3
+    assert all("/oobi/" in url for url in wire.urls())
+
+
+async def test_an_answer_from_the_cursor_carrying_an_event_keripy_rejects_does_not_count(
+        box, issuer, pool, monkeypatch, raises_code):
+    """An answer from a cursor is credited only if every event it carries for the contact is
+    in the lockbox's KEL after replay, so one with a forged event in it contributes nothing."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
+    original = boxing._fetch
+
+    async def forged(url, timeout):
+        content = await original(url, timeout)
+        if "/query?" in url:
+            return content.replace(b'"s":"3"', b'"s":"9"', 1)
+        return content
+
+    await _grow(facet, 1)
+    monkeypatch.setattr(boxing, "_fetch", forged)
+    with raises_code(errors.OOBI_UNANSWERED):
+        await contact.refresh(timeout=8.0)
+
+
+# --- a witness whose log no longer continues from the cursor (land hostile pass 1) ---
+
+
+async def test_an_answer_that_does_not_open_with_the_last_event_taken_drops_the_cursor(
+        box, issuer, pool, monkeypatch):
+    """A witness restored from a backup may first-see a recovery at an ordinal below the cursor,
+    and then the event at the cursor is no longer the one heti took there. Asked from one before
+    the count, an answer that does not open with that event is a break in the log: the cursor is
+    dropped, the witness's whole OOBI is asked instead, and the cursor is placed afresh. Modelled
+    by asking each witness one ordinal later than heti meant, so the answer opens on another
+    event."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=3)
+    original = boxing._fetch
+
+    async def shifted(url, timeout):
+        if "/query?" in url:
+            base, fn = url.rsplit("&fn=", 1)
+            url = f"{base}&fn={int(fn) + 1}"
+        return await original(url, timeout)
+
+    monkeypatch.setattr(boxing, "_fetch", shifted)
+    wire = _Wire(box, monkeypatch)
+    await _grow(facet, 2)
+
+    state = await contact.refresh(timeout=8.0)
+
+    assert state.sn == 5
+    kinds = ["query" if "/query?" in url else "oobi" for url in wire.urls()]
+    assert kinds == ["query", "oobi", "query", "oobi"], wire.urls()
+    assert box._cursors[(facet.aid, witnesses[0])].count == 6
+
+
+async def test_an_empty_answer_from_a_cursor_is_asked_again_whole(box, issuer, pool, monkeypatch):
+    """A 204, or a 200 with nothing in it, opens with no event at all, so it is the same break."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
+    original = boxing._fetch
+
+    async def emptied(url, timeout):
+        if "/query?" in url:
+            return b""
+        return await original(url, timeout)
+
+    monkeypatch.setattr(boxing, "_fetch", emptied)
+    wire = _Wire(box, monkeypatch)
+    await _grow(facet, 1)
+
+    assert (await contact.refresh(timeout=8.0)).sn == 3
+    assert ["/oobi/" in url for url in wire.urls()] == [False, True, False, True]
+
+
+# --- where a cursor may come from ---
+
+
+async def test_a_host_that_is_not_the_witnesss_own_endpoint_places_no_cursor(
+        box, issuer, pool):
+    """The OOBI names a witness, but it is fetched from an address that witness's own signed
+    loc-scheme does not give, so its answer is not evidence of that witness's first-seen order."""
+    witnesses = tuple([await issuer.learn_witness(oobi=pool.oobi(aid)) for aid in pool.aids])
+    facet = await issuer.mint(witnesses=witnesses, toad=2, alias="issuer")
+    for aid in pool.aids:
+        await box.learn_witness(oobi=pool.oobi(aid))
+    elsewhere = pool.relays[witnesses[0]].url.replace("127.0.0.1", "localhost")
+
+    await box.add_other(oobi=f"{elsewhere}oobi/{facet.aid}/witness/{witnesses[0]}")
+
+    assert (facet.aid, witnesses[0]) not in box._cursors
+    assert box._cursors[(facet.aid, witnesses[1])].count == 1
+
+
+# --- how far a cursor moves ---
+
+
+def test_the_cursor_moves_over_the_accepted_prefix_and_stops_at_the_first_event_not_accepted(
+        box):
+    from heti.testing import Baseline
+
+    held = Baseline.inception(witnesses=0).interact().interact()
+    with box._locks.environment:
+        boxing._absorb_replies(box._hby.db, held.stream())
+    accepted = list(boxing._skim(box._hby.db, held.stream()).carried)
+    unheld = (held.aid, 3, "E" + "z" * 43)
+    other = ("E" + "o" * 43, 0, "E" + "p" * 43)
+    db = box._hby.db
+
+    assert boxing._accepted(db, held.aid, accepted) == 3
+    assert boxing._accepted(db, held.aid, [other, *accepted]) == 3, "another prefix is not counted"
+    assert boxing._accepted(db, held.aid, [*accepted[:2], unheld, accepted[2]]) == 2
+    assert boxing._accepted(db, held.aid, []) == 0
+
+
+async def test_an_answer_whose_events_keripy_accepted_none_of_leaves_no_cursor(
+        box, issuer, pool):
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=1)
+    oobi = f"{pool.relays[witnesses[0]].url}oobi/{facet.aid}/witness/{witnesses[0]}"
+    held = box._cursors[(facet.aid, witnesses[0])]
+
+    box._advance(facet.aid, oobi, [(facet.aid, 0, "E" + "z" * 43)], None)
+
+    assert (facet.aid, witnesses[0]) not in box._cursors
+    assert held.count == 2
+
+
+def test_an_answer_from_a_cursor_needs_no_inception_and_an_answer_from_nought_does(box):
+    from heti.testing import Baseline
+
+    held = Baseline.inception(witnesses=0).interact()
+    with box._locks.environment:
+        boxing._absorb_replies(box._hby.db, held.stream())
+    carried = list(boxing._skim(box._hby.db, held.stream()).carried)
+    db = box._hby.db
+    aid = held.aid
+    unheld = (aid, 2, "E" + "z" * 43)
+
+    assert boxing._credits(db, aid, b"", carried, since=None)
+    assert boxing._credits(db, aid, b"", carried[1:], since=1)
+    assert not boxing._credits(db, aid, b"", [], since=2), "a cursor's answer opens with an event"
+    assert not boxing._credits(db, aid, b"", carried[1:], since=None), "a fragment"
+    assert not boxing._credits(db, aid, b"", [], since=0), "from nought, nothing is no answer"
+    assert not boxing._credits(db, aid, b"", [unheld], since=2)
+    assert boxing._credits(db, aid, b"", carried, since=5), "a stock witness answered whole"
+
+
+def test_an_answer_from_a_cursor_about_somebody_else_or_not_cesr_does_not_count(box):
+    """Found by test_others' decoy row: with no event of the contact in it, every event it
+    carries for the contact is trivially accepted, so an answer about somebody else, or bytes
+    that are not a stream, would have counted as nothing new."""
+    from heti.testing import Baseline
+
+    held = Baseline.inception(witnesses=0).interact()
+    decoy = replace(Baseline.inception(witnesses=0), salt=b"somebody else!!!")
+    assert decoy.aid != held.aid
+    db = box._hby.db
+    with box._locks.environment:
+        boxing._absorb_replies(db, held.stream())
+        boxing._absorb_replies(db, decoy.stream())
+    theirs = list(boxing._skim(db, decoy.stream()).carried)
+
+    assert not boxing._credits(db, held.aid, decoy.stream(), theirs, since=2)
+    assert not boxing._credits(db, held.aid, b"this is not CESR", [], since=2)

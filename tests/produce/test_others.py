@@ -283,7 +283,8 @@ async def test_refresh_stops_when_a_failed_first_fetch_spends_the_deadline(
     with pytest.raises(errors.BakoboError) as caught:
         await contact.refresh(timeout=0.05)
     assert caught.value.code == errors.OOBI_UNANSWERED.code
-    assert calls == [oobi]
+    # One fetch, at the introducing witness: its KEL query from heti's cursor (@6nwugfvw).
+    assert len(calls) == 1 and calls[0].startswith(oobi.split("/oobi/")[0] + "/query?"), calls
 
 
 async def test_refreshing_keeps_a_confirmation_the_owner_made(box, stranger, pool):

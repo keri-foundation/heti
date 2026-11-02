@@ -183,6 +183,11 @@ class Lockbox:
         self._silence: dict[str, tuple[str, ...]] = {}
         """Per contact, the designated witnesses the last gather asked that contributed
         nothing — the omission caveat a verdict carries (@oiuds2)."""
+        self._cursors: dict[tuple[str, str], _Cursor] = {}
+        """Per contact and designated witness, how many of the contact's events that witness has
+        served this lockbox in first-seen order that keripy accepted, and the last of them, which
+        a refresh asks it to open with (@6nwugfvw). In memory: a lost cursor costs one whole
+        fetch."""
 
     @classmethod
     def create(cls, *, path, passcode: str, recovery: str, now=time.monotonic,
@@ -706,7 +711,8 @@ class Lockbox:
             if remaining <= 0:
                 raise errors.OOBI_UNANSWERED(oobi=where, cause="the deadline expired")
             try:
-                content = await _fetch(candidate, remaining / (len(candidates) - index))
+                content, since = await self._answer(aid, candidate,
+                                                    remaining / (len(candidates) - index))
             except errors.BakoboError as failure:
                 if failure.code != errors.OOBI_UNANSWERED.code:
                     raise
@@ -717,11 +723,12 @@ class Lockbox:
                 raise errors.OOBI_UNANSWERED(oobi=candidate, cause="the deadline expired")
             carried = await self._replay(aid=aid, oobi=candidate, content=content,
                                          deadline=deadline)
+            self._advance(aid, candidate, carried, since)
             # A refresh credits an answer only if it agrees with the KEL already held, so a host
             # that answered with something else does not stand in for the designated witnesses.
             # A fork it revealed dominates, as it does everywhere (@d6gxvs): it never agrees, and
             # it is reported below rather than passed over for the next candidate.
-            if (previous is None or _agrees(self._hby.db, aid, carried)
+            if (previous is None or _credits(self._hby.db, aid, content, carried, since=since)
                     or forked_at(db=self._hby.db, aid=aid)):
                 where = candidate
                 break
@@ -961,14 +968,92 @@ class Lockbox:
         replying with noise.
         """
         for url in _endpoints(self._hby.db, witness):
+            oobi = f"{url.rstrip('/')}/oobi/{aid}/witness/{witness}"
             try:
-                content = await _fetch(f"{url.rstrip('/')}/oobi/{aid}/witness/{witness}", timeout)
+                content, since = await self._answer(aid, oobi, timeout)
             except errors.BakoboError:
                 continue
             with self._locks.environment:
-                if _agrees(self._hby.db, aid, _absorb_replies(self._hby.db, content)):
+                carried = _absorb_replies(self._hby.db, content)
+                self._advance(aid, oobi, carried, since)
+                if _credits(self._hby.db, aid, content, carried, since=since):
                     return True
         return False
+
+    async def _answer(self, aid: str, oobi: str, timeout: float) -> tuple[bytes, int | None]:
+        """One witness's answer about ``aid``, from its cursor when heti holds one (@6nwugfvw).
+
+        Returns the bytes and the first-seen ordinal they were asked from, or ``None`` when they
+        are the whole OOBI answer. A cursor is only ever held for a designated witness at one of
+        its own endpoints, so ``oobi`` is rewritten to that witness's KEL query from one before
+        the cursor's count. The answer must open with the event heti took there last: one that
+        does not, an empty one included, is a break in that witness's log, such as a restore from
+        a backup, so the cursor is dropped and the OOBI asked instead. A whole answer, from a
+        witness that ignores ``fn``, opens with the inception and is kept as it is. A query that
+        is not answered falls back to the OOBI too, all in what is left of ``timeout``.
+        """
+        with self._locks.environment:
+            witness = self._witness_at(aid, oobi)
+        cursor = self._cursors.get((aid, witness)) if witness is not None else None
+        if cursor is not None:
+            started = time.monotonic()
+            since = cursor.count - 1
+            query = urllib.parse.urlencode({"typ": "kel", "pre": aid, "fn": since})
+            try:
+                content = await _fetch(f"{_host(oobi)}/query?{query}", timeout)
+            except errors.BakoboError as failure:
+                if failure.code != errors.OOBI_UNANSWERED.code:
+                    raise
+            else:
+                with self._locks.environment:
+                    opening = next(((sn, said) for prefix, sn, said
+                                    in _skim(self._hby.db, content).carried if prefix == aid),
+                                   None)
+                if opening is not None and opening[0] == 0:
+                    return content, None
+                if opening == (cursor.sn, cursor.said):
+                    return content, since
+            self._cursors.pop((aid, witness), None)
+            timeout -= time.monotonic() - started
+            if timeout <= 0:
+                raise errors.OOBI_UNANSWERED(oobi=oobi, cause="the deadline expired")
+        return await _fetch(oobi, timeout), None
+
+    def _witness_at(self, aid: str, oobi: str) -> str | None:
+        """The designated witness of ``aid`` that ``oobi`` names, if it is at one of its endpoints.
+
+        Only a witness's own signed loc-scheme says where it lives, so an answer fetched anywhere
+        else is not evidence of that witness's first-seen order and may not place its cursor.
+        """
+        witness = _eid_in(oobi)
+        kever = readthrough.kever(self._hby.kevers, aid)
+        if witness is None or kever is None or witness not in kever.wits:
+            return None
+        here = _host(oobi)
+        if not any(url.rstrip("/") == here for url in _endpoints(self._hby.db, witness)):
+            return None
+        return witness
+
+    def _advance(self, aid: str, oobi: str, carried, since: int | None) -> None:
+        """Move one witness's cursor over the events of an answer keripy accepted (@6nwugfvw).
+
+        An answer that carries the inception counts from nought, whatever it was asked from: a
+        witness that ignores the ordinal answers with everything. Otherwise it counts from where
+        it was asked. The count stops at the first event keripy did not accept, so an event held
+        in escrow is asked for again.
+        """
+        with self._locks.environment:
+            witness = self._witness_at(aid, oobi)
+            if witness is None:
+                return
+            whole = since is None or any(prefix == aid and sn == 0 for prefix, sn, _ in carried)
+            accepted = _accepted(self._hby.db, aid, carried)
+            if not accepted:
+                self._cursors.pop((aid, witness), None)
+                return
+            _, sn, said = [event for event in carried if event[0] == aid][accepted - 1]
+            self._cursors[(aid, witness)] = _Cursor(
+                count=(0 if whole else since) + accepted, sn=sn, said=said)
 
     # --- making one ---
 
@@ -2194,6 +2279,52 @@ def _agrees(db, aid: str, carried) -> bool:
     own = [(sn, said) for prefix, sn, said in carried if prefix == aid]
     return (any(sn == 0 for sn, _ in own)
             and all(said in db.kels.get(keys=aid, on=sn) for sn, said in own))
+
+
+class _Cursor(NamedTuple):
+    """Where heti stands in one witness's first-seen log of one contact (@6nwugfvw)."""
+
+    count: int
+    """How many of the contact's events, from ordinal nought, heti has accepted from it."""
+
+    sn: int
+    said: str
+    """The last of them, which the next answer from this witness must open with."""
+
+
+def _credits(db, aid: str, content: bytes, carried, *, since: int | None) -> bool:
+    """Whether an answer about a held ``aid`` counts toward corroboration (@6nwugfvw).
+
+    One that carries the inception, or was asked from nought, is judged by :func:`_agrees`. One
+    asked from a cursor carries what the witness first saw since, opening with the event heti took
+    from it last, so it counts when it is nothing but ``aid``'s key events, at least that one, and
+    every one in the lockbox's KEL after replay. Nothing new beyond the opening event is an
+    answer, and no more than a witness withholding inside the whole KEL could already say. An
+    empty answer, another identifier's events, or bytes heti cannot frame are not an answer about
+    ``aid`` at all, which is what the inception requirement rules out for a whole answer.
+    """
+    own = [(sn, said) for prefix, sn, said in carried if prefix == aid]
+    if not since or any(sn == 0 for sn, _ in own):
+        return _agrees(db, aid, carried)
+    return (bool(own) and len(own) == len(carried) and not _skim(db, content).rest
+            and all(said in db.kels.get(keys=aid, on=sn) for sn, said in own))
+
+
+def _accepted(db, aid: str, carried) -> int:
+    """How many of ``aid``'s events lead an answer, in its order, before one keripy did not accept."""
+    count = 0
+    for prefix, sn, said in carried:
+        if prefix != aid:
+            continue
+        if said not in db.kels.get(keys=aid, on=sn):
+            break
+        count += 1
+    return count
+
+
+def _host(oobi: str) -> str:
+    """The scheme and authority an OOBI is served from, without a trailing slash."""
+    return oobi.split("/oobi/", 1)[0].rstrip("/")
 
 
 def _endpoints(db, aid: str) -> tuple[str, ...]:
