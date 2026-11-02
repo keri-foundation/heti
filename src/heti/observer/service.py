@@ -20,7 +20,7 @@ from keri.acdc import regeventing
 # parse (_chain), KEL gather (_observe) and refusal translation (_translated) rather than a second
 # copy that could drift. They stay underscored on purpose: they are shared inside heti, where both
 # callers hold the same invariants, and are not API for anyone outside it (verifying's __all__).
-from heti.anchored.produce import verifying
+from heti.anchored.produce import keystate, verifying
 from heti.errors import BakoboError
 
 logger = logging.getLogger(__name__)
@@ -229,12 +229,17 @@ class Observer:
         """Whether the lockbox's own observation of ``issuer`` is within recency (@6nwugfvw).
 
         Never for the lockbox's own identifiers, whose gather asks nobody and so has nothing to
-        save, nor for an issuer this process has not dated, which a gather must date first.
+        save, nor for an issuer this process has not dated, which a gather must date first, nor
+        under a key-state plan with no UseHeld step, which would never accept a held observation
+        (land hostile pass 1).
         """
         lockbox = self.lockbox
         instant = lockbox._observed.get(issuer)
         if issuer in lockbox._hby.habs or instant is None:
             return False
+        if not any(isinstance(step, keystate.UseHeld)
+                   for step in keystate.checked(lockbox._key_state.plan(aid=issuer))):
+            return False  # a plan that never accepts what is held is never shortcut
         return lockbox._now() - instant <= self.recency
 
     async def receive(self, batch, *, now: float, queued: bool = False) -> dict:

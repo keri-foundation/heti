@@ -183,10 +183,11 @@ class Lockbox:
         self._silence: dict[str, tuple[str, ...]] = {}
         """Per contact, the designated witnesses the last gather asked that contributed
         nothing — the omission caveat a verdict carries (@oiuds2)."""
-        self._cursors: dict[tuple[str, str], int] = {}
+        self._cursors: dict[tuple[str, str], _Cursor] = {}
         """Per contact and designated witness, how many of the contact's events that witness has
-        served this lockbox in first-seen order that keripy accepted, which is the ordinal a
-        refresh asks it from (@6nwugfvw). In memory: a lost cursor costs one whole fetch."""
+        served this lockbox in first-seen order that keripy accepted, and the last of them, which
+        a refresh asks it to open with (@6nwugfvw). In memory: a lost cursor costs one whole
+        fetch."""
 
     @classmethod
     def create(cls, *, path, passcode: str, recovery: str, now=time.monotonic,
@@ -984,21 +985,35 @@ class Lockbox:
 
         Returns the bytes and the first-seen ordinal they were asked from, or ``None`` when they
         are the whole OOBI answer. A cursor is only ever held for a designated witness at one of
-        its own endpoints, so ``oobi`` is rewritten to that witness's KEL query from there. A
-        query that is not answered falls back to the OOBI in what is left of ``timeout``, so a
-        witness without the route is asked as it always was.
+        its own endpoints, so ``oobi`` is rewritten to that witness's KEL query from one before
+        the cursor's count. The answer must open with the event heti took there last: one that
+        does not, an empty one included, is a break in that witness's log, such as a restore from
+        a backup, so the cursor is dropped and the OOBI asked instead. A whole answer, from a
+        witness that ignores ``fn``, opens with the inception and is kept as it is. A query that
+        is not answered falls back to the OOBI too, all in what is left of ``timeout``.
         """
         with self._locks.environment:
             witness = self._witness_at(aid, oobi)
-        since = self._cursors.get((aid, witness)) if witness is not None else None
-        if since:
+        cursor = self._cursors.get((aid, witness)) if witness is not None else None
+        if cursor is not None:
             started = time.monotonic()
+            since = cursor.count - 1
             query = urllib.parse.urlencode({"typ": "kel", "pre": aid, "fn": since})
             try:
-                return await _fetch(f"{_host(oobi)}/query?{query}", timeout), since
+                content = await _fetch(f"{_host(oobi)}/query?{query}", timeout)
             except errors.BakoboError as failure:
                 if failure.code != errors.OOBI_UNANSWERED.code:
                     raise
+            else:
+                with self._locks.environment:
+                    opening = next(((sn, said) for prefix, sn, said
+                                    in _skim(self._hby.db, content).carried if prefix == aid),
+                                   None)
+                if opening is not None and opening[0] == 0:
+                    return content, None
+                if opening == (cursor.sn, cursor.said):
+                    return content, since
+            self._cursors.pop((aid, witness), None)
             timeout -= time.monotonic() - started
             if timeout <= 0:
                 raise errors.OOBI_UNANSWERED(oobi=oobi, cause="the deadline expired")
@@ -1032,8 +1047,13 @@ class Lockbox:
             if witness is None:
                 return
             whole = since is None or any(prefix == aid and sn == 0 for prefix, sn, _ in carried)
-            self._cursors[(aid, witness)] = ((0 if whole else since)
-                                             + _accepted(self._hby.db, aid, carried))
+            accepted = _accepted(self._hby.db, aid, carried)
+            if not accepted:
+                self._cursors.pop((aid, witness), None)
+                return
+            _, sn, said = [event for event in carried if event[0] == aid][accepted - 1]
+            self._cursors[(aid, witness)] = _Cursor(
+                count=(0 if whole else since) + accepted, sn=sn, said=said)
 
     # --- making one ---
 
@@ -2261,20 +2281,32 @@ def _agrees(db, aid: str, carried) -> bool:
             and all(said in db.kels.get(keys=aid, on=sn) for sn, said in own))
 
 
+class _Cursor(NamedTuple):
+    """Where heti stands in one witness's first-seen log of one contact (@6nwugfvw)."""
+
+    count: int
+    """How many of the contact's events, from ordinal nought, heti has accepted from it."""
+
+    sn: int
+    said: str
+    """The last of them, which the next answer from this witness must open with."""
+
+
 def _credits(db, aid: str, content: bytes, carried, *, since: int | None) -> bool:
     """Whether an answer about a held ``aid`` counts toward corroboration (@6nwugfvw).
 
     One that carries the inception, or was asked from nought, is judged by :func:`_agrees`. One
-    asked from a cursor carries only what the witness first saw since, so it counts when it is
-    nothing but ``aid``'s key events, every one in the lockbox's KEL after replay. An empty one
-    counts: nothing new is an answer, and no more than a witness withholding inside the whole KEL
-    could already say. Another identifier's events, or bytes heti cannot frame, are not an answer
-    about ``aid`` at all, which is what the inception requirement rules out for a whole answer.
+    asked from a cursor carries what the witness first saw since, opening with the event heti took
+    from it last, so it counts when it is nothing but ``aid``'s key events, at least that one, and
+    every one in the lockbox's KEL after replay. Nothing new beyond the opening event is an
+    answer, and no more than a witness withholding inside the whole KEL could already say. An
+    empty answer, another identifier's events, or bytes heti cannot frame are not an answer about
+    ``aid`` at all, which is what the inception requirement rules out for a whole answer.
     """
     own = [(sn, said) for prefix, sn, said in carried if prefix == aid]
     if not since or any(sn == 0 for sn, _ in own):
         return _agrees(db, aid, carried)
-    return (len(own) == len(carried) and not _skim(db, content).rest
+    return (bool(own) and len(own) == len(carried) and not _skim(db, content).rest
             and all(said in db.kels.get(keys=aid, on=sn) for sn, said in own))
 
 
