@@ -1499,7 +1499,7 @@ async def test_an_unreadable_length_or_request_line_is_a_coded_refusal(served):
     assert errors.BATCH_MALFORMED.code.encode() in garbage
 
 
-# --- @6nwugfvw: an observation within recency is reused across batches ---
+# --- @6nwugfvw's shortcut, withdrawn: every batch gathers, and the cursor makes it cheap ---
 
 
 @pytest.fixture
@@ -1546,10 +1546,10 @@ def _gathers(box, monkeypatch):
     return gathered
 
 
-async def test_batches_within_recency_reuse_the_issuer_kel_without_asking_its_witnesses(
-        remote, monkeypatch):
-    """THE BOUND. The Observer gathered once to meet the issuer; two batches inside recency are
-    judged against that KEL, and nobody's witness is asked again."""
+async def test_a_batch_within_recency_still_gathers_the_issuer_kel(remote, monkeypatch):
+    """THE WITHDRAWAL (Q-QV2J). A held observation inside recency is not judged on: under the
+    default plan a reachable witness is always asked first, so a recovery it holds is taken up
+    before the chain is vetted, however recently the KEL was observed."""
     box, issuer, _, issuance, observer, clock = remote
     gathered = _gathers(box, monkeypatch)
     head = _head(issuance.regid, issuer.aid, issuance.chain)
@@ -1559,7 +1559,7 @@ async def test_batches_within_recency_reuse_the_issuer_kel_without_asking_its_wi
     second = await observer.receive(_batch(observer, 2, [head]), now=101.0)
 
     assert first["kept"] == [issuance.regid] and second["refused"] == {}
-    assert gathered == []
+    assert gathered == [issuer.aid, issuer.aid]
 
 
 async def test_a_head_anchored_after_the_held_kel_is_judged_after_a_gather(remote, monkeypatch):
@@ -1589,31 +1589,6 @@ async def test_a_held_kel_older_than_recency_is_gathered_again(remote, monkeypat
 
     assert report["kept"] == [issuance.regid]
     assert gathered == [issuer.aid]
-
-
-async def test_a_chain_the_held_kel_refuses_is_judged_again_after_a_gather(remote, monkeypatch):
-    """Only an acceptance is taken from the held KEL. A chain it refuses for any reason, not only
-    a missing anchor, is gathered for and judged again, so a refusal always rests on a fresh
-    observation."""
-    from keri import kering
-
-    box, issuer, _, issuance, observer, clock = remote
-    gathered = _gathers(box, monkeypatch)
-    original = observing.regeventing.vet
-    judged = []
-
-    def refused_once(rip, updates, *, db):
-        judged.append(len(gathered))
-        if len(judged) == 1:
-            raise kering.ValidationError("refused on the held KEL")
-        return original(rip, updates, db=db)
-
-    monkeypatch.setattr(observing.regeventing, "vet", refused_once)
-    report = await observer.receive(_batch(observer, 1, [
-        _head(issuance.regid, issuer.aid, issuance.chain)], full=True), now=100.0)
-
-    assert report["kept"] == [issuance.regid]
-    assert judged == [0, 1], "judged on the held KEL, then again after one gather"
 
 
 async def test_a_plan_that_never_uses_what_is_held_is_never_shortcut(remote, monkeypatch):
