@@ -403,7 +403,8 @@ class OtherFacet(Facet):
     @property
     def confirmed(self) -> bool: ...              # a human act, never automatic
     def confirm(self) -> None: ...
-    async def refresh(self, *, timeout=10.0) -> KeyState: ...
+    async def refresh(self, *, timeout=10.0) -> KeyState: ...  # asks each witness only for what it
+                                                  # first saw since it last answered (`@6nwugfvw`)
 
 @dataclass(frozen=True)
 class Pending:

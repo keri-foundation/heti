@@ -29,8 +29,10 @@ _batch_observations: ContextVar[dict[str, _BatchObservation] | None] = ContextVa
     "observer_batch_observations", default=None)
 """One KEL observation per issuer per batch (@4fgkgc3t's 2026-09-25 follow-up), or per retry tick
 (@3prxc795), set by `receive` around its head loop and by `retry` around its tick, and read by
-`judge`. A ContextVar rather than a parameter because `judge` is also called on its own, where it
-must gather afresh: the default None means "neither", so no caller has to say which it is."""
+`judge`. A ContextVar rather than a parameter because `judge` is also called on its own, where
+nothing is shared: the default None means "neither", so no caller has to say which it is. Either
+way an issuer the lockbox observed within recency is judged first against what it holds, and
+gathered only if that cannot accept the chain (@6nwugfvw)."""
 
 MAX_PENDING_HEADS = 250_000
 """The most refused heads kept for a retry. They live in the store, not in memory, because the
