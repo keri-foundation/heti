@@ -780,7 +780,8 @@ class Lockbox:
             with self._locks.environment:
                 _parse(self._hby.db, step)
             await asyncio.sleep(0)
-        return skimmed.carried
+        with self._locks.environment:
+            return skimmed.confirmed(self._hby.db)
 
     def _take_watched(self, aid: str, segment, *, received: float) -> bool:
         """Replay a watcher's answer about ``aid`` as a gathered KEL is replayed, then date it.
@@ -2143,11 +2144,12 @@ def _absorb_replies(db, stream: bytes, *, local: bool = False) -> tuple:
     unverified is dropped, so a URL that answers with somebody else's bytes teaches heti nothing.
 
     Key events the lockbox already holds are skimmed off first (@557x8ypw), and what comes back is
-    every key event the stream carried, held or not, for :func:`_agrees` to judge.
+    every key event the stream carried, held or not, for :func:`_agrees` to judge, with any whose
+    bytes are not the ones the lockbox verified marked as held by no KEL (@9h5punc5).
     """
     skimmed = _skim(db, stream)
     _parse(db, skimmed.stream, local=local)
-    return skimmed.carried
+    return skimmed.confirmed(db)
 
 
 def _parse(db, stream: bytes, *, local: bool = False) -> None:
@@ -2186,7 +2188,21 @@ class _Skimmed(NamedTuple):
     """Whatever followed the last message heti could frame, passed through unread."""
 
     carried: tuple
-    """``(prefix, sn, said)`` of every key event the answer carried, held or not."""
+    """``(prefix, sn, said)`` of every key event the answer carried, held or not, as claimed."""
+
+    unconfirmed: tuple = ()
+    """``(index into carried, body)`` of each key event handed to keripy rather than dropped,
+    whose claim only keripy's replay can bear out (@9h5punc5)."""
+
+    def confirmed(self, db) -> tuple:
+        """``carried`` after replay, with every event whose bytes are not the ones the lockbox
+        now holds under its SAID made one no KEL contains, so no credit rule counts it."""
+        carried = list(self.carried)
+        for index, body in self.unconfirmed:
+            prefix, sn, said = carried[index]
+            if not _verified(db, prefix, said, body):
+                carried[index] = (prefix, sn, "")
+        return tuple(carried)
 
     @property
     def stream(self) -> bytes:
@@ -2213,9 +2229,10 @@ def _skim(db, stream: bytes) -> _Skimmed:
     way ends the skim, and it and everything after it go to keripy untouched, so the skim can make
     heti cheaper and never makes it refuse what keripy would have taken. An event is dropped only
     if its claimed prefix, sequence number and SAID name an event the lockbox has accepted, and
-    never one of the lockbox's own prefixes, whose receipts may still be arriving. The claim is
-    not verified, because nothing dropped is believed: at worst a body that lies about its SAID is
-    dropped in favour of the event the lockbox already holds under it.
+    never one of the lockbox's own prefixes, whose receipts may still be arriving, and only when
+    its body is byte for byte the lockbox's own copy (@9h5punc5). A claim alone once sufficed, on
+    the reasoning that nothing dropped is believed, but the credit rule read the claim, so a body
+    naming a held SAID and nothing else counted as a witness's answer (F-B3DT).
     """
     gvrsn, at = Version, 0
     for genus in _GENERA:
@@ -2223,21 +2240,36 @@ def _skim(db, stream: bytes) -> _Skimmed:
         if stream.startswith(pin):
             gvrsn, at = genus, len(pin)
     head, view = stream[:at], memoryview(stream)
-    kept, carried = [], []
+    kept, carried, unconfirmed = [], [], []
     while at < len(stream):
         framed = _frame(view, at, gvrsn)
         if framed is None:
             break
-        event, end = framed
+        event, body, end = framed
         if event is not None:
             prefix, sn, said = event
             carried.append(event)
-            if prefix not in db.prefixes and said in db.kels.get(keys=prefix, on=sn):
+            # Dropped only when the body is the very one the lockbox verified (@9h5punc5): a
+            # claim alone is what a forger can make, a SAID being public and often the AID.
+            if (prefix not in db.prefixes and said in db.kels.get(keys=prefix, on=sn)
+                    and _verified(db, prefix, said, view[at:body])):
                 at = end
                 continue
+            unconfirmed.append((len(carried) - 1, bytes(view[at:body])))
         kept.append(bytes(view[at:end]))
         at = end
-    return _Skimmed(genus=head, messages=tuple(kept), rest=bytes(view[at:]), carried=tuple(carried))
+    return _Skimmed(genus=head, messages=tuple(kept), rest=bytes(view[at:]), carried=tuple(carried),
+                    unconfirmed=tuple(unconfirmed))
+
+
+def _verified(db, prefix: str, said: str, body) -> bool:
+    """Whether ``body`` is byte for byte the event the lockbox holds under ``prefix`` and ``said``.
+
+    The lockbox's copy is the one keripy verified when it took it, signatures and all, so a body
+    identical to it is that event; anything else is a claim (@9h5punc5).
+    """
+    stored = db.evts.get(keys=(prefix, said))
+    return stored is not None and bytes(stored.raw) == bytes(body)
 
 
 def _frame(view, at: int, gvrsn):
@@ -2250,7 +2282,7 @@ def _frame(view, at: int, gvrsn):
         size = kering.smell(view[at:at + kering.SMELLSIZE]).size
         serder = serdering.SerderKERI(raw=bytearray(view[at:at + size]), verify=False)
         event = ((serder.pre, serder.sn, serder.said) if serder.ilk in _KEY_EVENTS else None)
-        end = at + serder.size
+        end = body = at + serder.size
         if end < len(view) and view[end] == ord("-"):
             counter = Counter(qb64b=bytes(view[end:end + _COUNTER_SPAN]), version=gvrsn)
             if counter.name not in ("AttachmentGroup", "BigAttachmentGroup"):
@@ -2260,7 +2292,7 @@ def _frame(view, at: int, gvrsn):
         # Bytes heti cannot frame go to keripy as they are, and keripy decides what they are; a
         # narrower catch could only turn a skim that gave up into a refusal keripy would not make.
         return None
-    return (event, end) if end <= len(view) else None
+    return (event, body, end) if end <= len(view) else None
 
 
 _COUNTER_SPAN = 8
