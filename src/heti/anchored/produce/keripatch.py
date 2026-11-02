@@ -1,4 +1,5 @@
-"""Three keripy methods, replaced until heti's keripy pin can move (ticks 6ftf, the P2 row, @2efs0w8j).
+"""Four keripy methods, replaced until heti's keripy pin can move (ticks 6ftf, the P2 row, @2efs0w8j,
+@6nwugfvw).
 
 The decision and its reasoning are in ``this.i``, beneath @7z63w6ld. In brief: keripy's
 ``Kever.locallyContributedIndices`` — which ``valSigsWigsDel`` uses to drop a remotely supplied
@@ -10,6 +11,11 @@ The replacement answers with every key in the list that the local member has eve
 every signature keripy's would, plus those under an older key of a member that has since rotated
 its own identifier, and it never crashes. ``tests/produce/test_keripatch.py`` carries the guard
 that fails once keripy's own method stops raising, which is the signal to delete this module.
+
+The fourth is a witness's ``GET /query``, which gains a first-seen ordinal ``fn`` for a KEL query so
+a consumer that holds a key history asks only for what the witness first saw since (@6nwugfvw). It
+reaches every witness running in a process that imports heti, which is heti's demo witnesses and
+the test pool; a stock witness ignores ``fn`` and serves the whole history, as it always did.
 """
 
 from __future__ import annotations
@@ -17,9 +23,12 @@ from __future__ import annotations
 import threading
 import weakref
 
+import falcon
+from keri.app import indirecting
 from keri.core import coring, eventing, serdering
 from keri.core.structing import SealEvent
 from keri.db import basing
+from keri.kering import Version
 
 from . import readthrough
 
@@ -212,3 +221,38 @@ def sealing_event(self, pre, seal, sn=0):
 
 
 basing.Baser.fetchLastSealingEventByEventSeal = sealing_event
+
+
+ORIGINAL_QUERY = indirecting.QueryEnd.on_get
+"""keripy's own ``GET /query``, which everything but a first-seen-ordinal KEL query still reaches."""
+
+
+def query(self, req, rep):
+    """``GET /query?typ=kel&pre=<aid>&fn=<n>``: the key history from first-seen ordinal ``n`` (@6nwugfvw).
+
+    keripy's endpoint serves the whole first-seen log for a KEL query, or every event at or after a
+    sequence number for ``sn``, and ignores ``fn``. A consumer refreshing a key history it already
+    holds needs only what the witness first saw after it last asked, and first-seen order is the one
+    that also delivers a recovery rotation superseding events it holds. This is ``clonePreIter`` from
+    that ordinal, exactly as keripy's own replay produces it, so the bytes for ``fn=0`` are the bytes
+    the endpoint served before. Everything else — no ``fn``, or another ``typ`` — is keripy's.
+    """
+    if req.get_param("typ") != "kel" or req.get_param("fn") is None:
+        return ORIGINAL_QUERY(self, req, rep)
+    pre = req.get_param("pre")
+    if not pre:
+        raise falcon.HTTPBadRequest(description="'pre' query param is required")
+    if req.get_param("sn") is not None:
+        raise falcon.HTTPBadRequest(
+            description="a KEL query names a sequence number or a first-seen ordinal, not both")
+    fn = req.get_param_as_int("fn", min_value=0)
+    version = self.hab.kevers[pre].serder.pvrsn if pre in self.hab.kevers else Version
+    events = bytearray()
+    for message in self.hab.db.clonePreIter(pre=pre, fn=fn, version=version):
+        events.extend(message)
+    rep.set_header("Content-Type", indirecting.CESR_CONTENT_TYPE)
+    rep.status = falcon.HTTP_200
+    rep.data = bytes(events)
+
+
+indirecting.QueryEnd.on_get = query
