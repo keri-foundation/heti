@@ -192,6 +192,19 @@ class Observer:
         issuer = rip.sad["i"]
         observations = _batch_observations.get()
         cached = observations.get(issuer) if observations is not None else None
+        if cached is None and self._held(issuer):
+            # A held observation within recency is what any verify would accept, so the witnesses
+            # are not asked again for every batch (@6nwugfvw). Only an acceptance is taken from
+            # it: a chain the held KEL cannot vet, a head anchored after it above all, falls
+            # through to a gather, so a refusal always rests on a fresh observation.
+            try:
+                record = regeventing.vet(rip, updates, db=self.lockbox._hby.db)
+            except (kering.ValidationError, kering.InvalidValueError):
+                pass
+            else:
+                # Not cached for the batch: the next head may be anchored past the held KEL, and
+                # a cached observation would judge it without the gather it needs.
+                return record.regid, issuer
         if cached is None or _monotonic() - cached.at > self.recency:
             try:
                 observation = await verifying._observe(self.lockbox, issuer, self.recency, None)
@@ -209,6 +222,18 @@ class Observer:
         except (kering.ValidationError, kering.InvalidValueError) as failure:
             raise verifying._translated(failure, rip) from failure
         return record.regid, issuer
+
+    def _held(self, issuer: str) -> bool:
+        """Whether the lockbox's own observation of ``issuer`` is within recency (@6nwugfvw).
+
+        Never for the lockbox's own identifiers, whose gather asks nobody and so has nothing to
+        save, nor for an issuer this process has not dated, which a gather must date first.
+        """
+        lockbox = self.lockbox
+        instant = lockbox._observed.get(issuer)
+        if issuer in lockbox._hby.habs or instant is None:
+            return False
+        return lockbox._now() - instant <= self.recency
 
     async def receive(self, batch, *, now: float, queued: bool = False) -> dict:
         """Take one batch of the current subscription: in order, or ignore it as old or
