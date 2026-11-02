@@ -13,7 +13,7 @@ import base64
 import contextlib
 import time
 from types import SimpleNamespace
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import fiki
 import httpx
@@ -141,17 +141,27 @@ async def test_admit_and_reverify_never_query_issuer_for_credential_state(
     # Under the default key-state plan the online re-verify gathers the issuer's KEL, as it did
     # before @58m9nwx0; the offline admit plans what is held alone and asks nobody. A deployment
     # that must not tell the issuer's witnesses chooses a plan with no witness step (next row).
-    witness_reads = {
+    # A held issuer is asked through each witness's KEL query from heti's cursor (@6nwugfvw),
+    # which names the issuer and nothing else, exactly as its OOBI does.
+    witness_oobis = {
         f"{world.pool.relays[aid].url}oobi/{world.issuer.aid}/witness/{aid}"
         for aid in world.pool.aids
     }
+
+    def witness_read(url):
+        base, _, query = url.partition("?")
+        return url in witness_oobis or (
+            base in {f"{world.pool.relays[aid].url}query" for aid in world.pool.aids}
+            and parse_qs(query).keys() == {"typ", "pre", "fn"}
+            and parse_qs(query)["pre"] == [world.issuer.aid])
+
     assert sum(url.split("?", 1)[0] == observer_read for _, url in requests) == 2
-    assert any(url in witness_reads for _, url in requests), requests
+    assert any(witness_read(url) for _, url in requests), requests
     assert all(_said(world.issuance) not in url for _, url in requests), requests
     assert all(world.issuance.regid not in url for _, url in requests
                if url.split("?", 1)[0] != observer_read), requests
     assert all(method == "GET" and (url.split("?", 1)[0] == observer_read or
-                                     url in witness_reads)
+                                     witness_read(url))
                for method, url in requests), requests
     witness_addresses = {(urlsplit(world.pool.relays[aid].url).hostname,
                           urlsplit(world.pool.relays[aid].url).port)
@@ -161,7 +171,7 @@ async def test_admit_and_reverify_never_query_issuer_for_credential_state(
     # for httpx requests, so a non-httpx query to a witness (a TEL query over TCP, as KERIA's
     # Admitter sends) would otherwise pass as an innocent refused address.
     attempts = sorted((urlsplit(url).hostname, urlsplit(url).port) for _, url in requests
-                      if url in witness_reads)
+                      if witness_read(url))
     assert sorted(network.refused) == attempts, (network.refused, attempts)
 
 
