@@ -377,3 +377,25 @@ async def test_a_resync_leaves_a_full_batch_1_that_is_arriving_in_pages_alone(wo
                            size=100)
     assert await observer.resync() is None
     assert store.subscription() == nonce and 1 in observer._pages
+
+
+async def test_a_later_batch_does_not_cut_short_a_batch_still_arriving_in_pages(
+        world, monkeypatch):
+    """p2.1 on the page-grace land. Batch 2 arriving while batch 1 is held for pages starts the
+    missing-number timer for batch 1; batch 1 is not missing, it is arriving, so its own page
+    grace decides."""
+    import asyncio
+
+    box, issuer, regid, issuance, store, registrar, observer = world
+    monkeypatch.setattr(observing, "GAP_GRACE", 0.02)
+    first, second, other = await _two(world)
+    nonce = store.subscription()
+    one = _batch(observer, 1, full=True)
+    await observer.enqueue(_page(one, 1, 2, [first]), now=100.0, size=100)
+    await observer.enqueue(_batch(observer, 2, [], full=False), now=100.5, size=100)
+    await asyncio.sleep(0.1)
+    assert store.subscription() == nonce, "batch 1 was not given up as missing"
+    assert await observer.enqueue(_page(one, 2, 2, [second]), now=101.0, size=100) == \
+        {"queued": 1}
+    await observer.wait_idle()
+    assert store.sequence()[0] == 2
