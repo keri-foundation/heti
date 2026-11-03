@@ -224,11 +224,11 @@ async def test_a_whole_batch_under_a_held_paged_number_is_malformed(world):
 
 async def test_a_batch_whose_pages_stop_arriving_is_a_gap_after_the_grace(world, monkeypatch):
     """p1.3. Pages held for a number that never completes open a gap and resubscribe once
-    GAP_GRACE passes with no further page, as a missing batch number does."""
+    the page grace passes with no further page, as a missing batch number does."""
     import asyncio
 
     box, issuer, regid, issuance, store, registrar, observer = world
-    monkeypatch.setattr(observing, "GAP_GRACE", 0.05)
+    observer.page_grace = 0.05
     first, second, other = await _two(world)
     nonce = store.subscription()
     await observer.enqueue(_page(_batch(observer, 1, full=True), 1, 2, [first]), now=100.0,
@@ -243,7 +243,7 @@ async def test_each_page_restarts_the_grace_so_a_slow_delivery_is_not_cut_off(
     import asyncio
 
     box, issuer, regid, issuance, store, registrar, observer = world
-    monkeypatch.setattr(observing, "GAP_GRACE", 0.15)
+    observer.page_grace = 0.15
     first, second, other = await _two(world)
     nonce = store.subscription()
     batch = _batch(observer, 1, full=True)
@@ -274,7 +274,7 @@ async def test_an_overdue_timer_for_a_finished_or_superseded_batch_does_nothing(
     """The timer is cancelled when its batch completes or a recovery starts; should one still
     wake, it checks rather than opening a gap on a sequence that has moved on."""
     box, issuer, regid, issuance, store, registrar, observer = world
-    monkeypatch.setattr(observing, "GAP_GRACE", 0.0)
+    observer.page_grace = 0.0
     nonce = store.subscription()
     await observer._pages_overdue(7, nonce)
     await observer._pages_overdue(7, "another subscription")
@@ -311,7 +311,7 @@ async def test_each_held_batch_keeps_its_own_timer(world, monkeypatch):
     import asyncio
 
     box, issuer, regid, issuance, store, registrar, observer = world
-    monkeypatch.setattr(observing, "GAP_GRACE", 0.1)
+    observer.page_grace = 0.1
     first, second, other = await _two(world)
     nonce = store.subscription()
     await observer.enqueue(_page(_batch(observer, 2, full=False), 1, 2, [first]), now=100.0,
@@ -338,3 +338,28 @@ async def test_a_held_page_with_an_odd_registry_value_does_not_break_an_earlier_
     await observer.wait_idle()
     assert store.subscription() == nonce, "batch 1 was judged, not given up"
     assert store.sequence()[0] == 1
+
+
+# --- codex on imbu's land of the f8ed347 pin ---
+
+
+def test_the_page_grace_outlasts_any_registrar_delivery_deadline_by_default():
+    """The Registrar's own default deadline is 10 s, and it may be given up to half its window,
+    so GAP_GRACE (5 s) could abandon a page still within its deadline."""
+    assert observing.PAGE_GRACE >= 600 > observing.GAP_GRACE
+
+
+async def test_a_held_batch_is_not_abandoned_when_only_the_gap_grace_has_passed(
+        world, monkeypatch):
+    import asyncio
+
+    box, issuer, regid, issuance, store, registrar, observer = world
+    monkeypatch.setattr(observing, "GAP_GRACE", 0.01)
+    first, second, other = await _two(world)
+    nonce = store.subscription()
+    batch = _batch(observer, 1, full=True)
+    await observer.enqueue(_page(batch, 1, 2, [first]), now=100.0, size=100)
+    await asyncio.sleep(0.1)
+    assert store.subscription() == nonce and 1 in observer._pages
+    assert await observer.enqueue(_page(batch, 2, 2, [second]), now=101.0, size=100) == \
+        {"queued": 1}
