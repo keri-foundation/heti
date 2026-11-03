@@ -294,6 +294,8 @@ class Observer:
             return
         if self.store.sequence()[0] + 1 != wanted or wanted in self._queued:
             return
+        if wanted in self._pages:
+            return  # not missing but arriving in pages: its own page grace decides
         self.store.open_gap()
         await self._recovered()
 
