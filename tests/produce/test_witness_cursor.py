@@ -363,3 +363,91 @@ def test_an_answer_from_a_cursor_about_somebody_else_or_not_cesr_does_not_count(
 
     assert not boxing._credits(db, held.aid, decoy.stream(), theirs, since=2)
     assert not boxing._credits(db, held.aid, b"this is not CESR", [], since=2)
+
+
+# --- a cursor heti never had, or lost, is seeded from the held head (@2vdu69r6) ---
+
+
+async def test_a_witness_with_no_cursor_is_asked_from_the_held_head_not_whole(
+        box, issuer, pool, monkeypatch):
+    """THE SEED. Found on keri-bench's live fill: the third witness under toad 2 of 3, and every
+    witness after a restart, had no cursor, so its first ask was the whole KEL, and past about
+    14,000 events that answer never finished inside its share of the deadline. With the KEL held,
+    the cursor is rebuilt from it: each witness is asked from the held head's sequence number,
+    answers with that event and what is new, and the cursor is placed from that answer. Modelled
+    as a process that kept its KEL and lost its cursors, which is a restart."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=20)
+    box._cursors.clear()
+    wire = _Wire(box, monkeypatch)
+    await _grow(facet, 3)
+
+    state = await contact.refresh(timeout=8.0)
+
+    assert state.sn == 23
+    assert not [url for url in wire.urls() if "/oobi/" in url], "nothing was asked whole"
+    for witness in witnesses:
+        url = pool.relays[witness].url
+        assert f"{url}query?typ=kel&pre={facet.aid}&fn=20" in wire.urls(), wire.urls()
+        assert box._cursors[(facet.aid, witness)] == boxing._Cursor(
+            count=24, sn=23, said=facet.key_state.said)
+    assert wire.events(facet.aid) == [4, 4]
+
+
+async def test_a_seeded_ask_that_misses_its_opening_is_answered_whole_once(
+        box, issuer, pool, monkeypatch):
+    """A witness whose first-seen ordinal is not the sequence number, as after a recovery, opens a
+    seeded answer on another event: that is the break @6nwugfvw handles, so the whole OOBI is
+    asked and the cursor it places is the witness's own count, after which asks are cursor asks.
+    Modelled by asking each witness one ordinal later than heti meant."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=3)
+    box._cursors.clear()
+    original = boxing._fetch
+
+    async def shifted(url, timeout):
+        if "/query?" in url:
+            base, fn = url.rsplit("&fn=", 1)
+            url = f"{base}&fn={int(fn) + 1}"
+        return await original(url, timeout)
+
+    monkeypatch.setattr(boxing, "_fetch", shifted)
+    wire = _Wire(box, monkeypatch)
+    await _grow(facet, 2)
+
+    assert (await contact.refresh(timeout=8.0)).sn == 5
+    kinds = ["query" if "/query?" in url else "oobi" for url in wire.urls()]
+    assert kinds == ["query", "oobi", "query", "oobi"], wire.urls()
+    assert box._cursors[(facet.aid, witnesses[0])].count == 6
+
+
+async def test_a_cursor_query_that_fails_keeps_the_cursor_and_asks_nothing_whole(
+        box, issuer, pool, monkeypatch):
+    """THE KEEP. Found on keri-bench's live fill: a cursor ask that failed on the client side, its
+    deadline share spent, popped the cursor and asked the same host for the whole KEL with what
+    was left, and from then on that witness was asked whole on every refresh. A failure to arrive
+    says nothing about the witness's log, so the cursor stays, that witness counts as not having
+    answered this time, and the next refresh asks it from the cursor again."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=4)
+    first = box._cursors[(facet.aid, witnesses[0])]
+    host = pool.relays[witnesses[0]].url
+    original = boxing._fetch
+    failed = []
+
+    async def flaky(url, timeout):
+        if url.startswith(f"{host}query?") and not failed:
+            failed.append(url)
+            raise errors.OOBI_UNANSWERED(oobi=url, cause="ReadTimeout")
+        return await original(url, timeout)
+
+    monkeypatch.setattr(boxing, "_fetch", flaky)
+    wire = _Wire(box, monkeypatch)
+
+    assert (await contact.refresh(timeout=8.0)).sn == 4
+    assert failed, "the first witness's cursor ask was made, and failed"
+    assert not [url for url in wire.urls() if url.startswith(host) and "/oobi/" in url], (
+        "the host whose cursor ask failed was not asked for the whole KEL")
+    assert box._cursors[(facet.aid, witnesses[0])].count >= first.count, "the cursor stayed"
+
+    wire.asked.clear()
+    await _grow(facet, 1)
+    assert (await contact.refresh(timeout=8.0)).sn == 5
+    assert f"{host}query?typ=kel&pre={facet.aid}&fn=4" in wire.urls(), wire.urls()
