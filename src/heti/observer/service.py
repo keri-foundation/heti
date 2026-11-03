@@ -44,6 +44,11 @@ MAX_QUEUED_BATCHES = 64
 MAX_QUEUED_BYTES = 64 * 1024 * 1024
 GAP_GRACE = 5.0
 BATCH_JUDGE_TIMEOUT = 120.0
+"""The least time a queued batch is given to be judged, whatever it carries."""
+
+BATCH_JUDGE_PER_HEAD = 0.01
+"""More time for each head a batch carries (@8rsvyujq): about five times the indexed cost of
+judging one, so a full batch is never outgrown by a fixed deadline."""
 
 _REGID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 """A registry identifier's shape, as the read checks it (server.py). A head sent under any other
@@ -67,6 +72,11 @@ class _BatchObservation:
 
 class MalformedBatch(ValueError):
     """A batch that does not have the shape the Registrar sends."""
+
+
+def _judge_deadline(batch) -> float:
+    """How long a queued batch may take to be judged: the floor plus a time for each head."""
+    return BATCH_JUDGE_TIMEOUT + BATCH_JUDGE_PER_HEAD * len(batch["heads"])
 
 
 def _heads(batch) -> list[dict]:
@@ -156,7 +166,7 @@ class Observer:
                 try:
                     await asyncio.wait_for(
                         self.receive(item.batch, now=item.arrived, queued=True),
-                        BATCH_JUDGE_TIMEOUT)
+                        _judge_deadline(item.batch))
                 except Exception:
                     logger.exception("A queued batch could not be judged; resubscribing.")
                     self.store.open_gap()
