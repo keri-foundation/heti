@@ -71,8 +71,9 @@ class _Paged:
     full: bool
     pages: int
     arrived: float
-    received: dict[int, tuple[list, int]]
-    """Each page received, by its place: its heads as sent and its size in bytes."""
+    received: dict[int, tuple[list, int, tuple[str, ...]]]
+    """Each page received, by its place: its heads as sent, its size in bytes, and the
+    registries it names as ``_heads`` read them (land p3.1)."""
 
 
 @dataclass
@@ -160,7 +161,8 @@ class Observer:
                 return self._busy()
             if pending is None:
                 pending = self._pages[number] = _Paged(batch["full"], place[1], now, {})
-            pending.received[place[0]] = (batch["heads"], size)
+            pending.received[place[0]] = (batch["heads"], size,
+                                          tuple(head["registry"] for head in heads))
             self._queued_bytes += size
             if len(pending.received) < pending.pages:
                 # Acknowledged now, so what it names stops reading as current now (land p1.1),
@@ -172,7 +174,7 @@ class Observer:
             # All its pages are in: from here it is one batch, as if it had been sent whole.
             self._cancel_page_timer(number)
             del self._pages[number]
-            size = sum(each for _, each in pending.received.values())
+            size = sum(each for _, each, _ in pending.received.values())
             self._queued_bytes -= size
             batch = {key: value for key, value in batch.items() if key not in ("page", "pages")}
             batch["heads"] = [head for page in sorted(pending.received)
@@ -221,7 +223,7 @@ class Observer:
         or still waiting for pages: what judging ``number`` must not let read as current."""
         queued = [(item.registries, item.batch["full"])
                   for other, item in self._queued.items() if other > number]
-        held = [(tuple(head["registry"] for heads, _ in paged.received.values() for head in heads),
+        held = [(tuple(regid for _, _, named in paged.received.values() for regid in named),
                  paged.full) for other, paged in self._pages.items() if other > number]
         return queued + held
 
