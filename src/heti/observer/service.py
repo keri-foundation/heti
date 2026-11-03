@@ -43,6 +43,11 @@ RETRY_CEILING = 60.0
 MAX_QUEUED_BATCHES = 64
 MAX_QUEUED_BYTES = 64 * 1024 * 1024
 GAP_GRACE = 5.0
+
+PAGE_GRACE = 600.0
+"""How long a batch waits for its next page when the Observer is built without its resync
+interval (@8n6c2cl4): longer than any delivery deadline a Registrar may be given, which is at
+most half its window, for windows up to twenty minutes."""
 BATCH_JUDGE_TIMEOUT = 120.0
 """The least time a queued batch is given to be judged, whatever it carries."""
 
@@ -126,10 +131,13 @@ def _heads(batch) -> list[dict]:
 class Observer:
     """Keeps each registry's newest verified chain; recovers from a gap by resubscribing."""
 
-    def __init__(self, *, store, lockbox, registrar, recency: float) -> None:
+    def __init__(self, *, store, lockbox, registrar, recency: float,
+                 page_grace: float = PAGE_GRACE) -> None:
         self.store, self.lockbox, self.registrar, self.recency = store, lockbox, registrar, recency
         self._queued: dict[int, _Queued] = {}
         self._pages: dict[int, _Paged] = {}
+        self.page_grace = page_grace
+        """How long a held batch waits for its next page before it is a gap (@8n6c2cl4)."""
         self._page_timers: dict[int, asyncio.Task] = {}
         self._queued_bytes = 0
         self._drain_task: asyncio.Task | None = None
@@ -228,7 +236,7 @@ class Observer:
         return queued + held
 
     async def _pages_overdue(self, number: int, subscription: str | None) -> None:
-        await asyncio.sleep(GAP_GRACE)
+        await asyncio.sleep(self.page_grace)
         if subscription != self.store.subscription() or number not in self._pages:
             return
         self.store.open_gap()
@@ -286,6 +294,8 @@ class Observer:
             return
         if self.store.sequence()[0] + 1 != wanted or wanted in self._queued:
             return
+        if wanted in self._pages:
+            return  # not missing but arriving in pages: its own page grace decides
         self.store.open_gap()
         await self._recovered()
 
@@ -424,6 +434,8 @@ class Observer:
             return None
         if 1 in self._queued and self._queued[1].batch["full"]:
             return None
+        if 1 in self._pages and self._pages[1].full:
+            return None  # batch 1 is arriving in pages; its own grace decides (page-grace land)
         if self._recovery_task is not None and not self._recovery_task.done():
             return None
         failed = await self._recovered()

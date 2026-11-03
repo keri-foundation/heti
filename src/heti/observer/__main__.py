@@ -78,7 +78,10 @@ async def serve(args, *, passcode: str, stop: asyncio.Event, announce=print,
                 await box.learn_witness(oobi=oobi)
             for oobi in args.issuer_oobi:
                 await box.add_other(oobi=oobi)
-            observer = Observer(store=store, lockbox=box, registrar=None, recency=args.recency)
+            # The resync interval outlasts the Registrar's window, and so any page's delivery
+            # deadline: the page grace (@8n6c2cl4).
+            observer = Observer(store=store, lockbox=box, registrar=None, recency=args.recency,
+                                page_grace=args.resync)
             server = ObserverServer(observer=observer, registrar_aid=args.registrar_aid,
                                     host=args.host, port=args.port, max_age=args.max_age)
             server.start()

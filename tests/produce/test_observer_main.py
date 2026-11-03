@@ -268,3 +268,22 @@ def test_a_host_other_than_loopback_is_refused_at_startup(tmp_path, capsys):
                      "--registrar-aid", "B", "--host", "0.0.0.0"])
     assert stopped.value.code == 2
     assert "--host" in capsys.readouterr().err
+
+
+async def test_the_observer_waits_its_resync_interval_for_a_held_batchs_next_page(
+        tmp_path, monkeypatch):
+    """The resync interval must exceed the Registrar's window, so it exceeds any delivery deadline
+    the Registrar may be given; that is the page grace the service runs with (@8n6c2cl4)."""
+    built = []
+
+    class Recording(Observer):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            built.append(self)
+
+    monkeypatch.setattr(entry, "Observer", Recording)
+    registrar, announced = Registrar(), []
+    stop, task = await _serving(_args(tmp_path, "--resync", "2"), registrar, announced)
+    stop.set()
+    await task
+    assert built and built[0].page_grace == 2.0
