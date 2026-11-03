@@ -279,3 +279,42 @@ async def test_an_overdue_timer_for_a_finished_or_superseded_batch_does_nothing(
     await observer._pages_overdue(7, nonce)
     await observer._pages_overdue(7, "another subscription")
     assert store.subscription() == nonce and registrar.calls == []
+
+
+# --- codex's first fix-diff pass on the land ---
+
+
+async def test_completing_a_batch_leaves_a_registry_in_a_later_held_page_pending(world):
+    """p2.1. Batch 2's held page names a registry batch 1 also carries; when batch 1 completes, that
+    registry must stay pending, since batch 2's missing page may hold its revocation."""
+    box, issuer, regid, issuance, store, registrar, observer = world
+    first, second, other = await _two(world)
+    await observer.enqueue(_page(_batch(observer, 2, full=False), 1, 2, [first]), now=100.0,
+                           size=100)
+    await observer.enqueue(_page(_batch(observer, 1, full=True), 1, 2, [first]), now=101.0,
+                           size=100)
+    await observer.enqueue(_page(_batch(observer, 1, full=True), 2, 2, [second]), now=102.0,
+                           size=100)
+    await observer.wait_idle()
+    assert store.sequence()[0] == 1
+    assert store.snapshot(regid)[2] is True, "still pending: batch 2 is not complete"
+    assert store.snapshot(other)[2] is False
+
+
+async def test_each_held_batch_keeps_its_own_timer(world, monkeypatch):
+    """p2.2. Completing batch 1 must not cancel batch 2's grace."""
+    import asyncio
+
+    box, issuer, regid, issuance, store, registrar, observer = world
+    monkeypatch.setattr(observing, "GAP_GRACE", 0.1)
+    first, second, other = await _two(world)
+    nonce = store.subscription()
+    await observer.enqueue(_page(_batch(observer, 2, full=False), 1, 2, [first]), now=100.0,
+                           size=100)
+    await observer.enqueue(_page(_batch(observer, 1, full=True), 1, 2, [first]), now=101.0,
+                           size=100)
+    await observer.enqueue(_page(_batch(observer, 1, full=True), 2, 2, [second]), now=102.0,
+                           size=100)
+    await observer.wait_idle()
+    await asyncio.sleep(0.3)
+    assert store.subscription() != nonce, "batch 2's missing page still became a gap"
