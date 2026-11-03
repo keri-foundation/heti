@@ -23,7 +23,7 @@ from __future__ import annotations
 from keri.app import agenting
 from keri.app.httping import CESR_ATTACHMENT_HEADER, CESR_CONTENT_TYPE, CESR_DESTINATION_HEADER
 from keri.core import serdering
-from keri.kering import MissingEntryError
+from keri.kering import MissingEntryError, SerializeError
 
 DEFAULT_TIMEOUT = 30.0
 """Seconds to spend collecting receipts for one event before reporting it still pending.
@@ -102,8 +102,10 @@ class Walk:
     walks back to the prior one from every sequence number asked, so asking it at each step cost
     the square of the distance below a rotation (land p1.1). Instead the indices held for each
     event are kept until the walk reaches the establishment event that governs them, whose stored
-    witness set says which index to look for. Every step is O(1) reads, so a lane can walk in
-    slices of bounded cost off the AID lock (@3lpr76cd).
+    witness set says which index to look for. Walking down, only the newest event holding each
+    index can be the answer, so that is all it keeps: memory bounded by the witnesses, never by
+    the gap (land p2.1). Every step is O(1), so a lane can walk in slices of bounded cost off the
+    AID lock (@3lpr76cd).
     """
 
     def __init__(self, witness: str, *, top: int) -> None:
@@ -111,8 +113,9 @@ class Walk:
         self.below = top
         """Every event from here up to ``top`` has been read."""
         self.found: tuple[int, bytes] | None = None
-        self._pending: list[tuple[int, bytes, frozenset]] = []
-        """Events read since the last establishment event, newest first, with the indices held."""
+        self._latest: dict[int, tuple[int, bytes]] = {}
+        """Per receipt index, one past the newest event read since the last establishment event
+        that holds it, and that event's SAID."""
 
     @property
     def done(self) -> bool:
@@ -129,16 +132,20 @@ class Walk:
         """Read at most ``budget`` more events, walking down, stopping early on a find."""
         preb = hab.kever.prefixer.qb64b
         for sn in range(self.below - 1, max(self.below - budget, 0) - 1, -1):
-            said = _bytes(hab.db.kels.getLast(keys=preb, on=sn))
-            self._pending.append((sn, said, frozenset(held(hab, said))))
             self.below = sn
-            if not hab.db.evts.get(keys=(preb, said)).estive:
+            said = hab.db.kels.getLast(keys=preb, on=sn)
+            if said is None:
+                continue  # a gap in the KEL holds no receipt and governs nothing (land p2.3)
+            said = _bytes(said)
+            for index in held(hab, said):
+                self._latest.setdefault(index, (sn + 1, said))
+            serder = hab.db.evts.get(keys=(preb, said))
+            if serder is None or not serder.estive:
                 continue
             designated = [prefixer.qb64 for prefixer in hab.db.wits.get(keys=(preb, said))]
             index = designated.index(self.witness) if self.witness in designated else None
-            self.found = next(((at + 1, which) for at, which, indices in self._pending
-                               if index in indices), None)
-            self._pending = []
+            self.found = self._latest.get(index)
+            self._latest = {}
             if self.found is not None:
                 return
 
@@ -166,9 +173,10 @@ def event(hab, sn: int) -> bytes:
     fn = hab.db.fons.get(keys=(hab.pre, said)) if said is not None else None
     try:
         return bytes(hab.db.cloneEvtMsg(pre=hab.pre, fn=fn.num, dig=said)) if fn is not None else b""
-    except MissingEntryError:
-        # keripy's own replay skips an event it cannot clone, and so does this: an exception
-        # escaping here would end the lane's task for good (land p1.3).
+    except (MissingEntryError, SerializeError):
+        # keripy's own replay skips an event it cannot clone, missing or unserializable, and so
+        # does this: an exception escaping here would end the lane's task for good (land p1.3,
+        # p2.2).
         return b""
 
 
