@@ -12,6 +12,7 @@ asked, and how many of the contact's key events came back. A clock cannot be fla
 
 from dataclasses import replace
 
+import httpx
 import pytest
 from keri.app import indirecting
 
@@ -185,14 +186,20 @@ async def test_a_witness_that_ignores_fn_answers_whole_and_still_corroborates(
         await stock.stop()
 
 
-async def test_a_witness_whose_query_fails_is_asked_its_oobi_instead(
+async def test_a_witness_that_does_not_serve_the_query_is_asked_its_oobi_instead(
         box, issuer, pool, monkeypatch):
+    """A witness that answers the KEL query with 404, a server that never had the route, can do no
+    better than its whole OOBI, so that is what it is asked. Unlike a failure to arrive
+    (@2vdu69r6), an answered refusal is a fact about the witness."""
     facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
     original = boxing._fetch
 
     async def no_query(url, timeout):
         if "/query?" in url:
-            raise errors.OOBI_UNANSWERED(oobi=url, cause="ConnectError")
+            request = httpx.Request("GET", url)
+            refusal = httpx.HTTPStatusError("404 Not Found", request=request,
+                                            response=httpx.Response(404, request=request))
+            raise errors.OOBI_UNANSWERED(oobi=url, cause="HTTPStatusError") from refusal
         return await original(url, timeout)
 
     monkeypatch.setattr(boxing, "_fetch", no_query)
@@ -385,12 +392,14 @@ async def test_a_witness_with_no_cursor_is_asked_from_the_held_head_not_whole(
 
     assert state.sn == 23
     assert not [url for url in wire.urls() if "/oobi/" in url], "nothing was asked whole"
+    first, second = (pool.relays[witness].url for witness in witnesses)
+    # The second is seeded at the head the first answer has just brought heti to.
+    assert wire.urls() == [f"{first}query?typ=kel&pre={facet.aid}&fn=20",
+                           f"{second}query?typ=kel&pre={facet.aid}&fn=23"], wire.urls()
+    assert wire.events(facet.aid) == [4, 1]
     for witness in witnesses:
-        url = pool.relays[witness].url
-        assert f"{url}query?typ=kel&pre={facet.aid}&fn=20" in wire.urls(), wire.urls()
         assert box._cursors[(facet.aid, witness)] == boxing._Cursor(
             count=24, sn=23, said=facet.key_state.said)
-    assert wire.events(facet.aid) == [4, 4]
 
 
 async def test_a_seeded_ask_that_misses_its_opening_is_answered_whole_once(
@@ -451,3 +460,25 @@ async def test_a_cursor_query_that_fails_keeps_the_cursor_and_asks_nothing_whole
     await _grow(facet, 1)
     assert (await contact.refresh(timeout=8.0)).sn == 5
     assert f"{host}query?typ=kel&pre={facet.aid}&fn=4" in wire.urls(), wire.urls()
+
+
+def test_only_an_answered_refusal_of_the_route_counts_as_not_serving_the_query():
+    """A 404, 405 or 501 says the server has no KEL query; a timeout, a failed connection, a 5xx
+    or an answer too large says nothing about that (@2vdu69r6)."""
+    request = httpx.Request("GET", "http://w.example/query")
+
+    def answered(status):
+        refusal = httpx.HTTPStatusError(str(status), request=request,
+                                        response=httpx.Response(status, request=request))
+        failure = errors.OOBI_UNANSWERED(oobi="u", cause="HTTPStatusError")
+        failure.__cause__ = refusal
+        return failure
+
+    timed_out = errors.OOBI_UNANSWERED(oobi="u", cause="ReadTimeout")
+    timed_out.__cause__ = httpx.ReadTimeout("slow", request=request)
+
+    assert all(boxing._refused_route(answered(status)) for status in (404, 405, 501))
+    assert not boxing._refused_route(answered(503))
+    assert not boxing._refused_route(timed_out)
+    assert not boxing._refused_route(errors.OOBI_UNANSWERED(oobi="u", cause="ConnectError"))
+    assert not boxing._refused_route(errors.OVERSIZE(where="u", cap="1"))
