@@ -180,3 +180,54 @@ async def test_a_candidate_whose_body_is_gone_is_skipped_as_the_walk_skips_it(bo
         None if tuple(keys) == (issuer.aid, gone) else original(keys, *args, **kwargs)))
 
     assert _agree(db, issuer.aid, said) == (2, issuer.key_state.said)
+
+
+async def test_an_unreadable_event_below_the_anchor_fails_as_the_walk_fails(box, monkeypatch):
+    """Codex's full pass on the land: an event whose read raises is not a missing body. The walk
+    raises when it reaches one before an anchor, so the replacement must too, not skip it and
+    accept a later seal."""
+    issuer = await box.mint(**NONE)
+    said = _said("late")
+    await issuer.anchor(seals=({"d": _said("early")},))
+    await issuer.anchor(seals=({"d": said},))
+    db = box._hby.db
+    broken = db.kels.getLast(keys=issuer.aid, on=1)
+    evts = db.evts
+    original = evts.get
+
+    def failing(keys, *args, **kwargs):
+        if tuple(keys) == (issuer.aid, broken):
+            raise OSError("unreadable")
+        return original(keys, *args, **kwargs)
+
+    monkeypatch.setattr(evts, "get", failing)
+
+    with pytest.raises(OSError):
+        keripatch.ORIGINAL_SCAN(db, issuer.aid, said)
+    with pytest.raises(OSError):
+        keripatch.anchoring_scan(db, issuer.aid, said)
+
+
+async def test_an_unreadable_event_above_the_anchor_does_not_stop_finding_it(box, monkeypatch):
+    """The walk stops at the anchor and never reads past it, so an unreadable event above the
+    anchor changes nothing, and the replacement's index extension must not make it."""
+    issuer = await box.mint(**NONE)
+    said = _said("early")
+    await issuer.anchor(seals=({"d": said},))
+    await issuer.anchor(seals=({"d": _said("late")},))
+    db = box._hby.db
+    broken = db.kels.getLast(keys=issuer.aid, on=2)
+    evts = db.evts
+    original = evts.get
+
+    def failing(keys, *args, **kwargs):
+        if tuple(keys) == (issuer.aid, broken):
+            raise OSError("unreadable")
+        return original(keys, *args, **kwargs)
+
+    monkeypatch.setattr(evts, "get", failing)
+
+    assert keripatch.ORIGINAL_SCAN(db, issuer.aid, said)[0] == 1
+    assert keripatch.anchoring_scan(db, issuer.aid, said)[0] == 1
+    monkeypatch.setattr(evts, "get", original)
+    assert _agree(db, issuer.aid, _said("late"))[0] == 2, "the index resumes once it can read"
