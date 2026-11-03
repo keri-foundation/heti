@@ -29,6 +29,11 @@ def _said(label: str) -> str:
     return coring.Diger(ser=label.encode()).qb64
 
 
+def _named(keys) -> tuple:
+    """A store key as strings, whichever of str or bytes the caller read it with."""
+    return tuple(part.decode() if isinstance(part, bytes) else part for part in keys)
+
+
 def _agree(db, pre, said):
     ours = keripatch.anchoring_scan(db, pre, said)
     theirs = keripatch.ORIGINAL_SCAN(db, pre, said)
@@ -196,7 +201,7 @@ async def test_an_unreadable_event_below_the_anchor_fails_as_the_walk_fails(box,
     original = evts.get
 
     def failing(keys, *args, **kwargs):
-        if tuple(keys) == (issuer.aid, broken):
+        if _named(keys) == (issuer.aid, broken):
             raise OSError("unreadable")
         return original(keys, *args, **kwargs)
 
@@ -221,7 +226,7 @@ async def test_an_unreadable_event_above_the_anchor_does_not_stop_finding_it(box
     original = evts.get
 
     def failing(keys, *args, **kwargs):
-        if tuple(keys) == (issuer.aid, broken):
+        if _named(keys) == (issuer.aid, broken):
             raise OSError("unreadable")
         return original(keys, *args, **kwargs)
 
