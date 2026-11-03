@@ -185,6 +185,28 @@ async def test_a_walk_passes_over_a_sequence_number_with_no_event(box, pool, mon
                                                            on=1)))
 
 
+async def test_a_walk_trusts_no_receipt_above_an_event_it_cannot_read(box, pool, monkeypatch):
+    """Land p3.1. An unreadable event may be the rotation that governs the receipts above it, so
+    their indices cannot be attributed to a witness; the walk drops them and finds an earlier
+    point, which costs resending history and never omits any."""
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2)
+    for each in range(3):
+        await facet.anchor(seals=({"d": coring.Diger(ser=f"hole {each}".encode()).qb64},))
+    hab = box._hab(facet.aid)
+    kels = type(hab.db.kels)
+    original = kels.getLast
+
+    def holed(self, keys, on=0, **kwargs):
+        return None if on == 2 else original(self, keys=keys, on=on, **kwargs)
+
+    monkeypatch.setattr(kels, "getLast", holed)
+    walk = witnessing.Walk(pool.aids[0], top=4)
+    while not walk.done:
+        walk.step(hab, 8)
+    assert walk.result[0] == 2, f"the walk credited a receipt above the hole: {walk.result}"
+
+
 async def test_zero_receipts_within_the_timeout_is_pending(box, pool):
     """W2. Both witnesses silent: the KEL holds the event and the caller is told to come back."""
     witnesses = await designate(box, pool)
