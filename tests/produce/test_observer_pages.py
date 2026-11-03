@@ -323,3 +323,18 @@ async def test_each_held_batch_keeps_its_own_timer(world, monkeypatch):
     await observer.wait_idle()
     await asyncio.sleep(0.3)
     assert store.subscription() != nonce, "batch 2's missing page still became a gap"
+
+
+async def test_a_held_page_with_an_odd_registry_value_does_not_break_an_earlier_batch(world):
+    """p3.1. Pages are read for later work as `_heads` read them, as strings, so a registry value
+    of another type in a held page cannot fail the judgment of the batch before it."""
+    box, issuer, regid, issuance, store, registrar, observer = world
+    first, second, other = await _two(world)
+    odd = dict(first, registry=[])
+    await observer.enqueue(_page(_batch(observer, 2, full=False), 1, 2, [odd]), now=100.0,
+                           size=100)
+    nonce = store.subscription()
+    await observer.enqueue(_batch(observer, 1, [first, second], full=True), now=101.0, size=100)
+    await observer.wait_idle()
+    assert store.subscription() == nonce, "batch 1 was judged, not given up"
+    assert store.sequence()[0] == 1
