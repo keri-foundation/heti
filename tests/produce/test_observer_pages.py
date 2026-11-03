@@ -298,7 +298,12 @@ async def test_completing_a_batch_leaves_a_registry_in_a_later_held_page_pending
     await observer.wait_idle()
     assert store.sequence()[0] == 1
     assert store.snapshot(regid)[2] is True, "still pending: batch 2 is not complete"
-    assert store.snapshot(other)[2] is False
+    assert store.snapshot(other)[2] is True, "batch 2's missing page could name any registry"
+    await observer.enqueue(_page(_batch(observer, 2, full=False), 2, 2, []), now=103.0,
+                           size=100)
+    await observer.wait_idle()
+    assert store.sequence()[0] == 2
+    assert store.snapshot(regid)[2] is False and store.snapshot(other)[2] is False
 
 
 async def test_each_held_batch_keeps_its_own_timer(world, monkeypatch):
