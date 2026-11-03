@@ -10,6 +10,7 @@ The oracle is what crossed the wire, observed at heti's one fetch seam: which UR
 asked, and how many of the contact's key events came back. A clock cannot be flaky about either.
 """
 
+import asyncio
 from dataclasses import replace
 
 import httpx
@@ -482,3 +483,26 @@ def test_only_an_answered_refusal_of_the_route_counts_as_not_serving_the_query()
     assert not boxing._refused_route(timed_out)
     assert not boxing._refused_route(errors.OOBI_UNANSWERED(oobi="u", cause="ConnectError"))
     assert not boxing._refused_route(errors.OVERSIZE(where="u", cap="1"))
+
+
+async def test_a_refused_query_that_spent_the_deadline_asks_nothing_whole(
+        box, issuer, pool, monkeypatch, raises_code):
+    """A refusal of the route falls back to the OOBI only with time left to ask it: one that came
+    back after the deadline had passed ends that witness's ask rather than starting a whole one."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=1)
+    oobi = f"{pool.relays[witnesses[0]].url}oobi/{facet.aid}/witness/{witnesses[0]}"
+    asked = []
+
+    async def slow_refusal(url, timeout):
+        asked.append(url)
+        await asyncio.sleep(timeout + 0.05)
+        request = httpx.Request("GET", url)
+        refusal = httpx.HTTPStatusError("404 Not Found", request=request,
+                                        response=httpx.Response(404, request=request))
+        raise errors.OOBI_UNANSWERED(oobi=url, cause="HTTPStatusError") from refusal
+
+    monkeypatch.setattr(boxing, "_fetch", slow_refusal)
+
+    with raises_code(errors.OOBI_UNANSWERED):
+        await box._answer(facet.aid, oobi, 0.05)
+    assert len(asked) == 1 and "/query?" in asked[0], "the whole OOBI was never asked"
