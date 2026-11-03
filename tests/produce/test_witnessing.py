@@ -424,7 +424,7 @@ def test_bookkeeping_after_close_writes_nothing(box):
     lanes.close()
     lanes._owe("Eaid", "Esaid", [])
     lanes._delivered("Eaid", "Bwit", "Esaid")
-    lanes._receipted("Eaid", "Esaid", [], by="Bwit")
+    lanes._receipted("Eaid", "Esaid", [], by="Bwit", toad=1)
     assert lanes._owed().get(keys=("Eaid",)) is None
 
 
@@ -434,7 +434,7 @@ def test_bookkeeping_for_an_event_nobody_owes_is_kept_straight(box):
     lanes._owing["Eaid"] = ("Eolder", {"Bwit"})
     lanes._delivered("Eaid", "Bwit", "Esaid")  # owed, but for another event
     assert lanes._owing["Eaid"] == ("Eolder", {"Bwit"})
-    lanes._receipted("Eaid", "Esaid", [], by="Bwit")  # a receipt for a newer one starts afresh
+    lanes._receipted("Eaid", "Esaid", [], by="Bwit", toad=1)  # a receipt for a newer one starts afresh
     assert lanes._owing["Eaid"] == ("Esaid", set())
     assert lanes._owed().get(keys=("Eaid",)) == "Esaid"
     lanes.close()

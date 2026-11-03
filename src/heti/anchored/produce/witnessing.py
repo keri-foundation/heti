@@ -20,8 +20,6 @@ the stragglers pursued after the caller has gone, belong to the lanes (`lanes.py
 
 from __future__ import annotations
 
-import itertools
-
 from keri.app import agenting
 from keri.app.httping import CESR_ATTACHMENT_HEADER, CESR_CONTENT_TYPE, CESR_DESTINATION_HEADER
 from keri.core import serdering
@@ -89,36 +87,56 @@ def tally(hab, designated, said: bytes, *, to: str) -> tuple[bytes, frozenset]:
     return bytes(message), frozenset(others)
 
 
-def resume_from(hab, witness: str) -> int:
-    """The first sequence number a witness may be missing of this facet's history.
+def receipted_below(hab, witness: str, *, top: int, bottom: int) -> tuple[int, bytes | None]:
+    """One past the latest event in ``[bottom, top)`` that a witness receipted, and that event's
+    SAID as read when its receipt was found; ``(0, None)`` if there is none.
 
-    One past the latest earlier event it receipted, found by walking back from the latest; zero if
-    it never receipted any. A witness designated mid-life has seen none of the KEL, and one that was
-    down for a while has missed what happened meanwhile. An event that builds on history it does
-    not hold is one it cannot validate and will not receipt, so toad would never be met and the
-    cause would look like an unreachable witness. keripy's own drivers send history too, which is
-    the reminder that it is a requirement of the protocol and not a nicety.
+    The point a witness must be caught up from, found by walking back from ``top``: a witness
+    designated mid-life has seen none of the KEL, and one that was down for a while has missed what
+    happened meanwhile. An event that builds on history it does not hold is one it cannot validate
+    and will not receipt, so toad would never be met and the cause would look like an unreachable
+    witness. keripy's own drivers send history too, which is the reminder that it is a requirement
+    of the protocol and not a nicety.
+
+    Bounded by the caller, never by the KEL: a lane walks in slices, off the AID lock, and only
+    when it does not already know the answer (@3lpr76cd). Zero is unambiguous, because a find is
+    always one past an event and so at least one. The SAID comes from the same reading as the
+    receipt, so a lane that remembers the pair is holding what the witness verifiably receipted,
+    whatever a recovery writes meanwhile.
     """
     preb = hab.kever.prefixer.qb64b
-    for sn in range(hab.kever.sner.num - 1, -1, -1):
+    for sn in range(top - 1, bottom - 1, -1):
         designated = [prefixer.qb64 for prefixer in hab.kvy.fetchWitnessState(hab.pre, sn)]
         if witness not in designated:
             continue
         said = hab.db.kels.getLast(keys=preb, on=sn)
         if said is not None and designated.index(witness) in held(hab, _bytes(said)):
-            return sn + 1
-    return 0
+            return sn + 1, _bytes(said)
+    return 0, None
+
+
+def said_at(hab, sn: int) -> bytes | None:
+    """The SAID of this facet's last event at ``sn``, or ``None`` when there is none."""
+    said = hab.db.kels.getLast(keys=hab.kever.prefixer.qb64b, on=sn) if sn >= 0 else None
+    return None if said is None else _bytes(said)
 
 
 def _bytes(value) -> bytes:
     return value.encode() if isinstance(value, str) else bytes(value)
 
 
-def history(hab, start: int):
-    """This facet's events from ``start`` up to but not including the latest, with attachments."""
-    for message in itertools.islice(hab.db.clonePreIter(pre=hab.pre, fn=start),
-                                    max(hab.kever.sner.num - start, 0)):
-        yield bytes(message)
+def event(hab, sn: int) -> bytes:
+    """This facet's last event at ``sn`` with its attachments, read by itself.
+
+    One at a time rather than the whole stretch a witness is missing, so an attempt against a
+    witness that is down reads one event before its first POST fails, however long it has been
+    down (@3lpr76cd). Found by sequence number and cloned at its own first-seen ordinal, which
+    differs from the sequence number once a recovery has superseded anything. Empty when there is
+    none, which posts nothing.
+    """
+    said = said_at(hab, sn)
+    fn = hab.db.fons.get(keys=(hab.pre, said)) if said is not None else None
+    return bytes(hab.db.cloneEvtMsg(pre=hab.pre, fn=fn.num, dig=said)) if fn is not None else b""
 
 
 def requests(stream: bytes, *, dest: str):
