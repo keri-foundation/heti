@@ -14,6 +14,7 @@ themselves are always genuine and always correct. See `witnesses.py`.
 import asyncio
 
 import pytest
+from keri.core import coring
 
 from heti.anchored import produce
 from heti.anchored.produce import errors, witnessing
@@ -124,20 +125,64 @@ async def test_a_call_that_needs_a_backing_off_witness_for_toad_wakes_it_at_once
     assert await box.facet(aid=aid).publish(timeout=4.0) >= 2
 
 
-async def test_an_event_whose_attachments_are_missing_is_skipped_not_raised(box, pool, monkeypatch):
-    """Land p1.3. keripy's replay skips an event it cannot clone, and a lane reading history one
-    event at a time must too: an exception escaping here would end the lane's task for good."""
+@pytest.mark.parametrize("failure", ["MissingEntryError", "SerializeError"])
+async def test_an_event_that_cannot_be_cloned_is_skipped_not_raised(box, pool, monkeypatch, failure):
+    """Land p1.3, p2.2. keripy's replay skips an event it cannot clone, missing or unserializable,
+    and a lane reading history one event at a time must too: an exception escaping here would end
+    the lane's task for good."""
+    from keri import kering
     from keri.db import basing
-    from keri.kering import MissingEntryError
 
     witnesses = await designate(box, pool)
     facet = await box.mint(witnesses=witnesses, toad=2)
 
     def missing(*args, **kwargs):
-        raise MissingEntryError("no sigs")
+        raise getattr(kering, failure)("cannot clone")
 
     monkeypatch.setattr(basing.Baser, "cloneEvtMsg", missing)
     assert witnessing.event(box._hab(facet.aid), 0) == b""
+
+
+async def test_a_walk_holds_one_entry_per_witness_whatever_the_gap(box, pool):
+    """Land p2.1. Walking down, only the newest event each receipt index holds can be the answer,
+    so that is all a walk keeps between slices: its memory is bounded by the witnesses, not by
+    how far it is from the establishment event that governs what it read."""
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=1)
+    hab = box._hab(facet.aid)
+    inception = hab.kever.serder.saidb
+    pool.set(witnesses[1], DROP)
+    for each in range(12):
+        await facet.anchor(seals=({"d": coring.Diger(ser=f"walk {each}".encode()).qb64},))
+    walk = witnessing.Walk(witnesses[1], top=hab.kever.sner.num + 1)
+    sizes = []
+    while not walk.done:
+        walk.step(hab, 3)
+        sizes.append(sum(len(vars(walk).get(kept, ())) for kept in ("_pending", "_latest")))
+    assert max(sizes) <= len(witnesses), f"a walk held {max(sizes)} entries for 2 witnesses"
+    assert walk.result == (1, inception), "the witness that went down receipted only inception"
+
+
+async def test_a_walk_passes_over_a_sequence_number_with_no_event(box, pool, monkeypatch):
+    """Land p2.3. A gap in the KEL holds no receipt and governs nothing, so the walk steps over it
+    rather than ending the lane's task on it."""
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2)
+    for each in range(3):
+        await facet.anchor(seals=({"d": coring.Diger(ser=f"walk {each}".encode()).qb64},))
+    hab = box._hab(facet.aid)
+    kels = type(hab.db.kels)
+    original = kels.getLast
+
+    def holed(self, keys, on=0, **kwargs):
+        return None if on == 2 else original(self, keys=keys, on=on, **kwargs)
+
+    monkeypatch.setattr(kels, "getLast", holed)
+    walk = witnessing.Walk(pool.aids[0], top=3)
+    while not walk.done:
+        walk.step(hab, 8)
+    assert walk.result == (2, witnessing._bytes(original(hab.db.kels, keys=hab.kever.prefixer.qb64b,
+                                                           on=1)))
 
 
 async def test_zero_receipts_within_the_timeout_is_pending(box, pool):
