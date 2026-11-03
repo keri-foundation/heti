@@ -432,6 +432,8 @@ class Observer:
             return None
         if 1 in self._queued and self._queued[1].batch["full"]:
             return None
+        if 1 in self._pages and self._pages[1].full:
+            return None  # batch 1 is arriving in pages; its own grace decides (page-grace land)
         if self._recovery_task is not None and not self._recovery_task.done():
             return None
         failed = await self._recovered()
