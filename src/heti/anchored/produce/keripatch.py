@@ -251,7 +251,9 @@ class _DigestView(_View):
     """One prefix's KEL as :class:`SealIndex` reads it, keyed by seal digest (@8rsvyujq)."""
 
     def _seals(self, said):
-        serder = _event(self._db, self._preb, said)
+        # Read as the walk reads, so a read that raises is not taken for a missing body
+        # (codex on the land): only an absent body is a gap.
+        serder = self._db.evts.get(keys=(self._preb, said))
         return None if serder is None else _digests(serder)
 
 
@@ -263,7 +265,8 @@ def anchoring_scan(db, pre, said):
 
     The same answer (@8rsvyujq): ``(sn, SAID)`` of the lowest sequence number up to the prefix's
     current one whose last event carries ``said`` among its seal digests, or None. A SAID that is
-    not a string, or a prefix that is not UTF-8, goes to the fork's own walk.
+    not a string, a prefix that is not UTF-8, or an event the index cannot read goes to the fork's
+    own walk, which raises exactly when it reaches an unreadable event before an anchor.
     """
     if not isinstance(said, str):
         return ORIGINAL_SCAN(db, pre, said)
@@ -275,9 +278,14 @@ def anchoring_scan(db, pre, said):
     kever = regeventing._kever(db, pre)
     if kever is None:
         return None
-    with _LOCK:
-        index = _DIGEST_INDEXES.setdefault(db, {}).setdefault(preb, SealIndex())
-        candidates = index.lookup(_DigestView(db, preb, kever), said, 0)
+    try:
+        with _LOCK:
+            index = _DIGEST_INDEXES.setdefault(db, {}).setdefault(preb, SealIndex())
+            candidates = index.lookup(_DigestView(db, preb, kever), said, 0)
+    except Exception:
+        # An event the index could not read: the walk answers, raising only if it reaches that
+        # event before an anchor, and the index resumes from its last good event next time.
+        return ORIGINAL_SCAN(db, pre, said)
     for on in candidates:
         if on > kever.sn:
             break  # an interaction a recovery superseded, past the KEL the walk reads
