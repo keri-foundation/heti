@@ -1,0 +1,190 @@
+"""The Observer declares the page size it reads, and applies a paged batch only when all its pages
+are in (@8n6c2cl4; bakobo/witness @9665wt3d).
+
+Measured on keri-bench's 40k fill: a full batch runs about 900 bytes a head and the Observer read
+at most 16 MiB, so past about 18,600 registries every full batch was closed unread and a gap never
+closed.
+"""
+
+import json
+
+import httpx
+import pytest
+
+from heti.anchored.produce import errors
+from heti.observer import registrar as registering
+from heti.observer import server as serving
+from heti.observer import service as observing
+from heti.observer.registrar import RegistrarClient
+from heti.observer.service import MalformedBatch
+
+from .test_observer import (_batch, _head, _post_batch, served, world)  # noqa: F401  fixtures
+from .test_observer_registrar import CALLBACK, NONCE, REGISTRAR, _streamed
+from .test_registries import ATTRS, SCHEMA_RAW
+
+
+def _page(batch, page, pages, heads=None):
+    paged = dict(batch, page=page, pages=pages)
+    if heads is not None:
+        paged["heads"] = list(heads)
+    return paged
+
+
+async def _two(world):
+    """The world's issuance plus a second registry, as two heads of one full batch 1."""
+    box, issuer, regid, issuance, store, registrar, observer = world
+    second = await issuer.issue(schema=box.learn_schema(raw=SCHEMA_RAW), attributes=ATTRS,
+                                issuee=issuer.aid)
+    return (_head(regid, issuer.aid, issuance.chain),
+            _head(second.regid, issuer.aid, second.chain), second.regid)
+
+
+# --- the subscription declares it ---
+
+
+def test_the_page_size_declared_is_the_largest_body_the_observer_reads():
+    assert serving.MAX_BATCH == registering.PAGE_SIZE
+
+
+async def test_subscribing_declares_the_page_size():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return _streamed(200, document={"subscriber": "x", "registrar": "BReg"})
+
+    import fiki
+    client = RegistrarClient(REGISTRAR, key=fiki.Key.generate(), callback=CALLBACK,
+                             transport=httpx.MockTransport(handler))
+    await client.subscribe(NONCE)
+    assert json.loads(seen[0].content) == {"callback": CALLBACK, "nonce": NONCE,
+                                           "pages": registering.PAGE_SIZE}
+
+
+async def test_a_registrar_that_predates_pages_refuses_the_subscription_by_name():
+    """DEPLOY ORDER. A Registrar from before @9665wt3d accepts exactly callback and nonce, so a
+    paging Observer facing one is refused loudly and closed, never silently served whole."""
+
+    def handler(request):
+        document = json.loads(request.content)
+        if set(document) != {"callback", "nonce"}:
+            return _streamed(400, document={"code": "e.input.format.registrar.f"})
+        return _streamed(200, document={"subscriber": "x", "registrar": "BReg"})
+
+    import fiki
+    client = RegistrarClient(REGISTRAR, key=fiki.Key.generate(), callback=CALLBACK,
+                             transport=httpx.MockTransport(handler))
+    with pytest.raises(errors.BakoboError) as refused:
+        await client.subscribe(NONCE)
+    assert refused.value.code == errors.REGISTRAR_REFUSED.code
+
+
+# --- pages are held, then judged as one batch ---
+
+
+async def test_a_paged_batch_is_judged_once_all_its_pages_are_in_and_not_before(world):
+    """THE ASSEMBLY. Page 2 arrives first and nothing is applied; page 1 completes the batch, and
+    both heads are judged and applied as one full batch 1."""
+    box, issuer, regid, issuance, store, registrar, observer = world
+    first, second, other = await _two(world)
+    batch = _batch(observer, 1, full=True)
+
+    assert await observer.enqueue(_page(batch, 2, 2, [second]), now=100.0, size=100) == \
+        {"queued": 1, "page": 2}
+    await observer.wait_idle()
+    assert store.sequence()[0] == 0 and store.snapshot(other) is None, "nothing applied yet"
+
+    assert await observer.enqueue(_page(batch, 1, 2, [first]), now=101.0, size=100) == \
+        {"queued": 1}
+    await observer.wait_idle()
+    assert store.sequence()[0] == 1
+    assert store.snapshot(regid) is not None and store.snapshot(other) is not None
+
+
+async def test_a_batch_without_page_fields_is_one_page_of_one(world):
+    box, issuer, regid, issuance, store, registrar, observer = world
+    assert await observer.enqueue(_batch(observer, 1, [_head(regid, issuer.aid, issuance.chain)],
+                                         full=True), now=100.0, size=100) == {"queued": 1}
+    await observer.wait_idle()
+    assert store.snapshot(regid) is not None
+
+
+async def test_a_repeated_identical_page_is_acknowledged_and_ignored(world):
+    box, issuer, regid, issuance, store, registrar, observer = world
+    first, second, other = await _two(world)
+    batch = _batch(observer, 1, full=True)
+    await observer.enqueue(_page(batch, 1, 2, [first]), now=100.0, size=100)
+    assert await observer.enqueue(_page(batch, 1, 2, [first]), now=100.5, size=100) == \
+        {"queued": 1, "page": 1}
+    assert await observer.enqueue(_page(batch, 2, 2, [second]), now=101.0, size=100) == \
+        {"queued": 1}
+    await observer.wait_idle()
+    assert store.sequence()[0] == 1
+
+
+@pytest.mark.parametrize("change", [
+    {"full": False},          # disagrees on full
+    {"pages": 3},             # disagrees on how many
+    {"heads": "different"},   # the same page again, with other heads
+])
+async def test_a_page_that_disagrees_with_its_siblings_is_malformed(world, change):
+    box, issuer, regid, issuance, store, registrar, observer = world
+    first, second, other = await _two(world)
+    batch = _batch(observer, 1, full=True)
+    await observer.enqueue(_page(batch, 1, 2, [first]), now=100.0, size=100)
+    if change == {"heads": "different"}:
+        clash = _page(batch, 1, 2, [second])
+    else:
+        clash = dict(_page(batch, 2, 2, [second]), **change)
+    with pytest.raises(MalformedBatch):
+        await observer.enqueue(clash, now=101.0, size=100)
+
+
+@pytest.mark.parametrize("fields", [
+    {"page": 0, "pages": 2}, {"page": 3, "pages": 2}, {"page": 1}, {"pages": 2},
+    {"page": True, "pages": 2}, {"page": 1, "pages": "2"}, {"page": 1, "pages": 0},
+])
+async def test_a_page_outside_its_own_count_is_malformed(world, fields):
+    box, issuer, regid, issuance, store, registrar, observer = world
+    with pytest.raises(MalformedBatch):
+        await observer.enqueue(dict(_batch(observer, 1, full=True), **fields), now=100.0,
+                               size=100)
+
+
+async def test_held_pages_count_against_the_queue_bound(world, monkeypatch):
+    box, issuer, regid, issuance, store, registrar, observer = world
+    first, second, other = await _two(world)
+    monkeypatch.setattr(observing, "MAX_QUEUED_BYTES", 150)
+    batch = _batch(observer, 1, full=True)
+    assert await observer.enqueue(_page(batch, 1, 2, [first]), now=100.0, size=100) == \
+        {"queued": 1, "page": 1}
+    assert await observer.enqueue(_page(batch, 2, 2, [second]), now=101.0, size=100) == \
+        {"busy": True}
+
+
+async def test_recovery_drops_held_pages(world):
+    box, issuer, regid, issuance, store, registrar, observer = world
+    first, second, other = await _two(world)
+    old = _batch(observer, 1, full=True)
+    await observer.enqueue(_page(old, 1, 2, [first]), now=100.0, size=100)
+    await observer.recover()
+    assert observer._pages == {}
+    assert await observer.enqueue(_page(old, 2, 2, [second]), now=101.0, size=100) == \
+        {"ignored": "foreign"}, "the earlier subscription's page completes nothing"
+
+
+async def test_a_page_with_a_bad_signature_is_refused_alone_and_its_siblings_are_held(served):
+    server, key, world = served
+    box, issuer, regid, issuance, store, registrar, observer = world
+    first, second, other = await _two(world)
+    batch = _batch(observer, 1, full=True)
+    good = await _post_batch(server, key, _page(batch, 1, 2, [first]), wait=False)
+    assert good.status_code == 204
+    import fiki
+    forged = await _post_batch(server, fiki.Key.generate(), _page(batch, 2, 2, [second]),
+                               wait=False)
+    assert forged.status_code == 401
+    assert observer._pages[1].received.keys() == {1}
+    done = await _post_batch(server, key, _page(batch, 2, 2, [second]))
+    assert done.status_code == 204
+    assert store.snapshot(other) is not None
