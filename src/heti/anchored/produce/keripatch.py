@@ -1,5 +1,5 @@
-"""Four keripy methods, replaced until heti's keripy pin can move (ticks 6ftf, the P2 row, @2efs0w8j,
-@6nwugfvw).
+"""Five keripy methods, replaced until heti's keripy pin can move (ticks 6ftf, the P2 row, @2efs0w8j,
+@6nwugfvw, @8rsvyujq).
 
 The decision and its reasoning are in ``this.i``, beneath @7z63w6ld. In brief: keripy's
 ``Kever.locallyContributedIndices`` — which ``valSigsWigsDel`` uses to drop a remotely supplied
@@ -16,6 +16,10 @@ The fourth is a witness's ``GET /query``, which gains a first-seen ordinal ``fn`
 a consumer that holds a key history asks only for what the witness first saw since (@6nwugfvw). It
 reaches every witness running in a process that imports heti, which is heti's demo witnesses and
 the test pool; a stock witness ignores ``fn`` and serves the whole history, as it always did.
+
+The fifth is the fork's ``regeventing._scanKel``, the anchor walk ``vetAnchor`` runs for every
+registry event a verifier or the Observer vets, answered through the same seal index keyed by
+digest, so judging a head reads what is new rather than the issuer's KEL from sn 0 (@8rsvyujq).
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ import threading
 import weakref
 
 import falcon
+from keri.acdc import regeventing
 from keri.app import indirecting
 from keri.core import coring, eventing, serdering
 from keri.core.structing import SealEvent
@@ -221,6 +226,77 @@ def sealing_event(self, pre, seal, sn=0):
 
 
 basing.Baser.fetchLastSealingEventByEventSeal = sealing_event
+
+
+ORIGINAL_SCAN = regeventing._scanKel
+"""The fork's own anchor walk, kept for the equivalence tests and for what the index cannot key."""
+
+
+def _digests(serder) -> tuple:
+    """The seal digests ``regeventing.sealDigests`` reads from an event, those that can be keyed.
+
+    A digest that cannot be hashed equals no SAID, so leaving it out changes no answer.
+    """
+    keyed = []
+    for digest in regeventing.sealDigests(serder):
+        try:
+            hash(digest)
+        except TypeError:
+            continue
+        keyed.append(digest)
+    return tuple(keyed)
+
+
+class _DigestView(_View):
+    """One prefix's KEL as :class:`SealIndex` reads it, keyed by seal digest (@8rsvyujq)."""
+
+    def _seals(self, said):
+        # Read as the walk reads, so a read that raises is not taken for a missing body
+        # (codex on the land): only an absent body is a gap.
+        serder = self._db.evts.get(keys=(self._preb, said))
+        return None if serder is None else _digests(serder)
+
+
+_DIGEST_INDEXES: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+
+
+def anchoring_scan(db, pre, said):
+    """The fork's ``regeventing._scanKel``, answered through a :class:`SealIndex` by digest.
+
+    The same answer (@8rsvyujq): ``(sn, SAID)`` of the lowest sequence number up to the prefix's
+    current one whose last event carries ``said`` among its seal digests, or None. A SAID that is
+    not a string, a prefix that is not UTF-8, or an event the index cannot read goes to the fork's
+    own walk, which raises exactly when it reaches an unreadable event before an anchor.
+    """
+    if not isinstance(said, str):
+        return ORIGINAL_SCAN(db, pre, said)
+    preb = pre.encode() if isinstance(pre, str) else bytes(pre)
+    try:
+        preb.decode()
+    except UnicodeDecodeError:
+        return ORIGINAL_SCAN(db, pre, said)
+    kever = regeventing._kever(db, pre)
+    if kever is None:
+        return None
+    try:
+        with _LOCK:
+            index = _DIGEST_INDEXES.setdefault(db, {}).setdefault(preb, SealIndex())
+            candidates = index.lookup(_DigestView(db, preb, kever), said, 0)
+    except Exception:
+        # An event the index could not read: the walk answers, raising only if it reaches that
+        # event before an anchor, and the index resumes from its last good event next time.
+        return ORIGINAL_SCAN(db, pre, said)
+    for on in candidates:
+        if on > kever.sn:
+            break  # an interaction a recovery superseded, past the KEL the walk reads
+        digest = db.kels.getLast(keys=pre, on=on)
+        serder = None if digest is None else db.evts.get(keys=(pre, digest))
+        if serder is not None and said in regeventing.sealDigests(serder):
+            return (on, serder.said)
+    return None
+
+
+regeventing._scanKel = anchoring_scan
 
 
 ORIGINAL_QUERY = indirecting.QueryEnd.on_get

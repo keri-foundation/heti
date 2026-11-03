@@ -991,11 +991,20 @@ class Lockbox:
         does not, an empty one included, is a break in that witness's log, such as a restore from
         a backup, so the cursor is dropped and the OOBI asked instead. A whole answer, from a
         witness that ignores ``fn``, opens with the inception and is kept as it is. A query that
-        is not answered falls back to the OOBI too, all in what is left of ``timeout``.
+        is not answered raises, and leaves the cursor where it was (@2vdu69r6): a failure to arrive
+        says nothing about the witness's log, and the same host's whole OOBI is the one answer
+        that cannot finish once the KEL is large. A host that answers the query with a refusal of
+        the route itself (:func:`_refused_route`) has no better answer than its OOBI, so it is
+        asked that instead.
+
+        With no cursor for a witness of a KEL heti holds, the cursor is seeded at the held head:
+        for an undisputed KEL a witness's first-seen ordinal is the sequence number, and the
+        opening check proves or refutes that, so only a seeded ask that misses its opening costs
+        the whole OOBI (@2vdu69r6). Only a first resolution, with nothing held, starts whole.
         """
         with self._locks.environment:
             witness = self._witness_at(aid, oobi)
-        cursor = self._cursors.get((aid, witness)) if witness is not None else None
+            cursor = self._cursor_for(aid, witness)
         if cursor is not None:
             started = time.monotonic()
             since = cursor.count - 1
@@ -1003,7 +1012,7 @@ class Lockbox:
             try:
                 content = await _fetch(f"{_host(oobi)}/query?{query}", timeout)
             except errors.BakoboError as failure:
-                if failure.code != errors.OOBI_UNANSWERED.code:
+                if not _refused_route(failure):
                     raise
             else:
                 with self._locks.environment:
@@ -1019,6 +1028,20 @@ class Lockbox:
             if timeout <= 0:
                 raise errors.OOBI_UNANSWERED(oobi=oobi, cause="the deadline expired")
         return await _fetch(oobi, timeout), None
+
+    def _cursor_for(self, aid: str, witness: str | None):
+        """The cursor to ask ``witness`` from: the one held, or one seeded at the held head.
+
+        ``witness`` is already one of ``aid``'s designated witnesses at one of its own endpoints
+        (:meth:`_witness_at`), or ``None``, which places no cursor at all.
+        """
+        if witness is None:
+            return None
+        cursor = self._cursors.get((aid, witness))
+        if cursor is not None:
+            return cursor
+        kever = readthrough.kever(self._hby.kevers, aid)
+        return _Cursor(count=kever.sn + 1, sn=kever.sn, said=kever.serder.said)
 
     def _witness_at(self, aid: str, oobi: str) -> str | None:
         """The designated witness of ``aid`` that ``oobi`` names, if it is at one of its endpoints.
@@ -2352,6 +2375,23 @@ def _accepted(db, aid: str, carried) -> int:
             break
         count += 1
     return count
+
+
+_ROUTE_REFUSALS = frozenset({404, 405, 501})
+"""HTTP statuses that say a server has no KEL query route at all, rather than that it failed."""
+
+
+def _refused_route(failure: errors.BakoboError) -> bool:
+    """Whether a failed KEL query was answered with a refusal of the route itself (@2vdu69r6).
+
+    Read from the HTTP error :func:`_fetch` wraps. A timeout, a connection that failed, a 5xx or
+    an oversized answer is a failure to arrive and says nothing about whether the witness serves
+    the query; only one of :data:`_ROUTE_REFUSALS`, answered, does.
+    """
+    cause = failure.__cause__
+    return (failure.code == errors.OOBI_UNANSWERED.code
+            and isinstance(cause, httpx.HTTPStatusError)
+            and cause.response.status_code in _ROUTE_REFUSALS)
 
 
 def _host(oobi: str) -> str:
