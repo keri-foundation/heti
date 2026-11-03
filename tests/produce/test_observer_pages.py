@@ -188,3 +188,82 @@ async def test_a_page_with_a_bad_signature_is_refused_alone_and_its_siblings_are
     done = await _post_batch(server, key, _page(batch, 2, 2, [second]))
     assert done.status_code == 204
     assert store.snapshot(other) is not None
+
+
+# --- codex's full pass on the land ---
+
+
+async def test_a_held_page_marks_its_registries_pending_at_once(world):
+    """p1.1. A page is acknowledged when held, so a revocation on it must stop the older head
+    reading as current from that moment, not from the batch's last page."""
+    box, issuer, regid, issuance, store, registrar, observer = world
+    report = await observer.receive(_batch(observer, 1, [_head(regid, issuer.aid, issuance.chain)],
+                                           full=True), now=100.0)
+    assert store.snapshot(regid)[2] is False, "current before the paged batch"
+    first, second, other = await _two(world)
+    later = _batch(observer, 2, full=False)
+    assert await observer.enqueue(_page(later, 1, 2, [first]), now=101.0, size=100) == \
+        {"queued": 2, "page": 1}
+    assert store.snapshot(regid)[2] is True, "pending while its batch is incomplete"
+    assert report
+
+
+async def test_a_whole_batch_under_a_held_paged_number_is_malformed(world):
+    """p1.2. A page 1 of 1, or a batch with no page fields, under a number whose pages are held
+    contradicts them, and is refused rather than displacing them."""
+    box, issuer, regid, issuance, store, registrar, observer = world
+    first, second, other = await _two(world)
+    batch = _batch(observer, 1, full=True)
+    await observer.enqueue(_page(batch, 1, 2, [first]), now=100.0, size=100)
+    for clash in (_page(batch, 1, 1, [first]), dict(batch, heads=[first])):
+        with pytest.raises(MalformedBatch):
+            await observer.enqueue(clash, now=101.0, size=100)
+    assert await observer.enqueue(_page(batch, 2, 2, [second]), now=102.0, size=100) == \
+        {"queued": 1}
+
+
+async def test_a_batch_whose_pages_stop_arriving_is_a_gap_after_the_grace(world, monkeypatch):
+    """p1.3. Pages held for a number that never completes open a gap and resubscribe once
+    GAP_GRACE passes with no further page, as a missing batch number does."""
+    import asyncio
+
+    box, issuer, regid, issuance, store, registrar, observer = world
+    monkeypatch.setattr(observing, "GAP_GRACE", 0.05)
+    first, second, other = await _two(world)
+    nonce = store.subscription()
+    await observer.enqueue(_page(_batch(observer, 1, full=True), 1, 2, [first]), now=100.0,
+                           size=100)
+    await asyncio.sleep(0.2)
+    assert store.subscription() != nonce, "resubscribed"
+    assert observer._pages == {}
+
+
+async def test_each_page_restarts_the_grace_so_a_slow_delivery_is_not_cut_off(
+        world, monkeypatch):
+    import asyncio
+
+    box, issuer, regid, issuance, store, registrar, observer = world
+    monkeypatch.setattr(observing, "GAP_GRACE", 0.15)
+    first, second, other = await _two(world)
+    nonce = store.subscription()
+    batch = _batch(observer, 1, full=True)
+    await observer.enqueue(_page(batch, 1, 3, [first]), now=100.0, size=100)
+    await asyncio.sleep(0.1)
+    await observer.enqueue(_page(batch, 2, 3, []), now=100.1, size=100)
+    await asyncio.sleep(0.1)
+    assert await observer.enqueue(_page(batch, 3, 3, [second]), now=100.2, size=100) == \
+        {"queued": 1}
+    await observer.wait_idle()
+    await asyncio.sleep(0.2)
+    assert store.subscription() == nonce and store.sequence()[0] == 1
+
+
+async def test_completing_a_held_batch_needs_no_new_slot(world, monkeypatch):
+    """p1.4. The last page of a batch already holding a slot completes it at the slot limit."""
+    box, issuer, regid, issuance, store, registrar, observer = world
+    monkeypatch.setattr(observing, "MAX_QUEUED_BATCHES", 1)
+    first, second, other = await _two(world)
+    batch = _batch(observer, 1, full=True)
+    await observer.enqueue(_page(batch, 1, 2, [first]), now=100.0, size=100)
+    assert await observer.enqueue(_page(batch, 2, 2, [second]), now=101.0, size=100) == \
+        {"queued": 1}
