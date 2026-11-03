@@ -129,7 +129,7 @@ class Observer:
         self.store, self.lockbox, self.registrar, self.recency = store, lockbox, registrar, recency
         self._queued: dict[int, _Queued] = {}
         self._pages: dict[int, _Paged] = {}
-        self._page_timer: asyncio.Task | None = None
+        self._page_timers: dict[int, asyncio.Task] = {}
         self._queued_bytes = 0
         self._drain_task: asyncio.Task | None = None
         self._missing_task: asyncio.Task | None = None
@@ -170,7 +170,7 @@ class Observer:
                 self._await_pages(number)
                 return {"queued": number, "page": place[0]}
             # All its pages are in: from here it is one batch, as if it had been sent whole.
-            self._cancel_page_timer()
+            self._cancel_page_timer(number)
             del self._pages[number]
             size = sum(each for _, each in pending.received.values())
             self._queued_bytes -= size
@@ -185,7 +185,7 @@ class Observer:
         self._queued_bytes += size
         self.store.release(None if batch["full"] else item.registries)
         expected = self.store.sequence()[0] + 1
-        missing = False
+        missing = bool(self._pages)  # a batch still waiting for pages is missing (land p2.1)
         for queued_number in sorted(self._queued):
             if queued_number != expected:
                 missing = True
@@ -203,15 +203,27 @@ class Observer:
                 or self._queued_bytes + size > MAX_QUEUED_BYTES)
 
     def _await_pages(self, number: int) -> None:
-        """(Re)start the grace for ``number``'s remaining pages, measured from its latest page."""
-        self._cancel_page_timer()
-        self._page_timer = asyncio.create_task(
+        """(Re)start the grace for ``number``'s remaining pages, measured from its latest page;
+        each held batch has its own (land p2.2)."""
+        self._cancel_page_timer(number)
+        self._page_timers[number] = asyncio.create_task(
             self._pages_overdue(number, self.store.subscription()))
 
-    def _cancel_page_timer(self) -> None:
-        if self._page_timer is not None and self._page_timer is not asyncio.current_task():
-            self._page_timer.cancel()
-        self._page_timer = None
+    def _cancel_page_timer(self, number: int | None = None) -> None:
+        """Cancel ``number``'s grace timer, or every one when it is None."""
+        for held in (list(self._page_timers) if number is None else [number]):
+            timer = self._page_timers.pop(held, None)
+            if timer is not None and timer is not asyncio.current_task():
+                timer.cancel()
+
+    def _later_work(self, number: int) -> list[tuple[tuple[str, ...], bool]]:
+        """The registries, and whether it is full, of each batch after ``number`` that is queued
+        or still waiting for pages: what judging ``number`` must not let read as current."""
+        queued = [(item.registries, item.batch["full"])
+                  for other, item in self._queued.items() if other > number]
+        held = [(tuple(head["registry"] for heads, _ in paged.received.values() for head in heads),
+                 paged.full) for other, paged in self._pages.items() if other > number]
+        return queued + held
 
     async def _pages_overdue(self, number: int, subscription: str | None) -> None:
         await asyncio.sleep(GAP_GRACE)
@@ -339,19 +351,18 @@ class Observer:
                 verified[regid] = (issuer, head["chain"])
         finally:
             _batch_observations.reset(token)
-        later = [item for other_number, item in self._queued.items()
-                 if queued and other_number > number]
+        later = self._later_work(number) if queued else []
         outcomes = self.store.apply(
             subscription=batch["subscription"], number=number, arrived=now, full=full,
             verified=verified, refused=refused,
-            queued_registries={regid for item in later for regid in item.registries},
-            queued_full=any(item.batch["full"] for item in later))
+            queued_registries={regid for registries, _ in later for regid in registries},
+            queued_full=any(later_full for _, later_full in later))
         if outcomes is None:  # recovered from, or overtaken, while its heads were judged
             return {"ignored": "superseded"}
         self.store.release(None if full else [head["registry"] for head in heads])
         kept = {regid: chain for regid, chain in retryable.items()
                 if _REGID.fullmatch(regid) and regid not in verified and not any(
-                    item.batch["full"] or regid in item.registries for item in later)}
+                    later_full or regid in registries for registries, later_full in later)}
         if not self.store.retain(kept, due=now + RETRY_BASE, max_heads=MAX_PENDING_HEADS,
                                  max_bytes=MAX_PENDING_BYTES):
             # Forgetting a refused head would leave its registry gapped for good (@3prxc795):
