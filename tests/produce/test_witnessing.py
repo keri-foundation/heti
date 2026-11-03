@@ -124,6 +124,22 @@ async def test_a_call_that_needs_a_backing_off_witness_for_toad_wakes_it_at_once
     assert await box.facet(aid=aid).publish(timeout=4.0) >= 2
 
 
+async def test_an_event_whose_attachments_are_missing_is_skipped_not_raised(box, pool, monkeypatch):
+    """Land p1.3. keripy's replay skips an event it cannot clone, and a lane reading history one
+    event at a time must too: an exception escaping here would end the lane's task for good."""
+    from keri.db import basing
+    from keri.kering import MissingEntryError
+
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2)
+
+    def missing(*args, **kwargs):
+        raise MissingEntryError("no sigs")
+
+    monkeypatch.setattr(basing.Baser, "cloneEvtMsg", missing)
+    assert witnessing.event(box._hab(facet.aid), 0) == b""
+
+
 async def test_zero_receipts_within_the_timeout_is_pending(box, pool):
     """W2. Both witnesses silent: the KEL holds the event and the caller is told to come back."""
     witnesses = await designate(box, pool)

@@ -453,6 +453,73 @@ async def test_a_witness_that_missed_a_recovery_is_caught_up_with_the_recovered_
         "the witness never reached the recovered head")
 
 
+async def test_a_walk_across_a_rotation_reads_each_event_once(
+        home, passcode, recovery, pool, monkeypatch):
+    """P5 (land p1.1). Below the latest establishment event keripy's witness-state lookup walks
+    back to the one before, so a walk that asked it at every sequence number cost the square of
+    the distance; the walk reads each event once and takes the witness set where it is stored."""
+    from keri.db import subing
+
+    box = produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery)
+    facet = await witnessed(box, pool)
+    dead = pool.aids[2]
+    pool.set(dead, DROP)
+    for each in range(30):
+        await facet.anchor(seals=({"d": digest(f"before rot {each}")},))
+    await facet.rotate()
+    for each in range(10):
+        await facet.anchor(seals=({"d": digest(f"after rot {each}")},))
+    box.close()
+
+    reopened = produce.Lockbox.open(path=home, passcode=passcode, timeout=8.0)
+    try:
+        hab = reopened._hab(facet.aid)
+        lane = reopened._lanes._lane(hab, dead)
+        lane.stop()
+        mine, reads = asyncio.current_task(), []
+        original = subing.SerderSuber.get
+
+        def counted(komer, *args, **kwargs):
+            if asyncio.current_task() is mine:
+                reads.append(komer)
+            return original(komer, *args, **kwargs)
+
+        monkeypatch.setattr(subing.SerderSuber, "get", counted)
+        await _Work(reopened, facet.aid, monkeypatch).deliver(lane, facet.aid)
+        head = hab.kever.sner.num
+        assert len(reads) <= 2 * head, f"{len(reads)} event reads to walk {head} events"
+    finally:
+        reopened.close()
+
+
+async def test_a_witness_that_starts_failing_prompts_a_backing_off_one_toad_now_needs(
+        box, pool, monkeypatch):
+    """W16 (land p1.2, ~36ra). When the call began, two lanes were healthy and toad 2 did not need
+    the third, which was backing off; then one of the two failed. The witness backing off is back,
+    and toad needs it now, so it must not sleep out a backoff longer than the caller's deadline."""
+    from heti.anchored.produce import lanes as laning
+
+    monkeypatch.setattr(laning, "BACKOFF_FLOOR", 60.0)
+    monkeypatch.setattr(laning, "BACKOFF_CEILING", 60.0)
+    facet = await witnessed(box, pool)
+    back, failing = pool.aids[0], pool.aids[1]
+    pool.set(back, DROP)
+    await facet.anchor(seals=({"d": digest("first failure")},))
+    assert await eventually(lambda: box._lanes._lanes[back].failing)
+    pool.set(back, PASS)
+
+    original = laning._Lane._deliver
+
+    async def slow_failure(self, client, aid):
+        if self.witness == failing:
+            await asyncio.sleep(1.0)  # after the healthy one's receipt, so that cannot prompt
+            raise laning._Unreachable()
+        return await original(self, client, aid)
+
+    monkeypatch.setattr(laning._Lane, "_deliver", slow_failure)
+    await facet.anchor(seals=({"d": digest("second failure")},), timeout=5.0)
+
+
 # --- P2, P4: cost that must not grow ---
 
 async def test_cpu_per_anchor_stays_flat(box, pool):
