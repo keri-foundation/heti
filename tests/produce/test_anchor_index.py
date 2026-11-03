@@ -161,3 +161,22 @@ def test_a_seal_digest_that_cannot_be_hashed_is_not_indexed():
         sad = {"a": [{"d": ["not", "a", "digest"]}, {"d": "Edigest"}, "Ebare"]}
 
     assert keripatch._digests(_Serder()) == ("Edigest", "Ebare")
+
+
+async def test_a_candidate_whose_body_is_gone_is_skipped_as_the_walk_skips_it(box, monkeypatch):
+    """The index named sn 1 when it last read it; if that event's body cannot be read now, the
+    walk passes over it and so does the replacement, finding the later event that carries the
+    same digest."""
+    issuer = await box.mint(**NONE)
+    said = _said("twice")
+    await issuer.anchor(seals=({"d": said},))
+    await issuer.anchor(seals=({"d": said},))
+    db = box._hby.db
+    assert _agree(db, issuer.aid, said)[0] == 1
+    gone = db.kels.getLast(keys=issuer.aid, on=1)
+    evts = db.evts
+    original = evts.get
+    monkeypatch.setattr(evts, "get", lambda keys, *args, **kwargs: (
+        None if tuple(keys) == (issuer.aid, gone) else original(keys, *args, **kwargs)))
+
+    assert _agree(db, issuer.aid, said) == (2, issuer.key_state.said)
