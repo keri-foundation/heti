@@ -276,6 +276,23 @@ class Lanes:
         for lane in others:
             lane.owe(aid, prompt=prompt)
 
+    def _failed(self, lane: _Lane) -> None:
+        """A lane has just begun failing: prompt any lane backing off that toad now needs.
+
+        Whether to prompt is decided when work is owed, and a lane healthy then may fail later in
+        the same call, leaving toad short of a witness that is back but asleep (land p1.2). Only the
+        change into failing prompts, never a retry that fails again, so two lanes that cannot reach
+        their witnesses never wake each other in turn.
+        """
+        for aid in list(lane._owed):
+            with self._guard:
+                kever = self._box._hby.habs[aid].kever
+                designated, toad = kever.wits, kever.toader.num
+            others = [self._lanes[witness] for witness in designated if witness in self._lanes]
+            if _short(others, toad):
+                for other in [other for other in others if other.failing and other is not lane]:
+                    other.owe(aid, prompt=True)
+
     def _established(self, hab, said: bytes, toad: int) -> int:
         """How many witnesses hold toad receipts for ``said``, by what their lanes told them.
 
@@ -414,7 +431,9 @@ class _Lane:
                     backoff = BACKOFF_FLOOR
                     self.failing = False
                     continue
-                self.failing = True
+                if not self.failing:
+                    self.failing = True
+                    self._lanes._failed(self)
                 try:
                     # Woken early only by a prompt (see :meth:`owe`); new work alone waits.
                     await asyncio.wait_for(self._wake.wait(), backoff)
@@ -514,13 +533,12 @@ class _Lane:
         Off the AID lock, which only the events at the head need, and yielding between slices, so
         the walk after a reopen costs the loop no more at a time than one slice (@3lpr76cd).
         """
-        start, said = 0, None
-        while not start and top > 0:
-            bottom = max(top - WALK, 0)
+        walk = witnessing.Walk(self.witness, top=top)
+        while not walk.done:
             with self._open():
-                start, said = witnessing.receipted_below(hab, self.witness, top=top, bottom=bottom)
-            top = bottom
+                walk.step(hab, WALK)
             await asyncio.sleep(0)
+        start, said = walk.result
         self._holds[aid] = (start, said)
         return start
 
@@ -551,8 +569,7 @@ class _Lane:
 def _short(lanes, toad: int) -> bool:
     """Whether the lanes not backing off are too few to reach toad, so a backing-off one is needed.
 
-    Read once, when the work is owed (~36ra): a lane that starts failing afterwards does not
-    prompt the others for that call.
+    Read when the work is owed, and again when a lane starts failing (:meth:`Lanes._failed`).
     """
     return sum(1 for lane in lanes if not lane.failing) < toad
 
