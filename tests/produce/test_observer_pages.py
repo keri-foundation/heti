@@ -363,3 +363,17 @@ async def test_a_held_batch_is_not_abandoned_when_only_the_gap_grace_has_passed(
     assert store.subscription() == nonce and 1 in observer._pages
     assert await observer.enqueue(_page(batch, 2, 2, [second]), now=101.0, size=100) == \
         {"queued": 1}
+
+
+async def test_a_resync_leaves_a_full_batch_1_that_is_arriving_in_pages_alone(world):
+    """p1.1 on the page-grace land. The subscription's own gap stays open until its full batch 1
+    is applied, so the periodic resync must not throw that batch's held pages away, as it already
+    leaves a queued full batch 1 alone."""
+    box, issuer, regid, issuance, store, registrar, observer = world
+    first, second, other = await _two(world)
+    store.open_gap()
+    nonce = store.subscription()
+    await observer.enqueue(_page(_batch(observer, 1, full=True), 1, 2, [first]), now=100.0,
+                           size=100)
+    assert await observer.resync() is None
+    assert store.subscription() == nonce and 1 in observer._pages
