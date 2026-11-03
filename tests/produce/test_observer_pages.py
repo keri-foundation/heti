@@ -267,3 +267,15 @@ async def test_completing_a_held_batch_needs_no_new_slot(world, monkeypatch):
     await observer.enqueue(_page(batch, 1, 2, [first]), now=100.0, size=100)
     assert await observer.enqueue(_page(batch, 2, 2, [second]), now=101.0, size=100) == \
         {"queued": 1}
+
+
+async def test_an_overdue_timer_for_a_finished_or_superseded_batch_does_nothing(
+        world, monkeypatch):
+    """The timer is cancelled when its batch completes or a recovery starts; should one still
+    wake, it checks rather than opening a gap on a sequence that has moved on."""
+    box, issuer, regid, issuance, store, registrar, observer = world
+    monkeypatch.setattr(observing, "GAP_GRACE", 0.0)
+    nonce = store.subscription()
+    await observer._pages_overdue(7, nonce)
+    await observer._pages_overdue(7, "another subscription")
+    assert store.subscription() == nonce and registrar.calls == []
