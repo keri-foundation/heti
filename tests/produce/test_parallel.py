@@ -265,6 +265,261 @@ async def test_close_is_prompt_and_a_reopen_resumes(home, passcode, recovery, po
         reopened.close()
 
 
+# --- W16, W17, P5: a witness that stays dead (@3lpr76cd) ---
+
+class _Work:
+    """What one task asks of the KEL: receipts held looked up, under the AID lock or not, and events
+    cloned. Counted only for the task that switched it on, so a lane running beside a test's own
+    direct delivery does not pollute the count."""
+
+    def __init__(self, box, aid, monkeypatch):
+        from keri.db import basing
+
+        self.task = None
+        self.held = self.locked = self.cloned = 0
+        lock = box._locks.for_aid(aid)
+        held, clone = witnessing.held, basing.Baser.cloneEvtMsg
+        work = self
+
+        def counted_held(hab, said):
+            if asyncio.current_task() is work.task:
+                work.held += 1
+                work.locked += lock._is_owned()
+            return held(hab, said)
+
+        def counted_clone(baser, *args, **kwargs):
+            if asyncio.current_task() is work.task:
+                work.cloned += 1
+            return clone(baser, *args, **kwargs)
+
+        monkeypatch.setattr(witnessing, "held", counted_held)
+        monkeypatch.setattr(basing.Baser, "cloneEvtMsg", counted_clone)
+
+    async def deliver(self, lane, aid):
+        """One delivery attempt by hand, against a witness that is down, and what it cost."""
+        import httpx
+
+        from heti.anchored.produce import lanes as laning
+
+        self.task = asyncio.current_task()
+        self.held = self.locked = self.cloned = 0
+        try:
+            async with httpx.AsyncClient(timeout=2.0) as client:
+                with pytest.raises(laning._Unreachable):
+                    await lane._deliver(client, aid)
+            return self.held, self.locked, self.cloned
+        finally:
+            self.task = None
+
+
+async def test_a_dead_witness_is_retried_on_its_backoff_not_at_the_anchor_rate(box, pool):
+    """W16 [D]. Toad is still met, so nobody needs the dead witness; new anchors do not wake its lane.
+
+    Measured before the fix: every anchor woke the lane at once, 784 attempts a minute against a
+    dead host (witness-kel-growth-2 finding 3).
+    """
+    facet = await witnessed(box, pool)
+    dead = pool.aids[2]
+    pool.set(dead, DROP)
+    pool.relays[dead].served = 0
+    anchors = 40
+    for each in range(anchors):
+        await facet.anchor(seals=({"d": digest(f"dead {each}")},))
+
+    assert pool.relays[dead].served < anchors // 2, (
+        f"{pool.relays[dead].served} attempts on a dead witness over {anchors} anchors")
+
+
+async def test_an_attempt_on_a_dead_witness_costs_the_same_however_long_it_has_been_dead(
+        box, pool, monkeypatch):
+    """P5 [D]. One attempt reads one event and no walk, at a gap of 10 and at a gap of 40.
+
+    Measured before the fix: an attempt cloned every event since the witness died before its first
+    POST failed, and walked back from the head to find where it stopped, both under the AID lock.
+    """
+    facet = await witnessed(box, pool)
+    dead = pool.aids[2]
+    pool.set(dead, DROP)
+    work = _Work(box, facet.aid, monkeypatch)
+    lane = box._lanes._lanes[dead]
+
+    for each in range(10):
+        await facet.anchor(seals=({"d": digest(f"short {each}")},))
+    short = await work.deliver(lane, facet.aid)
+    for each in range(30):
+        await facet.anchor(seals=({"d": digest(f"long {each}")},))
+    long = await work.deliver(lane, facet.aid)
+
+    assert long == short, f"an attempt cost {long} after 40 events and {short} after 10"
+    held, locked, cloned = long
+    assert cloned <= 1, f"an attempt cloned {cloned} events before its first POST failed"
+    assert held <= 2, f"an attempt looked up receipts {held} times"
+
+
+async def test_finding_where_a_dead_witness_stopped_walks_once_and_off_the_aid_lock(
+        home, passcode, recovery, pool, monkeypatch):
+    """P5 [D]. A reopen forgets where the witness stopped; the walk that finds it again runs once,
+    holding no AID lock, and the attempts after it cost what they did before the reopen."""
+    box = produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery)
+    facet = await witnessed(box, pool)
+    dead = pool.aids[2]
+    pool.set(dead, DROP)
+    for each in range(30):
+        await facet.anchor(seals=({"d": digest(f"reopen dead {each}")},))
+    box.close()
+
+    reopened = produce.Lockbox.open(path=home, passcode=passcode, timeout=8.0)
+    try:
+        work = _Work(reopened, facet.aid, monkeypatch)
+        hab = reopened._hab(facet.aid)
+        lane = reopened._lanes._lane(hab, dead)
+        lane.stop()  # before its task first runs, so the attempt counted is the one made here
+        held, locked, cloned = await work.deliver(lane, facet.aid)
+        assert held >= 30, "the first attempt after a reopen did not walk back to where it stopped"
+        assert locked <= 1, f"the walk held the AID lock for {locked} lookups"
+        assert cloned <= 1
+        again = await work.deliver(lane, facet.aid)
+        assert again[0] <= 2, f"the second attempt walked again: {again[0]} lookups"
+    finally:
+        reopened.close()
+
+
+async def test_a_witness_back_after_a_long_outage_is_caught_up_from_where_it_stopped(box, pool):
+    """W17. Down for thirty events with every attempt cheap, then back: it holds the whole KEL and
+    the full tally for the latest event, so what made each attempt cheap lost nothing."""
+    facet = await witnessed(box, pool)
+    away = pool.aids[2]
+    pool.set(away, DROP)
+    for each in range(30):
+        await facet.anchor(seals=({"d": digest(f"long away {each}")},))
+
+    pool.set(away, PASS)
+    hab = box._hab(facet.aid)
+    latest = hab.kever.sner.num
+    assert await eventually(lambda: pool.receipts_seen_by(away, controller=facet.aid) == latest + 1,
+                            within=40.0)
+    assert await eventually(lambda: pool.wigs_seen_by(
+        away, controller=facet.aid, said=hab.kever.serder.said) == 3)
+
+
+async def test_a_witness_back_after_a_reopen_is_caught_up_from_where_it_stopped(
+        home, passcode, recovery, pool, monkeypatch):
+    """W17. The same after a reopen, where where it stopped is found by walking rather than
+    remembered, here in slices of four so the walk crosses several before it finds it."""
+    from heti.anchored.produce import lanes as laning
+
+    monkeypatch.setattr(laning, "WALK", 4)
+    box = produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery)
+    facet = await witnessed(box, pool)
+    away = pool.aids[2]
+    pool.set(away, DROP)
+    for each in range(12):
+        await facet.anchor(seals=({"d": digest(f"reopen away {each}")},))
+    box.close()
+
+    pool.set(away, PASS)
+    reopened = produce.Lockbox.open(path=home, passcode=passcode, timeout=8.0)
+    try:
+        hab = reopened._hab(facet.aid)
+        latest = hab.kever.sner.num
+        await reopened.facet(aid=facet.aid).publish(timeout=8.0)
+        assert await eventually(
+            lambda: pool.receipts_seen_by(away, controller=facet.aid) == latest + 1)
+    finally:
+        reopened.close()
+
+
+async def test_a_witness_that_missed_a_recovery_is_caught_up_with_the_recovered_kel(box, pool):
+    """W17. Read by sequence number, not first-seen ordinal: once a recovery has superseded
+    interactions the two differ, and the missing events a witness is sent must be the KEL as it now
+    stands, recovery included, rather than whatever was first seen at that ordinal."""
+    from .test_recheck_after_recovery import _recover
+
+    facet = await witnessed(box, pool)
+    await facet.anchor(seals=({"d": digest("before")},))
+    away = pool.aids[2]
+    pool.set(away, DROP)
+    for each in range(2):
+        await facet.anchor(seals=({"d": digest(f"stolen {each}")},))
+    await _recover(box, facet, at=2)
+    for each in range(2):
+        await facet.anchor(seals=({"d": digest(f"after {each}")},))
+
+    pool.set(away, PASS)
+    hab = box._hab(facet.aid)
+    environment = next(held for held in pool._closers if away in held.habs)
+    assert await eventually(lambda: facet.aid in environment.kevers and (
+        environment.kevers[facet.aid].serder.said == hab.kever.serder.said), within=40.0), (
+        "the witness never reached the recovered head")
+
+
+async def test_a_walk_across_a_rotation_reads_each_event_once(
+        home, passcode, recovery, pool, monkeypatch):
+    """P5 (land p1.1). Below the latest establishment event keripy's witness-state lookup walks
+    back to the one before, so a walk that asked it at every sequence number cost the square of
+    the distance; the walk reads each event once and takes the witness set where it is stored."""
+    from keri.db import subing
+
+    box = produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery)
+    facet = await witnessed(box, pool)
+    dead = pool.aids[2]
+    pool.set(dead, DROP)
+    for each in range(30):
+        await facet.anchor(seals=({"d": digest(f"before rot {each}")},))
+    await facet.rotate()
+    for each in range(10):
+        await facet.anchor(seals=({"d": digest(f"after rot {each}")},))
+    box.close()
+
+    reopened = produce.Lockbox.open(path=home, passcode=passcode, timeout=8.0)
+    try:
+        hab = reopened._hab(facet.aid)
+        lane = reopened._lanes._lane(hab, dead)
+        lane.stop()
+        mine, reads = asyncio.current_task(), []
+        original = subing.SerderSuber.get
+
+        def counted(komer, *args, **kwargs):
+            if asyncio.current_task() is mine:
+                reads.append(komer)
+            return original(komer, *args, **kwargs)
+
+        monkeypatch.setattr(subing.SerderSuber, "get", counted)
+        await _Work(reopened, facet.aid, monkeypatch).deliver(lane, facet.aid)
+        head = hab.kever.sner.num
+        assert len(reads) <= 2 * head, f"{len(reads)} event reads to walk {head} events"
+    finally:
+        reopened.close()
+
+
+async def test_a_witness_that_starts_failing_prompts_a_backing_off_one_toad_now_needs(
+        box, pool, monkeypatch):
+    """W16 (land p1.2, ~36ra). When the call began, two lanes were healthy and toad 2 did not need
+    the third, which was backing off; then one of the two failed. The witness backing off is back,
+    and toad needs it now, so it must not sleep out a backoff longer than the caller's deadline."""
+    from heti.anchored.produce import lanes as laning
+
+    monkeypatch.setattr(laning, "BACKOFF_FLOOR", 60.0)
+    monkeypatch.setattr(laning, "BACKOFF_CEILING", 60.0)
+    facet = await witnessed(box, pool)
+    back, failing = pool.aids[0], pool.aids[1]
+    pool.set(back, DROP)
+    await facet.anchor(seals=({"d": digest("first failure")},))
+    assert await eventually(lambda: box._lanes._lanes[back].failing)
+    pool.set(back, PASS)
+
+    original = laning._Lane._deliver
+
+    async def slow_failure(self, client, aid):
+        if self.witness == failing:
+            await asyncio.sleep(1.0)  # after the healthy one's receipt, so that cannot prompt
+            raise laning._Unreachable()
+        return await original(self, client, aid)
+
+    monkeypatch.setattr(laning._Lane, "_deliver", slow_failure)
+    await facet.anchor(seals=({"d": digest("second failure")},), timeout=5.0)
+
+
 # --- P2, P4: cost that must not grow ---
 
 async def test_cpu_per_anchor_stays_flat(box, pool):

@@ -49,6 +49,13 @@ BACKOFF_CEILING = 30.0
 ANSWER_CAP = 1 << 20
 """The most heti reads of one witness answer (@43yrwwmz). A receipt is a few hundred bytes."""
 
+WALK = 256
+"""The most sequence numbers a lane examines at once while finding where a witness stopped.
+
+Between slices it lets go of the lockbox and yields to its loop, so finding where a witness that
+was down for a long time stopped never holds anyone up for longer than one slice (@3lpr76cd).
+"""
+
 QUIESCE = 5.0
 """The longest heti's TUI waits after a command for its lanes to settle."""
 
@@ -101,7 +108,7 @@ class Lanes:
             if count >= toad and self._established(hab, said, toad) >= toad:
                 return count
             lanes = [self._lane(hab, witness) for witness in designated]
-            self._owe(hab.pre, said.decode(), lanes)
+            self._owe(hab.pre, said.decode(), lanes, prompt=_short(lanes, toad))
             return await self._await(hab, said, toad=toad, timeout=timeout)
 
     def resume(self) -> None:
@@ -222,14 +229,14 @@ class Lanes:
             self._store = subing.Suber(db=self._box._hby.db, subkey="hown.")
         return self._store
 
-    def _owe(self, aid: str, said: str, lanes, *, lost=frozenset()) -> None:
+    def _owe(self, aid: str, said: str, lanes, *, lost=frozenset(), prompt=False) -> None:
         with self._guard:
             if self._closed:
                 return
             self._owed().pin(keys=(aid,), val=said)
             self._owing[aid] = (said, {lane.witness for lane in lanes} | set(lost))
         for lane in lanes:
-            lane.owe(aid)
+            lane.owe(aid, prompt=prompt)
 
     def _delivered(self, aid: str, witness: str, said: str) -> None:
         """One lane has delivered everything it owes for ``said``; the last one clears the store."""
@@ -244,11 +251,12 @@ class Lanes:
                 del self._owing[aid]
                 self._owed().rem(keys=(aid,))
 
-    def _receipted(self, aid: str, said: str, designated, *, by: str) -> None:
+    def _receipted(self, aid: str, said: str, designated, *, by: str, toad: int) -> None:
         """A receipt landed: wake its waiters, and owe every other lane the larger tally.
 
         Every other lane, including one that had already finished: a witness told the tally before
-        this receipt existed does not hold it, and it is what keripy's OOBI endpoint asks for.
+        this receipt existed does not hold it, and it is what keripy's OOBI endpoint asks for. A
+        lane backing off is prompted only when toad needs it, as :meth:`receipted` decides.
         """
         changed = self._changed.get(aid)
         if changed is not None:
@@ -259,12 +267,31 @@ class Lanes:
             if self._closed:
                 return
             owing = self._owing.get(aid)
-            if owing is None or owing[0] != said:
+            if owing is None or owing[0] != said:  # ~3n5w: an older said resets a newer one's debt
                 owing = self._owing[aid] = (said, set())
                 self._owed().pin(keys=(aid,), val=said)
             owing[1].update(lane.witness for lane in others)
+        prompt = _short([self._lanes[witness] for witness in designated if witness in self._lanes],
+                        toad)
         for lane in others:
-            lane.owe(aid)
+            lane.owe(aid, prompt=prompt)
+
+    def _failed(self, lane: _Lane) -> None:
+        """A lane has just begun failing: prompt any lane backing off that toad now needs.
+
+        Whether to prompt is decided when work is owed, and a lane healthy then may fail later in
+        the same call, leaving toad short of a witness that is back but asleep (land p1.2). Only the
+        change into failing prompts, never a retry that fails again, so two lanes that cannot reach
+        their witnesses never wake each other in turn.
+        """
+        for aid in list(lane._owed):
+            with self._guard:
+                kever = self._box._hby.habs[aid].kever
+                designated, toad = kever.wits, kever.toader.num
+            others = [self._lanes[witness] for witness in designated if witness in self._lanes]
+            if _short(others, toad):
+                for other in [other for other in others if other.failing and other is not lane]:
+                    other.owe(aid, prompt=True)
 
     def _established(self, hab, said: bytes, toad: int) -> int:
         """How many witnesses hold toad receipts for ``said``, by what their lanes told them.
@@ -329,8 +356,13 @@ class _Lane:
         self._task = None
         self._busy = False
         self.failing = False
-        self._acked: dict[str, str] = {}
-        """Per AID, the latest event this witness is known to hold, from its own receipt."""
+        self._holds: dict[str, tuple[int, bytes | None]] = {}
+        """Per AID, a sequence number below which this witness holds every event, and the SAID of
+        the event just below it, so a KEL that changed under it is noticed (@3lpr76cd).
+
+        Set when the witness receipts and when a walk finds where it stopped. Never persisted: after
+        a reopen one walk recovers it.
+        """
         self._told: dict[str, tuple[str, frozenset]] = {}
         """Per AID, the event whose tally this witness was last told, and whose receipts it held."""
 
@@ -351,10 +383,20 @@ class _Lane:
     def idle(self) -> bool:
         return not self._owed and not self._busy
 
-    def owe(self, aid: str) -> None:
+    def owe(self, aid: str, *, prompt: bool = False) -> None:
+        """Owe this lane one AID's latest state, and wake it unless it is backing off.
+
+        A lane backing off from a witness it cannot reach retries on its own clock: woken by every
+        new anchor, it retried at the anchor rate against a dead host (@3lpr76cd). ``prompt`` wakes
+        it anyway, for a caller that cannot reach toad without this witness.
+        """
         self._owed[aid] = None
         if self._wake is not None:
-            _call(self._loop, self._wake.set)
+            _call(self._loop, self._wake.set if prompt else self._nudge)
+
+    def _nudge(self) -> None:
+        if not self.failing:
+            self._wake.set()
 
     async def _run(self) -> None:
         backoff = BACKOFF_FLOOR
@@ -368,6 +410,9 @@ class _Lane:
                     await self._wake.wait()
                     continue
                 failed = False
+                # Cleared before the pass rather than after it, so a prompt that arrives while an
+                # attempt is failing still cuts the backoff that follows short.
+                self._wake.clear()
                 for aid in list(self._owed):
                     self._busy = True
                     try:
@@ -386,14 +431,16 @@ class _Lane:
                     backoff = BACKOFF_FLOOR
                     self.failing = False
                     continue
-                self.failing = True
-                self._wake.clear()
+                if not self.failing:
+                    self.failing = True
+                    self._lanes._failed(self)
                 try:
+                    # Woken early only by a prompt (see :meth:`owe`); new work alone waits.
                     await asyncio.wait_for(self._wake.wait(), backoff)
                 except TimeoutError:
-                    # Only a retry the lane chose for itself backs off further. One woken by new
-                    # work is the caller's, and doubling on those would push a lane that missed a
-                    # burst of anchors to the ceiling in a second.
+                    # Only a retry the lane chose for itself backs off further. One prompted is
+                    # the caller's, and doubling on those would push a lane to the ceiling while
+                    # a caller is waiting on it.
                     backoff = min(backoff * 2, BACKOFF_CEILING)
 
     @contextlib.contextmanager
@@ -427,7 +474,8 @@ class _Lane:
         with self._open():
             hab = lanes._box._hby.habs[aid]
             # One reading of the KEL, so the event, its sn and its witnesses agree even when an
-            # anchor on another thread writes the next event meanwhile.
+            # anchor on another thread writes the next event meanwhile. Everything under the AID
+            # lock is O(1): what costs the length of an outage happens outside it (@3lpr76cd).
             with lanes._box._locks.for_aid(aid):
                 designated = hab.kever.wits
                 if self.witness not in designated:
@@ -435,16 +483,18 @@ class _Lane:
                 index = designated.index(self.witness)
                 serder = hab.kever.serder
                 said = serder.said
+                toad = hab.kever.toader.num
                 mine = index in witnessing.held(hab, said.encode())
                 if not mine:
-                    prior = serder.ked.get("p")
-                    start = (serder.sn if self._acked.get(aid) == prior
-                             else witnessing.resume_from(hab, self.witness))
-                    missing = list(witnessing.history(hab, start))
+                    start = self._holding(hab, aid)
                     submission = witnessing.submission(hab, serder.sn)
 
         if not mine:
-            for message in missing:
+            if start is None:
+                start = await self._walk(hab, aid, top=serder.sn)
+            for sn in range(start, serder.sn):  # ~56v5: a failure part-way starts over from start
+                with self._open():
+                    message = witnessing.event(hab, sn)
                 await self._post(client, message, "/")
             answer = await self._post(client, submission, "/receipts")
             with self._open():
@@ -452,8 +502,8 @@ class _Lane:
                     witnessing.absorb(hab, answer)
                 if index not in witnessing.held(hab, said.encode()):
                     raise _Unreachable()
-                self._acked[aid] = said
-            lanes._receipted(aid, said, designated, by=self.witness)
+                self._holds[aid] = (serder.sn + 1, said.encode())
+            lanes._receipted(aid, said, designated, by=self.witness, toad=toad)
 
         with self._open():
             message, told = witnessing.tally(hab, designated, said.encode(), to=self.witness)
@@ -465,6 +515,32 @@ class _Lane:
             if changed is not None:
                 changed.set()
         return said
+
+    def _holding(self, hab, aid: str) -> int | None:
+        """Where this witness must be caught up from, if this lane knows, or ``None`` to walk.
+
+        Trusted only while the event just below it is the one recorded, so a recovery that rewrote
+        that stretch of the KEL sends the lane back to walking rather than past what changed.
+        """
+        holds = self._holds.get(aid)
+        if holds is None or witnessing.said_at(hab, holds[0] - 1) != holds[1]:
+            return None
+        return holds[0]
+
+    async def _walk(self, hab, aid: str, *, top: int) -> int:
+        """Find where this witness stopped, below ``top``, in slices of :data:`WALK`, and remember it.
+
+        Off the AID lock, which only the events at the head need, and yielding between slices, so
+        the walk after a reopen costs the loop no more at a time than one slice (@3lpr76cd).
+        """
+        walk = witnessing.Walk(self.witness, top=top)
+        while not walk.done:
+            with self._open():
+                walk.step(hab, WALK)
+            await asyncio.sleep(0)
+        start, said = walk.result
+        self._holds[aid] = (start, said)
+        return start
 
     async def _post(self, client, stream: bytes, path: str) -> bytes:
         """POST each message in ``stream``, and return the last answer's body, read bounded."""
@@ -488,6 +564,14 @@ class _Lane:
             except httpx.HTTPError as failure:
                 raise _Unreachable() from failure
         return body
+
+
+def _short(lanes, toad: int) -> bool:
+    """Whether the lanes not backing off are too few to reach toad, so a backing-off one is needed.
+
+    Read when the work is owed, and again when a lane starts failing (:meth:`Lanes._failed`).
+    """
+    return sum(1 for lane in lanes if not lane.failing) < toad
 
 
 def _address(hab, witness: str) -> str:

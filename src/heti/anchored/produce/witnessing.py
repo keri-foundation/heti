@@ -20,11 +20,10 @@ the stragglers pursued after the caller has gone, belong to the lanes (`lanes.py
 
 from __future__ import annotations
 
-import itertools
-
 from keri.app import agenting
 from keri.app.httping import CESR_ATTACHMENT_HEADER, CESR_CONTENT_TYPE, CESR_DESTINATION_HEADER
 from keri.core import serdering
+from keri.kering import MissingEntryError, SerializeError
 
 DEFAULT_TIMEOUT = 30.0
 """Seconds to spend collecting receipts for one event before reporting it still pending.
@@ -89,36 +88,100 @@ def tally(hab, designated, said: bytes, *, to: str) -> tuple[bytes, frozenset]:
     return bytes(message), frozenset(others)
 
 
-def resume_from(hab, witness: str) -> int:
-    """The first sequence number a witness may be missing of this facet's history.
+class Walk:
+    """Find where a witness stopped: one past the latest event it receipted, a slice at a time.
 
-    One past the latest earlier event it receipted, found by walking back from the latest; zero if
-    it never receipted any. A witness designated mid-life has seen none of the KEL, and one that was
-    down for a while has missed what happened meanwhile. An event that builds on history it does
-    not hold is one it cannot validate and will not receipt, so toad would never be met and the
-    cause would look like an unreachable witness. keripy's own drivers send history too, which is
-    the reminder that it is a requirement of the protocol and not a nicety.
+    A witness designated mid-life has seen none of the KEL, and one that was down for a while has
+    missed what happened meanwhile. An event that builds on history it does not hold is one it
+    cannot validate and will not receipt, so toad would never be met and the cause would look like
+    an unreachable witness. keripy's own drivers send history too, which is the reminder that it is
+    a requirement of the protocol and not a nicety.
+
+    Each event is read once, walking down. Which receipt index is this witness's depends on the
+    witness set in force, which keripy stores only at establishment events, and its own lookup
+    walks back to the prior one from every sequence number asked, so asking it at each step cost
+    the square of the distance below a rotation (land p1.1). Instead the indices held for each
+    event are kept until the walk reaches the establishment event that governs them, whose stored
+    witness set says which index to look for. Walking down, only the newest event holding each
+    index can be the answer, so that is all it keeps: memory bounded by the witnesses, never by
+    the gap (land p2.1). Every step is O(1), so a lane can walk in slices of bounded cost off the
+    AID lock (@3lpr76cd).
     """
-    preb = hab.kever.prefixer.qb64b
-    for sn in range(hab.kever.sner.num - 1, -1, -1):
-        designated = [prefixer.qb64 for prefixer in hab.kvy.fetchWitnessState(hab.pre, sn)]
-        if witness not in designated:
-            continue
-        said = hab.db.kels.getLast(keys=preb, on=sn)
-        if said is not None and designated.index(witness) in held(hab, _bytes(said)):
-            return sn + 1
-    return 0
+
+    def __init__(self, witness: str, *, top: int) -> None:
+        self.witness = witness
+        self.below = top
+        """Every event from here up to ``top`` has been read."""
+        self.found: tuple[int, bytes] | None = None
+        self._latest: dict[int, tuple[int, bytes]] = {}
+        """Per receipt index, one past the newest event read since the last establishment event
+        that holds it, and that event's SAID."""
+
+    @property
+    def done(self) -> bool:
+        return self.found is not None or self.below == 0
+
+    @property
+    def result(self) -> tuple[int, bytes | None]:
+        """One past the latest event receipted and its SAID as read with the receipt, or
+        ``(0, None)`` when it receipted none. The SAID comes from the same reading as the receipt,
+        so a lane that remembers the pair holds what the witness verifiably receipted."""
+        return self.found or (0, None)
+
+    def step(self, hab, budget: int) -> None:
+        """Read at most ``budget`` more events, walking down, stopping early on a find."""
+        preb = hab.kever.prefixer.qb64b
+        for sn in range(self.below - 1, max(self.below - budget, 0) - 1, -1):
+            self.below = sn
+            said = hab.db.kels.getLast(keys=preb, on=sn)
+            serder = hab.db.evts.get(keys=(preb, said)) if said is not None else None
+            if serder is None:
+                # Unreadable, so possibly the rotation that governs the receipts read above it:
+                # those can no longer be attributed to a witness and are dropped, which finds an
+                # earlier point and resends history rather than omitting any (land p2.3, p3.1).
+                self._latest = {}
+                continue
+            said = _bytes(said)
+            for index in held(hab, said):
+                self._latest.setdefault(index, (sn + 1, said))
+            if not serder.estive:
+                continue
+            designated = [prefixer.qb64 for prefixer in hab.db.wits.get(keys=(preb, said))]
+            index = designated.index(self.witness) if self.witness in designated else None
+            self.found = self._latest.get(index)
+            self._latest = {}
+            if self.found is not None:
+                return
+
+
+def said_at(hab, sn: int) -> bytes | None:
+    """The SAID of this facet's last event at ``sn``, or ``None`` when there is none."""
+    said = hab.db.kels.getLast(keys=hab.kever.prefixer.qb64b, on=sn) if sn >= 0 else None
+    return None if said is None else _bytes(said)
 
 
 def _bytes(value) -> bytes:
     return value.encode() if isinstance(value, str) else bytes(value)
 
 
-def history(hab, start: int):
-    """This facet's events from ``start`` up to but not including the latest, with attachments."""
-    for message in itertools.islice(hab.db.clonePreIter(pre=hab.pre, fn=start),
-                                    max(hab.kever.sner.num - start, 0)):
-        yield bytes(message)
+def event(hab, sn: int) -> bytes:
+    """This facet's last event at ``sn`` with its attachments, read by itself.
+
+    One at a time rather than the whole stretch a witness is missing, so an attempt against a
+    witness that is down reads one event before its first POST fails, however long it has been
+    down (@3lpr76cd). Found by sequence number and cloned at its own first-seen ordinal, which
+    differs from the sequence number once a recovery has superseded anything. Empty when there is
+    none, or when it cannot be cloned, which posts nothing.
+    """
+    said = said_at(hab, sn)
+    fn = hab.db.fons.get(keys=(hab.pre, said)) if said is not None else None
+    try:
+        return bytes(hab.db.cloneEvtMsg(pre=hab.pre, fn=fn.num, dig=said)) if fn is not None else b""
+    except (MissingEntryError, SerializeError):
+        # keripy's own replay skips an event it cannot clone, missing or unserializable, and so
+        # does this: an exception escaping here would end the lane's task for good (land p1.3,
+        # p2.2).
+        return b""
 
 
 def requests(stream: bytes, *, dest: str):
