@@ -103,6 +103,27 @@ async def test_publishing_after_the_witness_comes_back_completes_the_same_aid(bo
     assert [facet.aid for facet in box.facets()] == [aid], "a second AID would be the real failure"
 
 
+async def test_a_call_that_needs_a_backing_off_witness_for_toad_wakes_it_at_once(
+        box, pool, monkeypatch):
+    """M4 under a long backoff (@3lpr76cd). A lane backing off is not woken by new work, except by
+    a call that cannot reach toad without it: here toad is 2 of 2, so the retry must not wait out
+    a backoff far longer than its own deadline."""
+    from heti.anchored.produce import lanes as laning
+
+    monkeypatch.setattr(laning, "BACKOFF_FLOOR", 60.0)
+    monkeypatch.setattr(laning, "BACKOFF_CEILING", 60.0)
+    witnesses = await designate(box, pool)
+    pool.set(witnesses[1], DROP)
+
+    with pytest.raises(errors.BakoboError) as caught:
+        await box.mint(witnesses=witnesses, toad=2, timeout=2.0)
+    aid = caught.value.code_args[0]
+    assert box._lanes._lanes[witnesses[1]].failing
+
+    pool.set(witnesses[1], PASS)
+    assert await box.facet(aid=aid).publish(timeout=4.0) >= 2
+
+
 async def test_zero_receipts_within_the_timeout_is_pending(box, pool):
     """W2. Both witnesses silent: the KEL holds the event and the caller is told to come back."""
     witnesses = await designate(box, pool)
