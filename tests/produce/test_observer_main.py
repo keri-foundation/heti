@@ -14,6 +14,7 @@ from heti.anchored.produce import errors
 from heti.anchored.produce.observed import RegistrySource
 from heti.errors import BakoboError
 from heti.observer import __main__ as entry
+from heti.observer.registrar import PAGE_SIZE
 from heti.observer.service import Observer
 
 from .test_registries import ATTRS, SCHEMA_RAW
@@ -82,7 +83,8 @@ async def test_it_announces_itself_and_subscribes_its_callback(tmp_path):
     assert [request.method for request in registrar.requests[:2]] == ["DELETE", "POST"]
     posted = registrar.requests[1]
     assert json.loads(posted.content) == {"callback": shown["callback"],
-                                          "nonce": json.loads(posted.content)["nonce"]}
+                                          "nonce": json.loads(posted.content)["nonce"],
+                                          "pages": PAGE_SIZE}
     verdict = fiki.verify_request(method="POST", url=str(posted.url),
                                   headers=dict(posted.headers), body=posted.content, max_age=60,
                                   authorities=None)

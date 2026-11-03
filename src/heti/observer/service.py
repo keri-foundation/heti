@@ -65,6 +65,18 @@ class _Queued:
 
 
 @dataclass
+class _Paged:
+    """The pages of one batch received so far, held until all of them are in (@8n6c2cl4)."""
+
+    full: bool
+    pages: int
+    arrived: float
+    received: dict[int, tuple[list, int, tuple[str, ...]]]
+    """Each page received, by its place: its heads as sent, its size in bytes, and the
+    registries it names as ``_heads`` read them (land p3.1)."""
+
+
+@dataclass
 class _BatchObservation:
     at: float
     failure: BakoboError | None
@@ -77,6 +89,18 @@ class MalformedBatch(ValueError):
 def _judge_deadline(batch) -> float:
     """How long a queued batch may take to be judged: the floor plus a time for each head."""
     return BATCH_JUDGE_TIMEOUT + BATCH_JUDGE_PER_HEAD * len(batch["heads"])
+
+
+def _place(batch) -> tuple[int, int] | None:
+    """A page's place and its batch's page count, or None for a batch sent whole (@8n6c2cl4)."""
+    if "page" not in batch and "pages" not in batch:
+        return None
+    page, pages = batch.get("page"), batch.get("pages")
+    if any(isinstance(value, bool) or not isinstance(value, int) for value in (page, pages)) \
+            or not 1 <= page <= pages:
+        raise MalformedBatch("a page names its place, from 1 to its batch's page count, and that "
+                             "count")
+    return page, pages
 
 
 def _heads(batch) -> list[dict]:
@@ -105,6 +129,8 @@ class Observer:
     def __init__(self, *, store, lockbox, registrar, recency: float) -> None:
         self.store, self.lockbox, self.registrar, self.recency = store, lockbox, registrar, recency
         self._queued: dict[int, _Queued] = {}
+        self._pages: dict[int, _Paged] = {}
+        self._page_timers: dict[int, asyncio.Task] = {}
         self._queued_bytes = 0
         self._drain_task: asyncio.Task | None = None
         self._missing_task: asyncio.Task | None = None
@@ -113,21 +139,55 @@ class Observer:
     async def enqueue(self, batch, *, now: float, size: int) -> dict:
         """Accept a bounded, shaped batch promptly; judgment runs in number order afterward."""
         heads = _heads(batch)
+        place = _place(batch)
         if batch["subscription"] != self.store.subscription():
             return {"ignored": "foreign"}
         number = batch["number"]
         if number <= self.store.sequence()[0] or number in self._queued:
             return {"ignored": "old"}
-        if len(self._queued) >= MAX_QUEUED_BATCHES or self._queued_bytes + size > MAX_QUEUED_BYTES:
-            nonce = self._begin_recovery()
-            self._recovery_task = asyncio.create_task(self._finish_started_recovery(nonce))
-            return {"busy": True}
+        pending = self._pages.get(number)
+        if pending is not None or (place is not None and place[1] > 1):
+            if pending is not None and (place is None or (pending.full, pending.pages)
+                                        != (batch["full"], place[1])):
+                # A whole batch, or a page of another shape, under a number whose pages are
+                # held contradicts them (land p1.2).
+                raise MalformedBatch("a page disagrees with its batch's other pages")
+            held = None if pending is None else pending.received.get(place[0])
+            if held is not None:
+                if held[0] != batch["heads"]:
+                    raise MalformedBatch("a page arrived twice with different heads")
+                return {"queued": number, "page": place[0]}
+            if self._full(size, slot=pending is None):  # completing needs no slot (land p1.4)
+                return self._busy()
+            if pending is None:
+                pending = self._pages[number] = _Paged(batch["full"], place[1], now, {})
+            pending.received[place[0]] = (batch["heads"], size,
+                                          tuple(head["registry"] for head in heads))
+            self._queued_bytes += size
+            if len(pending.received) < pending.pages:
+                # Acknowledged now, so what it names stops reading as current now (land p1.1),
+                # and a batch whose pages stop coming is a gap after the grace (land p1.3).
+                self.store.mark_queued(tuple(head["registry"] for head in heads),
+                                       full=batch["full"], missing=True)
+                self._await_pages(number)
+                return {"queued": number, "page": place[0]}
+            # All its pages are in: from here it is one batch, as if it had been sent whole.
+            self._cancel_page_timer(number)
+            del self._pages[number]
+            size = sum(each for _, each, _ in pending.received.values())
+            self._queued_bytes -= size
+            batch = {key: value for key, value in batch.items() if key not in ("page", "pages")}
+            batch["heads"] = [head for page in sorted(pending.received)
+                              for head in pending.received[page][0]]
+            heads, now = _heads(batch), pending.arrived
+        if self._full(size):
+            return self._busy()
         item = _Queued(batch, now, size, tuple(head["registry"] for head in heads))
         self._queued[number] = item
         self._queued_bytes += size
         self.store.release(None if batch["full"] else item.registries)
         expected = self.store.sequence()[0] + 1
-        missing = False
+        missing = bool(self._pages)  # a batch still waiting for pages is missing (land p2.1)
         for queued_number in sorted(self._queued):
             if queued_number != expected:
                 missing = True
@@ -136,6 +196,48 @@ class Observer:
         self.store.mark_queued(item.registries, full=batch["full"], missing=missing)
         self._start_drain()
         return {"queued": number}
+
+    def _full(self, size: int, *, slot: bool = True) -> bool:
+        """Whether one more batch or page of ``size`` bytes would pass the queue's bounds; held
+        pages count against them like a queued batch (@8n6c2cl4). ``slot`` is whether it needs
+        a batch slot of its own, which a page of a batch already held does not."""
+        return ((slot and len(self._queued) + len(self._pages) >= MAX_QUEUED_BATCHES)
+                or self._queued_bytes + size > MAX_QUEUED_BYTES)
+
+    def _await_pages(self, number: int) -> None:
+        """(Re)start the grace for ``number``'s remaining pages, measured from its latest page;
+        each held batch has its own (land p2.2)."""
+        self._cancel_page_timer(number)
+        self._page_timers[number] = asyncio.create_task(
+            self._pages_overdue(number, self.store.subscription()))
+
+    def _cancel_page_timer(self, number: int | None = None) -> None:
+        """Cancel ``number``'s grace timer, or every one when it is None."""
+        for held in (list(self._page_timers) if number is None else [number]):
+            timer = self._page_timers.pop(held, None)
+            if timer is not None and timer is not asyncio.current_task():
+                timer.cancel()
+
+    def _later_work(self, number: int) -> list[tuple[tuple[str, ...], bool]]:
+        """The registries, and whether it is full, of each batch after ``number`` that is queued
+        or still waiting for pages: what judging ``number`` must not let read as current."""
+        queued = [(item.registries, item.batch["full"])
+                  for other, item in self._queued.items() if other > number]
+        held = [(tuple(regid for _, _, named in paged.received.values() for regid in named),
+                 paged.full) for other, paged in self._pages.items() if other > number]
+        return queued + held
+
+    async def _pages_overdue(self, number: int, subscription: str | None) -> None:
+        await asyncio.sleep(GAP_GRACE)
+        if subscription != self.store.subscription() or number not in self._pages:
+            return
+        self.store.open_gap()
+        await self._recovered()
+
+    def _busy(self) -> dict:
+        nonce = self._begin_recovery()
+        self._recovery_task = asyncio.create_task(self._finish_started_recovery(nonce))
+        return {"busy": True}
 
     async def _finish_started_recovery(self, nonce: str) -> str | None:
         try:
@@ -251,19 +353,18 @@ class Observer:
                 verified[regid] = (issuer, head["chain"])
         finally:
             _batch_observations.reset(token)
-        later = [item for other_number, item in self._queued.items()
-                 if queued and other_number > number]
+        later = self._later_work(number) if queued else []
         outcomes = self.store.apply(
             subscription=batch["subscription"], number=number, arrived=now, full=full,
             verified=verified, refused=refused,
-            queued_registries={regid for item in later for regid in item.registries},
-            queued_full=any(item.batch["full"] for item in later))
+            queued_registries={regid for registries, _ in later for regid in registries},
+            queued_full=any(later_full for _, later_full in later))
         if outcomes is None:  # recovered from, or overtaken, while its heads were judged
             return {"ignored": "superseded"}
         self.store.release(None if full else [head["registry"] for head in heads])
         kept = {regid: chain for regid, chain in retryable.items()
                 if _REGID.fullmatch(regid) and regid not in verified and not any(
-                    item.batch["full"] or regid in item.registries for item in later)}
+                    later_full or regid in registries for registries, later_full in later)}
         if not self.store.retain(kept, due=now + RETRY_BASE, max_heads=MAX_PENDING_HEADS,
                                  max_bytes=MAX_PENDING_BYTES):
             # Forgetting a refused head would leave its registry gapped for good (@3prxc795):
@@ -349,6 +450,8 @@ class Observer:
         """Gap the store and invalidate queued work before any network wait."""
         nonce = secrets.token_urlsafe(24)
         self._queued.clear()
+        self._pages.clear()
+        self._cancel_page_timer()
         self._queued_bytes = 0
         if self._missing_task is not None and self._missing_task is not asyncio.current_task():
             self._missing_task.cancel()

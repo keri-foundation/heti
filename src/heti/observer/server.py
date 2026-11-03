@@ -21,10 +21,12 @@ import fiki
 from heti.anchored.produce import errors
 from heti.anchored.produce.observed import sign_answer
 
+from .registrar import PAGE_SIZE
 from .service import _REGID, MalformedBatch
 
-MAX_BATCH = 16 * 1024 * 1024
-"""The largest batch read. A full batch carries every head the Registrar holds."""
+MAX_BATCH = PAGE_SIZE
+"""The largest body read, a batch or one page of one; the subscription declares it, so a larger
+batch arrives in pages (@8n6c2cl4)."""
 
 ACCEPT_TIMEOUT = 5.0
 """The callback waits for bounded admission, never for KEL gathering or TEL judgment."""

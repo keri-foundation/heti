@@ -16,6 +16,10 @@ import httpx
 
 from heti.anchored.produce import errors
 
+PAGE_SIZE = 16 * 1024 * 1024
+"""The largest body the Observer reads, declared on subscribe so the Registrar sends any larger
+batch in pages (@8n6c2cl4; bakobo/witness @9665wt3d)."""
+
 TIMEOUT = 10.0
 """Seconds to wait for the Registrar, which checks the callback before it answers."""
 
@@ -79,8 +83,10 @@ class RegistrarClient:
 
     async def subscribe(self, nonce: str) -> dict:
         """Subscribe under ``nonce``, which the Registrar puts in every batch it signs for this
-        subscription and nothing else."""
-        body = json.dumps({"callback": self.callback, "nonce": nonce}).encode()
+        subscription and nothing else. It declares :data:`PAGE_SIZE`, so a batch larger than that
+        arrives in pages; a Registrar that predates pages refuses this, by name (@8n6c2cl4)."""
+        body = json.dumps({"callback": self.callback, "nonce": nonce,
+                           "pages": PAGE_SIZE}).encode()
         status, document = await self._send("POST", body)
         if status != 200:
             raise self._refused(status, document)

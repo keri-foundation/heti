@@ -8,7 +8,7 @@ import pytest
 
 from heti.anchored.produce import errors
 from heti.errors import BakoboError
-from heti.observer.registrar import RegistrarClient
+from heti.observer.registrar import PAGE_SIZE, RegistrarClient
 
 
 def _streamed(status, *, document=None, content=b"", headers=None):
@@ -58,7 +58,8 @@ async def test_subscribing_posts_the_callback_signed_by_the_observers_key():
     (request,) = seen
     assert request.method == "POST"
     assert str(request.url) == f"{REGISTRAR}/v1/registrar/subscription"
-    assert json.loads(request.content) == {"callback": CALLBACK, "nonce": NONCE}
+    assert json.loads(request.content) == {"callback": CALLBACK, "nonce": NONCE,
+                                           "pages": PAGE_SIZE}
     assert "content-digest" in _verified(request, key).covered
 
 
