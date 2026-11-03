@@ -134,13 +134,17 @@ class Walk:
         for sn in range(self.below - 1, max(self.below - budget, 0) - 1, -1):
             self.below = sn
             said = hab.db.kels.getLast(keys=preb, on=sn)
-            if said is None:
-                continue  # a gap in the KEL holds no receipt and governs nothing (land p2.3)
+            serder = hab.db.evts.get(keys=(preb, said)) if said is not None else None
+            if serder is None:
+                # Unreadable, so possibly the rotation that governs the receipts read above it:
+                # those can no longer be attributed to a witness and are dropped, which finds an
+                # earlier point and resends history rather than omitting any (land p2.3, p3.1).
+                self._latest = {}
+                continue
             said = _bytes(said)
             for index in held(hab, said):
                 self._latest.setdefault(index, (sn + 1, said))
-            serder = hab.db.evts.get(keys=(preb, said))
-            if serder is None or not serder.estive:
+            if not serder.estive:
                 continue
             designated = [prefixer.qb64 for prefixer in hab.db.wits.get(keys=(preb, said))]
             index = designated.index(self.witness) if self.witness in designated else None
