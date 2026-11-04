@@ -515,3 +515,47 @@ def test_a_held_environment_passes_its_plain_values_through():
         readonly = False
 
     assert stores._Environment(Plain(), path="/p", size=SMALL).readonly is False
+
+
+# --- the land's second pass (p2.1, p2.2) ---
+
+def test_a_byte_count_beyond_what_lmdb_takes_is_refused_by_code(monkeypatch, raises_code):
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, "99999999999999999999")
+    with raises_code(errors.MAP_SIZE_INVALID):
+        stores.map_size()
+
+
+def test_the_largest_byte_count_lmdb_takes_is_accepted(monkeypatch):
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(2 ** 63 - 1))
+    assert stores.map_size() == 2 ** 63 - 1
+
+
+def test_keripys_own_variable_does_not_shrink_a_store_while_it_opens(monkeypatch, tmp_path):
+    """Baser reads KERI_BASER_MAP_SIZE in its constructor, after heti set the class's size."""
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(4 * SMALL))
+    monkeypatch.setenv(basing.KERIBaserMapSizeKey, str(SMALL))
+    seen = []
+    original = dbing.LMDBer.reopen
+
+    def spying(self, **kwa):
+        seen.append(self.MapSize)
+        return original(self, **kwa)
+
+    monkeypatch.setattr(dbing.LMDBer, "reopen", spying)
+    with stores.opening(basing.Baser) as size:
+        db = basing.Baser(name="spied", temp=False, headDirPath=str(tmp_path), reopen=True)
+    try:
+        assert seen == [size] == [4 * SMALL]
+    finally:
+        db.close(clear=True)
+    import os
+    assert os.environ[basing.KERIBaserMapSizeKey] == str(SMALL)  # given back as it was
+
+
+def test_keripys_variable_is_left_alone_when_it_was_never_set(monkeypatch):
+    import os
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(SMALL))
+    monkeypatch.delenv(basing.KERIBaserMapSizeKey, raising=False)
+    with stores.opening(basing.Baser):
+        assert basing.KERIBaserMapSizeKey not in os.environ
+    assert basing.KERIBaserMapSizeKey not in os.environ
