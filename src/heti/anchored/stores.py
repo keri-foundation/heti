@@ -81,7 +81,7 @@ def opening(*classes, where: str = "a store being opened"):
         saved = [(klas, vars(klas).get("MapSize", _ABSENT)) for klas in classes]
         # Only a Baser reads keripy's variable, so only opening one has cause to touch it (p3.1);
         # a Baser another thread opens inside this window is ~4o2w's.
-        reads = any(issubclass(klas, basing.Baser) for klas in classes)
+        reads = any(isinstance(klas, type) and issubclass(klas, basing.Baser) for klas in classes)
         keripys = os.environ.get(_KERI_VARIABLE) if reads else None
         try:
             for klas in classes:
