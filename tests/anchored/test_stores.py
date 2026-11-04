@@ -425,3 +425,86 @@ def test_the_unknown_store_failure_is_unwrapped_with_its_values(raises_code):
     rebuilt = stores.stored(wrapper)
     assert rebuilt.code == errors.STORE_FAILED.code
     assert rebuilt.code_args == ("/p", "CorruptedError", "bad page")
+
+
+# --- what the land's hostile pass found (p1.1-p1.3, p1.5) ---
+
+def test_a_byte_count_too_long_to_be_one_is_refused_by_code(monkeypatch, raises_code):
+    """Python refuses to convert 5,000 digits, which must not escape as its own ValueError."""
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, "9" * 5_000)
+    with raises_code(errors.MAP_SIZE_INVALID):
+        stores.map_size()
+
+
+def test_an_lmdb_failure_while_a_store_opens_is_coded(monkeypatch, raises_code):
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(SMALL))
+    with raises_code(errors.STORE_FULL) as caught:
+        with stores.opening(dbing.LMDBer, where="/home/keri/acdc/reg/lockbox"):
+            raise lmdb.MapFullError("opening")
+    assert "/home/keri/acdc/reg/lockbox" in caught.value.detail
+    assert "MapSize" not in vars(dbing.LMDBer) or dbing.LMDBer.MapSize == 104857600
+
+
+def test_an_lmdb_failure_keripy_wrapped_while_opening_is_coded(monkeypatch, raises_code):
+    """keripy's Habery wraps what it meets; heti's passcode refusal may wrap that in turn."""
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(SMALL))
+    with raises_code(errors.STORE_FAILED):
+        with stores.opening(dbing.LMDBer, where="/home"):
+            try:
+                raise lmdb.DiskError("no space")
+            except lmdb.Error as ex:
+                raise errors.MALFORMED_EVIDENCE(expected="a store") from ex
+
+
+def test_a_store_error_already_raised_while_opening_passes_as_it_is(monkeypatch):
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(SMALL))
+    full = _full()
+    with pytest.raises(errors.BakoboError) as caught:
+        with stores.opening(dbing.LMDBer):
+            raise full
+    assert caught.value is full
+
+
+def test_what_fails_while_opening_unrelated_to_storage_passes_through(monkeypatch):
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(SMALL))
+    with pytest.raises(KeyError):
+        with stores.opening(dbing.LMDBer):
+            raise KeyError("not a storage failure")
+
+
+def test_an_lmdb_failure_outside_a_transaction_is_coded(monkeypatch, raises_code, tmp_path):
+    """keripy opens a named sub-db for every Suber, which can fail with the store's table full."""
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(SMALL))
+    store = _store(tmp_path)
+    try:
+        with raises_code(errors.STORE_FAILED) as caught:
+            for index in range(10_000):
+                store.env.open_db(key=b"sub%05d." % index)
+        assert "DbsFullError" in caught.value.detail
+        assert isinstance(store.env.max_key_size(), int)  # what does not fail is unchanged
+    finally:
+        store.close(clear=True)
+
+
+def test_growing_a_map_that_refuses_is_coded(raises_code):
+    class Refusing:
+        def set_mapsize(self, size):
+            raise lmdb.MapResizedError("refused")
+
+    class Store:
+        env = Refusing()
+        path = "/home/keri/db/lockbox"
+
+    with raises_code(errors.STORE_FAILED):
+        stores.held(Store(), SMALL)
+
+
+def test_a_verification_scratch_store_is_mapped_and_coded_too(monkeypatch):
+    """A verifier replays an issuer's whole KEL, and keri-bench's reached 78 MB at 24k credentials."""
+    from heti.anchored.consume.scratch import scratch
+
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(4 * SMALL))
+    with scratch() as db:
+        assert db.env.info()["map_size"] == 4 * SMALL
+        assert isinstance(db.env, stores._Environment)
+    assert "MapSize" not in vars(basing.Baser)

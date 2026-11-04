@@ -121,3 +121,21 @@ def test_the_full_store_hint_names_the_remedy(variable):
     hint = errors.STORE_FULL.hint
     assert variable in hint
     assert "restart" in hint.lower() or "reopen" in hint.lower()
+
+
+def test_a_registry_store_that_fails_as_it_opens_refuses_by_name(
+        home, passcode, recovery, monkeypatch, raises_code):
+    """p1.1: the registry store opens lazily, outside the published surface's wrapper."""
+    import lmdb
+    from heti.anchored.produce import lockbox as lockbox_module
+
+    class Full:
+        def __init__(self, **_):
+            raise lmdb.MapFullError("opening a full registry store")
+
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(SMALL))
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
+        monkeypatch.setattr(lockbox_module, "RegBaser", Full)
+        with raises_code(errors.STORE_FULL) as caught:
+            box._reger
+        assert "acdc" in caught.value.detail
