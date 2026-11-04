@@ -25,6 +25,7 @@ import os
 import threading
 
 import lmdb
+from keri.db import basing
 
 from . import errors
 
@@ -49,7 +50,7 @@ longer value is refused by code rather than by ``int``."""
 _LARGEST = 2 ** 63 - 1
 """The largest map size py-lmdb accepts; a larger one overflows before LMDB sees it."""
 
-_KERI_VARIABLE = "KERI_BASER_MAP_SIZE"
+_KERI_VARIABLE = basing.KERIBaserMapSizeKey
 """keripy's own override, which Baser reads in its constructor after heti set the class's size."""
 
 
@@ -78,7 +79,10 @@ def opening(*classes, where: str = "a store being opened"):
     # ~4o2w — a keripy store some other thread opens inside this window inherits the size too.
     with _CLASSES:
         saved = [(klas, vars(klas).get("MapSize", _ABSENT)) for klas in classes]
-        keripys = os.environ.get(_KERI_VARIABLE)
+        # Only a Baser reads keripy's variable, so only opening one has cause to touch it (p3.1);
+        # a Baser another thread opens inside this window is ~4o2w's.
+        reads = any(issubclass(klas, basing.Baser) for klas in classes)
+        keripys = os.environ.get(_KERI_VARIABLE) if reads else None
         try:
             for klas in classes:
                 klas.MapSize = size
