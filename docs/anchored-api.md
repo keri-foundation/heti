@@ -818,6 +818,14 @@ caller *named* gathers under `e.input.format.witness.`. The retryable ones are e
 codes — the `e.state.pending.*` family, `e.state.missing.kel.r` and `e.env.oobi.timeout.r`;
 everything else is permanent.
 
+A store heti opens adds these, raised by either half (`@023sxlw5`). Each wins over whatever keripy wrapped it in, and over any other code, because nothing else in that home can succeed until an operator acts:
+
+| Code | Obstacle |
+|---|---|
+| `e.self.resource.store.full.f` | A store has used its whole map. Set `HETI_LMDB_MAP_SIZE` larger and restart; retrying does not help. |
+| `e.self.unknown.store.f` | LMDB failed in some other way, named in the detail. |
+| `e.self.config.store.map-size.f` | `HETI_LMDB_MAP_SIZE` is not a positive whole number of bytes. |
+
 The recovery code adds these leaves (`@7eg285mu`):
 
 | Code | Obstacle |

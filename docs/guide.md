@@ -67,6 +67,12 @@ must first be given one with the terminal's `recovery` command or `Lockbox.set_r
 each existing identifier must be rotated once to replace its derivable next key with a sealed
 random one. Until that rotation, the identifier is reported as not split (`@7eg285mu`).
 
+### How large a lockbox may grow
+
+A lockbox is three LMDB stores, and LMDB fixes each store's largest size, its map, when the store opens. heti maps every store a lockbox or a KERI 1.x holder opens at 16 GiB, about a million credentials per issuer at the 4.2 KB each that keri-bench measured, with almost four times headroom; keripy's own 100 MiB held 24,681 (`@023sxlw5`). On Linux and macOS a map is reserved address space, not disk, so a store's file grows only as it is used. Windows preallocates the file at the full map size. Set `HETI_LMDB_MAP_SIZE` to a byte count to choose another size for every store the process opens; a value that is not a positive whole number refuses with `e.self.config.store.map-size.f` before anything opens.
+
+A store that fills refuses the write with `e.self.resource.store.full.f`, and every later write fails the same way, so retrying does not help. The remedy belongs to the operator: set `HETI_LMDB_MAP_SIZE` larger and restart. LMDB keeps the larger map when the store reopens, so nothing needs to be copied. Any other failure inside a store is `e.self.unknown.store.f`; check the disk, and keep the store's files before changing anything.
+
 ## Signing an HTTP request
 
 The v1 embodiment is the **KERI flavor of RFC 9421** — the signature base binds the AID through a
