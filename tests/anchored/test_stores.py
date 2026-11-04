@@ -508,3 +508,10 @@ def test_a_verification_scratch_store_is_mapped_and_coded_too(monkeypatch):
         assert db.env.info()["map_size"] == 4 * SMALL
         assert isinstance(db.env, stores._Environment)
     assert "MapSize" not in vars(basing.Baser)
+
+
+def test_a_held_environment_passes_its_plain_values_through():
+    class Plain:
+        readonly = False
+
+    assert stores._Environment(Plain(), path="/p", size=SMALL).readonly is False

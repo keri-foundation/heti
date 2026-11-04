@@ -42,6 +42,10 @@ _CLASSES = threading.RLock()
 
 _ABSENT = object()
 
+_DIGITS = 20
+"""More digits than any byte count a 64-bit address space can map, and well inside the length
+Python will convert, so a longer value is refused by code rather than by ``int``."""
+
 
 def map_size() -> int:
     """The map size this process gives a persistent store, refusing a value that is not one."""
@@ -49,18 +53,20 @@ def map_size() -> int:
     if raw is None:
         return DEFAULT_MAP_SIZE
     text = raw.strip()
-    if not text.isascii() or not text.isdigit() or int(text) <= 0:
+    if (len(text) > _DIGITS or not text.isascii() or not text.isdigit()
+            or int(text) <= 0):
         raise errors.MAP_SIZE_INVALID(value=raw)
     return int(text)
 
 
 @contextlib.contextmanager
-def opening(*classes):
+def opening(*classes, where: str = "a store being opened"):
     """Map stores of ``classes`` at heti's size while they are opened inside this block.
 
     The size is read before anything is changed, so a bad setting refuses with nothing opened.
     Each class gets back exactly what it had: an inherited size is inherited again rather than
-    pinned to the value it inherited.
+    pinned to the value it inherited. An LMDB failure while the stores open, raised or wrapped
+    by whatever met it, is renamed here, because no environment is held yet to rename it.
     """
     size = map_size()
     with _CLASSES:
@@ -69,6 +75,10 @@ def opening(*classes):
             for klas in classes:
                 klas.MapSize = size
             yield size
+        except Exception as failure:
+            if _is_store_error(failure) or (cause := _lmdb_cause(failure)) is None:
+                raise
+            raise translated(cause, path=where, size=size) from failure
         finally:
             for klas, before in saved:
                 if before is _ABSENT:
@@ -80,7 +90,10 @@ def opening(*classes):
 def held(store, size: int):
     """Give an open keripy store ``size`` bytes of map and heti's names for its failures."""
     env = store.env
-    env.set_mapsize(size)
+    try:
+        env.set_mapsize(size)
+    except lmdb.Error as failure:
+        raise translated(failure, path=store.path, size=size) from failure
     store.MapSize = size  # so keripy's own messages report the map it actually has
     store.env = _Environment(env, path=store.path, size=size)
     return store
@@ -107,7 +120,18 @@ class _Environment:
         self._size = size
 
     def __getattr__(self, name):
-        return getattr(self.wrapped, name)
+        found = getattr(self.wrapped, name)
+        if not callable(found):
+            return found
+
+        @functools.wraps(found)
+        def renamed(*args, **kwargs):
+            # open_db, stat, copy and the rest fail outside any transaction.
+            try:
+                return found(*args, **kwargs)
+            except lmdb.Error as failure:
+                raise translated(failure, path=self._path, size=self._size) from failure
+        return renamed
 
     def begin(self, *args, **kwargs):
         try:
@@ -148,6 +172,20 @@ _STORE_CODES = (errors.STORE_FULL, errors.STORE_FAILED)
 
 def _is_store_error(failure) -> bool:
     return getattr(failure, "entry", None) in _STORE_CODES
+
+
+def _lmdb_cause(failure: BaseException):
+    """The first LMDB failure in ``failure``'s chain, itself included, or None."""
+    seen, pending = set(), [failure]
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, lmdb.Error):
+            return current
+        pending += [current.__cause__, current.__context__]
+    return None
 
 
 def stored(failure: BaseException):

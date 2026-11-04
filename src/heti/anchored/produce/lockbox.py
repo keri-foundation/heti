@@ -1479,7 +1479,7 @@ class Lockbox:
         if self._registries is None:
             # Mapped for a Utah issuer, whose registries are what filled keripy's 100 MiB first
             # (@023sxlw5).
-            with stores.opening(RegBaser) as size:
+            with stores.opening(RegBaser, where=str(_registry_store(self._path))) as size:
                 registries = RegBaser(name=ENVIRONMENT, base="", temp=False,
                                       headDirPath=self._path, reopen=True)
             self._registries = stores.held(registries, size)
@@ -1906,7 +1906,7 @@ def _environment(home: str, passcode: str):
     so a relocation can only land somewhere the caller already owns; and the resulting store paths
     are then checked against the two heti actually asked for.
     """
-    with _OPENING, stores.opening(basing.Baser, keeping.Keeper) as size:
+    with _OPENING, stores.opening(basing.Baser, keeping.Keeper, where=home) as size:
         # Sized before keripy opens the stores, so one that filled at a smaller map has room
         # again before anything is written to it (@023sxlw5).
         redirected = [basing.Baser, keeping.Keeper, configing.Configer]

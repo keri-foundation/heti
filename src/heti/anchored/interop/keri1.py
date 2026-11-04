@@ -145,7 +145,7 @@ def _environment(home: str, passcode: str):
         raise holder_errors.FILESYSTEM_REFUSED(
             path=home, cause=failure.strerror or str(failure),
         ) from failure
-    with _OPENING, stores.opening(basing.Baser, keeping.Keeper) as size:
+    with _OPENING, stores.opening(basing.Baser, keeping.Keeper, where=home) as size:
         classes = (basing.Baser, keeping.Keeper, configing.Configer)
         original = [(cls, cls.AltHeadDirPath, cls.AltTailDirPath) for cls in classes]
         try:
@@ -230,7 +230,7 @@ class Holder:
     def __init__(self, *, hby, home: str):
         self._hby = hby
         try:
-            with stores.opening(vdr_eventing.Reger) as size:
+            with stores.opening(vdr_eventing.Reger, where=home) as size:
                 self._reger = vdr_eventing.Reger(name=_NAME, headDirPath=home, temp=False,
                                                  db=hby.db)
         except Exception:

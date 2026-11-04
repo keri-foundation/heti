@@ -19,6 +19,8 @@ from contextlib import contextmanager
 
 from keri.db import basing
 
+from heti.anchored import stores
+
 RAM_DIRS = (
     pathlib.Path("/dev/shm"),  # ~74fj
     pathlib.Path("/run/shm"),
@@ -46,7 +48,11 @@ def scratch():
     since a failed verification leaks exactly as badly as a successful one.
     """
     with tempfile.TemporaryDirectory(prefix="heti-scratch-", dir=_ram_dir()) as home:
-        db = basing.Baser(name="scratch", temp=False, headDirPath=home, reopen=True)
+        # Mapped like every other store heti opens: a replay holds an issuer's whole KEL, and
+        # keri-bench's reached 78 MB at 24,681 credentials (@023sxlw5).
+        with stores.opening(basing.Baser, where=home) as size:
+            db = basing.Baser(name="scratch", temp=False, headDirPath=home, reopen=True)
+        stores.held(db, size)
         try:
             yield db
         finally:
