@@ -559,3 +559,13 @@ def test_keripys_variable_is_left_alone_when_it_was_never_set(monkeypatch):
     with stores.opening(basing.Baser):
         assert basing.KERIBaserMapSizeKey not in os.environ
     assert basing.KERIBaserMapSizeKey not in os.environ
+
+
+def test_keripys_variable_is_left_alone_when_no_baser_is_opening(monkeypatch):
+    """p3.1: only a Baser reads it, so opening anything else has no reason to touch it."""
+    import os
+    from keri.acdc.regbasing import RegBaser
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(4 * SMALL))
+    monkeypatch.setenv(basing.KERIBaserMapSizeKey, str(SMALL))
+    with stores.opening(RegBaser):
+        assert os.environ[basing.KERIBaserMapSizeKey] == str(SMALL)
