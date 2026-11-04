@@ -69,6 +69,7 @@ def opening(*classes, where: str = "a store being opened"):
     by whatever met it, is renamed here, because no environment is held yet to rename it.
     """
     size = map_size()
+    # ~4o2w — a keripy store some other thread opens inside this window inherits the size too.
     with _CLASSES:
         saved = [(klas, vars(klas).get("MapSize", _ABSENT)) for klas in classes]
         try:
