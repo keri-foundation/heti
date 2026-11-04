@@ -23,7 +23,7 @@ _TAXONOMY = {
     "party": set(),
     "state": {"conflict", "missing", "pending"},
     "env": set(),
-    "self": {"resource", "config", "corrupt"},
+    "self": {"resource", "config", "corrupt", "unknown"},  # dev error-codes.md § The taxonomy
     "rule": set(),
 }
 _GRAMMAR = re.compile(r"^[ew](\.[a-z0-9]+(-[a-z0-9]+)*)+\.[fr]$")
@@ -40,7 +40,7 @@ def _placeholders(template):
 
 
 def test_the_registry_was_discovered():
-    assert len(_REGISTRY) == 22
+    assert len(_REGISTRY) == 25  # 22, plus the three store codes of @023sxlw5
 
 
 @pytest.mark.parametrize("name,entry", _REGISTRY, ids=_IDS)

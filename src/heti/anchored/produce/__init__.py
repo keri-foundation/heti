@@ -50,3 +50,13 @@ __all__ = ["AT_ACT", "CURRENT", "HEAD", "LinkStanding",
            "ExternalSigner", "HsmProfile", "SignerKeys", "SoftwareSigner", "ThrottledSigner",
            "TESTNET", "WITNESS", "SignedAcdcVerdict", "WardAuthorizationEvidence",
            "new_recovery_code", "ONE_TIME", "Presentation"]
+
+# A store error keripy caught and re-raised as one of its own reaches a caller by its own name
+# (@023sxlw5). Wrapped here, over everything published and the heti classes beneath it, so a verb
+# added later is covered without anyone remembering to cover it.
+from heti.anchored import stores as _stores  # noqa: E402 — after the surface it wraps
+
+for _published in {base for name in __all__ if isinstance(globals()[name], type)
+                   for base in globals()[name].__mro__ if base.__module__.startswith("heti.")}:
+    _stores.surface(_published)
+del _published

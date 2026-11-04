@@ -19,6 +19,7 @@ from keri.vc import protocoling
 from keri.vdr import eventing as vdr_eventing
 from keri.vdr import verifying
 
+from heti.anchored import stores
 from heti.anchored.produce import errors as holder_errors
 from heti.errors import ErrorCode
 
@@ -144,7 +145,7 @@ def _environment(home: str, passcode: str):
         raise holder_errors.FILESYSTEM_REFUSED(
             path=home, cause=failure.strerror or str(failure),
         ) from failure
-    with _OPENING:
+    with _OPENING, stores.opening(basing.Baser, keeping.Keeper, where=home) as size:
         classes = (basing.Baser, keeping.Keeper, configing.Configer)
         original = [(cls, cls.AltHeadDirPath, cls.AltTailDirPath) for cls in classes]
         try:
@@ -174,6 +175,8 @@ def _environment(home: str, passcode: str):
         raise holder_errors.FILESYSTEM_REFUSED(
             path=home, cause="a holder store was relocated or reached through a symbolic link",
         )
+    stores.held(hby.db, size)
+    stores.held(hby.ks, size)
     return hby
 
 
@@ -227,7 +230,9 @@ class Holder:
     def __init__(self, *, hby, home: str):
         self._hby = hby
         try:
-            self._reger = vdr_eventing.Reger(name=_NAME, headDirPath=home, temp=False, db=hby.db)
+            with stores.opening(vdr_eventing.Reger, where=home) as size:
+                self._reger = vdr_eventing.Reger(name=_NAME, headDirPath=home, temp=False,
+                                                 db=hby.db)
         except Exception:
             hby.close()
             raise
@@ -238,6 +243,7 @@ class Holder:
             raise holder_errors.FILESYSTEM_REFUSED(
                 path=home, cause="a holder store was relocated or reached through a symbolic link",
             )
+        stores.held(self._reger, size)  # only once it is known to be where heti asked
         self._held = subing.CesrSuber(db=self._reger, subkey="heti-held.", klas=coring.Saider)
         self._closed = False
 
@@ -449,3 +455,6 @@ class Holder:
             pvrsn=kering.Vrsn_1_0, gvrsn=kering.Vrsn_1_0,
         )
         return bytes(exn.raw + atc)
+
+
+stores.surface(Holder)  # a store error keripy re-raised as its own keeps its name (@023sxlw5)

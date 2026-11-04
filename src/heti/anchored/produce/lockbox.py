@@ -46,6 +46,7 @@ from keri.db import basing, dbing
 from keri.help import helping
 
 from heti.anchored import errors as anchored_errors
+from heti.anchored import stores
 from heti.anchored.consume import Evidence, Segment, resolve_key_state
 from heti.anchored.consume.resolve import establishes, forked_at, genusify, read_key_state
 
@@ -217,6 +218,7 @@ class Lockbox:
             raise errors.NO_PARENT(parent=str(parent))
         if _keystore(home).exists():
             raise errors.LOCKBOX_EXISTS(path=home)
+        stores.map_size()  # a size that is not one refuses before anything is built (@023sxlw5)
         _prepare(home)
 
         claim = Claim(home)
@@ -245,6 +247,7 @@ class Lockbox:
         home = _resolve(path)
         if not _keystore(home).exists():
             raise errors.NO_LOCKBOX(path=home, found=_describe(home))
+        stores.map_size()
         _prepare(home)
 
         claim = Claim(home)
@@ -308,6 +311,7 @@ class Lockbox:
         home = _resolve(path)
         if not _keystore(home).exists():
             raise errors.NO_LOCKBOX(path=home, found=_describe(home))
+        stores.map_size()
         _prepare(home)
 
         claim = Claim(home, refusal=errors.LOCKBOX_BUSY, release=True)
@@ -1473,8 +1477,12 @@ class Lockbox:
         :meth:`close` shuts it with the rest.
         """
         if self._registries is None:
-            self._registries = RegBaser(name=ENVIRONMENT, base="", temp=False,
-                                        headDirPath=self._path, reopen=True)
+            # Mapped for a Utah issuer, whose registries are what filled keripy's 100 MiB first
+            # (@023sxlw5).
+            with stores.opening(RegBaser, where=str(_registry_store(self._path))) as size:
+                registries = RegBaser(name=ENVIRONMENT, base="", temp=False,
+                                      headDirPath=self._path, reopen=True)
+            self._registries = stores.held(registries, size)
         return self._registries
 
     @property
@@ -1898,7 +1906,9 @@ def _environment(home: str, passcode: str):
     so a relocation can only land somewhere the caller already owns; and the resulting store paths
     are then checked against the two heti actually asked for.
     """
-    with _OPENING:
+    with _OPENING, stores.opening(basing.Baser, keeping.Keeper, where=home) as size:
+        # Sized before keripy opens the stores, so one that filled at a smaller map has room
+        # again before anything is written to it (@023sxlw5).
         redirected = [basing.Baser, keeping.Keeper, configing.Configer]
         restore = [(klas, klas.AltHeadDirPath, klas.AltTailDirPath) for klas in redirected]
         old_max_dbs = keeping.Keeper.MaxNamedDBs
@@ -1924,6 +1934,8 @@ def _environment(home: str, passcode: str):
         raise errors.FILESYSTEM_REFUSED(
             path=home, cause=f"the store would have been relocated to {hby.db.path}",
         )
+    stores.held(hby.db, size)
+    stores.held(hby.ks, size)
     return hby
 
 
