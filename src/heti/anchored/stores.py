@@ -42,9 +42,15 @@ _CLASSES = threading.RLock()
 
 _ABSENT = object()
 
-_DIGITS = 20
-"""More digits than any byte count a 64-bit address space can map, and well inside the length
-Python will convert, so a longer value is refused by code rather than by ``int``."""
+_DIGITS = 19
+"""As many digits as :data:`_LARGEST` has, and well inside the length Python will convert, so a
+longer value is refused by code rather than by ``int``."""
+
+_LARGEST = 2 ** 63 - 1
+"""The largest map size py-lmdb accepts; a larger one overflows before LMDB sees it."""
+
+_KERI_VARIABLE = "KERI_BASER_MAP_SIZE"
+"""keripy's own override, which Baser reads in its constructor after heti set the class's size."""
 
 
 def map_size() -> int:
@@ -54,7 +60,7 @@ def map_size() -> int:
         return DEFAULT_MAP_SIZE
     text = raw.strip()
     if (len(text) > _DIGITS or not text.isascii() or not text.isdigit()
-            or int(text) <= 0):
+            or not 0 < int(text) <= _LARGEST):
         raise errors.MAP_SIZE_INVALID(value=raw)
     return int(text)
 
@@ -72,15 +78,21 @@ def opening(*classes, where: str = "a store being opened"):
     # ~4o2w — a keripy store some other thread opens inside this window inherits the size too.
     with _CLASSES:
         saved = [(klas, vars(klas).get("MapSize", _ABSENT)) for klas in classes]
+        keripys = os.environ.get(_KERI_VARIABLE)
         try:
             for klas in classes:
                 klas.MapSize = size
+            if keripys is not None:
+                # heti's size governs every store it opens (@023sxlw5), including while it opens.
+                os.environ[_KERI_VARIABLE] = str(size)
             yield size
         except Exception as failure:
             if _is_store_error(failure) or (cause := _lmdb_cause(failure)) is None:
                 raise
             raise translated(cause, path=where, size=size) from failure
         finally:
+            if keripys is not None:
+                os.environ[_KERI_VARIABLE] = keripys
             for klas, before in saved:
                 if before is _ABSENT:
                     del klas.MapSize
