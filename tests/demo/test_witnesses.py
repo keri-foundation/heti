@@ -10,6 +10,8 @@ leaves the mailbox's ``mkdtemp`` root under ``/tmp`` for the life of the box.
 
 import os
 
+import pytest
+
 
 
 from heti.demo.witnesses import Witnesses
@@ -157,3 +159,27 @@ def test_a_witness_size_that_is_not_one_refuses_before_anything_opens(monkeypatc
     with raises_code(errors.MAP_SIZE_INVALID):
         open_witness_stores(name="wit9", cf=None, salt=None, temp=False, head=str(tmp_path))
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_mailbox_that_fails_to_open_takes_the_witnesses_keystore_with_it(monkeypatch, tmp_path):
+    """Nothing is left open, or on disk under a temporary home, when the second store fails."""
+    from keri.app import storing
+
+    from heti.demo import witnesses
+
+    opened = []
+    real = witnesses.habbing.Habery
+
+    def recording(**kwargs):
+        opened.append(real(**kwargs))
+        return opened[-1]
+
+    def refusing(**_kwargs):
+        raise OSError("no room for a mailbox")
+
+    monkeypatch.setattr(witnesses.habbing, "Habery", recording)
+    monkeypatch.setattr(storing, "Mailboxer", refusing)
+    with pytest.raises(OSError, match="no room for a mailbox"):
+        witnesses.open_witness_stores(name="wit9", cf=None, salt=None)
+    assert opened and not opened[0].db.opened and not opened[0].ks.opened
+    assert not os.path.exists(opened[0].db.path)
