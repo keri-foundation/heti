@@ -1060,11 +1060,11 @@ class Lockbox:
         try:
             content = await _fetch(url, timeout)
         except errors.BakoboError as failure:
-            if _answered_status(failure) == BEHIND_STATUS:  # ~4ksz
+            if _behind(failure):
                 raise errors.OOBI_UNANSWERED(
                     oobi=url, cause="the witness holds no event at the sequence number heti holds",
                 ) from failure
-            if _refused_route(failure):
+            if _refused_route(failure) or _answered_status(failure) == BEHIND_STATUS:
                 return None
             raise
         opening = self._opening(aid, content)
@@ -2211,6 +2211,15 @@ async def _fetch(oobi: str, timeout: float) -> bytes:
         async with httpx.AsyncClient(timeout=timeout) as client:
             async with client.stream("GET", oobi,
                                      headers={"Accept-Encoding": "identity"}) as answer:
+                if answer.status_code == BEHIND_STATUS:
+                    # What the refusal says, to its bound, so a witness that holds no event at a
+                    # sequence number can be told from one that refused the query (@6x6gfmql).
+                    said = bytearray()
+                    async for chunk in answer.aiter_raw():
+                        said += chunk[:REFUSAL_CAP - len(said)]
+                        if len(said) >= REFUSAL_CAP:
+                            break
+                    answer.heti_refusal = bytes(said)
                 answer.raise_for_status()
                 if answer.headers.get("Content-Encoding", "identity").lower() != "identity":
                     raise httpx.DecodingError("heti reads only identity-encoded answers",
@@ -2454,6 +2463,25 @@ with the cursor's event, and :meth:`Lockbox._advance` places no first-seen curso
 
 BEHIND_STATUS = 400
 """How keripy's KEL query answers a sequence number the witness holds no event at."""
+
+BEHIND_SAYS = (b"non-existant event at seq-num", b"non-existent event at seq-num")
+"""What keripy's query says in that 400, in its own spelling and the corrected one."""
+
+REFUSAL_CAP = 1024
+"""How much of a 400's body heti reads to learn what it says."""
+
+
+def _behind(failure: errors.BakoboError) -> bool:
+    """Whether a refused ask by sequence number says the witness holds no event there.
+
+    Only keripy's own words count (kimi and codex on @6x6gfmql): a 400 that says
+    anything else, an unsupported query for one, is a refusal of the query, not news about the
+    witness's log.
+    """
+    if _answered_status(failure) != BEHIND_STATUS:
+        return False
+    said = getattr(failure.__cause__.response, "heti_refusal", b"")
+    return any(phrase in said for phrase in BEHIND_SAYS)
 
 _ROUTE_REFUSALS = frozenset({404, 405, 501})
 """HTTP statuses that say a server has no KEL query route at all, rather than that it failed."""

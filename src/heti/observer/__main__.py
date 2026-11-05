@@ -128,10 +128,12 @@ async def serve(args, *, passcode: str, stop: asyncio.Event, announce=print,
                 while not stop.is_set():
                     now = time.monotonic()
                     if now >= next_resync:
-                        stale = await _refresh(box, stale)
                         outcome = await observer.resync()
                         if outcome is not None:
                             logger.info("Gap open; resubscribing: %s.", outcome)
+                        # After the resubscription, so a refresh that spends its deadline never
+                        # holds back the batch that closes the gap (@9kkwzny9).
+                        stale = await _refresh(box, stale)
                         next_resync = now + args.resync
                     await observer.retry(now=time.time())
                     with contextlib.suppress(TimeoutError):

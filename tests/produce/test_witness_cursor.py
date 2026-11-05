@@ -755,7 +755,7 @@ def _refused(url, status, body):
 
 
 def test_only_keripys_own_no_event_refusal_reads_as_behind():
-    """codex on the land of @6x6gfmql, and kimi before it (~4ksz): a 400 is behind only when the
+    """codex on the land of @6x6gfmql, and kimi before it: a 400 is behind only when the
     witness says it holds no event at that sequence number, as keripy's query does."""
     url = "http://w.example/query?typ=kel&pre=E&sn=5"
     said = b'{"title": "400 Bad Request", "description": "non-existant event at seq-num 5"}'
@@ -788,8 +788,12 @@ async def test_a_refusal_is_read_no_further_than_its_bound(monkeypatch):
     """What a refusal says is read only up to REFUSAL_CAP, whatever the far end sends."""
     body = b"x" * (boxing.REFUSAL_CAP * 4)
 
+    async def chunks():
+        for at in range(0, len(body), 512):
+            yield body[at:at + 512]
+
     def handler(request):
-        return httpx.Response(400, content=body)
+        return httpx.Response(400, content=chunks())
 
     transport = httpx.MockTransport(handler)
     real = httpx.AsyncClient
