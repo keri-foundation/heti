@@ -71,6 +71,11 @@ class _Wire:
     def urls(self):
         return [url for url, _ in self.asked]
 
+    def kinds(self):
+        """Each fetch as what was asked: a first-seen ``fn`` query, an ``sn`` query, or an OOBI."""
+        return ["oobi" if "/oobi/" in url else "sn" if "&sn=" in url else "fn"
+                for url in self.urls()]
+
 
 async def _scene(box, issuer, pool, *, events=0):
     """An issuer designating both witnesses at toad 2, met by ``box`` through the first."""
@@ -213,10 +218,11 @@ async def test_a_witness_that_does_not_serve_the_query_is_asked_its_oobi_instead
     assert all("/oobi/" in url for url in wire.urls())
 
 
-async def test_an_answer_from_the_cursor_carrying_an_event_keripy_rejects_does_not_count(
-        box, issuer, pool, monkeypatch, raises_code):
-    """An answer from a cursor is credited only if every event it carries for the contact is
-    in the lockbox's KEL after replay, so one with a forged event in it contributes nothing."""
+async def test_an_event_past_the_held_head_that_keripy_rejects_neither_credits_nor_contradicts(
+        box, issuer, pool, monkeypatch):
+    """@6x6gfmql. Only the prefix keripy verified, up to the head heti held, is credited: an
+    answer that reaches the head and then carries an event keripy refused is still an answer,
+    and the refused event is not taken up."""
     facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
     original = boxing._fetch
 
@@ -228,26 +234,28 @@ async def test_an_answer_from_the_cursor_carrying_an_event_keripy_rejects_does_n
 
     await _grow(facet, 1)
     monkeypatch.setattr(boxing, "_fetch", forged)
-    with raises_code(errors.OOBI_UNANSWERED):
-        await contact.refresh(timeout=8.0)
+
+    state = await contact.refresh(timeout=8.0)
+
+    assert state.sn == 2, "the forged event was not taken up"
+    assert box._silence[facet.aid] == ()
 
 
 # --- a witness whose log no longer continues from the cursor (land hostile pass 1) ---
 
 
-async def test_an_answer_that_does_not_open_with_the_last_event_taken_drops_the_cursor(
+async def test_an_answer_that_does_not_open_with_the_last_event_taken_is_asked_by_sequence_number(
         box, issuer, pool, monkeypatch):
     """A witness restored from a backup may first-see a recovery at an ordinal below the cursor,
-    and then the event at the cursor is no longer the one heti took there. Asked from one before
-    the count, an answer that does not open with that event is a break in the log: the cursor is
-    dropped, the witness's whole OOBI is asked instead, and the cursor is placed afresh. Modelled
-    by asking each witness one ordinal later than heti meant, so the answer opens on another
-    event."""
+    so the event at the cursor is no longer the one heti took there. That is not by itself a
+    break (@6x6gfmql): the witness is asked by sequence number from the cursor's event, which
+    does not depend on first-seen order, and nothing is asked whole. Modelled by asking each
+    witness one ordinal later than heti meant, so the first-seen answer opens on another event."""
     facet, witnesses, contact = await _scene(box, issuer, pool, events=3)
     original = boxing._fetch
 
     async def shifted(url, timeout):
-        if "/query?" in url:
+        if "&fn=" in url:
             base, fn = url.rsplit("&fn=", 1)
             url = f"{base}&fn={int(fn) + 1}"
         return await original(url, timeout)
@@ -259,18 +267,20 @@ async def test_an_answer_that_does_not_open_with_the_last_event_taken_drops_the_
     state = await contact.refresh(timeout=8.0)
 
     assert state.sn == 5
-    kinds = ["query" if "/query?" in url else "oobi" for url in wire.urls()]
-    assert kinds == ["query", "oobi", "query", "oobi"], wire.urls()
-    assert box._cursors[(facet.aid, witnesses[0])].count == 6
+    assert wire.kinds() == ["fn", "sn", "fn", "sn"], wire.urls()
+    assert f"{pool.relays[witnesses[0]].url}query?typ=kel&pre={facet.aid}&sn=3" in wire.urls()
+    assert (facet.aid, witnesses[0]) not in box._cursors, (
+        "first-seen order is what is in doubt, so the next ask is seeded from the held head")
 
 
-async def test_an_empty_answer_from_a_cursor_is_asked_again_whole(box, issuer, pool, monkeypatch):
-    """A 204, or a 200 with nothing in it, opens with no event at all, so it is the same break."""
+async def test_an_empty_answer_from_a_cursor_is_asked_by_sequence_number(
+        box, issuer, pool, monkeypatch):
+    """A 204, or a 200 with nothing in it, opens with no event at all, which is the same miss."""
     facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
     original = boxing._fetch
 
     async def emptied(url, timeout):
-        if "/query?" in url:
+        if "&fn=" in url:
             return b""
         return await original(url, timeout)
 
@@ -279,7 +289,62 @@ async def test_an_empty_answer_from_a_cursor_is_asked_again_whole(box, issuer, p
     await _grow(facet, 1)
 
     assert (await contact.refresh(timeout=8.0)).sn == 3
-    assert ["/oobi/" in url for url in wire.urls()] == [False, True, False, True]
+    assert wire.kinds() == ["fn", "sn", "fn", "sn"], wire.urls()
+
+
+async def test_an_answer_by_sequence_number_that_opens_on_another_event_is_asked_whole(
+        box, issuer, pool, monkeypatch):
+    """A witness that answers by sequence number with some other event at the cursor's place
+    is a break in what it holds, and only then is its whole OOBI asked (@6x6gfmql)."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=3)
+    original = boxing._fetch
+
+    async def shifted(url, timeout):
+        for key in ("&fn=", "&sn="):
+            if key in url:
+                base, at = url.rsplit(key, 1)
+                url = f"{base}{key}{int(at) + 1}"
+        return await original(url, timeout)
+
+    monkeypatch.setattr(boxing, "_fetch", shifted)
+    wire = _Wire(box, monkeypatch)
+    await _grow(facet, 2)
+
+    assert (await contact.refresh(timeout=8.0)).sn == 5
+    assert wire.kinds() == ["fn", "sn", "oobi", "fn", "sn", "oobi"], wire.urls()
+    assert box._cursors[(facet.aid, witnesses[0])].count == 6
+
+
+async def test_a_witness_behind_the_held_head_is_never_asked_whole(
+        box, issuer, pool, monkeypatch, raises_code):
+    """THE BENCH'S RESTART (@6x6gfmql). A witness whose store filled holds less than heti does,
+    so it answers the seeded ask with nothing and holds no event at the held sequence number.
+    It has nothing to add: it counts as not having answered, it keeps its cursor, and its whole
+    KEL, which at 40,000 events could not arrive in time, is never asked. Modelled by asking the
+    first witness for nothing first-seen and for a sequence number it does not hold."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
+    behind = pool.relays[witnesses[0]].url
+    held = box._cursors[(facet.aid, witnesses[0])]
+    original = boxing._fetch
+    asked = []
+
+    async def lagging(url, timeout):
+        asked.append(url)
+        if url.startswith(behind) and "&fn=" in url:
+            return b""
+        if url.startswith(behind) and "&sn=" in url:
+            base, at = url.rsplit("&sn=", 1)
+            url = f"{base}&sn={int(at) + 50}"
+        return await original(url, timeout)
+
+    monkeypatch.setattr(boxing, "_fetch", lagging)
+    await _grow(facet, 1)
+
+    with raises_code(errors.PENDING_CORROBORATION):
+        await contact.refresh(timeout=8.0)
+    assert not [url for url in asked if url.startswith(behind) and "/oobi/" in url], asked
+    assert [url for url in asked if url.startswith(behind) and "&sn=" in url], asked
+    assert box._cursors[(facet.aid, witnesses[0])] == held, "the cursor stayed where it was"
 
 
 # --- where a cursor may come from ---
@@ -343,15 +408,47 @@ def test_an_answer_from_a_cursor_needs_no_inception_and_an_answer_from_nought_do
     carried = list(boxing._skim(box._hby.db, held.stream()).carried)
     db = box._hby.db
     aid = held.aid
+    head = carried[-1][1:]
     unheld = (aid, 2, "E" + "z" * 43)
 
-    assert boxing._credits(db, aid, b"", carried, since=None)
-    assert boxing._credits(db, aid, b"", carried[1:], since=1)
-    assert not boxing._credits(db, aid, b"", [], since=2), "a cursor's answer opens with an event"
-    assert not boxing._credits(db, aid, b"", carried[1:], since=None), "a fragment"
-    assert not boxing._credits(db, aid, b"", [], since=0), "from nought, nothing is no answer"
-    assert not boxing._credits(db, aid, b"", [unheld], since=2)
-    assert boxing._credits(db, aid, b"", carried, since=5), "a stock witness answered whole"
+    assert boxing._credits(db, aid, b"", carried, since=None, head=head)
+    assert boxing._credits(db, aid, b"", carried[1:], since=1, head=head)
+    assert not boxing._credits(db, aid, b"", [], since=2, head=head), (
+        "a cursor's answer opens with an event")
+    assert not boxing._credits(db, aid, b"", carried[1:], since=None, head=head), "a fragment"
+    assert not boxing._credits(db, aid, b"", [], since=0, head=head), (
+        "from nought, nothing is no answer")
+    assert not boxing._credits(db, aid, b"", [unheld], since=2, head=head)
+    assert boxing._credits(db, aid, b"", carried, since=5, head=head), (
+        "a stock witness answered whole")
+
+
+def test_only_the_verified_prefix_up_to_the_held_head_is_credited(box):
+    """@6x6gfmql. Events past the head heti held, accepted or not, neither credit nor
+    contradict; an event at or below it that keripy did not take contradicts; and an answer
+    that does not reach the held head is not credited, so a refresh never succeeds on held
+    state alone."""
+    from heti.testing import Baseline
+
+    held = Baseline.inception(witnesses=0).interact()
+    with box._locks.environment:
+        boxing._absorb_replies(box._hby.db, held.stream())
+    carried = list(boxing._skim(box._hby.db, held.stream()).carried)
+    db = box._hby.db
+    aid = held.aid
+    head = carried[-1][1:]
+    beyond = (aid, 2, "E" + "z" * 43)
+    rewritten = (aid, 1, "E" + "y" * 43)
+
+    assert boxing._credits(db, aid, b"", [carried[1], beyond], since=1, head=head)
+    assert boxing._credits(db, aid, b"", [*carried, beyond], since=None, head=head)
+    assert not boxing._credits(db, aid, b"", [carried[0], rewritten], since=None, head=head), (
+        "an event at the head that is not the one held contradicts")
+    assert not boxing._credits(db, aid, b"", [rewritten, carried[1]], since=1, head=head)
+    assert not boxing._credits(db, aid, b"", carried[:1], since=None, head=head), (
+        "a key history that stops short of the held head does not reach it")
+    assert not boxing._credits(db, aid, b"", [beyond], since=2, head=head), (
+        "only events past the head is no answer about the head")
 
 
 def test_an_answer_from_a_cursor_about_somebody_else_or_not_cesr_does_not_count(box):
@@ -369,8 +466,9 @@ def test_an_answer_from_a_cursor_about_somebody_else_or_not_cesr_does_not_count(
         boxing._absorb_replies(db, decoy.stream())
     theirs = list(boxing._skim(db, decoy.stream()).carried)
 
-    assert not boxing._credits(db, held.aid, decoy.stream(), theirs, since=2)
-    assert not boxing._credits(db, held.aid, b"this is not CESR", [], since=2)
+    head = (1, boxing._skim(db, held.stream()).carried[-1][2])
+    assert not boxing._credits(db, held.aid, decoy.stream(), theirs, since=2, head=head)
+    assert not boxing._credits(db, held.aid, b"this is not CESR", [], since=2, head=head)
 
 
 # --- a cursor heti never had, or lost, is seeded from the held head (@2vdu69r6) ---
@@ -403,18 +501,18 @@ async def test_a_witness_with_no_cursor_is_asked_from_the_held_head_not_whole(
             count=24, sn=23, said=facet.key_state.said)
 
 
-async def test_a_seeded_ask_that_misses_its_opening_is_answered_whole_once(
+async def test_a_seeded_ask_that_misses_its_opening_is_asked_by_sequence_number(
         box, issuer, pool, monkeypatch):
     """A witness whose first-seen ordinal is not the sequence number, as after a recovery, opens a
-    seeded answer on another event: that is the break @6nwugfvw handles, so the whole OOBI is
-    asked and the cursor it places is the witness's own count, after which asks are cursor asks.
-    Modelled by asking each witness one ordinal later than heti meant."""
+    seeded answer on another event. The seed was a guess at its first-seen order, so the ask by
+    sequence number answers instead, and nothing is asked whole (@6x6gfmql). Modelled by asking
+    each witness one ordinal later than heti meant."""
     facet, witnesses, contact = await _scene(box, issuer, pool, events=3)
     box._cursors.clear()
     original = boxing._fetch
 
     async def shifted(url, timeout):
-        if "/query?" in url:
+        if "&fn=" in url:
             base, fn = url.rsplit("&fn=", 1)
             url = f"{base}&fn={int(fn) + 1}"
         return await original(url, timeout)
@@ -424,9 +522,7 @@ async def test_a_seeded_ask_that_misses_its_opening_is_answered_whole_once(
     await _grow(facet, 2)
 
     assert (await contact.refresh(timeout=8.0)).sn == 5
-    kinds = ["query" if "/query?" in url else "oobi" for url in wire.urls()]
-    assert kinds == ["query", "oobi", "query", "oobi"], wire.urls()
-    assert box._cursors[(facet.aid, witnesses[0])].count == 6
+    assert wire.kinds() == ["fn", "sn", "fn", "sn"], wire.urls()
 
 
 async def test_a_cursor_query_that_fails_keeps_the_cursor_and_asks_nothing_whole(
