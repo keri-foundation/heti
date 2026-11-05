@@ -316,14 +316,15 @@ async def test_a_witness_stopped_gracefully_restarts_holding_what_it_held(tmp_pa
     keri-bench's restartable witnesses subclass this pool to open their stores under a ``--store``
     home, and inherited a stop() that closed every store with ``clear=True`` — so a witness stopped
     rather than killed deleted its home and came back empty (bench-stock-2, keri-bench tick
-    ``~5thx``). The proof is that the second start finds the witness's habitat already in its
-    database, before setupWitness could make one. Its KEL alone would not do: the same salt makes
-    the same inception, so an empty home rebuilds an identical one."""
+    ``~5thx``). Two proofs, because each alone is weak. The witness's own KEL would not do: the
+    same salt makes the same inception, so an empty home rebuilds an identical one. So the second
+    start must find the witness's habitat already in its database, before setupWitness could make
+    one, and must still hold the KEL of a controller it was handed before the stop."""
     import contextlib
     from dataclasses import dataclass
 
     from hio.base import doing
-    from keri.app import configing
+    from keri.app import configing, habbing
     from keri.core import signing
 
     from heti.demo.witnesses import free_port, open_witness_stores
@@ -353,11 +354,19 @@ async def test_a_witness_stopped_gracefully_restarts_holding_what_it_held(tmp_pa
     seed = b"restart-seed!!"
     first = await Homed(count=1, seed=seed, home=str(tmp_path)).start()
     assert first.held is None, "a fresh home holds no witness yet, so this would prove nothing"
+    with habbing.openHby(name="controller", temp=True) as controllers:
+        controller = controllers.makeHab(name="controller")
+        inception = bytes(controller.msgOwnInception())
+    witness = first._closers[0].habByName("wit0")
+    witness.psr.parse(bytearray(inception))
+    kel = first._closers[0].db.kels.getLast(keys=controller.pre.encode(), on=0)
+    assert kel is not None, "the witness never took the controller's KEL, so this proves nothing"
     await first.stop()
     assert os.path.exists(first._closers[0].db.path), "stop deleted the caller's home"
 
     second = await Homed(count=1, seed=seed, home=str(tmp_path)).start()
     try:
         assert second.held is not None and second.held.pre == first.aids[0]
+        assert second._closers[0].db.kels.getLast(keys=controller.pre.encode(), on=0) == kel
     finally:
         await second.stop()
