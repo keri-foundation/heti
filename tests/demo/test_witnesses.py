@@ -289,3 +289,17 @@ def test_a_home_named_from_the_users_directory_opens_where_it_says(monkeypatch, 
     finally:
         environment.close(clear=True)
         mailbox.close(clear=True)
+
+
+def test_a_store_whose_name_climbs_out_of_its_home_is_refused(raises_code, tmp_path):
+    """Resolved, not compared as strings (codex's second fix pass): a store keripy put exactly
+    where its name says is still outside the home when that name climbs out of it."""
+    from heti.anchored.produce import errors
+    from heti.demo.witnesses import _demand_inside
+
+    home = tmp_path / "home"
+    stub = type("Baser", (), {"TailDirPath": "keri/db"})()
+    stub.base, stub.name = "", "../../../outside"
+    stub.path = str(home / "keri" / "db" / stub.name)
+    with raises_code(errors.FILESYSTEM_REFUSED):
+        _demand_inside(str(home), stub)
