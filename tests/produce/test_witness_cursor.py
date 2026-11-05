@@ -803,3 +803,27 @@ async def test_a_refusal_is_read_no_further_than_its_bound(monkeypatch):
     with pytest.raises(errors.BakoboError) as caught:
         await boxing._fetch("http://w.example/query?typ=kel&pre=E&sn=5", 1.0)
     assert len(caught.value.__cause__.response.heti_refusal) == boxing.REFUSAL_CAP
+
+
+async def test_a_refusal_that_arrives_slowly_is_read_no_longer_than_the_deadline(monkeypatch):
+    """codex's fix pass on the land of @6x6gfmql: a peer dripping a refusal must not hold an ask
+    past its deadline. What arrived in time is what heti reads."""
+    import time
+
+    async def chunks():
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+            yield b"x" * 4
+
+    def handler(request):
+        return httpx.Response(400, content=chunks())
+
+    transport = httpx.MockTransport(handler)
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kwargs: real(transport=transport, **kwargs))
+    started = time.monotonic()
+    with pytest.raises(errors.BakoboError) as caught:
+        await boxing._fetch("http://w.example/query?typ=kel&pre=E&sn=5", 0.05)
+    assert time.monotonic() - started < 0.5
+    assert not boxing._behind(caught.value)
