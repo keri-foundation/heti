@@ -1060,7 +1060,7 @@ class Lockbox:
         try:
             content = await _fetch(url, timeout)
         except errors.BakoboError as failure:
-            if _answered_status(failure) == BEHIND_STATUS:
+            if _answered_status(failure) == BEHIND_STATUS:  # ~4ksz
                 raise errors.OOBI_UNANSWERED(
                     oobi=url, cause="the witness holds no event at the sequence number heti holds",
                 ) from failure
