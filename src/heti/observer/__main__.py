@@ -20,7 +20,8 @@ import sys
 import time
 
 from heti.anchored import produce
-from heti.anchored.produce import errors
+from heti.anchored.produce import errors, readthrough
+from heti.anchored.produce.lockbox import _aid_in
 from heti.errors import BakoboError
 
 from .registrar import RegistrarClient
@@ -69,6 +70,32 @@ def _lockbox(path: str, passcode: str):
                                   recovery=produce.new_recovery_code())
 
 
+def _held(box, oobi: str) -> bool:
+    """Whether ``box`` holds key state for the identifier ``oobi`` names, and did not mint it.
+
+    Such an issuer is refreshed after the Observer announces rather than before (@9kkwzny9). An
+    OOBI heti cannot read an AID out of is not held, so its resolution reports why.
+    """
+    try:
+        aid = _aid_in(oobi)
+    except (BakoboError, TypeError):
+        return False
+    return aid not in box._hby.habs and readthrough.kever(box._hby.kevers, aid) is not None
+
+
+async def _refresh(box, oobis) -> list:
+    """Refresh each held issuer once, and return the ones whose refresh failed (@9kkwzny9)."""
+    failed = []
+    for oobi in oobis:
+        try:
+            await box.add_other(oobi=oobi)
+        except BakoboError as refused:
+            logger.warning("Could not refresh the issuer at %s yet (%s); retrying at the next "
+                           "resync.", oobi, refused.code)
+            failed.append(oobi)
+    return failed
+
+
 async def serve(args, *, passcode: str, stop: asyncio.Event, announce=print,
                 transport=None) -> None:
     store = ObserverStore(args.store)
@@ -76,8 +103,12 @@ async def serve(args, *, passcode: str, stop: asyncio.Event, announce=print,
         with _lockbox(args.lockbox, passcode) as box:
             for oobi in args.witness_oobi:
                 await box.learn_witness(oobi=oobi)
+            # A held issuer is refreshed after the announcement: its KEL is already here, and a
+            # refresh that cannot finish now must not keep the Observer from serving (@9kkwzny9).
+            stale = [oobi for oobi in args.issuer_oobi if _held(box, oobi)]
             for oobi in args.issuer_oobi:
-                await box.add_other(oobi=oobi)
+                if oobi not in stale:
+                    await box.add_other(oobi=oobi)
             # The resync interval outlasts the Registrar's window, and so any page's delivery
             # deadline: the page grace (@8n6c2cl4).
             observer = Observer(store=store, lockbox=box, registrar=None, recency=args.recency,
@@ -100,6 +131,9 @@ async def serve(args, *, passcode: str, stop: asyncio.Event, announce=print,
                         outcome = await observer.resync()
                         if outcome is not None:
                             logger.info("Gap open; resubscribing: %s.", outcome)
+                        # After the resubscription, so a refresh that spends its deadline never
+                        # holds back the batch that closes the gap (@9kkwzny9).
+                        stale = await _refresh(box, stale)
                         next_resync = now + args.resync
                     await observer.retry(now=time.time())
                     with contextlib.suppress(TimeoutError):

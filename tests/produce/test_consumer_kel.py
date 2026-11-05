@@ -271,14 +271,17 @@ async def test_an_answer_without_the_inception_does_not_count_for_a_held_identif
         await contact.refresh(timeout=8.0)
 
 
-async def test_an_answer_carrying_an_event_keripy_rejects_does_not_count(
-        box, canned, raises_code):
+async def test_an_event_past_the_held_head_that_keripy_rejects_neither_credits_nor_contradicts(
+        box, canned):
+    """@6x6gfmql: the answer reaches the head heti held and agrees with it, so it is credited;
+    the event keripy refused is past that head and is simply not taken up."""
     short = _grown(Baseline.inception(witnesses=0), 3)
     contact = await box.add_other(oobi=_serve(canned, short), alias="issuer")
 
     _serve(canned, replace(_grown(short, 2), resigned=frozenset({5})))
-    with raises_code(errors.OOBI_UNANSWERED):
-        await contact.refresh(timeout=8.0)
+    state = await contact.refresh(timeout=8.0)
+
+    assert state.sn == 4
     assert box._hby.kevers[short.aid].sn == 4
 
 

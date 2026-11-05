@@ -47,7 +47,7 @@ _DIGITS = 19
 """As many digits as :data:`_LARGEST` has, and well inside the length Python will convert, so a
 longer value is refused by code rather than by ``int``."""
 
-_LARGEST = 2 ** 63 - 1
+_LARGEST = 2 ** 63 - 1  # ~3hnx
 """The largest map size py-lmdb accepts; a larger one overflows before LMDB sees it."""
 
 _KERI_VARIABLE = basing.KERIBaserMapSizeKey

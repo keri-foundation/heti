@@ -725,6 +725,8 @@ class Lockbox:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise errors.OOBI_UNANSWERED(oobi=candidate, cause="the deadline expired")
+            with self._locks.environment:
+                head = self._held_head(aid) if previous is not None else None
             carried = await self._replay(aid=aid, oobi=candidate, content=content,
                                          deadline=deadline)
             self._advance(aid, candidate, carried, since)
@@ -732,7 +734,8 @@ class Lockbox:
             # that answered with something else does not stand in for the designated witnesses.
             # A fork it revealed dominates, as it does everywhere (@d6gxvs): it never agrees, and
             # it is reported below rather than passed over for the next candidate.
-            if (previous is None or _credits(self._hby.db, aid, content, carried, since=since)
+            if (previous is None
+                    or _credits(self._hby.db, aid, content, carried, since=since, head=head)
                     or forked_at(db=self._hby.db, aid=aid)):
                 where = candidate
                 break
@@ -966,8 +969,8 @@ class Lockbox:
     async def _ask_witness(self, aid: str, witness: str, timeout: float) -> bool:
         """Fetch one witness's answer about ``aid``, and say whether it contributed anything.
 
-        Contributed means the answer carries this identifier's inception and agrees with the KEL
-        the lockbox holds once it is replayed (:func:`_agrees`, @557x8ypw). A witness that answers
+        Contributed means the answer agrees with the KEL the lockbox holds once it is replayed, up
+        to the head it held before (:func:`_credits`, @557x8ypw, @6x6gfmql). A witness that answers
         about somebody else, or with something that is not a stream at all, has not answered the
         question, and crediting it toward the threshold would let one witness satisfy a quorum by
         replying with noise.
@@ -979,32 +982,34 @@ class Lockbox:
             except errors.BakoboError:
                 continue
             with self._locks.environment:
+                head = self._held_head(aid)
                 carried = _absorb_replies(self._hby.db, content)
                 self._advance(aid, oobi, carried, since)
-                if _credits(self._hby.db, aid, content, carried, since=since):
+                if _credits(self._hby.db, aid, content, carried, since=since, head=head):
                     return True
         return False
 
     async def _answer(self, aid: str, oobi: str, timeout: float) -> tuple[bytes, int | None]:
         """One witness's answer about ``aid``, from its cursor when heti holds one (@6nwugfvw).
 
-        Returns the bytes and the first-seen ordinal they were asked from, or ``None`` when they
-        are the whole OOBI answer. A cursor is only ever held for a designated witness at one of
-        its own endpoints, so ``oobi`` is rewritten to that witness's KEL query from one before
-        the cursor's count. The answer must open with the event heti took there last: one that
-        does not, an empty one included, is a break in that witness's log, such as a restore from
-        a backup, so the cursor is dropped and the OOBI asked instead. A whole answer, from a
-        witness that ignores ``fn``, opens with the inception and is kept as it is. A query that
-        is not answered raises, and leaves the cursor where it was (@2vdu69r6): a failure to arrive
-        says nothing about the witness's log, and the same host's whole OOBI is the one answer
-        that cannot finish once the KEL is large. A host that answers the query with a refusal of
-        the route itself (:func:`_refused_route`) has no better answer than its OOBI, so it is
-        asked that instead.
+        Returns the bytes and the first-seen ordinal they were asked from, ``None`` when they are
+        the whole OOBI answer, or :data:`BY_SEQUENCE` when they were asked by sequence number. A
+        cursor is only ever held for a designated witness at one of its own endpoints, so ``oobi``
+        is rewritten to that witness's KEL query from one before the cursor's count. The answer
+        must open with the event heti took there last. One that does not, an empty one included,
+        and a refusal of the route itself (:func:`_refused_route`), are not by themselves a break
+        in that witness's log (@6x6gfmql): the witness is asked by sequence number from that event
+        (:meth:`_tail`), and only an answer there that opens on another event, or a refusal of
+        that query too, drops the cursor and asks the OOBI. A whole answer, from a witness that
+        ignores ``fn``, opens with the inception and is kept as it is. A query that is not
+        answered raises, and leaves the cursor where it was (@2vdu69r6): a failure to arrive says
+        nothing about the witness's log, and the same host's whole OOBI is the one answer that
+        cannot finish once the KEL is large.
 
         With no cursor for a witness of a KEL heti holds, the cursor is seeded at the held head:
         for an undisputed KEL a witness's first-seen ordinal is the sequence number, and the
-        opening check proves or refutes that, so only a seeded ask that misses its opening costs
-        the whole OOBI (@2vdu69r6). Only a first resolution, with nothing held, starts whole.
+        opening check proves or refutes that. Only a first resolution, with nothing held, starts
+        whole.
         """
         with self._locks.environment:
             witness = self._witness_at(aid, oobi)
@@ -1019,19 +1024,67 @@ class Lockbox:
                 if not _refused_route(failure):
                     raise
             else:
-                with self._locks.environment:
-                    opening = next(((sn, said) for prefix, sn, said
-                                    in _skim(self._hby.db, content).carried if prefix == aid),
-                                   None)
+                opening = self._opening(aid, content)
                 if opening is not None and opening[0] == 0:
                     return content, None
                 if opening == (cursor.sn, cursor.said):
                     return content, since
+            # A miss is not by itself a break in that witness's log (@6x6gfmql): its first-seen
+            # order is what is in doubt, so it is asked by sequence number before anything whole.
+            timeout -= time.monotonic() - started
+            if timeout <= 0:
+                raise errors.OOBI_UNANSWERED(oobi=oobi, cause="the deadline expired")
+            started = time.monotonic()
+            tail = await self._tail(aid, oobi, cursor, timeout)
+            if tail is not None:
+                return tail
             self._cursors.pop((aid, witness), None)
             timeout -= time.monotonic() - started
             if timeout <= 0:
                 raise errors.OOBI_UNANSWERED(oobi=oobi, cause="the deadline expired")
         return await _fetch(oobi, timeout), None
+
+    async def _tail(self, aid: str, oobi: str, cursor, timeout: float):
+        """One witness's events from the cursor's sequence number on, or None to ask it whole.
+
+        Asked when a first-seen answer missed its opening (@6x6gfmql), and returned as ``_answer``
+        returns. keripy's stock query serves a sequence number on every witness. An answer that
+        opens with the cursor's event is the witness's tail, and one that opens with the inception
+        is its whole history, already in hand. A witness that holds no event there, answering 400
+        or nothing of the identifier's at all, is behind heti and has nothing to add, so it counts
+        as not having answered and is asked nothing whole. Some other event there, or a refusal of
+        the query itself, is a break, and only that costs the whole OOBI.
+        """
+        query = urllib.parse.urlencode({"typ": "kel", "pre": aid, "sn": cursor.sn})
+        url = f"{_host(oobi)}/query?{query}"
+        try:
+            content = await _fetch(url, timeout)
+        except errors.BakoboError as failure:
+            if _behind(failure):
+                raise errors.OOBI_UNANSWERED(
+                    oobi=url, cause="the witness holds no event at the sequence number heti holds",
+                ) from failure
+            if _refused_route(failure) or _answered_status(failure) == BEHIND_STATUS:
+                return None
+            raise
+        opening = self._opening(aid, content)
+        if opening is None:
+            raise errors.OOBI_UNANSWERED(
+                oobi=url, cause="the witness answered with none of the identifier's events")
+        if opening[0] == 0:
+            return content, None
+        return (content, BY_SEQUENCE) if opening == (cursor.sn, cursor.said) else None
+
+    def _opening(self, aid: str, content: bytes):
+        """The first of ``aid``'s events an answer carries, as (sn, said), or None."""
+        with self._locks.environment:
+            return next(((sn, said) for prefix, sn, said
+                         in _skim(self._hby.db, content).carried if prefix == aid), None)
+
+    def _held_head(self, aid: str) -> tuple[int, str]:
+        """The sequence number and SAID of the latest event this lockbox holds for ``aid``."""
+        kever = readthrough.kever(self._hby.kevers, aid)
+        return kever.sn, kever.serder.said
 
     def _cursor_for(self, aid: str, witness: str | None):
         """The cursor to ask ``witness`` from: the one held, or one seeded at the held head.
@@ -1073,6 +1126,10 @@ class Lockbox:
         with self._locks.environment:
             witness = self._witness_at(aid, oobi)
             if witness is None:
+                return
+            if since == BY_SEQUENCE:
+                # Its first-seen order is what was in doubt, so the next ask is seeded afresh.
+                self._cursors.pop((aid, witness), None)
                 return
             whole = since is None or any(prefix == aid and sn == 0 for prefix, sn, _ in carried)
             accepted = _accepted(self._hby.db, aid, carried)
@@ -2154,6 +2211,22 @@ async def _fetch(oobi: str, timeout: float) -> bytes:
         async with httpx.AsyncClient(timeout=timeout) as client:
             async with client.stream("GET", oobi,
                                      headers={"Accept-Encoding": "identity"}) as answer:
+                if answer.status_code == BEHIND_STATUS:
+                    # What the refusal says, to its bound, so a witness that holds no event at a
+                    # sequence number can be told from one that refused the query (@6x6gfmql).
+                    # Inside the same deadline, since a peer can drip it (codex's fix pass), and
+                    # one cut off is a failure to arrive, which keeps the cursor (@2vdu69r6).
+                    said = bytearray()
+                    try:
+                        async with asyncio.timeout(timeout):
+                            async for chunk in answer.aiter_raw():
+                                said += chunk[:REFUSAL_CAP - len(said)]
+                                if len(said) >= REFUSAL_CAP:
+                                    break
+                    except TimeoutError as slow:
+                        raise httpx.ReadTimeout("the refusal outlasted the deadline",
+                                                request=answer.request) from slow
+                    answer.heti_refusal = bytes(said)
                 answer.raise_for_status()
                 if answer.headers.get("Content-Encoding", "identity").lower() != "identity":
                     raise httpx.DecodingError("heti reads only identity-encoded answers",
@@ -2179,7 +2252,7 @@ def _absorb_replies(db, stream: bytes, *, local: bool = False) -> tuple:
     unverified is dropped, so a URL that answers with somebody else's bytes teaches heti nothing.
 
     Key events the lockbox already holds are skimmed off first (@557x8ypw), and what comes back is
-    every key event the stream carried, held or not, for :func:`_agrees` to judge, with any whose
+    every key event the stream carried, held or not, for :func:`_credits` to judge, with any whose
     bytes are not the ones the lockbox verified marked as held by no KEL (@9h5punc5).
     """
     skimmed = _skim(db, stream)
@@ -2334,20 +2407,6 @@ _COUNTER_SPAN = 8
 """Enough of the stream to hold the longest attachment-group counter, so one is read whole."""
 
 
-def _agrees(db, aid: str, carried) -> bool:
-    """Whether an answer about ``aid`` agrees with the KEL this lockbox holds, once replayed.
-
-    It must carry the identifier's inception, so it is a key history and not a fragment, and every
-    event it carries for ``aid`` must be in the lockbox's KEL at its sequence number afterwards, so
-    nothing it said was rejected. Stricter than replaying it alone, which credited an answer whose
-    later events keripy refused, and no more use to a replaying attacker than the genuine KEL,
-    which anybody can replay (@557x8ypw).
-    """
-    own = [(sn, said) for prefix, sn, said in carried if prefix == aid]
-    return (any(sn == 0 for sn, _ in own)
-            and all(said in db.kels.get(keys=aid, on=sn) for sn, said in own))
-
-
 class _Cursor(NamedTuple):
     """Where heti stands in one witness's first-seen log of one contact (@6nwugfvw)."""
 
@@ -2359,22 +2418,36 @@ class _Cursor(NamedTuple):
     """The last of them, which the next answer from this witness must open with."""
 
 
-def _credits(db, aid: str, content: bytes, carried, *, since: int | None) -> bool:
-    """Whether an answer about a held ``aid`` counts toward corroboration (@6nwugfvw).
+def _credits(db, aid: str, content: bytes, carried, *, since: int | None,
+             head: tuple[int, str]) -> bool:
+    """Whether an answer about a held ``aid`` counts toward corroboration (@6nwugfvw, @6x6gfmql).
 
-    One that carries the inception, or was asked from nought, is judged by :func:`_agrees`. One
-    asked from a cursor carries what the witness first saw since, opening with the event heti took
-    from it last, so it counts when it is nothing but ``aid``'s key events, at least that one, and
-    every one in the lockbox's KEL after replay. Nothing new beyond the opening event is an
-    answer, and no more than a witness withholding inside the whole KEL could already say. An
-    empty answer, another identifier's events, or bytes heti cannot frame are not an answer about
-    ``aid`` at all, which is what the inception requirement rules out for a whole answer.
+    ``head`` is the latest event the lockbox held before the answer was replayed, and only the
+    prefix keripy verified up to it is credited (:func:`_reaches`). One that carries the inception,
+    or was asked from nought, must carry the inception. One asked from a cursor opens with the
+    event heti took from that witness last, so it needs no inception, but it must be nothing but
+    ``aid``'s key events in bytes heti can frame: an empty answer, another identifier's events, or
+    bytes heti cannot read are not an answer about ``aid`` at all.
     """
     own = [(sn, said) for prefix, sn, said in carried if prefix == aid]
     if not since or any(sn == 0 for sn, _ in own):
-        return _agrees(db, aid, carried)
+        return any(sn == 0 for sn, _ in own) and _reaches(db, aid, own, head)
     return (bool(own) and len(own) == len(carried) and not _skim(db, content).rest
-            and all(said in db.kels.get(keys=aid, on=sn) for sn, said in own))
+            and _reaches(db, aid, own, head))
+
+
+def _reaches(db, aid: str, own, head: tuple[int, str]) -> bool:
+    """Whether ``own`` events agree with the KEL up to the held ``head`` and reach it (@6x6gfmql).
+
+    Only the prefix keripy verified, up to the head heti held before the answer was replayed, is
+    credited. An event at or below that head that is not in the KEL contradicts it. Events past it,
+    accepted or escrowed, neither credit nor contradict. An answer that does not carry the held
+    head itself is not credited, so a refresh never succeeds on held state alone.
+    """
+    held_sn, _ = head
+    if any(sn <= held_sn and said not in db.kels.get(keys=aid, on=sn) for sn, said in own):
+        return False
+    return head in own
 
 
 def _accepted(db, aid: str, carried) -> int:
@@ -2389,6 +2462,34 @@ def _accepted(db, aid: str, carried) -> int:
     return count
 
 
+BY_SEQUENCE = -1
+"""What :meth:`Lockbox._answer` returns for ``since`` when the answer was asked by sequence number.
+
+Truthy and never a first-seen ordinal, so :func:`_credits` judges it as a cursor answer, opening
+with the cursor's event, and :meth:`Lockbox._advance` places no first-seen cursor from it."""
+
+BEHIND_STATUS = 400
+"""How keripy's KEL query answers a sequence number the witness holds no event at."""
+
+BEHIND_SAYS = (b"non-existant event at seq-num", b"non-existent event at seq-num")
+"""What keripy's query says in that 400, in its own spelling and the corrected one."""
+
+REFUSAL_CAP = 1024
+"""How much of a 400's body heti reads to learn what it says."""
+
+
+def _behind(failure: errors.BakoboError) -> bool:
+    """Whether a refused ask by sequence number says the witness holds no event there.
+
+    Only keripy's own words count (kimi and codex on @6x6gfmql): a 400 that says
+    anything else, an unsupported query for one, is a refusal of the query, not news about the
+    witness's log.
+    """
+    if _answered_status(failure) != BEHIND_STATUS:
+        return False
+    said = getattr(failure.__cause__.response, "heti_refusal", b"")
+    return any(phrase in said for phrase in BEHIND_SAYS)
+
 _ROUTE_REFUSALS = frozenset({404, 405, 501})
 """HTTP statuses that say a server has no KEL query route at all, rather than that it failed."""
 
@@ -2400,10 +2501,15 @@ def _refused_route(failure: errors.BakoboError) -> bool:
     an oversized answer is a failure to arrive and says nothing about whether the witness serves
     the query; only one of :data:`_ROUTE_REFUSALS`, answered, does.
     """
+    return _answered_status(failure) in _ROUTE_REFUSALS
+
+
+def _answered_status(failure: errors.BakoboError) -> int | None:
+    """The HTTP status a host answered with, from the error :func:`_fetch` wraps, or None."""
     cause = failure.__cause__
-    return (failure.code == errors.OOBI_UNANSWERED.code
-            and isinstance(cause, httpx.HTTPStatusError)
-            and cause.response.status_code in _ROUTE_REFUSALS)
+    if failure.code == errors.OOBI_UNANSWERED.code and isinstance(cause, httpx.HTTPStatusError):
+        return cause.response.status_code
+    return None
 
 
 def _host(oobi: str) -> str:

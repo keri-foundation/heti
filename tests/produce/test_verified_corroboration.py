@@ -58,9 +58,9 @@ def test_an_unsigned_body_naming_only_the_aid_is_not_credited(box):
     assert boxing._skim(db, stub).messages, "a body that is not the held one is not skimmed"
     carried = _absorb(box, stub)
 
-    assert not boxing._agrees(db, held.aid, carried)
-    assert not boxing._credits(db, held.aid, stub, carried, since=None)
-    assert not boxing._credits(db, held.aid, stub, carried, since=5)
+    head = box._held_head(held.aid)
+    assert not boxing._credits(db, held.aid, stub, carried, since=None, head=head)
+    assert not boxing._credits(db, held.aid, stub, carried, since=5, head=head)
     assert boxing._accepted(db, held.aid, carried) == 0
 
 
@@ -74,7 +74,8 @@ def test_a_genuine_replay_still_corroborates_and_is_still_skimmed_whole(box):
     assert boxing._skim(db, held.stream()).messages == ()
     carried = _absorb(box, held.stream())
 
-    assert boxing._agrees(db, held.aid, carried)
+    assert boxing._credits(db, held.aid, b"", carried, since=None,
+                           head=box._held_head(held.aid))
     assert boxing._accepted(db, held.aid, carried) == 3
 
 
@@ -90,7 +91,8 @@ def test_a_body_claiming_a_held_said_with_other_bytes_is_handed_to_keripy(box):
     skimmed = boxing._skim(db, tampered)
 
     assert len(skimmed.messages) == 1, "only the event whose bytes differ goes to keripy"
-    assert not boxing._agrees(db, held.aid, _absorb(box, tampered))
+    assert not boxing._credits(db, held.aid, b"", _absorb(box, tampered), since=None,
+                               head=box._held_head(held.aid))
 
 
 def test_a_forged_copy_of_an_event_another_witness_just_supplied_does_not_count(box):
@@ -100,14 +102,16 @@ def test_a_forged_copy_of_an_event_another_witness_just_supplied_does_not_count(
     grown = trunk.interact()
     _hold(box, trunk)
     db = box._hby.db
-    assert boxing._agrees(db, grown.aid, _absorb(box, grown.stream()))
+    assert boxing._credits(db, grown.aid, b"", _absorb(box, grown.stream()), since=None,
+                           head=box._held_head(grown.aid))
     said = db.kels.getLast(keys=grown.aid, on=2)
     said = said.decode() if isinstance(said, bytes) else said
 
     forged = _stub(grown.aid, sn=2, said=said, ilk="ixn")
     carried = _absorb(box, forged)
 
-    assert not boxing._credits(db, grown.aid, forged, carried, since=2)
+    assert not boxing._credits(db, grown.aid, forged, carried, since=2,
+                                head=box._held_head(grown.aid))
 
 
 def test_a_new_event_keripy_refuses_is_not_accepted_however_its_said_reads(box):
@@ -185,4 +189,5 @@ def test_a_decoy_identifier_held_too_cannot_stand_in(box):
     _hold(box, held)
     _hold(box, decoy)
 
-    assert not boxing._agrees(box._hby.db, held.aid, _absorb(box, decoy.stream()))
+    assert not boxing._credits(box._hby.db, held.aid, b"", _absorb(box, decoy.stream()),
+                               since=None, head=box._held_head(held.aid))
