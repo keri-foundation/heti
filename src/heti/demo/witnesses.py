@@ -251,7 +251,15 @@ class Witnesses:
         return f"{self.urls[aid]}oobi/{aid}/controller"
 
     async def stop(self) -> None:
-        """Take them down, and leave nothing of theirs on disk."""
+        """Take them down, and leave nothing on disk that was only ever temporary.
+
+        Each store is cleared by what it is, not by one flag for the pool: a temporary one goes,
+        and one opened under a home the caller supplied stays, because that home is what lets the
+        witness restart holding what it held. keri-bench's restartable witnesses subclass this
+        pool, and while this cleared everything a witness stopped gracefully came back empty
+        (bench-stock-2, keri-bench tick ``~5thx``). ``Habery.close`` already clears its temporary
+        stores whatever it is told, so it is told nothing.
+        """
         self._pump.cancel()
         try:
             await self._pump
@@ -259,6 +267,6 @@ class Witnesses:
             pass
         self._doist.exit()
         for environment in self._closers:
-            environment.close(clear=True)
+            environment.close()
         for mailbox in self._mailboxes:
-            mailbox.close(clear=True)
+            mailbox.close(clear=mailbox.temp)

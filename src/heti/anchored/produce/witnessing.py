@@ -106,16 +106,35 @@ class Walk:
     index can be the answer, so that is all it keeps: memory bounded by the witnesses, never by
     the gap (land p2.1). Every step is O(1), so a lane can walk in slices of bounded cost off the
     AID lock (@3lpr76cd).
+
+    Above the latest establishment event the set in force is the key state's own, so there the
+    walk knows this witness's index from the start and stops at the first event holding it. That
+    makes the walk cost the gap rather than the distance to the last rotation. It was the second:
+    an issuer that had never rotated read its whole KEL, 40,000 events, in each of three lanes
+    after every restart, and its first credential afterwards waited 25 s to be witnessed
+    (bench-stock-2, @4jwqdpn2). The key state is trusted for this only from its own head down,
+    never above it, where events after a recovery may belong to a superseded branch; only while it
+    still names the establishment event it named when the walk began; and never past an
+    unreadable event, which withdraws it as it withdraws everything read above it.
     """
 
     def __init__(self, witness: str, *, top: int) -> None:
         self.witness = witness
+        self._top = top
         self.below = top
         """Every event from here up to ``top`` has been read."""
         self.found: tuple[int, bytes] | None = None
         self._latest: dict[int, tuple[int, bytes]] = {}
         """Per receipt index, one past the newest event read since the last establishment event
         that holds it, and that event's SAID."""
+        self._seeded = False
+        self._index: int | None = None
+        """This witness's receipt index while the walk is above the latest establishment event
+        and the key state vouches for what it reads, else ``None``."""
+        self._vouched = None
+        """The key state's latest establishment event when the walk began. A walk runs in slices
+        off the AID lock, so a recovery can move it between two of them, and then nothing read
+        before is attributable: the walk starts again from its top (land p1.1, p2.1)."""
 
     @property
     def done(self) -> bool:
@@ -128,9 +147,19 @@ class Walk:
         so a lane that remembers the pair holds what the witness verifiably receipted."""
         return self.found or (0, None)
 
+    def _restart(self) -> None:
+        """Forget everything read, so the next step reads again from the top under a new seed."""
+        self._seeded, self.below, self._latest, self._index = False, self._top, {}, None
+
     def step(self, hab, budget: int) -> None:
         """Read at most ``budget`` more events, walking down, stopping early on a find."""
         preb = hab.kever.prefixer.qb64b
+        if self._seeded and hab.kever.lastEst != self._vouched:
+            self._restart()
+        if not self._seeded:
+            self._seeded = True
+            self._vouched = hab.kever.lastEst
+            self._index = _seed(hab, self.witness, below=self.below)
         for sn in range(self.below - 1, max(self.below - budget, 0) - 1, -1):
             self.below = sn
             said = hab.db.kels.getLast(keys=preb, on=sn)
@@ -140,18 +169,43 @@ class Walk:
                 # those can no longer be attributed to a witness and are dropped, which finds an
                 # earlier point and resends history rather than omitting any (land p2.3, p3.1).
                 self._latest = {}
+                self._index = None
                 continue
             said = _bytes(said)
-            for index in held(hab, said):
+            indices = held(hab, said)
+            if hab.kever.lastEst != self._vouched:
+                self._restart()  # moved mid-slice: the next step starts again from the top
+                return
+            if not serder.estive and self._index is not None and self._index in indices:
+                self.found = (sn + 1, said)
+                return
+            for index in indices:
                 self._latest.setdefault(index, (sn + 1, said))
             if not serder.estive:
                 continue
+            self._index = None
             designated = [prefixer.qb64 for prefixer in hab.db.wits.get(keys=(preb, said))]
             index = designated.index(self.witness) if self.witness in designated else None
             self.found = self._latest.get(index)
             self._latest = {}
             if self.found is not None:
                 return
+
+
+def _seed(hab, witness: str, *, below: int) -> int | None:
+    """This witness's index in the set in force above the latest establishment event, when the
+    walk starts no higher than one past the key state's head and that event reads, in full, as the
+    key state records it; ``None`` when the walk must find the governing event for itself."""
+    kever = hab.kever
+    latest = kever.lastEst
+    preb, said = kever.prefixer.qb64b, latest.d.encode()
+    if below > kever.sner.num + 1 or latest.s >= below or said_at(hab, latest.s) != said:
+        return None
+    body = hab.db.evts.get(keys=(preb, said))
+    if body is None or body.said != latest.d or body.sn != latest.s or not body.estive:
+        return None  # land p1.2, p2.2: a pointer to the event, or another body, is not the event
+    designated = [prefixer.qb64 for prefixer in hab.db.wits.get(keys=(preb, said))]
+    return designated.index(witness) if witness in designated else None
 
 
 def said_at(hab, sn: int) -> bytes | None:
