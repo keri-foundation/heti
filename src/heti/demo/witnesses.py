@@ -28,16 +28,45 @@ import threading
 from dataclasses import dataclass, field
 
 from hio.base import doing
-from keri.app import configing, habbing, indirecting, storing
+from keri.app import configing, habbing, indirecting, keeping, storing
 from keri.core import signing
+from keri.db import basing
 from keri.help import helping
+from keri.vdr import eventing as vdr_eventing
 
+from heti.anchored import stores
 from heti.anchored.produce import declaring
 
-__all__ = ["Witnesses", "free_port"]
+__all__ = ["Witnesses", "free_port", "open_witness_stores"]
 
 _HANDED_OUT: set[int] = set()
 _PORTS = threading.Lock()
+
+
+def open_witness_stores(*, name: str, cf, salt: str, temp: bool = True, head: str | None = None):
+    """One witness's keystore, database and mailbox, mapped as heti maps every store (@990l7xgs).
+
+    A witness keeps every event of every controller it witnesses, so its database fills at about
+    the count that fills an issuer's own stores, and keripy's 100 MiB map stalled keri-bench's
+    witnesses at 40,000 credentials. Its own function, rather than inline in
+    :meth:`Witnesses.start`, so that a copy of that loop which changes the port or the home still
+    opens its stores here. ``head`` is the home of a witness that must survive a restart; without
+    it the stores are keripy's temporary ones.
+    """
+    with stores.opening(basing.Baser, keeping.Keeper, storing.Mailboxer,
+                        where=head or "a demo witness") as size:
+        environment = habbing.Habery(name=name, base="", temp=temp, cf=cf, headDirPath=head,
+                                     salt=salt)
+        try:
+            mailbox = storing.Mailboxer(name=name, base=environment.base, temp=temp,
+                                        headDirPath=head)
+        except BaseException:
+            environment.close(clear=temp)
+            raise
+    stores.held(environment.db, size)
+    stores.held(environment.ks, size)
+    stores.held(mailbox, size)
+    return environment, mailbox
 
 
 def free_port() -> int:
@@ -142,14 +171,12 @@ class Witnesses:
             # A real witness advertises its own address through its config, and heti learns it
             # by resolving the OOBI — so nothing is seeded behind heti's back here either.
             configuration.put({name: {"dt": helping.nowIso8601(), "curls": [url]}})
-            environment = habbing.Habery(
-                name=name, base="", temp=True, cf=configuration,
-                salt=signing.Salter(raw=self.seed + which.to_bytes(2, "big")).qb64,
-            )
+            environment, mailbox = open_witness_stores(
+                name=name, cf=configuration,
+                salt=signing.Salter(raw=self.seed + which.to_bytes(2, "big")).qb64)
             self._closers.append(environment)
             # setupWitness builds its own Mailboxer when it is not given one and never hands it
             # back, so nothing here could ever clear it. Owning it is what `mbx=` is for.
-            mailbox = storing.Mailboxer(name=name, base=environment.base, temp=True)
             self._mailboxes.append(mailbox)
             self._doers(alias=name, environment=environment, mailbox=mailbox, port=port)
             hab = environment.habByName(name)
@@ -170,9 +197,16 @@ class Witnesses:
     _pending: list = field(default_factory=list)
 
     def _doers(self, *, alias: str, environment, mailbox, port: int) -> None:
-        self._pending.extend(indirecting.setupWitness(
-            alias=alias, hby=environment, mbx=mailbox, tcpPort=free_port(), httpPort=port,
-        ))
+        # setupWitness opens a registry store of its own, so it is sized while it opens and held
+        # once the doer that owns it is in hand (@990l7xgs).
+        with stores.opening(vdr_eventing.Reger, where=environment.base or alias) as size:
+            doers = indirecting.setupWitness(
+                alias=alias, hby=environment, mbx=mailbox, tcpPort=free_port(), httpPort=port,
+            )
+        for doer in doers:
+            if isinstance(getattr(doer, "baser", None), vdr_eventing.Reger):
+                stores.held(doer.baser, size)
+        self._pending.extend(doers)
 
     async def _serve(self) -> None:
         """Turn the scheduler, with whatever the witnesses print going into `chatter`.
