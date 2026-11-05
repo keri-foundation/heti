@@ -183,3 +183,71 @@ def test_a_mailbox_that_fails_to_open_takes_the_witnesses_keystore_with_it(monke
         witnesses.open_witness_stores(name="wit9", cf=None, salt=None)
     assert opened and not opened[0].db.opened and not opened[0].ks.opened
     assert not os.path.exists(opened[0].db.path)
+
+
+def test_a_store_relocated_out_of_a_restartable_home_is_refused(monkeypatch, raises_code,
+                                                                 tmp_path):
+    """hio's Filer falls back to another directory when the one asked for is unusable, so a
+    restartable witness could open its stores somewhere it will not look on restart (codex on
+    the land of @990l7xgs). Modelled by keripy relocating the database alone."""
+    from hio.base import filing
+
+    from heti.anchored.produce import errors
+    from heti.demo.witnesses import open_witness_stores
+
+    elsewhere = tmp_path / "elsewhere"
+    real = filing.Filer.remake
+
+    def relocating(self, *args, **kwargs):
+        if getattr(self, "name", None) == "wit9" and type(self).__name__ == "Baser":
+            kwargs["headDirPath"] = str(elsewhere)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(filing.Filer, "remake", relocating)
+    home = tmp_path / "home"
+    with raises_code(errors.FILESYSTEM_REFUSED):
+        open_witness_stores(name="wit9", cf=None, salt=None, temp=False, head=str(home))
+
+
+def test_a_resize_that_fails_closes_every_store_it_opened(monkeypatch, raises_code, tmp_path):
+    from heti.anchored import errors, stores
+    from heti.demo import witnesses
+
+    opened = []
+    real = witnesses.habbing.Habery
+
+    def recording(**kwargs):
+        opened.append(real(**kwargs))
+        return opened[-1]
+
+    def refusing(store, size):
+        raise errors.STORE_FAILED(path=store.path, kind="InvalidParameterError", cause="probe")
+
+    monkeypatch.setattr(witnesses.habbing, "Habery", recording)
+    monkeypatch.setattr(stores, "held", refusing)
+    with raises_code(errors.STORE_FAILED):
+        witnesses.open_witness_stores(name="wit9", cf=None, salt=None)
+    assert opened and not opened[0].db.opened and not opened[0].ks.opened
+
+
+async def test_a_bad_map_size_refuses_before_start_opens_anything(monkeypatch, raises_code):
+    from keri.app import configing
+
+    from heti.anchored import errors, stores
+
+    opened = []
+
+    class Recording(configing.Configer):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            opened.append(self)
+
+    from types import SimpleNamespace
+
+    from heti.demo import witnesses
+
+    monkeypatch.setattr(witnesses, "configing", SimpleNamespace(Configer=Recording))
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, "big")
+    with raises_code(errors.MAP_SIZE_INVALID):
+        await Witnesses(count=1).start()
+    assert opened == []
