@@ -112,9 +112,10 @@ class Walk:
     makes the walk cost the gap rather than the distance to the last rotation. It was the second:
     an issuer that had never rotated read its whole KEL, 40,000 events, in each of three lanes
     after every restart, and its first credential afterwards waited 25 s to be witnessed
-    (bench-stock-2, @4jwqdpn2). The key state is trusted for this only from its own head down, never above
-    it, where events after a recovery may belong to a superseded branch, and an unreadable event
-    withdraws it as it withdraws everything read above it.
+    (bench-stock-2, @4jwqdpn2). The key state is trusted for this only from its own head down,
+    never above it, where events after a recovery may belong to a superseded branch; only while it
+    still names the establishment event it named when the walk began; and never past an
+    unreadable event, which withdraws it as it withdraws everything read above it.
     """
 
     def __init__(self, witness: str, *, top: int) -> None:
@@ -129,6 +130,9 @@ class Walk:
         self._index: int | None = None
         """This witness's receipt index while the walk is above the latest establishment event
         and the key state vouches for what it reads, else ``None``."""
+        self._vouched = None
+        """The key state's latest establishment event when the seed was taken. A walk runs in
+        slices off the AID lock, so a recovery can move it between two of them (land p1.1)."""
 
     @property
     def done(self) -> bool:
@@ -146,6 +150,7 @@ class Walk:
         preb = hab.kever.prefixer.qb64b
         if not self._seeded:
             self._seeded = True
+            self._vouched = hab.kever.lastEst
             self._index = _seed(hab, self.witness, below=self.below)
         for sn in range(self.below - 1, max(self.below - budget, 0) - 1, -1):
             self.below = sn
@@ -160,6 +165,8 @@ class Walk:
                 continue
             said = _bytes(said)
             indices = held(hab, said)
+            if self._index is not None and hab.kever.lastEst != self._vouched:
+                self._index = None  # the key state no longer vouches for the seed
             if not serder.estive and self._index is not None and self._index in indices:
                 self.found = (sn + 1, said)
                 return
@@ -178,14 +185,15 @@ class Walk:
 
 def _seed(hab, witness: str, *, below: int) -> int | None:
     """This witness's index in the set in force above the latest establishment event, when the
-    walk starts no higher than one past the key state's head and that event reads as the key state
-    records it; ``None`` when the walk must find the governing event for itself."""
+    walk starts no higher than one past the key state's head and that event reads, in full, as the
+    key state records it; ``None`` when the walk must find the governing event for itself."""
     kever = hab.kever
     latest = kever.lastEst
-    if below > kever.sner.num + 1 or latest.s >= below or said_at(hab, latest.s) != latest.d.encode():
-        return None
-    designated = [prefixer.qb64 for prefixer in
-                  hab.db.wits.get(keys=(kever.prefixer.qb64b, latest.d.encode()))]
+    preb, said = kever.prefixer.qb64b, latest.d.encode()
+    if (below > kever.sner.num + 1 or latest.s >= below or said_at(hab, latest.s) != said
+            or hab.db.evts.get(keys=(preb, said)) is None):
+        return None  # land p1.2: a pointer to the event is not the event
+    designated = [prefixer.qb64 for prefixer in hab.db.wits.get(keys=(preb, said))]
     return designated.index(witness) if witness in designated else None
 
 

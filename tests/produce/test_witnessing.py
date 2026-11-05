@@ -289,6 +289,57 @@ async def test_a_walk_takes_no_seed_for_a_witness_the_last_rotation_cut(box, poo
     assert walk.result == (2, witnessing.said_at(hab, 1))
 
 
+async def test_a_walk_drops_its_seed_when_the_key_state_moves_between_slices(
+        box, pool, monkeypatch):
+    """Land p1.1. A walk runs in slices off the AID lock, so a recovery can rewrite the latest
+    establishment event between two of them and give this witness's old index to another witness.
+    The seed is the key state's word as it stood when the walk began, so once the key state
+    names another establishment event the walk stops taking it and finds the governing event for
+    itself, as it did before there was a seed."""
+    from keri.core.eventing import LastEstLoc
+
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=1)
+    pool.set(witnesses[1], DROP)
+    for each in range(3):
+        await facet.anchor(seals=({"d": coring.Diger(ser=f"moved {each}".encode()).qb64},))
+    hab = box._hab(facet.aid)
+    walk = witnessing.Walk(witnesses[1], top=hab.kever.sner.num + 1)
+    walk.step(hab, 1)
+    assert not walk.done
+    monkeypatch.setattr(hab.kever, "lastEst", LastEstLoc(s=1, d="E" + "r" * 43))
+    monkeypatch.setattr(witnessing, "held", lambda _hab, _said: {1})
+    while not walk.done:
+        walk.step(hab, 1)
+    assert walk.below == 0, "it credited a receipt under an index the key state no longer vouches for"
+
+
+async def test_a_walk_takes_no_seed_from_an_establishment_event_it_cannot_read(
+        box, pool, monkeypatch):
+    """Land p1.2. The key state's latest establishment event must read in full, not only as a
+    pointer in the KEL, before the walk takes the set in force from it: an unreadable one is
+    treated as the walk treats any unreadable event, and every receipt above it is dropped."""
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2)
+    for each in range(2):
+        await facet.anchor(seals=({"d": coring.Diger(ser=f"body {each}".encode()).qb64},))
+    hab = box._hab(facet.aid)
+    inception = hab.kever.lastEst.d.encode()
+    evts = type(hab.db.evts)
+    original = evts.get
+
+    def bodiless(self, keys, *args, **kwargs):
+        if tuple(witnessing._bytes(key) for key in keys)[1:] == (inception,):
+            return None
+        return original(self, keys, *args, **kwargs)
+
+    monkeypatch.setattr(evts, "get", bodiless)
+    walk = witnessing.Walk(witnesses[0], top=hab.kever.sner.num + 1)
+    while not walk.done:
+        walk.step(hab, 8)
+    assert walk.result == (0, None)
+
+
 async def test_zero_receipts_within_the_timeout_is_pending(box, pool):
     """W2. Both witnesses silent: the KEL holds the event and the caller is told to come back."""
     witnesses = await designate(box, pool)
