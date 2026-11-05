@@ -650,3 +650,48 @@ async def test_a_refused_query_that_spent_the_deadline_asks_nothing_whole(
     with raises_code(errors.OOBI_UNANSWERED):
         await box._answer(facet.aid, oobi, 0.05)
     assert len(asked) == 1 and "/query?" in asked[0], "the whole OOBI was never asked"
+
+
+async def test_an_ask_by_sequence_number_that_fails_to_arrive_asks_nothing_whole(
+        box, issuer, pool, monkeypatch, raises_code):
+    """A failure to arrive says nothing about the witness's log (@2vdu69r6), on the ask by
+    sequence number as on the first-seen one: the cursor stays and nothing whole is asked."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
+    slow = pool.relays[witnesses[0]].url
+    held = box._cursors[(facet.aid, witnesses[0])]
+    original = boxing._fetch
+    asked = []
+
+    async def timing_out(url, timeout):
+        asked.append(url)
+        if url.startswith(slow) and "&fn=" in url:
+            return b""
+        if url.startswith(slow) and "&sn=" in url:
+            raise errors.OOBI_UNANSWERED(oobi=url, cause="ReadTimeout")
+        return await original(url, timeout)
+
+    monkeypatch.setattr(boxing, "_fetch", timing_out)
+    await _grow(facet, 1)
+
+    with raises_code(errors.PENDING_CORROBORATION):
+        await contact.refresh(timeout=8.0)
+    assert not [url for url in asked if url.startswith(slow) and "/oobi/" in url], asked
+    assert box._cursors[(facet.aid, witnesses[0])] == held
+
+
+async def test_a_miss_that_spent_the_deadline_asks_nothing_more(
+        box, issuer, pool, monkeypatch, raises_code):
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=1)
+    oobi = f"{pool.relays[witnesses[0]].url}oobi/{facet.aid}/witness/{witnesses[0]}"
+    asked = []
+
+    async def slow_miss(url, timeout):
+        asked.append(url)
+        await asyncio.sleep(timeout + 0.05)
+        return b""
+
+    monkeypatch.setattr(boxing, "_fetch", slow_miss)
+
+    with raises_code(errors.OOBI_UNANSWERED):
+        await box._answer(facet.aid, oobi, 0.05)
+    assert len(asked) == 1 and "&fn=" in asked[0], "nothing was asked after the deadline"

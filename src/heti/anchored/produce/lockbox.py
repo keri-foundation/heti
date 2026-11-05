@@ -1037,21 +1037,23 @@ class Lockbox:
             started = time.monotonic()
             tail = await self._tail(aid, oobi, cursor, timeout)
             if tail is not None:
-                return tail, BY_SEQUENCE
+                return tail
             self._cursors.pop((aid, witness), None)
             timeout -= time.monotonic() - started
             if timeout <= 0:
                 raise errors.OOBI_UNANSWERED(oobi=oobi, cause="the deadline expired")
         return await _fetch(oobi, timeout), None
 
-    async def _tail(self, aid: str, oobi: str, cursor, timeout: float) -> bytes | None:
+    async def _tail(self, aid: str, oobi: str, cursor, timeout: float):
         """One witness's events from the cursor's sequence number on, or None to ask it whole.
 
-        Asked when a first-seen answer missed its opening (@6x6gfmql). keripy's stock query serves
-        a sequence number on every witness. An answer that opens with the cursor's event is the
-        witness's tail; a witness that holds no event there is behind heti and has nothing to add,
-        so it counts as not having answered and is asked nothing whole. Some other event there, or
-        a refusal of the query itself, is a break, and only that costs the whole OOBI.
+        Asked when a first-seen answer missed its opening (@6x6gfmql), and returned as ``_answer``
+        returns. keripy's stock query serves a sequence number on every witness. An answer that
+        opens with the cursor's event is the witness's tail, and one that opens with the inception
+        is its whole history, already in hand. A witness that holds no event there, answering 400
+        or nothing of the identifier's at all, is behind heti and has nothing to add, so it counts
+        as not having answered and is asked nothing whole. Some other event there, or a refusal of
+        the query itself, is a break, and only that costs the whole OOBI.
         """
         query = urllib.parse.urlencode({"typ": "kel", "pre": aid, "sn": cursor.sn})
         url = f"{_host(oobi)}/query?{query}"
@@ -1065,7 +1067,13 @@ class Lockbox:
             if _refused_route(failure):
                 return None
             raise
-        return content if self._opening(aid, content) == (cursor.sn, cursor.said) else None
+        opening = self._opening(aid, content)
+        if opening is None:
+            raise errors.OOBI_UNANSWERED(
+                oobi=url, cause="the witness answered with none of the identifier's events")
+        if opening[0] == 0:
+            return content, None
+        return (content, BY_SEQUENCE) if opening == (cursor.sn, cursor.said) else None
 
     def _opening(self, aid: str, content: bytes):
         """The first of ``aid``'s events an answer carries, as (sn, said), or None."""
