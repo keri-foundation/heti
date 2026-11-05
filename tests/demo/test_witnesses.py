@@ -10,6 +10,8 @@ leaves the mailbox's ``mkdtemp`` root under ``/tmp`` for the life of the box.
 
 import os
 
+
+
 from heti.demo.witnesses import Witnesses
 
 
@@ -54,3 +56,104 @@ async def test_what_the_witnesses_say_for_themselves_never_reaches_the_story(cap
     assert "Witness wit0" in overheard
     assert running.aids[0] in overheard, "the raw value, which is exactly what must not appear"
     assert "Witness" not in capsys.readouterr().out
+
+
+# --- how big each witness's stores are mapped (@990l7xgs) ---
+
+SIZE = 3 * 104857600
+"""Three times keripy's 100 MiB, so a store keripy sized by itself cannot pass for one heti sized."""
+
+
+def _maps(witnesses):
+    """The map each store of every running witness was opened with, by the store's kind."""
+    from keri.app import keeping
+    from keri.db import basing, dbing
+
+    found = {}
+    for environment in witnesses._closers:
+        found.setdefault("database", []).append(environment.db.env.info()["map_size"])
+        found.setdefault("keystore", []).append(environment.ks.env.info()["map_size"])
+    for mailbox in witnesses._mailboxes:
+        found.setdefault("mailbox", []).append(mailbox.env.info()["map_size"])
+    for doer in witnesses._pending:
+        baser = getattr(doer, "baser", None)
+        if isinstance(baser, dbing.LMDBer) and not isinstance(baser, (basing.Baser,
+                                                                       keeping.Keeper)):
+            found.setdefault("registry", []).append(baser.env.info()["map_size"])
+    return found
+
+
+async def test_every_store_a_demo_witness_opens_is_mapped_at_hetis_size(monkeypatch):
+    """keri-bench's witnesses filled keripy's 100 MiB at 40,000 credentials and stalled issuance.
+
+    The database is what filled; the keystore, the mailbox and the registry keripy builds inside
+    setupWitness are held to the same size so the next one to grow is not the next one to fill.
+    """
+    from heti.anchored import stores
+
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(SIZE))
+    running = await Witnesses(count=2).start()
+    try:
+        maps = _maps(running)
+    finally:
+        await running.stop()
+
+    assert set(maps) == {"database", "keystore", "mailbox", "registry"}
+    assert {kind: set(sizes) for kind, sizes in maps.items()} == {
+        kind: {SIZE} for kind in maps}
+    assert all(len(sizes) == 2 for sizes in maps.values()), maps
+
+
+async def test_a_witness_store_failure_arrives_as_a_heti_code(monkeypatch, raises_code):
+    """Held like a lockbox's stores, so what LMDB raises in a witness is named by heti's code."""
+    import lmdb
+
+    from heti.anchored import errors, stores
+
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(SIZE))
+    running = await Witnesses(count=1).start()
+    try:
+        for store in (running._closers[0].db, running._closers[0].ks, running._mailboxes[0]):
+            with raises_code(errors.STORE_FAILED), store.env.begin(write=True):
+                raise lmdb.BadValsizeError("probe")
+    finally:
+        await running.stop()
+
+
+def test_the_stores_open_through_one_function_a_copy_of_start_can_call(monkeypatch, tmp_path):
+    """keri-bench's restartable witnesses copy start's loop to choose the port and the home, so
+    the sizing lives in a function that copy calls rather than inline where it would be copied
+    without it. Opened under a home of its own, as a restartable witness is, not as a temp."""
+    from keri.app import configing
+    from keri.core import signing
+
+    from heti.anchored import stores
+    from heti.demo.witnesses import open_witness_stores
+
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, str(SIZE))
+    configuration = configing.Configer(name="wit9", base="", temp=False, reopen=True,
+                                       clear=False, headDirPath=str(tmp_path))
+    environment, mailbox = open_witness_stores(
+        name="wit9", cf=configuration, salt=signing.Salter(raw=b"0123456789abcdef").qb64,
+        temp=False, head=str(tmp_path))
+    try:
+        assert environment.db.env.info()["map_size"] == SIZE
+        assert environment.ks.env.info()["map_size"] == SIZE
+        assert mailbox.env.info()["map_size"] == SIZE
+        assert environment.db.path.startswith(str(tmp_path))
+        assert mailbox.path.startswith(str(tmp_path))
+    finally:
+        environment.close(clear=True)
+        mailbox.close(clear=True)
+        configuration.close(clear=True)
+
+
+def test_a_witness_size_that_is_not_one_refuses_before_anything_opens(monkeypatch, raises_code,
+                                                                       tmp_path):
+    from heti.anchored import errors, stores
+    from heti.demo.witnesses import open_witness_stores
+
+    monkeypatch.setenv(stores.MAP_SIZE_VARIABLE, "big")
+    with raises_code(errors.MAP_SIZE_INVALID):
+        open_witness_stores(name="wit9", cf=None, salt=None, temp=False, head=str(tmp_path))
+    assert list(tmp_path.iterdir()) == []
