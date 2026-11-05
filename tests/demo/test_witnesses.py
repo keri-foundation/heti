@@ -251,3 +251,41 @@ async def test_a_bad_map_size_refuses_before_start_opens_anything(monkeypatch, r
     with raises_code(errors.MAP_SIZE_INVALID):
         await Witnesses(count=1).start()
     assert opened == []
+
+
+def test_a_store_relocated_elsewhere_inside_its_home_is_refused_too(monkeypatch, raises_code,
+                                                                   tmp_path):
+    """A fallback can land inside the home and still be somewhere the next start will not look
+    (codex's fix pass on the land of @990l7xgs): each store must be exactly where keripy puts it
+    for that home."""
+    from hio.base import filing
+
+    from heti.anchored.produce import errors
+    from heti.demo.witnesses import open_witness_stores
+
+    home = tmp_path / "home"
+    real = filing.Filer.remake
+
+    def relocating(self, *args, **kwargs):
+        if getattr(self, "name", None) == "wit9" and type(self).__name__ == "Baser":
+            kwargs["headDirPath"] = str(home / "elsewhere")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(filing.Filer, "remake", relocating)
+    with raises_code(errors.FILESYSTEM_REFUSED):
+        open_witness_stores(name="wit9", cf=None, salt=None, temp=False, head=str(home))
+
+
+def test_a_home_named_from_the_users_directory_opens_where_it_says(monkeypatch, tmp_path):
+    """keripy expands ``~`` in a home, so the check does too, rather than refusing a home that
+    opened exactly where it was asked to."""
+    from heti.demo.witnesses import open_witness_stores
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    environment, mailbox = open_witness_stores(name="wit9", cf=None, salt=None, temp=False,
+                                               head="~/home")
+    try:
+        assert environment.db.path.startswith(str(tmp_path / "home"))
+    finally:
+        environment.close(clear=True)
+        mailbox.close(clear=True)
