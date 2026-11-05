@@ -827,3 +827,5 @@ async def test_a_refusal_that_arrives_slowly_is_read_no_longer_than_the_deadline
         await boxing._fetch("http://w.example/query?typ=kel&pre=E&sn=5", 0.05)
     assert time.monotonic() - started < 0.5
     assert not boxing._behind(caught.value)
+    assert not boxing._refused_route(caught.value) and caught.value.code_args[-1] == "ReadTimeout", (
+        "a refusal cut off by the deadline is a failure to arrive, which keeps the cursor")
