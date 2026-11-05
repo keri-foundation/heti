@@ -741,3 +741,61 @@ async def test_a_tail_that_spent_the_deadline_asks_nothing_whole(
     with raises_code(errors.OOBI_UNANSWERED):
         await box._answer(facet.aid, oobi, 0.2)
     assert [("&fn=" in url, "&sn=" in url) for url in asked] == [(True, False), (False, True)]
+
+
+def _refused(url, status, body):
+    """The failure _fetch raises for an answered refusal, carrying what the witness said."""
+    request = httpx.Request("GET", url)
+    response = httpx.Response(status, request=request)
+    response.heti_refusal = body
+    refusal = httpx.HTTPStatusError(f"{status}", request=request, response=response)
+    failure = errors.OOBI_UNANSWERED(oobi=url, cause="HTTPStatusError")
+    failure.__cause__ = refusal
+    return failure
+
+
+def test_only_keripys_own_no_event_refusal_reads_as_behind():
+    """codex on the land of @6x6gfmql, and kimi before it (~4ksz): a 400 is behind only when the
+    witness says it holds no event at that sequence number, as keripy's query does."""
+    url = "http://w.example/query?typ=kel&pre=E&sn=5"
+    said = b'{"title": "400 Bad Request", "description": "non-existant event at seq-num 5"}'
+    assert boxing._behind(_refused(url, 400, said))
+    assert not boxing._behind(_refused(url, 400, b"query syntax unsupported"))
+    assert not boxing._behind(_refused(url, 404, said))
+    assert not boxing._behind(errors.OOBI_UNANSWERED(oobi=url, cause="ReadTimeout"))
+
+
+async def test_a_400_that_does_not_say_behind_is_asked_whole(box, issuer, pool, monkeypatch):
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
+    original = boxing._fetch
+
+    async def unsupported(url, timeout):
+        if "&fn=" in url:
+            return b""
+        if "&sn=" in url:
+            raise _refused(url, 400, b"query syntax unsupported")
+        return await original(url, timeout)
+
+    monkeypatch.setattr(boxing, "_fetch", unsupported)
+    wire = _Wire(box, monkeypatch)
+    await _grow(facet, 1)
+
+    assert (await contact.refresh(timeout=8.0)).sn == 3
+    assert wire.kinds() == ["fn", "oobi", "fn", "oobi"], wire.urls()
+
+
+async def test_a_refusal_is_read_no_further_than_its_bound(monkeypatch):
+    """What a refusal says is read only up to REFUSAL_CAP, whatever the far end sends."""
+    body = b"x" * (boxing.REFUSAL_CAP * 4)
+
+    def handler(request):
+        return httpx.Response(400, content=body)
+
+    transport = httpx.MockTransport(handler)
+    real = httpx.AsyncClient
+
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kwargs: real(transport=transport, **kwargs))
+    with pytest.raises(errors.BakoboError) as caught:
+        await boxing._fetch("http://w.example/query?typ=kel&pre=E&sn=5", 1.0)
+    assert len(caught.value.__cause__.response.heti_refusal) == boxing.REFUSAL_CAP

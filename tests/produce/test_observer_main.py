@@ -194,6 +194,35 @@ async def test_a_held_issuer_is_refreshed_after_the_announcement_and_retried_at_
     assert [oobi for kind, oobi in happened if kind == "refresh"][:2] == [HELD_OOBI] * 2
 
 
+async def test_the_observer_resubscribes_before_it_refreshes_a_held_issuer(tmp_path, monkeypatch):
+    """codex on the land of @9kkwzny9: a refresh that takes its whole deadline must not hold back
+    the full batch 1 that closes the restart's gap, so the subscription goes first."""
+    happened = []
+
+    async def add_other(self, *, oobi, alias=None, timeout=10.0):
+        happened.append("refresh")
+
+    monkeypatch.setattr(produce.Lockbox, "add_other", add_other)
+    monkeypatch.setattr(entry, "_held", lambda box, oobi: True)
+    registrar, announced = Registrar(), []
+    original = registrar.handle
+
+    def handle(request):
+        happened.append(request.method)
+        return original(request)
+
+    registrar.transport = httpx.MockTransport(handle)
+    stop, task = await _serving(_args(tmp_path, "--issuer-oobi", HELD_OOBI), registrar,
+                                announced)
+    for _ in range(100):
+        if "refresh" in happened:
+            break
+        await asyncio.sleep(0.02)
+    stop.set()
+    await task
+    assert happened.index("POST") < happened.index("refresh"), happened
+
+
 async def test_a_held_issuers_refresh_that_succeeds_is_not_repeated(tmp_path, monkeypatch):
     refreshed = []
 
