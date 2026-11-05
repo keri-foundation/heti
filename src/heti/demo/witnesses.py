@@ -80,13 +80,15 @@ def _demand_inside(head: str, *opened) -> None:
 
     hio falls back to another directory when the one asked for is unusable, and a restartable
     witness that wrote there would not find its own state on the next start. Each store must be at
-    exactly the path keripy composes for that home, ``~`` expanded as keripy expands it, because a
-    fallback can also land inside the home.
+    exactly the path keripy composes for that home, ``~`` expanded and links resolved, and that path
+    must stay inside the home, because a fallback can also land inside it and a name can climb out.
     """
+    home = os.path.realpath(os.path.expanduser(head))
     for store in opened:
-        expected = os.path.abspath(os.path.expanduser(
+        expected = os.path.realpath(os.path.expanduser(
             os.path.join(head, type(store).TailDirPath, store.base, store.name)))
-        if os.path.abspath(store.path) != expected:
+        if (os.path.realpath(store.path) != expected
+                or os.path.commonpath([home, expected]) != home):
             raise holder_errors.FILESYSTEM_REFUSED(
                 path=head, cause=f"a witness store would have been relocated to {store.path}")
 
