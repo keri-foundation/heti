@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import io
+import os
 import secrets
 import socket
 import threading
@@ -36,6 +37,7 @@ from keri.vdr import eventing as vdr_eventing
 
 from heti.anchored import stores
 from heti.anchored.produce import declaring
+from heti.anchored.produce import errors as holder_errors
 
 __all__ = ["Witnesses", "free_port", "open_witness_stores"]
 
@@ -57,16 +59,34 @@ def open_witness_stores(*, name: str, cf, salt: str, temp: bool = True, head: st
                         where=head or "a demo witness") as size:
         environment = habbing.Habery(name=name, base="", temp=temp, cf=cf, headDirPath=head,
                                      salt=salt)
+        mailbox = None
         try:
             mailbox = storing.Mailboxer(name=name, base=environment.base, temp=temp,
                                         headDirPath=head)
+            if head is not None:
+                _demand_inside(head, environment.db, environment.ks, mailbox)
+            for store in (environment.db, environment.ks, mailbox):
+                stores.held(store, size)
         except BaseException:
+            if mailbox is not None:
+                mailbox.close(clear=temp)
             environment.close(clear=temp)
             raise
-    stores.held(environment.db, size)
-    stores.held(environment.ks, size)
-    stores.held(mailbox, size)
     return environment, mailbox
+
+
+def _demand_inside(head: str, *opened) -> None:
+    """Refuse stores keripy opened anywhere but under ``head``.
+
+    hio falls back to another directory when the one asked for is unusable, and a restartable
+    witness that wrote there would not find its own state on the next start.
+    """
+    home = os.path.realpath(head)
+    for store in opened:
+        where = os.path.realpath(store.path)
+        if os.path.commonpath([home, where]) != home:
+            raise holder_errors.FILESYSTEM_REFUSED(
+                path=head, cause=f"a witness store would have been relocated to {store.path}")
 
 
 def free_port() -> int:
@@ -162,6 +182,7 @@ class Witnesses:
 
     async def start(self) -> Witnesses:
         """Stand them up and wait for their HTTP servers to bind."""
+        stores.map_size()  # a size that is not one refuses before anything is opened (@990l7xgs)
         for which in range(self.count):
             name = f"wit{which}"
             port = free_port()
