@@ -76,15 +76,17 @@ def open_witness_stores(*, name: str, cf, salt: str, temp: bool = True, head: st
 
 
 def _demand_inside(head: str, *opened) -> None:
-    """Refuse stores keripy opened anywhere but under ``head``.
+    """Refuse stores keripy opened anywhere but where it puts them for ``head``.
 
     hio falls back to another directory when the one asked for is unusable, and a restartable
-    witness that wrote there would not find its own state on the next start.
+    witness that wrote there would not find its own state on the next start. Each store must be at
+    exactly the path keripy composes for that home, ``~`` expanded as keripy expands it, because a
+    fallback can also land inside the home.
     """
-    home = os.path.realpath(head)
     for store in opened:
-        where = os.path.realpath(store.path)
-        if os.path.commonpath([home, where]) != home:
+        expected = os.path.abspath(os.path.expanduser(
+            os.path.join(head, type(store).TailDirPath, store.base, store.name)))
+        if os.path.abspath(store.path) != expected:
             raise holder_errors.FILESYSTEM_REFUSED(
                 path=head, cause=f"a witness store would have been relocated to {store.path}")
 
