@@ -347,6 +347,54 @@ async def test_a_witness_behind_the_held_head_is_never_asked_whole(
     assert box._cursors[(facet.aid, witnesses[0])] == held, "the cursor stayed where it was"
 
 
+async def test_an_answer_by_sequence_number_with_nothing_in_it_is_behind_not_a_break(
+        box, issuer, pool, monkeypatch, raises_code):
+    """Kimi on @6x6gfmql: only an answer opening on another event is a break. One with no event
+    of the identifier in it has nothing to add, as a witness that answers 400 has nothing, so it
+    counts as not having answered and nothing whole is asked of it."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
+    behind = pool.relays[witnesses[0]].url
+    original = boxing._fetch
+    asked = []
+
+    async def empty(url, timeout):
+        asked.append(url)
+        if url.startswith(behind) and "/query?" in url:
+            return b""
+        return await original(url, timeout)
+
+    monkeypatch.setattr(boxing, "_fetch", empty)
+    await _grow(facet, 1)
+
+    with raises_code(errors.PENDING_CORROBORATION):
+        await contact.refresh(timeout=8.0)
+    assert not [url for url in asked if url.startswith(behind) and "/oobi/" in url], asked
+
+
+async def test_an_answer_by_sequence_number_that_is_the_whole_kel_is_kept_as_one(
+        box, issuer, pool, monkeypatch):
+    """A witness that ignores the sequence number answers with its whole history, opening with
+    the inception. That is a whole answer already in hand, so it is judged as one rather than
+    fetched a second time from the OOBI (kimi on @6x6gfmql)."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
+    original = boxing._fetch
+
+    async def stock(url, timeout):
+        if "&fn=" in url:
+            return b""
+        if "&sn=" in url:
+            url = url.rsplit("&sn=", 1)[0]
+        return await original(url, timeout)
+
+    monkeypatch.setattr(boxing, "_fetch", stock)
+    wire = _Wire(box, monkeypatch)
+    await _grow(facet, 1)
+
+    assert (await contact.refresh(timeout=8.0)).sn == 3
+    assert wire.kinds() == ["fn", "sn", "fn", "sn"], wire.urls()
+    assert box._cursors[(facet.aid, witnesses[0])].count == 4, "placed from the whole answer"
+
+
 # --- where a cursor may come from ---
 
 
