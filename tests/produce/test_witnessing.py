@@ -307,11 +307,54 @@ async def test_a_walk_drops_its_seed_when_the_key_state_moves_between_slices(
     walk = witnessing.Walk(witnesses[1], top=hab.kever.sner.num + 1)
     walk.step(hab, 1)
     assert not walk.done
+    top = walk.below + 1
     monkeypatch.setattr(hab.kever, "lastEst", LastEstLoc(s=1, d="E" + "r" * 43))
     monkeypatch.setattr(witnessing, "held", lambda _hab, _said: {1})
+    kels = type(hab.db.kels)
+    original = kels.getLast
+    read = []
+
+    def counting(self, keys, on=0, **kwargs):
+        read.append(on)
+        return original(self, keys=keys, on=on, **kwargs)
+
+    monkeypatch.setattr(kels, "getLast", counting)
     while not walk.done:
         walk.step(hab, 1)
     assert walk.below == 0, "it credited a receipt under an index the key state no longer vouches for"
+    assert top - 1 in read, "it kept what it read before the key state moved (land p2.1)"
+
+
+async def test_a_walk_starts_again_when_the_key_state_moves_inside_a_slice(
+        box, pool, monkeypatch):
+    """Land p2.1. A recovery on another thread can land between two events of one slice, so the
+    walk checks the key state on every event and, finding it moved, stops the slice and reads
+    again from its top on the next one."""
+    from keri.core.eventing import LastEstLoc
+
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=1)
+    pool.set(witnesses[1], DROP)
+    for each in range(3):
+        await facet.anchor(seals=({"d": coring.Diger(ser=f"inside {each}".encode()).qb64},))
+    hab = box._hab(facet.aid)
+    top = hab.kever.sner.num + 1
+    real = witnessing.held
+    calls = []
+
+    def moving(this, said):
+        calls.append(said)
+        if len(calls) == 1:
+            monkeypatch.setattr(hab.kever, "lastEst", LastEstLoc(s=1, d="E" + "r" * 43))
+        return real(this, said)
+
+    monkeypatch.setattr(witnessing, "held", moving)
+    walk = witnessing.Walk(witnesses[1], top=top)
+    walk.step(hab, 8)
+    assert not walk.done and walk.below == top, "it went on reading after the key state moved"
+    while not walk.done:
+        walk.step(hab, 8)
+    assert walk.result == (1, witnessing.said_at(hab, 0)), "it receipted only inception"
 
 
 async def test_a_walk_takes_no_seed_from_an_establishment_event_it_cannot_read(
@@ -334,6 +377,33 @@ async def test_a_walk_takes_no_seed_from_an_establishment_event_it_cannot_read(
         return original(self, keys, *args, **kwargs)
 
     monkeypatch.setattr(evts, "get", bodiless)
+    walk = witnessing.Walk(witnesses[0], top=hab.kever.sner.num + 1)
+    while not walk.done:
+        walk.step(hab, 8)
+    assert walk.result == (0, None)
+
+
+async def test_a_walk_takes_no_seed_from_a_body_that_is_not_the_establishment_event(
+        box, pool, monkeypatch):
+    """Land p2.2. What reads under the establishment event's key must be that event, by SAID,
+    sequence number and kind, before the walk takes the set in force from it."""
+    witnesses = await designate(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2)
+    for each in range(2):
+        await facet.anchor(seals=({"d": coring.Diger(ser=f"swap {each}".encode()).qb64},))
+    hab = box._hab(facet.aid)
+    preb = hab.kever.prefixer.qb64b
+    inception = hab.kever.lastEst.d.encode()
+    other = hab.db.evts.get(keys=(preb, witnessing.said_at(hab, 1)))
+    evts = type(hab.db.evts)
+    original = evts.get
+
+    def swapped(self, keys, *args, **kwargs):
+        if tuple(witnessing._bytes(key) for key in keys)[1:] == (inception,):
+            return other
+        return original(self, keys, *args, **kwargs)
+
+    monkeypatch.setattr(evts, "get", swapped)
     walk = witnessing.Walk(witnesses[0], top=hab.kever.sner.num + 1)
     while not walk.done:
         walk.step(hab, 8)

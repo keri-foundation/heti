@@ -120,6 +120,7 @@ class Walk:
 
     def __init__(self, witness: str, *, top: int) -> None:
         self.witness = witness
+        self._top = top
         self.below = top
         """Every event from here up to ``top`` has been read."""
         self.found: tuple[int, bytes] | None = None
@@ -131,8 +132,9 @@ class Walk:
         """This witness's receipt index while the walk is above the latest establishment event
         and the key state vouches for what it reads, else ``None``."""
         self._vouched = None
-        """The key state's latest establishment event when the seed was taken. A walk runs in
-        slices off the AID lock, so a recovery can move it between two of them (land p1.1)."""
+        """The key state's latest establishment event when the walk began. A walk runs in slices
+        off the AID lock, so a recovery can move it between two of them, and then nothing read
+        before is attributable: the walk starts again from its top (land p1.1, p2.1)."""
 
     @property
     def done(self) -> bool:
@@ -145,9 +147,15 @@ class Walk:
         so a lane that remembers the pair holds what the witness verifiably receipted."""
         return self.found or (0, None)
 
+    def _restart(self) -> None:
+        """Forget everything read, so the next step reads again from the top under a new seed."""
+        self._seeded, self.below, self._latest, self._index = False, self._top, {}, None
+
     def step(self, hab, budget: int) -> None:
         """Read at most ``budget`` more events, walking down, stopping early on a find."""
         preb = hab.kever.prefixer.qb64b
+        if self._seeded and hab.kever.lastEst != self._vouched:
+            self._restart()
         if not self._seeded:
             self._seeded = True
             self._vouched = hab.kever.lastEst
@@ -165,8 +173,9 @@ class Walk:
                 continue
             said = _bytes(said)
             indices = held(hab, said)
-            if self._index is not None and hab.kever.lastEst != self._vouched:
-                self._index = None  # the key state no longer vouches for the seed
+            if hab.kever.lastEst != self._vouched:
+                self._restart()  # moved mid-slice: the next step starts again from the top
+                return
             if not serder.estive and self._index is not None and self._index in indices:
                 self.found = (sn + 1, said)
                 return
@@ -190,9 +199,11 @@ def _seed(hab, witness: str, *, below: int) -> int | None:
     kever = hab.kever
     latest = kever.lastEst
     preb, said = kever.prefixer.qb64b, latest.d.encode()
-    if (below > kever.sner.num + 1 or latest.s >= below or said_at(hab, latest.s) != said
-            or hab.db.evts.get(keys=(preb, said)) is None):
-        return None  # land p1.2: a pointer to the event is not the event
+    if below > kever.sner.num + 1 or latest.s >= below or said_at(hab, latest.s) != said:
+        return None
+    body = hab.db.evts.get(keys=(preb, said))
+    if body is None or body.said != latest.d or body.sn != latest.s or not body.estive:
+        return None  # land p1.2, p2.2: a pointer to the event, or another body, is not the event
     designated = [prefixer.qb64 for prefixer in hab.db.wits.get(keys=(preb, said))]
     return designated.index(witness) if witness in designated else None
 
