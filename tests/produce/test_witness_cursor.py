@@ -695,3 +695,49 @@ async def test_a_miss_that_spent_the_deadline_asks_nothing_more(
     with raises_code(errors.OOBI_UNANSWERED):
         await box._answer(facet.aid, oobi, 0.05)
     assert len(asked) == 1 and "&fn=" in asked[0], "nothing was asked after the deadline"
+
+
+async def test_a_corroborating_answer_that_stops_short_of_the_held_head_is_not_credited(
+        box, issuer, pool, monkeypatch, raises_code):
+    """@6x6gfmql: a refresh never succeeds on held state alone. A witness answering with only
+    the inception agrees with everything it carries and still does not reach the head."""
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=2)
+    db = issuer._hby.db
+    said = db.kels.getLast(keys=facet.aid, on=0)
+    said = said.encode() if isinstance(said, str) else said
+    inception = bytes(db.cloneEvtMsg(pre=facet.aid, fn=0, dig=said))
+    second = pool.relays[witnesses[1]].url
+    original = boxing._fetch
+
+    async def short(url, timeout):
+        if url.startswith(second) and "/query?" in url:
+            return inception
+        return await original(url, timeout)
+
+    monkeypatch.setattr(boxing, "_fetch", short)
+
+    with raises_code(errors.PENDING_CORROBORATION):
+        await contact.refresh(timeout=8.0)
+
+
+async def test_a_tail_that_spent_the_deadline_asks_nothing_whole(
+        box, issuer, pool, monkeypatch, raises_code):
+    facet, witnesses, contact = await _scene(box, issuer, pool, events=1)
+    oobi = f"{pool.relays[witnesses[0]].url}oobi/{facet.aid}/witness/{witnesses[0]}"
+    asked = []
+
+    async def slow_refusal(url, timeout):
+        asked.append(url)
+        if "&fn=" in url:
+            return b""
+        await asyncio.sleep(timeout + 0.05)
+        request = httpx.Request("GET", url)
+        refusal = httpx.HTTPStatusError("404 Not Found", request=request,
+                                        response=httpx.Response(404, request=request))
+        raise errors.OOBI_UNANSWERED(oobi=url, cause="HTTPStatusError") from refusal
+
+    monkeypatch.setattr(boxing, "_fetch", slow_refusal)
+
+    with raises_code(errors.OOBI_UNANSWERED):
+        await box._answer(facet.aid, oobi, 0.2)
+    assert [("&fn=" in url, "&sn=" in url) for url in asked] == [(True, False), (False, True)]
