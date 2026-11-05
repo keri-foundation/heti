@@ -2214,11 +2214,14 @@ async def _fetch(oobi: str, timeout: float) -> bytes:
                 if answer.status_code == BEHIND_STATUS:
                     # What the refusal says, to its bound, so a witness that holds no event at a
                     # sequence number can be told from one that refused the query (@6x6gfmql).
+                    # Inside the same deadline, since a peer can drip it (codex's fix pass).
                     said = bytearray()
-                    async for chunk in answer.aiter_raw():
-                        said += chunk[:REFUSAL_CAP - len(said)]
-                        if len(said) >= REFUSAL_CAP:
-                            break
+                    with contextlib.suppress(TimeoutError):
+                        async with asyncio.timeout(timeout):
+                            async for chunk in answer.aiter_raw():
+                                said += chunk[:REFUSAL_CAP - len(said)]
+                                if len(said) >= REFUSAL_CAP:
+                                    break
                     answer.heti_refusal = bytes(said)
                 answer.raise_for_status()
                 if answer.headers.get("Content-Encoding", "identity").lower() != "identity":
