@@ -78,7 +78,11 @@ class ObserverStore:
         real = Path(os.path.realpath(path))
         previous = os.umask(0o077)
         try:
-            self._lockfile = open(real, "ab")  # noqa: SIM115 - held for the store's lifetime
+            # The instance lock is an flock on a sidecar beside the database, never on the
+            # database itself: on macOS flock and SQLite's POSIX fcntl locks are one lock family,
+            # and an flock on the database made SQLite's own first lock fail with "database is
+            # locked". Named from the resolved path, so a symlinked store meets the same lock.
+            self._lockfile = open(f"{real}.lock", "ab")  # noqa: SIM115 - held for the lifetime
             try:
                 fcntl.flock(self._lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:

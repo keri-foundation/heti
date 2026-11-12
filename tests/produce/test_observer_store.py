@@ -103,6 +103,23 @@ def test_one_observer_per_store_by_any_path(tmp_path):
         first.close()
 
 
+def test_the_instance_lock_is_a_sidecar_so_sqlite_can_lock_the_database(tmp_path):
+    # On macOS flock and SQLite's fcntl locks are one lock family, so an flock held on the
+    # database file itself made SQLite's first write report "database is locked" (2026-11-12).
+    import fcntl
+    first = ObserverStore(tmp_path / "observer.sqlite3")
+    try:
+        with open(tmp_path / "observer.sqlite3", "ab") as database:
+            fcntl.flock(database, fcntl.LOCK_EX | fcntl.LOCK_NB)  # the database itself is free
+            fcntl.flock(database, fcntl.LOCK_UN)
+        with open(tmp_path / "observer.sqlite3.lock", "ab") as sidecar:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(sidecar, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert (tmp_path / "observer.sqlite3.lock").stat().st_mode & 0o077 == 0
+    finally:
+        first.close()
+
+
 def test_the_store_is_owner_only(tmp_path):
     state = tmp_path / "state"
     state.mkdir(mode=0o755)
