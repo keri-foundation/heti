@@ -3220,6 +3220,26 @@ heti lets any Bakobo process participate in a KERI/ACDC verifiable ecosystem = g
 
 
             Tradeoff: every far node costs a KEL gather and a registry vet, so verifying a Residence costs three verifications where it cost one, and the caller must now carry and present the chain it rests on. Accepted because the alternative was a verdict that said nothing about the claim the credential exists to make. What this does not do: fetch far nodes heti was not handed, accept a blinded (`bup`) far-node head without a disclosure (tick 7vhf, R4 item H6), or build a rich presentation (R4 item H8).
+          children:
+            DI2I reads the delegator's anchor through keripy's shared climb = decision:
+              nid: 9l888c39
+              why: >-
+                DI2I asks whether the near issuer is the far issuee or a delegated AID of it, and heti now answers that the way keripy's own Verifier does since WebOfTrust/keripy#1564 (merged upstream 2026-11-04): by `keri.acdc.relating.delegationRefusal`, which climbs the issuer's delegators and requires at every hop that the delegator ANCHORED the delegate's `dip` and does not carry DND. Until now heti handed `keri.acdc.edging` a resolver reading `kever.delpre`, which is the delegate's own claim in its `dip`, not the delegator's consent.
+
+
+                THE CLAIM IS NOT THE CONSENT, AND HETI ALREADY HOLDS CLAIMS NOBODY CONSENTED TO. keripy accepts a locally owned delegated inception without any seal (`validateDelegation` returns early for local events), which is exactly why heti has `approved` at all (@8vhr5458, test K1). A lockbox holding an unapproved delegate therefore has a key state whose `delpre` names a delegator that never agreed, and the `delpre` resolver read that as delegation. heti's issue verb refuses an unapproved facet (Y10), so heti itself would not mint such a credential, but `verify_acdc` judges bytes from anyone, and a verdict that depends on whose lockbox runs it is the conformance seam @4zqk7d rules out. The same exemption skips the DND refusal, so the climb re-reads DND per hop. Rejected keeping `delpre` with a separate approval check: that is a second encoding of a relation keripy now encodes once, which is how its two evaluators came to disagree before `chaining` existed.
+
+
+                A DELEGATION NOT YET ANCHORED IS PENDING, NOT REFUSED. `delegationRefusal` answers three ways, and `edging` keeps all three: decided for, decided against (the chain tops out without meeting the far issuee, or a delegator carries DND, both fixed at inception), and not yet decidable (a KEL or an anchoring seal the climb needs is not in hand). The third becomes the retryable `e.state.pending.approval.edge.r`, a child of the delegatee's own `e.state.pending.approval.r` because it IS-A delegation awaiting its delegator's seal, seen from the verifier's side. Mapping it to the existing undecidable-operator code would have told a caller "never" about something one arriving event settles.
+
+
+                NO DEPTH BOUND. `edging` capped the climb at 32 delegators because its resolver was the caller's and might not terminate. The climb is now keripy's over a finite key state with a visited set, and #1564's reasoning holds: a bound lets two conforming verifiers disagree on identical bytes with no wire-visible cause, and depth is the delegator's to bound with DND.
+
+
+                THE PIN MOVES TO A FORWARD-PORT, NOT TO UPSTREAM MAIN. bakobo/keripy `sedi-substrate-v4` (heti's pin) predates #1564, so its v1 Verifier raised "DI2I validation is not implemented" and `edging` had only the `delpre` resolver; the paper's "implemented in a fork being contributed" held only for a branch nothing pinned (why-acdc gap G13). The new pin merges #1564's upstream commits, which sit on 927c0cb8 and so keep their upstream identity, brings `relating` verbatim from upstream 02bdf54a, and switches `edging` to it. Rejected re-pinning onto upstream main: 135 commits including #1681's escrow split, a re-pin far larger than the change, and one the summit freeze argued against. Upstream's v2 IPEX DI2I (30622707) is not carried, because it depends on #1681 and heti does not use that path; tick 46qp records the reconciliation either way.
+
+
+                Tradeoff: an issuer whose delegator's anchoring event has not reached the verifier now gets a retryable refusal where the `delpre` resolver would have accepted. That is the fail-closed side, and for an issuer heti observed it should not arise: keripy accepts a non-local delegated inception only after finding its anchor, and heti's observation replays the delegation chain with the KEL (consume/witnesses.py), so the climb finds the seal keripy already checked. Where it does arise, the delegate's own lockbox, the refusal is the correct answer until the delegator approves.
         IPEX conveys verified far evidence as signed nested artifacts = decision:
           id: rhiwlxp4
           why: >-
