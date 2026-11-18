@@ -409,6 +409,25 @@ async def test_di2i_reads_the_delegators_seal_not_the_delegates_claim(box, sedi,
                               far=[_pair(sedi.agent)], blinders=near.blinder)
 
 
+def test_a_pending_delegation_beside_an_unsupported_operator_is_not_retryable(sedi,
+                                                                             raises_code):
+    """Under AND, a DI2I awaiting its delegator's seal and an operator nobody evaluates are an
+    unknown no arrival settles, so the refusal must not say a retry could help (heti#72 hostile
+    pass)."""
+    from keri.acdc import chaining, edging
+
+    from heti.anchored.produce import verifying
+
+    pending = chaining.unknown("awaiting the seal", retryable=True,
+                               cause=edging.DelegationPending("EPat", "ESue"))
+    unsupported = chaining.unknown("XYZ is not an operator", retryable=False)
+    serder = serdering.SerderACDC(raw=_acdc_raw(sedi.core))
+    with raises_code(errors.EDGE_UNDECIDABLE):
+        verifying._judged(serder, chaining.reduceAnd([pending, unsupported]))
+    with raises_code(errors.DELEGATION_PENDING):
+        verifying._judged(serder, chaining.reduceAnd([pending]))
+
+
 async def test_or_is_carried_by_the_member_that_stands(box, sedi):
     """An Edge-group heti's issue verb does not build, so the fork's builder makes it: under
     OR, a revoked member does not refuse a group another member carries."""

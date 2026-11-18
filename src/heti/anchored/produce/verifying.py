@@ -1187,7 +1187,10 @@ def _judged(serder, verdict) -> None:
                if isinstance(cause, edging.FarNodeAbsent)]
     if missing:
         raise errors.FAR_NODE_MISSING(said=serder.said, missing=", ".join(missing))
-    if any(isinstance(cause, edging.DelegationPending) for cause in verdict.causes):
+    # Only while the verdict is retryable: beside an operator nobody evaluates, a pending
+    # delegation is part of an unknown no seal can settle (heti#72's hostile pass).
+    if verdict.retryable and any(isinstance(cause, edging.DelegationPending)
+                                 for cause in verdict.causes):
         raise errors.DELEGATION_PENDING(said=serder.said, cause=verdict.reason)
     raise errors.EDGE_UNDECIDABLE(said=serder.said, cause=verdict.reason)
 
