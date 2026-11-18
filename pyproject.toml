@@ -27,7 +27,10 @@ dependencies = [
     # (#1714, Sam's own Guardian and DI2I Utah-agent edges), the last re-pin planned before the
     # Summit's 2026-10-16 freeze; v3 is kept as it was, and no branch here may be rewritten or
     # deleted while anything pins it.
-    "keri @ git+https://github.com/bakobo/keripy@910dcb350e63d3129c91345429c1fa10f2dae5e5",
+    # di2i-substrate (@9l888c39, pinned below) is v4 with WebOfTrust/keripy#1564's DI2I commits
+    # merged under their upstream identity, upstream's keri.acdc.relating climb, and
+    # keri.acdc.edging evaluating DI2I through it rather than through a caller's delpre lookup.
+    "keri @ git+https://github.com/bakobo/keripy@3692e85a530ec84a04d8a31957e7e235cd53e4e7",
     "httpx>=0.27",
     # The vanilla RFC-9421 dialect is a translation layer over this now (@4n9m4xfz); heti no
     # longer owns an RFC-9421 implementation of its own. Pinned by commit for the same reason
