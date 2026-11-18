@@ -908,6 +908,18 @@ FAR_NODE_INDETERMINATE = ErrorCode(
          "evidence will not change it.",
 )
 
+DELEGATION_PENDING = ErrorCode(
+    "e.state.pending.approval.edge.r",
+    "That credential's chain rests on a delegation whose approval I have not seen yet.",
+    detail="The ACDC {said} has a DI2I edge that holds only if its issuer is delegated from the "
+           "far credential's issuee, and the delegator's seal approving that delegation is not "
+           "in the key histories I hold: {cause}.",
+    args=("said", "cause"),
+    hint="Retryable: a delegated identifier names its delegator in its own inception, but only "
+         "the delegator's anchoring seal says the delegator agreed. Verify again once that "
+         "approval has been made and its key event has reached me.",
+)
+
 EDGE_UNDECIDABLE = ErrorCode(
     "e.feature.unsupported.acdc.edges.operator.f",
     "That credential's chain uses a rule I cannot evaluate, so I won't pretend it holds.",
