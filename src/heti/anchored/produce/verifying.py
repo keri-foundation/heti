@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 
 from keri import kering
-from keri.acdc import chaining, edging, regeventing
+from keri.acdc import chaining, edging, regeventing, relating
 from keri.core import Blinder, Counter, Noncer, Parser, Prefixer, serdering
 from keri.core.mapping import Aggor, Compactor, Mapper
 from keri.kering import Ilks, Version, Vrsn_2_0
@@ -966,7 +966,10 @@ async def _walked(lockbox, serder, prepared, observation, *, recency, timeout,
             serder, nodes={said: table[said] for said in reached},
             standing=lambda far: standings[far.said],
             schemas=lambda said: lockbox._schema(said),
-            delegators=lambda aid: getattr(database.kevers.get(aid), "delpre", None))
+            # The delegator's anchoring seal, never the delegate's own `di`: keripy accepts a
+            # locally owned delegated inception unanchored, so `delpre` is a claim (@9l888c39).
+            delegation=lambda pre, delpre: relating.delegationRefusal(
+                database.kevers, database, pre, delpre))
     except edging.EdgeShapeError as failure:
         raise errors.EDGE_MALFORMED(said=serder.said, cause=str(failure)) from failure
     _judged(serder, verdict)
@@ -1184,6 +1187,11 @@ def _judged(serder, verdict) -> None:
                if isinstance(cause, edging.FarNodeAbsent)]
     if missing:
         raise errors.FAR_NODE_MISSING(said=serder.said, missing=", ".join(missing))
+    # Only while the verdict is retryable: beside an operator nobody evaluates, a pending
+    # delegation is part of an unknown no seal can settle (heti#72's hostile pass).
+    if verdict.retryable and any(isinstance(cause, edging.DelegationPending)
+                                 for cause in verdict.causes):
+        raise errors.DELEGATION_PENDING(said=serder.said, cause=verdict.reason)
     raise errors.EDGE_UNDECIDABLE(said=serder.said, cause=verdict.reason)
 
 

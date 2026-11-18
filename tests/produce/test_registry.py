@@ -64,7 +64,7 @@ _MINTED_HERE = {
     "AS_OF_UNNEEDED",
     "TOO_MANY_AS_OF",
     "FAR_NODE_MISSING", "FAR_NODE_REVOKED", "FAR_NODE_INDETERMINATE",
-    "EDGE_UNSATISFIED", "EDGE_UNDECIDABLE",
+    "EDGE_UNSATISFIED", "EDGE_UNDECIDABLE", "DELEGATION_PENDING",
     "EDGE_MALFORMED", "MISFIT_ACDC", "MISAGGREGATED", "MISBOUND",
     "PRESENTATION_REGISTRY_MISMATCH", "UNSUPPORTED_SEDI_PROFILE",
     "WARD_ISSUEE_MISMATCH", "WARD_AUTHORITY_MISMATCH", "WARD_GUARDIANSHIP_UNDATED",
@@ -260,6 +260,7 @@ RAISED_BY = {
     "FAR_NODE_INDETERMINATE": "test_verify_chain.py",
     "EDGE_UNSATISFIED": "test_verify_chain.py",
     "EDGE_UNDECIDABLE": "test_verify_chain.py",
+    "DELEGATION_PENDING": "test_verify_chain.py",
     "EDGE_MALFORMED": "test_verify_chain.py",
     "MISFIT_ACDC": "test_verify_acdc.py",
     "MISAGGREGATED": "test_verify_acdc.py",
@@ -421,7 +422,7 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_twenty_two_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_twenty_three_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
@@ -434,6 +435,7 @@ def test_exactly_twenty_two_codes_are_retryable_and_each_names_a_remedy():
         "e.env.oobi.timeout.r",             # nothing was written, so asking again is honest
         "e.state.pending.corroboration.r",  # a witness that was unreachable may reply later
         "e.state.pending.approval.r",       # the delegator may still seal it
+        "e.state.pending.approval.edge.r",  # a DI2I issuer's delegator may still seal it
         "e.state.pending.prior.r",          # the prior act settled; asking again performs yours
         "e.state.pending.anchor.r",         # the anchor may still be in flight (the maes posture)
         "e.state.pending.observation.r",    # a fresh gather clears it once a witness answers
