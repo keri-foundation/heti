@@ -735,3 +735,45 @@ async def test_an_issuer_holding_no_salt_hands_none_over(box):
                                           blinders=issuance.blinder))
     assert "sealed" not in attributes
     assert attributes["blinders"] == [issuance.blinder]
+
+
+async def test_an_issuance_says_when_it_was_constructed_and_when_its_registry_was_updated(
+        box, monkeypatch):
+    """@3ec64md4: both moments precede the anchor, blinding falls between them, and updated is
+    the blinded update's own dt rather than a second clock reading beside it."""
+    from datetime import datetime
+
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    blinded, real_blind = [], blinding.blind
+
+    def timed_blind(**kwargs):
+        blinded.append(datetime.now().astimezone())
+        return real_blind(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", timed_blind)
+    anchors = []
+    box.on_anchor(callback=anchors.append)
+    started = datetime.now().astimezone()
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    constructed = datetime.fromisoformat(issuance.constructed)
+    updated = datetime.fromisoformat(issuance.updated)
+    assert constructed.utcoffset().total_seconds() == 0
+    assert started <= constructed <= blinded[0] <= updated <= anchors[-1].at
+    rip, bup = _events(issuance.chain)
+    assert bup.sad["dt"] == issuance.updated
+
+
+async def test_a_registry_incepted_ahead_reports_both_moments_too(box):
+    issuer, holder, schema = await _issuer_and_holder(box)
+    registry = await issuer.incept_registry()
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid,
+                                  registry=registry.regid)
+    assert issuance.constructed <= issuance.updated
+    assert _events(issuance.chain)[-1].sad["dt"] == issuance.updated
+
+
+def test_an_issuance_heti_did_not_build_in_this_call_reports_no_moments():
+    issuance = produce.Issuance(acdc=b"a", chain=b"c", kel=b"k", said="E")
+    assert (issuance.constructed, issuance.updated) == ("", "")
