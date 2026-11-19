@@ -178,6 +178,16 @@ class Issuance:
     from its public ``td``. A slot the *caller* supplied is not listed: heti reports what it did,
     not what is present."""
 
+    # Last, so a caller constructing an Issuance positionally keeps every earlier field where
+    # it was (hostile pass on heti#73).
+    constructed: str = ""
+    """When the credential had been built and had passed its schema check, RFC 3339 UTC with
+    microseconds; empty when this call did not build it (@3ec64md4)."""
+
+    updated: str = ""
+    """The ``dt`` heti wrote into the blinded update committing the credential: when its registry's
+    issuance event was made. Empty when this call did not build it (@3ec64md4)."""
+
 
 @dataclass(frozen=True)
 class DirectIssuance:
@@ -359,6 +369,7 @@ class Registry:
                                    aggregate=aggregate, issuee=issuee, edge=edge, rule=rule,
                                    nonce=nonce)
         fitness.fit(schemer, acdc.raw, misfit=errors.SCHEMA_MISMATCH)
+        constructed = nowIso8601()  # @3ec64md4: built, validated, and so to be committed to
         known = None if issuee is None else _known_keys(lockbox, issuee)
         if known is not None:
             # Sealed and discarded: an issuee the salt cannot be handed to is refused before
@@ -379,8 +390,9 @@ class Registry:
         if not incepting:
             rip = _demand_empty(lockbox, self._regid)
         blinder = blinding.blind(salt=salt, sn=1, acdc=acdc.said, state=ISSUED)
+        updated = nowIso8601()  # @3ec64md4: the update's own dt, reported as what it claims
         bup = messaging.blindate(regid=self._regid, prior=rip.said, blid=blinder.said, sn=1,
-                                 stamp=nowIso8601())
+                                 stamp=updated)
         # The salt, the credential and both events are kept BEFORE the anchor: if it falls short
         # of toad they are the only record of what this registry committed to, and the update
         # cannot be rebuilt later because its stamp is part of what the anchor seals.
@@ -410,7 +422,7 @@ class Registry:
             lockbox._issuing.discard((self._aid, acdc.said))
         return Issuance(acdc=_pinned(acdc.raw), chain=self.chain(), kel=facet.kel,
                         said=acdc.said, nonced=nonced, regid=self._regid,
-                        blinder=blinder.qb64)
+                        blinder=blinder.qb64, constructed=constructed, updated=updated)
 
     def _built(self, *, schema, schemer, attributes, aggregate, issuee, rule, nonce, edge=None,
                prior=None):
