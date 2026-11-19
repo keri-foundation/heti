@@ -170,14 +170,6 @@ class Issuance:
     """The disclosure of the credential's issued state, qb64: what a verifier needs to read the
     blinded update. Derivable again from the registry's salt."""
 
-    constructed: str = ""
-    """When the credential had been built and had passed its schema check, RFC 3339 UTC with
-    microseconds; empty when this call did not build it (@3ec64md4)."""
-
-    updated: str = ""
-    """The ``dt`` heti wrote into the blinded update committing the credential: when its registry's
-    issuance event was made. Empty when this call did not build it (@3ec64md4)."""
-
 
     nonced: tuple[str, ...] = ()
     """Which nonce slots heti filled, by path — ``u`` for the top level, ``a.u`` for the attribute
@@ -185,6 +177,16 @@ class Issuance:
     gets, and is the honest way to tell a caller that the credential it just issued is confirmable
     from its public ``td``. A slot the *caller* supplied is not listed: heti reports what it did,
     not what is present."""
+
+    # Last, so a caller constructing an Issuance positionally keeps every earlier field where
+    # it was (hostile pass on heti#73).
+    constructed: str = ""
+    """When the credential had been built and had passed its schema check, RFC 3339 UTC with
+    microseconds; empty when this call did not build it (@3ec64md4)."""
+
+    updated: str = ""
+    """The ``dt`` heti wrote into the blinded update committing the credential: when its registry's
+    issuance event was made. Empty when this call did not build it (@3ec64md4)."""
 
 
 @dataclass(frozen=True)

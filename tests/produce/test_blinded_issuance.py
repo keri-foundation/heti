@@ -777,3 +777,9 @@ async def test_a_registry_incepted_ahead_reports_both_moments_too(box):
 def test_an_issuance_heti_did_not_build_in_this_call_reports_no_moments():
     issuance = produce.Issuance(acdc=b"a", chain=b"c", kel=b"k", said="E")
     assert (issuance.constructed, issuance.updated) == ("", "")
+
+
+def test_the_moments_follow_every_earlier_field_so_positional_construction_is_unchanged():
+    """hostile pass on heti#73: fields added before ``nonced`` would shift it."""
+    issuance = produce.Issuance(b"a", b"c", b"k", "E", "R", "B", ("u", "a.u"))
+    assert issuance.nonced == ("u", "a.u") and issuance.constructed == ""
