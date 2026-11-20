@@ -251,7 +251,11 @@ def _grant_exn(*, facet, recipient, issuance, acdc, tel, message, far=None, blin
     sealed = _handoff(facet, serder=verifying._acdc(bytes(acdc)), recipient=recipient, tel=tel)
     disclosed = credentials.disclosures(lockbox=lockbox, aid=facet.aid, acdc=bytes(acdc),
                                         tel=None if tel is None else bytes(tel),
-                                        kept=blinders)
+                                        kept=blinders,
+                                        # What heti kept when it issued this credential, never a
+                                        # value the caller handed in (@2tr6lhe0).
+                                        held=credentials.kept_blinders(
+                                            lockbox=lockbox, aid=facet.aid, said=serder.said))
     if disclosed is not None:
         disclosed = [blinder.qb64 for blinder in verifying._disclosures(disclosed)]
     hab = lockbox._hab(facet.aid)

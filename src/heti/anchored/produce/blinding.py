@@ -140,7 +140,32 @@ def opened(*, lockbox, aid: str, sealed) -> str | None:
     return None
 
 
-def disclosed(*, salt: str, said: str, updates) -> list[Blinder]:
+def _committed(held, said: str) -> dict:
+    """The held disclosures keyed by their SAID as recomputed from their fields (@2tr6lhe0).
+
+    A blinder parsed from storage is not verified, so its claimed ``d`` proves nothing about the
+    fields beside it; one whose fields do not reproduce its ``d`` is left out. So is one that does
+    not name this credential issued. Only heti's own values are held: the blinder it kept when it
+    issued the credential, which it derived from this registry's salt at sequence number 1, so
+    :func:`disclosed` uses one only for the update at sn 1. A blinder a caller conveys never
+    spares a derivation, and neither does anything for a later update (churn, revocation).
+    """
+    from keri.kering import ValidationError
+
+    from .registries import ISSUED
+
+    verified = {}
+    for blinder in held:
+        try:
+            checked = Blinder(clan=BlindState, qb64b=bytes(blinder.qb64b), saidive=True)
+        except ValidationError:
+            continue
+        if (checked.crew.td, checked.crew.ts) == (said, ISSUED):
+            verified[checked.said] = checked
+    return verified
+
+
+def disclosed(*, salt: str, said: str, updates, held=()) -> list[Blinder]:
     """The disclosure for every blinded update in ``updates``, rebuilt from the registry's salt.
 
     Each update commits to one blinder, derived at its own sequence number from one of the
@@ -148,14 +173,22 @@ def disclosed(*, salt: str, said: str, updates) -> list[Blinder]:
     all (churn). The candidate whose SAID matches the update's ``b`` is its disclosure. An update
     none of them reproduces is left out, and a verifier then refuses for want of it, which is the
     fail-closed outcome rather than a guessed state.
+
+    ``held`` are disclosures already in hand; an update one of them answers, by its recomputed
+    SAID, takes it rather than being derived again (@2tr6lhe0).
     """
     from keri.kering import Ilks
 
     from .registries import ISSUED, REVOKED
 
-    blinders = []
+    blinders, known = [], _committed(held, said)
     for update in updates:
         if update.ilk != Ilks.bup:
+            continue
+        if update.sad["b"] in known and int(update.sad["n"], 16) == 1:
+            # Already in hand and verified: the same bytes derivation would select, without
+            # another argon2 pass (@2tr6lhe0).
+            blinders.append(known[update.sad["b"]])
             continue
         sn = int(update.sad["n"], 16)
         for acdc, state in ((said, ISSUED), (said, REVOKED), ("", "")):

@@ -783,3 +783,170 @@ def test_the_moments_follow_every_earlier_field_so_positional_construction_is_un
     """hostile pass on heti#73: fields added before ``nonced`` would shift it."""
     issuance = produce.Issuance(b"a", b"c", b"k", "E", "R", "B", ("u", "a.u"))
     assert issuance.nonced == ("u", "a.u") and issuance.constructed == ""
+
+
+def _counting_blinds(monkeypatch):
+    """Count keripy's argon2 derivations, which @2tr6lhe0 exists to avoid repeating."""
+    from heti.anchored.produce import blinding
+
+    calls, real = [], blinding.blind
+
+    def counted(**kwargs):
+        calls.append(kwargs)
+        return real(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", counted)
+    return calls
+
+
+async def test_a_grant_of_a_fresh_issuance_reuses_its_blinder_rather_than_deriving_it(
+        box, monkeypatch):
+    """@2tr6lhe0: same disclosure, no second argon2 pass."""
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    calls = _counting_blinds(monkeypatch)
+    grant = await issuer.grant_async(recipient=holder.aid, issuance=issuance)
+    assert calls == []
+    assert _attributes(grant)["blinders"] == [issuance.blinder]
+
+
+def _disclosed(box, issuer, issuance, *, tel=None, held=None, kept=None):
+    from heti.anchored.produce import credentials
+
+    found = credentials.disclosures(lockbox=box, aid=issuer.aid, acdc=issuance.acdc,
+                                    tel=issuance.chain if tel is None else tel, held=held,
+                                    kept=kept)
+    return found
+
+
+async def test_a_held_blinder_whose_fields_do_not_match_its_said_is_ignored_and_derived(
+        box, monkeypatch):
+    """A blinder parsed without verification can claim the committed d over other fields; its SAID
+    is recomputed, so it is never used, and the committed one is derived instead."""
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    real = Blinder(clan=BlindState, qb64=issuance.blinder)
+    crew = real.crew._asdict()
+    crew["ts"] = "revoked"
+    forged = Blinder(crew=crew, clan=BlindState, makify=False, verify=False)
+    assert forged.said == real.said
+    calls = _counting_blinds(monkeypatch)
+    found = _disclosed(box, issuer, issuance, held=forged.qb64b)
+    assert len(calls) == 1 and found == real.qb64b
+
+
+async def test_a_blinder_a_caller_conveys_never_spares_a_derivation(box, monkeypatch):
+    """hostile pass on heti#74: only derivation proves the salt and the sequence number, so only
+    heti's own values may stand in for it."""
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    issuer.forget(said=issuance.said)  # so nothing heti kept can stand in
+    calls = _counting_blinds(monkeypatch)
+    grant = issuer.grant(recipient=holder.aid, acdc=issuance.acdc, tel=issuance.chain,
+                         blinders=[issuance.blinder])
+    assert len(calls) == 1
+    assert _attributes(grant)["blinders"] == [issuance.blinder]
+
+
+async def test_a_held_blinder_naming_another_credential_is_not_used(box, monkeypatch):
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    other = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    calls = _counting_blinds(monkeypatch)
+    found = _disclosed(box, issuer, issuance, held=other.blinder)
+    assert len(calls) == 1 and found == issuance.blinder.encode()
+
+
+@pytest.mark.parametrize("damaged", (b"X", b"\x00\xff", "not cesr"))
+async def test_a_damaged_held_row_costs_a_derivation_and_never_the_disclosure(
+        box, monkeypatch, damaged):
+    """hostile pass on heti#74: parsing what is held must not stop the salt-backed path."""
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    calls = _counting_blinds(monkeypatch)
+    assert _disclosed(box, issuer, issuance, held=damaged) == issuance.blinder.encode()
+    assert len(calls) == 1
+
+
+async def test_after_a_churn_only_the_update_no_held_blinder_answers_is_derived(
+        box, monkeypatch):
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    churned = await issuer.churn(said=issuance.said)
+    calls = _counting_blinds(monkeypatch)
+    reused = _disclosed(box, issuer, issuance, tel=churned.chain, held=issuance.blinder)
+    assert calls and all(call["sn"] == 2 for call in calls)
+    monkeypatch.undo()
+    assert reused == _disclosed(box, issuer, issuance, tel=churned.chain)
+
+
+async def test_an_issuance_whose_salt_is_gone_still_conveys_no_unverified_blinder(box):
+    """@2tr6lhe0: the issuance's blinder only spares a derivation; it is not a fallback."""
+    from heti.anchored.produce import credentials
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    assert credentials.disclosures(lockbox=box, aid=holder.aid, acdc=issuance.acdc,
+                                   tel=issuance.chain, held=issuance.blinder) is None
+
+
+async def test_a_held_blinder_object_that_was_never_verified_is_checked_before_use(box,
+                                                                                  monkeypatch):
+    """Stored bytes are verified as they parse, but a Blinder object built with verify=False can
+    reach disclosed() directly, so its SAID is recomputed there too (@2tr6lhe0)."""
+    from heti.anchored.produce import blinding, verifying
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    real = Blinder(clan=BlindState, qb64=issuance.blinder)
+    crew = real.crew._asdict()
+    crew["ts"] = "revoked"
+    forged = Blinder(crew=crew, clan=BlindState, makify=False, verify=False)
+    _, updates = verifying._chain(issuance.chain)
+    salt = blinding.salt(lockbox=box, aid=issuer.aid, regid=issuance.regid)
+    calls = _counting_blinds(monkeypatch)
+    found = blinding.disclosed(salt=salt, said=issuance.said, updates=updates, held=[forged])
+    assert [one.qb64 for one in found] == [issuance.blinder] and len(calls) == 1
+
+
+async def test_a_grant_reads_the_blinder_heti_kept_never_the_one_an_issuance_claims(
+        box, monkeypatch):
+    """Fix pass on heti#74: an Issuance is a plain value a caller can build, so its blinder field
+    is not heti's; the blinder kept with the issued credential is what spares the derivation."""
+    import dataclasses
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    other = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    claimed = dataclasses.replace(issuance, blinder=other.blinder)
+    calls = _counting_blinds(monkeypatch)
+    grant = await issuer.grant_async(recipient=holder.aid, issuance=claimed)
+    assert calls == [] and _attributes(grant)["blinders"] == [issuance.blinder]
+
+
+async def test_a_credential_heti_no_longer_keeps_is_derived_at_grant(box, monkeypatch):
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    issuer.forget(said=issuance.said)
+    calls = _counting_blinds(monkeypatch)
+    grant = await issuer.grant_async(recipient=holder.aid, issuance=issuance)
+    assert len(calls) == 1 and _attributes(grant)["blinders"] == [issuance.blinder]
+
+
+async def test_a_kept_blinder_never_stands_in_for_an_update_at_another_sequence_number(
+        box, monkeypatch):
+    """Fix pass on heti#74: heti keeps only the issued blinder, made at sn 1, so an update at any
+    other sn whose b names it was not made with this salt there, and is derived (to nothing)."""
+    from keri.acdc import messaging
+
+    from heti.anchored.produce import blinding, verifying
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    rip, updates = verifying._chain(issuance.chain)
+    kept = Blinder(clan=BlindState, qb64=issuance.blinder)
+    replay = messaging.blindate(regid=issuance.regid, prior=updates[0].said, blid=kept.said, sn=2)
+    salt = blinding.salt(lockbox=box, aid=issuer.aid, regid=issuance.regid)
+    calls = _counting_blinds(monkeypatch)
+    found = blinding.disclosed(salt=salt, said=issuance.said, updates=[replay], held=[kept])
+    assert found == [] and len(calls) == 3

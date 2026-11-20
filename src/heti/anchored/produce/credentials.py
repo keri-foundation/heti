@@ -239,14 +239,18 @@ async def recheck(*, lockbox, aid: str, said: str, recency, timeout):
             return await lockbox.verify_acdc(acdc=raw, tel=tel,
                                              blinders=disclosures(
                                                  lockbox=lockbox, aid=aid, acdc=raw, tel=tel,
-                                                 kept=rows.blinders.get(keys=(aid, role, said))),
+                                                 kept=rows.blinders.get(keys=(aid, role, said)),
+                                                 held=rows.blinders.get(keys=(aid, role, said))),
                                              recency=recency, timeout=timeout)
     raise errors.NOT_RETAINED(aid=aid, said=said)
 
 
-def disclosures(*, lockbox, aid: str, acdc: bytes, tel: bytes | None, kept=None):
-    """What ``aid`` can disclose about ``tel``'s blinded state: derived afresh from the salt it
-    holds for the credential's registry when it holds one, else ``kept``, else None.
+def disclosures(*, lockbox, aid: str, acdc: bytes, tel: bytes | None, kept=None, held=None):
+    """What ``aid`` can disclose about ``tel``'s blinded state: from the salt it holds for the
+    credential's registry when it holds one, reusing any of ``held`` that verifies against its
+    update (@2tr6lhe0), else ``kept`` as given, else None. ``held`` is heti's own (the Issuance's
+    blinder, the retained rows) and is never conveyed unverified: it only spares a derivation.
+    ``kept`` may be a caller's, so it never does.
 
     Derived rather than remembered, because a chain that grew by a churn or a revocation needs
     a disclosure nobody conveyed (tick 7vhf).
@@ -259,9 +263,29 @@ def disclosures(*, lockbox, aid: str, acdc: bytes, tel: bytes | None, kept=None)
     salt = blinding.held(lockbox=lockbox, aid=aid, regid=rip.said)
     if salt is None:
         return kept
-    found = blinding.needed(blinding.disclosed(salt=salt, said=_read(bytes(acdc)).said,
-                                               updates=updates))
+    found = blinding.needed(blinding.disclosed(
+        salt=salt, said=_read(bytes(acdc)).said, updates=updates,
+        held=_held(held)))
     return blinding.stream(found) if found else kept
+
+
+def kept_blinders(*, lockbox, aid: str, said: str):
+    """The disclosures ``aid`` kept when it issued ``said``, or None: heti's own record, which
+    ``disclosures`` may reuse (@2tr6lhe0) where a caller's value never spares a derivation."""
+    return lockbox._kept.blinders.get(keys=(aid, ISSUED, said))
+
+
+def _held(value) -> list:
+    """Held disclosures, or none if they do not parse: a damaged row costs a derivation, never the
+    disclosure (hostile pass on heti#74)."""
+    from keri import kering
+
+    from . import blinding
+
+    try:
+        return blinding.parsed(value or ())
+    except (kering.KeriError, ValueError):
+        return []
 
 
 @dataclass(frozen=True)
