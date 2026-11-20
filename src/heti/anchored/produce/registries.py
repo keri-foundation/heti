@@ -380,6 +380,12 @@ class Registry:
         # Off the loop, and before any state is checked, so the await opens no window between a
         # check and what is kept; cancelled here, nothing has been kept (@8nxxzgxj).
         blinder = await blinding.blind_async(salt=salt, sn=1, acdc=acdc.said, state=ISSUED)
+        # The await is a window: the lockbox may have closed, or the issuer been abandoned or
+        # lost approval, while the blinder was derived, so issue's own checks run again before
+        # anything is kept (hostile pass on heti#75).
+        lockbox._open_or_raise()
+        _demand_live(facet.key_state)
+        facet._demand_approved()
 
         settled = await facet._settle_prior(timeout)
         if _reconcile(lockbox, self._aid) or settled:

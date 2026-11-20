@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import functools
+import os
 import threading
 from dataclasses import dataclass
 
@@ -103,6 +104,18 @@ a whole box."""
 
 _POOL: list = []
 _POOL_LOCK = threading.Lock()
+
+
+def _forget_pool() -> None:
+    """In a forked child: the parent's pool object survives the fork and its threads do not, so a
+    job sent to it would wait forever. The child makes its own on first use (hostile pass on
+    heti#75)."""
+    global _POOL_LOCK
+    _POOL.clear()
+    _POOL_LOCK = threading.Lock()
+
+
+os.register_at_fork(after_in_child=_forget_pool)
 
 
 def _pool():
