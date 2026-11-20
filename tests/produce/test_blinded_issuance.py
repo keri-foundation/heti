@@ -840,6 +840,7 @@ async def test_a_blinder_a_caller_conveys_never_spares_a_derivation(box, monkeyp
     heti's own values may stand in for it."""
     issuer, holder, schema = await _issuer_and_holder(box)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    issuer.forget(said=issuance.said)  # so nothing heti kept can stand in
     calls = _counting_blinds(monkeypatch)
     grant = issuer.grant(recipient=holder.aid, acdc=issuance.acdc, tel=issuance.chain,
                          blinders=[issuance.blinder])
@@ -906,3 +907,27 @@ async def test_a_held_blinder_object_that_was_never_verified_is_checked_before_u
     calls = _counting_blinds(monkeypatch)
     found = blinding.disclosed(salt=salt, said=issuance.said, updates=updates, held=[forged])
     assert [one.qb64 for one in found] == [issuance.blinder] and len(calls) == 1
+
+
+async def test_a_grant_reads_the_blinder_heti_kept_never_the_one_an_issuance_claims(
+        box, monkeypatch):
+    """Fix pass on heti#74: an Issuance is a plain value a caller can build, so its blinder field
+    is not heti's; the blinder kept with the issued credential is what spares the derivation."""
+    import dataclasses
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    other = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    claimed = dataclasses.replace(issuance, blinder=other.blinder)
+    calls = _counting_blinds(monkeypatch)
+    grant = await issuer.grant_async(recipient=holder.aid, issuance=claimed)
+    assert calls == [] and _attributes(grant)["blinders"] == [issuance.blinder]
+
+
+async def test_a_credential_heti_no_longer_keeps_is_derived_at_grant(box, monkeypatch):
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    issuer.forget(said=issuance.said)
+    calls = _counting_blinds(monkeypatch)
+    grant = await issuer.grant_async(recipient=holder.aid, issuance=issuance)
+    assert len(calls) == 1 and _attributes(grant)["blinders"] == [issuance.blinder]
