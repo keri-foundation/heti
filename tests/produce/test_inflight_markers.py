@@ -42,12 +42,14 @@ def _held(monkeypatch, *, crash=False):
     return gates
 
 
-async def _until(predicate):
-    for _ in range(1000):
-        if predicate():
-            return
-        await asyncio.sleep(0)
-    raise AssertionError("the condition never came true")
+async def _until(predicate, within: float = 10.0):
+    """Bounded by time, not by loop turns: an issue reaches its anchor only once its blinder has
+    come back from the pool (@8nxxzgxj), which no number of zero-length sleeps waits for."""
+    deadline = asyncio.get_running_loop().time() + within
+    while not predicate():
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError("the condition never came true")
+        await asyncio.sleep(0.005)
 
 
 def _ilks(lockbox, aid, said):
