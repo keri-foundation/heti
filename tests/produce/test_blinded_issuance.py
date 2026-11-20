@@ -931,3 +931,22 @@ async def test_a_credential_heti_no_longer_keeps_is_derived_at_grant(box, monkey
     calls = _counting_blinds(monkeypatch)
     grant = await issuer.grant_async(recipient=holder.aid, issuance=issuance)
     assert len(calls) == 1 and _attributes(grant)["blinders"] == [issuance.blinder]
+
+
+async def test_a_kept_blinder_never_stands_in_for_an_update_at_another_sequence_number(
+        box, monkeypatch):
+    """Fix pass on heti#74: heti keeps only the issued blinder, made at sn 1, so an update at any
+    other sn whose b names it was not made with this salt there, and is derived (to nothing)."""
+    from keri.acdc import messaging
+
+    from heti.anchored.produce import blinding, verifying
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    rip, updates = verifying._chain(issuance.chain)
+    kept = Blinder(clan=BlindState, qb64=issuance.blinder)
+    replay = messaging.blindate(regid=issuance.regid, prior=updates[0].said, blid=kept.said, sn=2)
+    salt = blinding.salt(lockbox=box, aid=issuer.aid, regid=issuance.regid)
+    calls = _counting_blinds(monkeypatch)
+    found = blinding.disclosed(salt=salt, said=issuance.said, updates=[replay], held=[kept])
+    assert found == [] and len(calls) == 3
