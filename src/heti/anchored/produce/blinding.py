@@ -13,6 +13,10 @@ its own registry without asking the issuer per event.
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
+import functools
+import threading
 from dataclasses import dataclass
 
 from keri.core import Blinder, BlindState, MtrDex
@@ -90,6 +94,34 @@ def salt(*, lockbox, aid: str, regid: str) -> str:
     if found is None:
         raise errors.NO_REGISTRY_SALT(regid=regid)
     return found
+
+
+BLIND_WORKERS = 4
+"""How many derivations run at once in this process (@8nxxzgxj): argon2 holds 64 MiB a call, so
+four bounds it at 256 MiB, and lets a busy home blind on about four cores without one home taking
+a whole box."""
+
+_POOL: list = []
+_POOL_LOCK = threading.Lock()
+
+
+def _pool():
+    """The process-wide pool, made on first use; its idle threads wait on a queue at no CPU."""
+    with _POOL_LOCK:
+        if not _POOL:
+            _POOL.append(concurrent.futures.ThreadPoolExecutor(
+                max_workers=BLIND_WORKERS, thread_name_prefix="heti-blind"))
+        return _POOL[0]
+
+
+async def blind_async(*, salt: str, sn: int, acdc: str = "", state: str = "") -> Blinder:
+    """:func:`blind` on the bounded pool, so argon2, which releases the GIL, leaves the loop free.
+
+    Looked up by name when called, so whatever ``blind`` is at that moment is what runs.
+    """
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(
+        _pool(), functools.partial(blind, salt=salt, sn=sn, acdc=acdc, state=state))
 
 
 def blind(*, salt: str, sn: int, acdc: str = "", state: str = "") -> Blinder:
