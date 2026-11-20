@@ -377,6 +377,9 @@ class Registry:
             # then (ipex.grant). An issuee this lockbox has not resolved is issued to as before,
             # and granted the disclosures with no salt (@24n8tv37).
             blinding.sealed(keys=known, salt=salt)
+        # Off the loop, and before any state is checked, so the await opens no window between a
+        # check and what is kept; cancelled here, nothing has been kept (@8nxxzgxj).
+        blinder = await blinding.blind_async(salt=salt, sn=1, acdc=acdc.said, state=ISSUED)
 
         settled = await facet._settle_prior(timeout)
         if _reconcile(lockbox, self._aid) or settled:
@@ -385,11 +388,16 @@ class Registry:
             # whether this call settled the earlier issue or another act already had. What it
             # issued is recorded first, so the caller can find it and grant it.
             raise errors.PRIOR_SETTLED(aid=self._aid)
+        # Every await above (deriving the blinder, settling a prior act) is a window in which the
+        # lockbox may close or the issuer be abandoned or lose approval, so issue's own checks run
+        # again here, the last moment before anything is kept (hostile pass on heti#75).
+        lockbox._open_or_raise()
+        _demand_live(facet.key_state)
+        facet._demand_approved()
         lockbox._drain()
         incepting = rip is not None
         if not incepting:
             rip = _demand_empty(lockbox, self._regid)
-        blinder = blinding.blind(salt=salt, sn=1, acdc=acdc.said, state=ISSUED)
         updated = nowIso8601()  # @3ec64md4: the update's own dt, reported as what it claims
         bup = messaging.blindate(regid=self._regid, prior=rip.said, blid=blinder.said, sn=1,
                                  stamp=updated)

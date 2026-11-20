@@ -42,12 +42,14 @@ def _held(monkeypatch, *, crash=False):
     return gates
 
 
-async def _until(predicate):
-    for _ in range(1000):
-        if predicate():
-            return
-        await asyncio.sleep(0)
-    raise AssertionError("the condition never came true")
+async def _until(predicate, within: float = 10.0):
+    """Bounded by time, not by loop turns: an issue reaches its anchor only once its blinder has
+    come back from the pool (@8nxxzgxj), which no number of zero-length sleeps waits for."""
+    deadline = asyncio.get_running_loop().time() + within
+    while not predicate():
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError("the condition never came true")
+        await asyncio.sleep(0.005)
 
 
 def _ilks(lockbox, aid, said):
@@ -69,9 +71,16 @@ async def test_concurrent_issues_on_one_facet_each_hold_a_marker_and_clear_only_
         await _until(lambda: len(gates) == 4)
         marked = blinding.in_flight(lockbox=box, aid=issuer.aid)
         assert len(set(marked)) == 4, "every issue in flight holds a marker of its own"
-        for left, (gate, task) in zip((3, 2, 1, 0), zip(gates, tasks)):
+        # Gates are in the order issues reached their anchors, which is not creation order once
+        # blinders come back from a pool (@8nxxzgxj), so each gate is followed by whichever issue
+        # it released.
+        pending = set(tasks)
+        for left, gate in zip((3, 2, 1, 0), list(gates)):
             gate.set()
-            issuance = await task
+            done, pending = await asyncio.wait(pending, timeout=30,
+                                               return_when=asyncio.FIRST_COMPLETED)
+            assert len(done) == 1, "opening one gate finishes exactly one issue"
+            issuance = done.pop().result()
             assert issuance.said in marked
             remaining = blinding.in_flight(lockbox=box, aid=issuer.aid)
             assert issuance.said not in remaining and len(remaining) == left, \

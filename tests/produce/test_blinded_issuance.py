@@ -950,3 +950,148 @@ async def test_a_kept_blinder_never_stands_in_for_an_update_at_another_sequence_
     calls = _counting_blinds(monkeypatch)
     found = blinding.disclosed(salt=salt, said=issuance.said, updates=[replay], held=[kept])
     assert found == [] and len(calls) == 3
+
+
+async def test_an_issue_derives_its_blinder_off_the_event_loop(box, monkeypatch):
+    """@8nxxzgxj: argon2 releases the GIL, so a thread spares the loop a quarter second."""
+    import threading
+
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    threads, real = [], blinding.blind
+
+    def where(**kwargs):
+        threads.append(threading.get_ident())
+        return real(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", where)
+    await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    assert threads and threading.get_ident() not in threads
+
+
+async def test_the_loop_keeps_answering_while_an_issue_is_blinded(box, monkeypatch):
+    import asyncio
+    import threading
+
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    started, release, real = threading.Event(), threading.Event(), blinding.blind
+
+    def slow(**kwargs):
+        started.set()
+        release.wait(5)
+        return real(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", slow)
+    issuing = asyncio.ensure_future(
+        issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid))
+    while not started.is_set():
+        await asyncio.sleep(0.01)
+    ticked = 0
+    for _ in range(3):
+        await asyncio.sleep(0)
+        ticked += 1
+    assert ticked == 3 and not issuing.done()
+    release.set()
+    assert (await issuing).blinder
+
+
+def test_at_most_blind_workers_derivations_run_at_once():
+    """@8nxxzgxj: argon2 holds 64 MiB a call, so the pool is bounded, and shared process-wide."""
+    from heti.anchored.produce import blinding
+
+    pool = blinding._pool()
+    assert pool is blinding._pool()
+    assert pool._max_workers == blinding.BLIND_WORKERS == 4
+
+
+async def test_an_issue_cancelled_while_blinding_keeps_nothing(box, monkeypatch):
+    import asyncio
+    import threading
+
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    started, release, real = threading.Event(), threading.Event(), blinding.blind
+
+    def slow(**kwargs):
+        started.set()
+        release.wait(5)
+        return real(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", slow)
+    issuing = asyncio.ensure_future(
+        issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid))
+    while not started.is_set():
+        await asyncio.sleep(0.01)
+    issuing.cancel()
+    release.set()
+    try:
+        await issuing
+    except asyncio.CancelledError:
+        pass
+    assert issuer.credentials(role="issued") == () and issuer.registries() == ()
+
+
+async def test_an_issuer_abandoned_while_its_blinder_is_derived_keeps_nothing(
+        box, monkeypatch, raises_code):
+    """Hostile pass on heti#75: the await on the pool is a window, so liveness is checked again
+    once the blinder is back, before anything is kept."""
+    import asyncio
+    import threading
+
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    started, release, real = threading.Event(), threading.Event(), blinding.blind
+
+    def slow(**kwargs):
+        started.set()
+        release.wait(5)
+        return real(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", slow)
+    issuing = asyncio.ensure_future(
+        issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid))
+    while not started.is_set():
+        await asyncio.sleep(0.01)
+    monkeypatch.setattr(blinding, "blind", real)
+    await issuer.abandon()
+    release.set()
+    with raises_code(errors.ABANDONED):
+        await issuing
+    assert issuer.credentials(role="issued") == () and issuer.registries() == ()
+
+
+def test_a_forked_child_blinds_on_a_pool_of_its_own():
+    """Hostile pass on heti#75: a child inherits the parent's pool object but none of its threads,
+    so the pool is dropped in the child and made again on first use."""
+    import os
+
+    from heti.anchored.produce import blinding
+
+    parent = blinding._pool()
+    for future in [parent.submit(int) for _ in range(blinding.BLIND_WORKERS)]:
+        future.result()
+    pid = os.fork()
+    if pid == 0:  # pragma: no cover - the child reports through its exit status
+        try:
+            ok = blinding._pool() is not parent and blinding._pool().submit(int).result(5) == 0
+        except BaseException:
+            ok = False
+        os._exit(0 if ok else 1)
+    _, status = os.waitpid(pid, 0)
+    assert os.waitstatus_to_exitcode(status) == 0
+
+
+def test_forgetting_the_pool_makes_the_next_use_build_a_fresh_one():
+    """What the fork hook runs in the child, run here so the gate sees it."""
+    from heti.anchored.produce import blinding
+
+    before = blinding._pool()
+    blinding._forget_pool()
+    after = blinding._pool()
+    assert after is not before and after.submit(int).result(5) == 0
+    before.shutdown(wait=False)
