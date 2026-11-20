@@ -140,21 +140,29 @@ def opened(*, lockbox, aid: str, sealed) -> str | None:
     return None
 
 
-def _committed(held) -> dict:
+def _committed(held, said: str) -> dict:
     """The held disclosures keyed by their SAID as recomputed from their fields (@2tr6lhe0).
 
-    A blinder parsed from storage or from a caller is not verified, so its claimed ``d`` proves
-    nothing about the fields beside it; one whose fields do not reproduce its ``d`` is left out.
+    A blinder parsed from storage is not verified, so its claimed ``d`` proves nothing about the
+    fields beside it; one whose fields do not reproduce its ``d`` is left out. So is one that does
+    not name a state this credential's registry can hold: ``said`` issued or revoked, or nothing,
+    which is churn. Only heti's own values are held (the Issuance's blinder and the blinders
+    retained with the credential, both derived from this registry's salt at their own sequence
+    numbers); a blinder a caller conveys never spares a derivation.
     """
     from keri.kering import ValidationError
 
+    from .registries import ISSUED, REVOKED
+
+    states = {(said, ISSUED), (said, REVOKED), ("", "")}
     verified = {}
     for blinder in held:
         try:
             checked = Blinder(clan=BlindState, qb64b=bytes(blinder.qb64b), saidive=True)
         except ValidationError:
             continue
-        verified[checked.said] = checked
+        if (checked.crew.td, checked.crew.ts) in states:
+            verified[checked.said] = checked
     return verified
 
 
@@ -174,7 +182,7 @@ def disclosed(*, salt: str, said: str, updates, held=()) -> list[Blinder]:
 
     from .registries import ISSUED, REVOKED
 
-    blinders, known = [], _committed(held)
+    blinders, known = [], _committed(held, said)
     for update in updates:
         if update.ilk != Ilks.bup:
             continue

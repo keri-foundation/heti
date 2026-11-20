@@ -239,16 +239,18 @@ async def recheck(*, lockbox, aid: str, said: str, recency, timeout):
             return await lockbox.verify_acdc(acdc=raw, tel=tel,
                                              blinders=disclosures(
                                                  lockbox=lockbox, aid=aid, acdc=raw, tel=tel,
-                                                 kept=rows.blinders.get(keys=(aid, role, said))),
+                                                 kept=rows.blinders.get(keys=(aid, role, said)),
+                                                 held=rows.blinders.get(keys=(aid, role, said))),
                                              recency=recency, timeout=timeout)
     raise errors.NOT_RETAINED(aid=aid, said=said)
 
 
 def disclosures(*, lockbox, aid: str, acdc: bytes, tel: bytes | None, kept=None, held=None):
     """What ``aid`` can disclose about ``tel``'s blinded state: from the salt it holds for the
-    credential's registry when it holds one, reusing any of ``kept`` or ``held`` that verifies
-    against its update (@2tr6lhe0), else ``kept`` as given, else None. ``held`` is never conveyed
-    unverified: it only spares a derivation.
+    credential's registry when it holds one, reusing any of ``held`` that verifies against its
+    update (@2tr6lhe0), else ``kept`` as given, else None. ``held`` is heti's own (the Issuance's
+    blinder, the retained rows) and is never conveyed unverified: it only spares a derivation.
+    ``kept`` may be a caller's, so it never does.
 
     Derived rather than remembered, because a chain that grew by a churn or a revocation needs
     a disclosure nobody conveyed (tick 7vhf).
@@ -263,8 +265,21 @@ def disclosures(*, lockbox, aid: str, acdc: bytes, tel: bytes | None, kept=None,
         return kept
     found = blinding.needed(blinding.disclosed(
         salt=salt, said=_read(bytes(acdc)).said, updates=updates,
-        held=[*blinding.parsed(kept or ()), *blinding.parsed(held or ())]))
+        held=_held(held)))
     return blinding.stream(found) if found else kept
+
+
+def _held(value) -> list:
+    """Held disclosures, or none if they do not parse: a damaged row costs a derivation, never the
+    disclosure (hostile pass on heti#74)."""
+    from keri import kering
+
+    from . import blinding
+
+    try:
+        return blinding.parsed(value or ())
+    except (kering.KeriError, ValueError):
+        return []
 
 
 @dataclass(frozen=True)
