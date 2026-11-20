@@ -145,23 +145,22 @@ def _committed(held, said: str) -> dict:
 
     A blinder parsed from storage is not verified, so its claimed ``d`` proves nothing about the
     fields beside it; one whose fields do not reproduce its ``d`` is left out. So is one that does
-    not name a state this credential's registry can hold: ``said`` issued or revoked, or nothing,
-    which is churn. Only heti's own values are held (the Issuance's blinder and the blinders
-    retained with the credential, both derived from this registry's salt at their own sequence
-    numbers); a blinder a caller conveys never spares a derivation.
+    not name this credential issued. Only heti's own values are held: the blinder it kept when it
+    issued the credential, which it derived from this registry's salt at sequence number 1, so
+    :func:`disclosed` uses one only for the update at sn 1. A blinder a caller conveys never
+    spares a derivation, and neither does anything for a later update (churn, revocation).
     """
     from keri.kering import ValidationError
 
-    from .registries import ISSUED, REVOKED
+    from .registries import ISSUED
 
-    states = {(said, ISSUED), (said, REVOKED), ("", "")}
     verified = {}
     for blinder in held:
         try:
             checked = Blinder(clan=BlindState, qb64b=bytes(blinder.qb64b), saidive=True)
         except ValidationError:
             continue
-        if (checked.crew.td, checked.crew.ts) in states:
+        if (checked.crew.td, checked.crew.ts) == (said, ISSUED):
             verified[checked.said] = checked
     return verified
 
@@ -186,7 +185,7 @@ def disclosed(*, salt: str, said: str, updates, held=()) -> list[Blinder]:
     for update in updates:
         if update.ilk != Ilks.bup:
             continue
-        if update.sad["b"] in known:
+        if update.sad["b"] in known and int(update.sad["n"], 16) == 1:
             # Already in hand and verified: the same bytes derivation would select, without
             # another argon2 pass (@2tr6lhe0).
             blinders.append(known[update.sad["b"]])
