@@ -269,6 +269,12 @@ def disclosures(*, lockbox, aid: str, acdc: bytes, tel: bytes | None, kept=None,
     return blinding.stream(found) if found else kept
 
 
+def kept_blinders(*, lockbox, aid: str, said: str):
+    """The disclosures ``aid`` kept when it issued ``said``, or None: heti's own record, which
+    ``disclosures`` may reuse (@2tr6lhe0) where a caller's value never spares a derivation."""
+    return lockbox._kept.blinders.get(keys=(aid, ISSUED, said))
+
+
 def _held(value) -> list:
     """Held disclosures, or none if they do not parse: a damaged row costs a derivation, never the
     disclosure (hostile pass on heti#74)."""
