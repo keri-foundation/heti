@@ -810,10 +810,19 @@ async def test_a_grant_of_a_fresh_issuance_reuses_its_blinder_rather_than_derivi
     assert _attributes(grant)["blinders"] == [issuance.blinder]
 
 
+def _disclosed(box, issuer, issuance, *, tel=None, held=None, kept=None):
+    from heti.anchored.produce import credentials
+
+    found = credentials.disclosures(lockbox=box, aid=issuer.aid, acdc=issuance.acdc,
+                                    tel=issuance.chain if tel is None else tel, held=held,
+                                    kept=kept)
+    return found
+
+
 async def test_a_held_blinder_whose_fields_do_not_match_its_said_is_ignored_and_derived(
         box, monkeypatch):
     """A blinder parsed without verification can claim the committed d over other fields; its SAID
-    is recomputed, so it is never conveyed, and the committed one is derived instead."""
+    is recomputed, so it is never used, and the committed one is derived instead."""
     issuer, holder, schema = await _issuer_and_holder(box)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     real = Blinder(clan=BlindState, qb64=issuance.blinder)
@@ -822,10 +831,40 @@ async def test_a_held_blinder_whose_fields_do_not_match_its_said_is_ignored_and_
     forged = Blinder(crew=crew, clan=BlindState, makify=False, verify=False)
     assert forged.said == real.said
     calls = _counting_blinds(monkeypatch)
+    found = _disclosed(box, issuer, issuance, held=forged.qb64b)
+    assert len(calls) == 1 and found == real.qb64b
+
+
+async def test_a_blinder_a_caller_conveys_never_spares_a_derivation(box, monkeypatch):
+    """hostile pass on heti#74: only derivation proves the salt and the sequence number, so only
+    heti's own values may stand in for it."""
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    calls = _counting_blinds(monkeypatch)
     grant = issuer.grant(recipient=holder.aid, acdc=issuance.acdc, tel=issuance.chain,
-                         blinders=[forged])
+                         blinders=[issuance.blinder])
     assert len(calls) == 1
     assert _attributes(grant)["blinders"] == [issuance.blinder]
+
+
+async def test_a_held_blinder_naming_another_credential_is_not_used(box, monkeypatch):
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    other = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    calls = _counting_blinds(monkeypatch)
+    found = _disclosed(box, issuer, issuance, held=other.blinder)
+    assert len(calls) == 1 and found == issuance.blinder.encode()
+
+
+@pytest.mark.parametrize("damaged", (b"X", b"\x00\xff", "not cesr"))
+async def test_a_damaged_held_row_costs_a_derivation_and_never_the_disclosure(
+        box, monkeypatch, damaged):
+    """hostile pass on heti#74: parsing what is held must not stop the salt-backed path."""
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    calls = _counting_blinds(monkeypatch)
+    assert _disclosed(box, issuer, issuance, held=damaged) == issuance.blinder.encode()
+    assert len(calls) == 1
 
 
 async def test_after_a_churn_only_the_update_no_held_blinder_answers_is_derived(
@@ -834,12 +873,10 @@ async def test_after_a_churn_only_the_update_no_held_blinder_answers_is_derived(
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     churned = await issuer.churn(said=issuance.said)
     calls = _counting_blinds(monkeypatch)
-    grant = issuer.grant(recipient=holder.aid, acdc=issuance.acdc, tel=churned.chain,
-                         blinders=[issuance.blinder])
-    assert all(call["sn"] == 2 for call in calls) and calls
+    reused = _disclosed(box, issuer, issuance, tel=churned.chain, held=issuance.blinder)
+    assert calls and all(call["sn"] == 2 for call in calls)
     monkeypatch.undo()
-    derived = issuer.grant(recipient=holder.aid, acdc=issuance.acdc, tel=churned.chain)
-    assert _attributes(grant)["blinders"] == _attributes(derived)["blinders"]
+    assert reused == _disclosed(box, issuer, issuance, tel=churned.chain)
 
 
 async def test_an_issuance_whose_salt_is_gone_still_conveys_no_unverified_blinder(box):
