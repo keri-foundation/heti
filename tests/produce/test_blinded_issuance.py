@@ -950,3 +950,86 @@ async def test_a_kept_blinder_never_stands_in_for_an_update_at_another_sequence_
     calls = _counting_blinds(monkeypatch)
     found = blinding.disclosed(salt=salt, said=issuance.said, updates=[replay], held=[kept])
     assert found == [] and len(calls) == 3
+
+
+async def test_an_issue_derives_its_blinder_off_the_event_loop(box, monkeypatch):
+    """@8nxxzgxj: argon2 releases the GIL, so a thread spares the loop a quarter second."""
+    import threading
+
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    threads, real = [], blinding.blind
+
+    def where(**kwargs):
+        threads.append(threading.get_ident())
+        return real(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", where)
+    await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    assert threads and threading.get_ident() not in threads
+
+
+async def test_the_loop_keeps_answering_while_an_issue_is_blinded(box, monkeypatch):
+    import asyncio
+    import threading
+
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    started, release, real = threading.Event(), threading.Event(), blinding.blind
+
+    def slow(**kwargs):
+        started.set()
+        release.wait(5)
+        return real(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", slow)
+    issuing = asyncio.ensure_future(
+        issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid))
+    while not started.is_set():
+        await asyncio.sleep(0.01)
+    ticked = 0
+    for _ in range(3):
+        await asyncio.sleep(0)
+        ticked += 1
+    assert ticked == 3 and not issuing.done()
+    release.set()
+    assert (await issuing).blinder
+
+
+def test_at_most_blind_workers_derivations_run_at_once():
+    """@8nxxzgxj: argon2 holds 64 MiB a call, so the pool is bounded, and shared process-wide."""
+    from heti.anchored.produce import blinding
+
+    pool = blinding._pool()
+    assert pool is blinding._pool()
+    assert pool._max_workers == blinding.BLIND_WORKERS == 4
+
+
+async def test_an_issue_cancelled_while_blinding_keeps_nothing(box, monkeypatch):
+    import asyncio
+    import threading
+
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    started, release, real = threading.Event(), threading.Event(), blinding.blind
+
+    def slow(**kwargs):
+        started.set()
+        release.wait(5)
+        return real(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", slow)
+    issuing = asyncio.ensure_future(
+        issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid))
+    while not started.is_set():
+        await asyncio.sleep(0.01)
+    issuing.cancel()
+    release.set()
+    try:
+        await issuing
+    except asyncio.CancelledError:
+        pass
+    assert issuer.credentials(role="issued") == () and issuer.registries() == ()
