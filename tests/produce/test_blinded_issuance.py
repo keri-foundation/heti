@@ -1033,3 +1033,65 @@ async def test_an_issue_cancelled_while_blinding_keeps_nothing(box, monkeypatch)
     except asyncio.CancelledError:
         pass
     assert issuer.credentials(role="issued") == () and issuer.registries() == ()
+
+
+async def test_an_issuer_abandoned_while_its_blinder_is_derived_keeps_nothing(
+        box, monkeypatch, raises_code):
+    """Hostile pass on heti#75: the await on the pool is a window, so liveness is checked again
+    once the blinder is back, before anything is kept."""
+    import asyncio
+    import threading
+
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    started, release, real = threading.Event(), threading.Event(), blinding.blind
+
+    def slow(**kwargs):
+        started.set()
+        release.wait(5)
+        return real(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", slow)
+    issuing = asyncio.ensure_future(
+        issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid))
+    while not started.is_set():
+        await asyncio.sleep(0.01)
+    monkeypatch.setattr(blinding, "blind", real)
+    await issuer.abandon()
+    release.set()
+    with raises_code(errors.ABANDONED):
+        await issuing
+    assert issuer.credentials(role="issued") == () and issuer.registries() == ()
+
+
+def test_a_forked_child_blinds_on_a_pool_of_its_own():
+    """Hostile pass on heti#75: a child inherits the parent's pool object but none of its threads,
+    so the pool is dropped in the child and made again on first use."""
+    import os
+
+    from heti.anchored.produce import blinding
+
+    parent = blinding._pool()
+    for future in [parent.submit(int) for _ in range(blinding.BLIND_WORKERS)]:
+        future.result()
+    pid = os.fork()
+    if pid == 0:  # pragma: no cover - the child reports through its exit status
+        try:
+            ok = blinding._pool() is not parent and blinding._pool().submit(int).result(5) == 0
+        except BaseException:
+            ok = False
+        os._exit(0 if ok else 1)
+    _, status = os.waitpid(pid, 0)
+    assert os.waitstatus_to_exitcode(status) == 0
+
+
+def test_forgetting_the_pool_makes_the_next_use_build_a_fresh_one():
+    """What the fork hook runs in the child, run here so the gate sees it."""
+    from heti.anchored.produce import blinding
+
+    before = blinding._pool()
+    blinding._forget_pool()
+    after = blinding._pool()
+    assert after is not before and after.submit(int).result(5) == 0
+    before.shutdown(wait=False)
