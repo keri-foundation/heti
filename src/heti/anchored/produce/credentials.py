@@ -244,9 +244,11 @@ async def recheck(*, lockbox, aid: str, said: str, recency, timeout):
     raise errors.NOT_RETAINED(aid=aid, said=said)
 
 
-def disclosures(*, lockbox, aid: str, acdc: bytes, tel: bytes | None, kept=None):
-    """What ``aid`` can disclose about ``tel``'s blinded state: derived afresh from the salt it
-    holds for the credential's registry when it holds one, else ``kept``, else None.
+def disclosures(*, lockbox, aid: str, acdc: bytes, tel: bytes | None, kept=None, held=None):
+    """What ``aid`` can disclose about ``tel``'s blinded state: from the salt it holds for the
+    credential's registry when it holds one, reusing any of ``kept`` or ``held`` that verifies
+    against its update (@2tr6lhe0), else ``kept`` as given, else None. ``held`` is never conveyed
+    unverified: it only spares a derivation.
 
     Derived rather than remembered, because a chain that grew by a churn or a revocation needs
     a disclosure nobody conveyed (tick 7vhf).
@@ -259,8 +261,9 @@ def disclosures(*, lockbox, aid: str, acdc: bytes, tel: bytes | None, kept=None)
     salt = blinding.held(lockbox=lockbox, aid=aid, regid=rip.said)
     if salt is None:
         return kept
-    found = blinding.needed(blinding.disclosed(salt=salt, said=_read(bytes(acdc)).said,
-                                               updates=updates))
+    found = blinding.needed(blinding.disclosed(
+        salt=salt, said=_read(bytes(acdc)).said, updates=updates,
+        held=[*blinding.parsed(kept or ()), *blinding.parsed(held or ())]))
     return blinding.stream(found) if found else kept
 
 

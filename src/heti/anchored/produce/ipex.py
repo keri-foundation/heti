@@ -251,7 +251,10 @@ def _grant_exn(*, facet, recipient, issuance, acdc, tel, message, far=None, blin
     sealed = _handoff(facet, serder=verifying._acdc(bytes(acdc)), recipient=recipient, tel=tel)
     disclosed = credentials.disclosures(lockbox=lockbox, aid=facet.aid, acdc=bytes(acdc),
                                         tel=None if tel is None else bytes(tel),
-                                        kept=blinders)
+                                        kept=blinders,
+                                        # The disclosure issue just made, reused once it verifies
+                                        # rather than derived again (@2tr6lhe0).
+                                        held=getattr(issuance, "blinder", None) or None)
     if disclosed is not None:
         disclosed = [blinder.qb64 for blinder in verifying._disclosures(disclosed)]
     hab = lockbox._hab(facet.aid)
