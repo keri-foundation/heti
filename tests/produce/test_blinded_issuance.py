@@ -887,3 +887,22 @@ async def test_an_issuance_whose_salt_is_gone_still_conveys_no_unverified_blinde
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     assert credentials.disclosures(lockbox=box, aid=holder.aid, acdc=issuance.acdc,
                                    tel=issuance.chain, held=issuance.blinder) is None
+
+
+async def test_a_held_blinder_object_that_was_never_verified_is_checked_before_use(box,
+                                                                                  monkeypatch):
+    """Stored bytes are verified as they parse, but a Blinder object built with verify=False can
+    reach disclosed() directly, so its SAID is recomputed there too (@2tr6lhe0)."""
+    from heti.anchored.produce import blinding, verifying
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    real = Blinder(clan=BlindState, qb64=issuance.blinder)
+    crew = real.crew._asdict()
+    crew["ts"] = "revoked"
+    forged = Blinder(crew=crew, clan=BlindState, makify=False, verify=False)
+    _, updates = verifying._chain(issuance.chain)
+    salt = blinding.salt(lockbox=box, aid=issuer.aid, regid=issuance.regid)
+    calls = _counting_blinds(monkeypatch)
+    found = blinding.disclosed(salt=salt, said=issuance.said, updates=updates, held=[forged])
+    assert [one.qb64 for one in found] == [issuance.blinder] and len(calls) == 1
