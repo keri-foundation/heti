@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 
 from keri import kering
-from keri.acdc import chaining, edging, regeventing
+from keri.acdc import chaining, edging, regeventing, relating
 from keri.core import Blinder, Counter, Noncer, Parser, Prefixer, serdering
 from keri.core.mapping import Aggor, Compactor, Mapper
 from keri.kering import Ilks, Version, Vrsn_2_0
@@ -38,7 +38,7 @@ from heti.anchored.consume.resolve import (_reject_time_addressing, meets_thresh
                                            read_key_state, satisfied_by)
 from heti.anchored.errors import UNWATCHED, WATCHER_TIMEOUT
 
-from . import errors, fitness, keystate, observed, readthrough, schemas
+from . import errors, fitness, keystate, observed, schemas
 from .registries import REVOKED, _demand_strict_direct
 
 __all__ = ["AT_ACT", "CURRENT", "HEAD", "AcdcVerdict", "LinkStanding", "Observation",
@@ -925,9 +925,12 @@ def _prepare_walk(lockbox, serder, presented):
     return nodes, table, reached
 
 
-def _delegator(database, aid):
-    """The identifier that delegated ``aid``, if this lockbox holds its key state and it has one."""
-    return getattr(readthrough.kever(database.kevers, aid), "delpre", None)
+def _delegation(database, kevers):
+    """DI2I's question, whether ``pre`` is ``delpre`` or delegated from it, answered by keripy's
+    anchored climb over ``kevers``: the delegator's anchoring seal and DND at every hop, never
+    the delegate's own ``di`` claim, which keripy accepts unanchored for a locally owned
+    inception (@9l888c39). Returns the edging contract: "" for, a reason against, None pending."""
+    return lambda pre, delpre: relating.delegationRefusal(kevers, database, pre, delpre)
 
 
 def _reject_unneeded_as_of(entries, near, prepared):
@@ -995,7 +998,7 @@ async def _walked(lockbox, serder, prepared, observation, *, recency, timeout,
     ward = _ward_bindings(lockbox, serder, reached, table)
 
     verdict = _edges(serder, reached, table, standings, lockbox,
-                     lambda aid: _delegator(database, aid))
+                     _delegation(database, database.kevers))
     _judged(serder, verdict)
     # After the fork's judgment, so a pin naming a schema heti does not hold keeps its own
     # refusal; before acceptance, so a lookalike far node never passes (@2zf2zue9).
@@ -1218,7 +1221,30 @@ _IssueeConcealed = namedtuple("_IssueeConcealed", "said where")
 
 
 class _Unseen(Exception):
-    """A DI2I asked for the delegator of an issuer whose key state was set aside."""
+    """A DI2I's climb reached an identifier whose key state was set aside."""
+
+
+class _SetAside:
+    """Key state as the delegation climb reads it, except that an identifier whose KEL was set
+    aside is not an answer of any kind: reading it raises, so the walker makes the edge
+    undecided rather than letting the climb call it pending or, worse, not delegated
+    (@48sfwh2p). Only ``in`` and ``[]``, which is all the climb uses and both of which keripy's
+    statedict reads through to the database on."""
+
+    def __init__(self, kevers, unseen):
+        self._kevers, self._unseen = kevers, unseen
+
+    def _check(self, aid):
+        if aid in self._unseen:
+            raise _Unseen(aid)
+
+    def __contains__(self, aid):
+        self._check(aid)
+        return aid in self._kevers
+
+    def __getitem__(self, aid):
+        self._check(aid)
+        return self._kevers[aid]
 
 
 class _Walker(edging._Walker):
@@ -1248,8 +1274,8 @@ class _Walker(edging._Walker):
         try:
             return super().relation(ops, dop, near=near, far=far)
         except _Unseen as unseen:
-            return chaining.unknown(f"{dop} edge to node {far.said} turns on the delegation of "
-                                    f"{unseen.args[0]}, whose key state is not verified",
+            return chaining.unknown(f"{dop} edge to node {far.said} turns on the key state of "
+                                    f"{unseen.args[0]}, which is not verified",
                                     retryable=True)
 
 
@@ -1310,13 +1336,13 @@ def _concealed_defaults(serder, reached, table):
     return found.items()
 
 
-def _edges(serder, reached, table, standings, lockbox, delegators):
+def _edges(serder, reached, table, standings, lockbox, delegation):
     """The verdict over the edges: the fork's walker (``edging.verifyEdges`` minus its key
     check, which ``table`` keyed by SAID already satisfies), under heti's reducer table."""
     walker = _Walker(nodes={said: table[said] for said in reached},
                      standing=lambda far: standings[far.said],
                      schemas=lambda said: lockbox._schema(said),
-                     delegators=delegators, reducers=_REDUCERS)
+                     delegation=delegation, reducers=_REDUCERS)
     try:
         return walker.section(serder)
     except edging.EdgeShapeError as failure:
@@ -1330,13 +1356,8 @@ def _outranked(serder, reached, table, standings, aside, lockbox, unseen) -> Non
     A DI2I that needs the delegation of an issuer set aside is undecided, never failed.
     """
     database = lockbox._hby.db
-
-    def delegators(aid):
-        if aid in unseen:
-            raise _Unseen(aid)
-        return _delegator(database, aid)
-
-    verdict = _edges(serder, reached, table, standings, lockbox, delegators)
+    verdict = _edges(serder, reached, table, standings, lockbox,
+                     _delegation(database, _SetAside(database.kevers, unseen)))
     if verdict.verdict == chaining.Verdicts.invalid:
         _judged(serder, verdict)
     raise next(iter(aside.values()))
@@ -1361,6 +1382,11 @@ def _judged(serder, verdict) -> None:
     if concealed:
         raise errors.FAR_ISSUEE_UNDISCLOSED(said=serder.said, far=concealed[0].said,
                                             where=concealed[0].where)
+    # Only while the verdict is retryable: beside an operator nobody evaluates, a pending
+    # delegation is part of an unknown no seal can settle (heti#72's hostile pass).
+    if verdict.retryable and any(isinstance(cause, edging.DelegationPending)
+                                 for cause in verdict.causes):
+        raise errors.DELEGATION_PENDING(said=serder.said, cause=verdict.reason)
     raise errors.EDGE_UNDECIDABLE(said=serder.said, cause=verdict.reason)
 
 
