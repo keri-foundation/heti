@@ -74,6 +74,12 @@ def schema(box):
 
 
 @pytest.fixture
+def direct_schema(box):
+    """The suite's schema closed for direct issuance: its top level forbids rd (@8k0xerwm)."""
+    return box.learn_schema(raw=issuing.direct(SCHEMA_RAW))
+
+
+@pytest.fixture
 async def issuance(box, issuer, holder, schema):
     """A credential targeted at the holder: the presenter-binding rows all start here."""
     return await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
@@ -115,8 +121,8 @@ async def test_direct_issue_grant_admit_and_regrant(box, issuer, holder, verifie
 
 
 async def test_grant_refuses_direct_credential_with_a_tel_before_signing(
-        issuer, holder, schema, issuance, monkeypatch):
-    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+        issuer, holder, direct_schema, issuance, monkeypatch):
+    direct = await issuer.issue_direct(schema=direct_schema, attributes=ATTRS)
 
     def must_not_sign(**kwargs):
         raise AssertionError("a direct credential with a TEL reached the signer")
@@ -127,26 +133,57 @@ async def test_grant_refuses_direct_credential_with_a_tel_before_signing(
 
 
 @pytest.mark.asyncio
-async def test_direct_issue_refuses_schema_mismatch_before_sealing(box, issuer, schema,
-                                                                   raises_code):
+async def test_direct_issue_refuses_a_schema_that_admits_rd_before_sealing(box, issuer, schema,
+                                                                          raises_code):
+    """heti will not issue directly what its own verifier refuses: under a schema whose top level
+    admits rd, the credential could have named a registry (@8k0xerwm, kcs 92zkyy59)."""
     before = box._hab(issuer.aid).kever.sner.num
-    with raises_code(errors.SCHEMA_MISMATCH):
-        await issuer.issue_direct(schema=schema, attributes={"name": 42})
+    with raises_code(errors.DIRECT_REGISTRY_ADMITTED) as caught:
+        await issuer.issue_direct(schema=schema, attributes=ATTRS)
+    assert schema in str(caught.value)
     assert box._hab(issuer.aid).kever.sner.num == before
     assert issuer.credentials(role="issued") == ()
 
 
 @pytest.mark.asyncio
-async def test_direct_grant_refuses_unsealed_credential(box, issuer, holder, schema,
+async def test_direct_issue_under_an_open_schema_when_the_caller_loosens_the_rule(
+        box, issuer, schema):
+    """``strict_direct=False`` issues as ACDC v1.0 allows, under a schema that admits rd, and the
+    credential verifies under the same loosened rule (@8k0xerwm, Q-VKDE)."""
+    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS, strict_direct=False)
+    verdict = await box.verify_acdc(acdc=direct.acdc, recency=60, strict_direct=False)
+    assert verdict.said == direct.said and verdict.state == "anchored"
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_takes_strict_direct_as_a_bool_only(box, issuer, direct_schema):
+    before = box._hab(issuer.aid).kever.sner.num
+    with pytest.raises(TypeError, match="strict_direct must be a bool"):
+        await issuer.issue_direct(schema=direct_schema, attributes=ATTRS, strict_direct="no")
+    assert box._hab(issuer.aid).kever.sner.num == before
+
+
+@pytest.mark.asyncio
+async def test_direct_issue_refuses_schema_mismatch_before_sealing(
+        box, issuer, direct_schema, raises_code):
+    before = box._hab(issuer.aid).kever.sner.num
+    with raises_code(errors.SCHEMA_MISMATCH):
+        await issuer.issue_direct(schema=direct_schema, attributes={"name": 42})
+    assert box._hab(issuer.aid).kever.sner.num == before
+    assert issuer.credentials(role="issued") == ()
+
+
+@pytest.mark.asyncio
+async def test_direct_grant_refuses_unsealed_credential(box, issuer, holder, direct_schema,
                                                         raises_code):
-    acdc = acdcmap(israid=issuer.aid, schema=schema, attribute=ATTRS)
+    acdc = acdcmap(israid=issuer.aid, schema=direct_schema, attribute=ATTRS)
     wire = issuer.grant(acdc=GENUS + acdc.raw, tel=None, recipient=holder.aid)
     with raises_code(errors.UNANCHORED):
         await holder.admit(grant=wire, recency=60)
 
 
 @pytest.mark.asyncio
-async def test_direct_issue_checks_inputs_before_sealing(box, issuer, schema):
+async def test_direct_issue_checks_inputs_before_sealing(box, issuer, direct_schema):
     before = box._hab(issuer.aid).kever.sner.num
     for options in (
         {"attributes": None},
@@ -155,19 +192,19 @@ async def test_direct_issue_checks_inputs_before_sealing(box, issuer, schema):
         {"attributes": ATTRS, "edge": {}},
     ):
         with pytest.raises(TypeError):
-            await issuer.issue_direct(schema=schema, **options)
+            await issuer.issue_direct(schema=direct_schema, **options)
     assert box._hab(issuer.aid).kever.sner.num == before
 
 
 @pytest.mark.asyncio
-async def test_direct_issue_stops_after_settling_prior_act(box, issuer, schema,
-                                                          monkeypatch, raises_code):
+async def test_direct_issue_stops_after_settling_prior_act(
+        box, issuer, direct_schema, monkeypatch, raises_code):
     async def settled(_timeout):
         return True
 
     monkeypatch.setattr(issuer, "_settle_prior", settled)
     with raises_code(errors.PRIOR_SETTLED):
-        await issuer.issue_direct(schema=schema, attributes=ATTRS)
+        await issuer.issue_direct(schema=direct_schema, attributes=ATTRS)
     assert issuer.credentials(role="issued") == ()
 
 
@@ -175,14 +212,14 @@ async def test_direct_issue_stops_after_settling_prior_act(box, issuer, schema,
 async def test_direct_issue_pending_witness_keeps_and_resumes_same_credential(box, pool,
                                                                              raises_code):
     issuer, witnesses = await _witnessed(box, pool)
-    schema = box.learn_schema(raw=scheming.Schemer(sed={
+    schema = box.learn_schema(raw=issuing.direct(scheming.Schemer(sed={
         "$id": "", "type": "object", "properties": {
             "u": {"type": "string"},
             "a": {"type": "object", "properties": {
                 "name": {"type": "string"}, "u": {"type": "string"}},
                   "required": ["name"]},
         }, "required": ["a"],
-    }).raw)
+    }).raw))
     pool.set(witnesses[1], "drop")
     with raises_code(errors.PENDING_WITNESS):
         await issuer.issue_direct(schema=schema, attributes=ATTRS, timeout=4.0)
@@ -200,9 +237,9 @@ async def test_direct_issue_pending_witness_keeps_and_resumes_same_credential(bo
 
 
 @pytest.mark.asyncio
-async def test_direct_issue_retry_refuses_changed_content(box, issuer, schema,
-                                                          monkeypatch, raises_code):
-    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+async def test_direct_issue_retry_refuses_changed_content(
+        box, issuer, direct_schema, monkeypatch, raises_code):
+    direct = await issuer.issue_direct(schema=direct_schema, attributes=ATTRS)
     before = box._hab(issuer.aid).kever.sner.num
 
     async def settled(_timeout):
@@ -210,59 +247,58 @@ async def test_direct_issue_retry_refuses_changed_content(box, issuer, schema,
 
     monkeypatch.setattr(issuer, "_settle_prior", settled)
     with raises_code(errors.PRIOR_SETTLED):
-        await issuer.issue_direct(schema=schema, attributes={"name": "Else"})
+        await issuer.issue_direct(schema=direct_schema, attributes={"name": "Else"})
     assert box._hab(issuer.aid).kever.sner.num == before
     assert issuer.credentials(role="issued")[0].said == direct.said
 
 
 @pytest.mark.asyncio
-async def test_direct_issue_does_not_keep_when_anchor_writes_nothing(box, issuer, schema,
-                                                                     monkeypatch, raises_code):
+async def test_direct_issue_does_not_keep_when_anchor_writes_nothing(
+        box, issuer, monkeypatch, raises_code, direct_schema):
     async def blocked(*, seals, timeout):
         raise errors.TRAIT_FORBIDS(aid=issuer.aid, trait="EO")
 
     monkeypatch.setattr(issuer, "anchor", blocked)
     with raises_code(errors.TRAIT_FORBIDS):
-        await issuer.issue_direct(schema=schema, attributes=ATTRS)
+        await issuer.issue_direct(schema=direct_schema, attributes=ATTRS)
     assert issuer.credentials(role="issued") == ()
 
 
 @pytest.mark.asyncio
-async def test_direct_issue_refuses_success_without_a_seal(box, issuer, schema,
-                                                           monkeypatch, raises_code):
+async def test_direct_issue_refuses_success_without_a_seal(
+        box, issuer, direct_schema, monkeypatch, raises_code):
     async def no_op(*, seals, timeout):
         return issuer.key_state
 
     monkeypatch.setattr(issuer, "anchor", no_op)
     with raises_code(errors.UNANCHORED):
-        await issuer.issue_direct(schema=schema, attributes=ATTRS)
+        await issuer.issue_direct(schema=direct_schema, attributes=ATTRS)
     assert issuer.credentials(role="issued") == ()
 
 
 @pytest.mark.asyncio
 async def test_direct_issue_keeps_its_seal_when_another_anchor_advances_the_kel(
-        box, issuer, schema, monkeypatch):
-    """The witness await lets another anchor advance the same KEL before issue returns."""
-    written = asyncio.Event()
-    resume = asyncio.Event()
-    original = issuer._demand_witnessed
+        box, issuer, direct_schema, monkeypatch):
+    """Another anchor can advance the same KEL between the issue's anchor and its return.
+
+    Once a witness await, which was the window; witnessed anchors now coalesce and an unwitnessed
+    one has no await at all, so the interleaving is made directly: the issue's anchor returns only
+    after a second anchor has been written on top of it.
+    """
+    original = issuer._anchor
     calls = 0
 
-    async def pause_first(timeout):
+    async def then_another(seals, timeout):
         nonlocal calls
         calls += 1
+        sn = await original(seals, timeout)
         if calls == 1:
-            written.set()
-            await resume.wait()
-        else:
-            await original(timeout)
+            await original(({"nd": Noncer().qb64},), None)
+        return sn
 
-    monkeypatch.setattr(issuer, "_demand_witnessed", pause_first)
-    first = asyncio.create_task(issuer.issue_direct(schema=schema, attributes=ATTRS))
-    await written.wait()
-    await issuer.anchor(seals=({"nd": Noncer().qb64},))
-    resume.set()
-    issued = await first
+    monkeypatch.setattr(issuer, "_anchor", then_another)
+    issued = await issuer.issue_direct(schema=direct_schema, attributes=ATTRS)
+    assert box._hab(issuer.aid).kever.serder.sad["a"] != [{"d": issued.said}], "nothing advanced"
     assert issuer.credentials(role="issued")[0].said == issued.said
     assert any(event.get("a") == [{"d": issued.said}]
                for event in (serdering.SerderKERI(raw=bytes(message)).sad
@@ -270,9 +306,8 @@ async def test_direct_issue_keeps_its_seal_when_another_anchor_advances_the_kel(
 
 
 @pytest.mark.asyncio
-async def test_direct_grant_refuses_null_tel_field(box, issuer, holder, schema,
-                                                   raises_code):
-    direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
+async def test_direct_grant_refuses_null_tel_field(box, issuer, holder, direct_schema, raises_code):
+    direct = await issuer.issue_direct(schema=direct_schema, attributes=ATTRS)
     wire = _crafted(box._hab(issuer.aid), recipient=holder.aid,
                     attrs={"m": "", "o": [direct.said], "tel": None},
                     artifacts=[_acdc_raw(direct)])
@@ -341,7 +376,7 @@ async def test_far_nests_are_bound_before_receipt_or_gather(box, raises_code):
 
 async def test_a_direct_far_credential_rides_without_a_tel(box):
     sedi = await Sedi.issue(box)
-    direct = acdcmap(israid=sedi.utah.aid, schema=sedi.agency_schema,
+    direct = acdcmap(israid=sedi.utah.aid, schema=sedi.direct_agency_schema,
                      attribute=dict(AGENCY, i=sedi.sue.aid))
     await sedi.utah.anchor(seals=({"d": direct.said},))
     core = await sedi.issue_core(sedi.guy.aid, agent=direct.said)
@@ -369,8 +404,8 @@ async def test_grant_refuses_far_credential_without_its_required_tel_before_sign
 async def test_grant_refuses_direct_far_credential_with_a_tel_before_signing(
         box, monkeypatch):
     sedi = await Sedi.issue(box)
-    direct = await sedi.utah.issue_direct(schema=sedi.agency_schema,
-                                         attributes=dict(AGENCY, i=sedi.sue.aid))
+    direct = await sedi.utah.issue_direct(schema=sedi.direct_agency_schema,
+                                          attributes=dict(AGENCY, i=sedi.sue.aid))
 
     def must_not_sign(**kwargs):
         raise AssertionError("a direct far credential with a TEL reached the signer")
@@ -452,7 +487,7 @@ async def test_grant_refuses_by_name_an_exchange_body_one_keri_message_cannot_ca
     with raises_code(errors.GRANT_BODY_OVERSIZE) as caught:
         issuer.grant(issuance=issuance, recipient=holder.aid, message="x" * (64 ** 4))
     assert str(64 ** 4 - 1) in caught.value.detail
-    with raises_code(errors.GRANT_BODY_OVERSIZE):  # the recipient is in the body too
+    with pytest.raises(TypeError, match=r"^recipient is an AID.*\.\.\.'"):  # no AID (@7hhr06c9)
         issuer.grant(issuance=issuance, recipient="E" * (64 ** 4), message="")
 
 
@@ -721,6 +756,129 @@ async def test_i12_an_aggregate_naming_no_issuee_is_still_an_affidavit(
     assert result.verdict.state == "issued"
     assert result.presenter is None
     assert verifier.credentials(role="held") == ()
+
+
+
+# --- I13: a credential whose issuee position is concealed (@2zj4n54h) ---
+
+
+def _concealed(acdc: bytes, **section) -> bytes:
+    """The same credential with one section replaced by a reduction of it; the SAID is unchanged,
+    because a most-compact SAID commits to every reduction of a section at once."""
+    full = serdering.SerderACDC(raw=acdc[len(GENUS):])
+    reduced = serdering.SerderACDC(sad=dict(full.sad, **section), makify=True)
+    assert reduced.said == full.said, "the control: a reduction, not a different credential"
+    return GENUS + reduced.raw
+
+
+def _withheld_issuee(acdc: bytes) -> bytes:
+    """An aggregate disclosure that keeps every block but element 1, which travels as its SAID:
+    the form sedi-1 case ACDC-0129 presents (tick 5tzo)."""
+    full = serdering.SerderACDC(raw=acdc[len(GENUS):])
+    aggor = Aggor(ael=[full.sad["A"][0], *full.sad["A"][1:]], kind=Kinds.json)
+    shown = [index for index in range(2, len(full.sad["A"]))]
+    stripped, _ = aggor.disclose(indices=shown)
+    assert isinstance(stripped[1], str) and all(isinstance(b, dict) for b in stripped[2:])
+    return _concealed(acdc, A=stripped)
+
+
+async def test_i13_a_stranger_cannot_present_an_aggregate_whose_issuee_is_withheld(
+        box, issuer, holder, verifier, aggregate_schema, monkeypatch, raises_code):
+    """I13, tick 5tzo (kcs sedi-1 ACDC-0129). ``iseaid`` reads None for a withheld element 1
+    exactly as for an aggregate that names nobody, so a binding that only fires on a readable
+    issuee let a stranger present a targeted aggregate by withholding the block that targets it.
+    Refused as missing input, which sedi-1 grades incomplete, and nothing is signed for it."""
+    acdc, tel, blinder = await _aggregate_issuance(box, issuer, aggregate_schema,
+                                                   elements=_ael(holder.aid))
+    stranger = await box.mint(**NONE)
+    wire = stranger.grant(acdc=_withheld_issuee(acdc), tel=tel, recipient=verifier.aid,
+                          blinders=blinder)
+
+    from heti.anchored.produce import ipex
+
+    def unsigned(**kwargs):
+        raise AssertionError("nothing may be signed for a refused grant")
+
+    monkeypatch.setattr(ipex.ipexing, "admit", unsigned)
+    with raises_code(errors.ISSUEE_UNDISCLOSED) as caught:
+        await verifier.admit(grant=wire, recency=60)
+    assert caught.value.code.startswith("e.input.missing."), "graded incomplete, never invalid"
+    assert not caught.value.retryable, "the same grant can never disclose more than it does"
+
+
+async def test_i13_even_the_issuee_cannot_present_its_aggregate_with_the_issuee_withheld(
+        box, issuer, holder, verifier, aggregate_schema, raises_code):
+    """I13. The rule is about what the bytes let a verifier decide, and a sender cannot make a
+    withheld block decidable by being the right party: the holder's own grant refuses too."""
+    acdc, tel, blinder = await _aggregate_issuance(box, issuer, aggregate_schema,
+                                                   elements=_ael(holder.aid))
+    wire = holder.grant(acdc=_withheld_issuee(acdc), tel=tel, recipient=verifier.aid,
+                        blinders=blinder)
+
+    with raises_code(errors.ISSUEE_UNDISCLOSED):
+        await verifier.admit(grant=wire, recency=60)
+
+
+async def test_i13_a_wholly_compacted_aggregate_section_refuses_the_same_way(
+        box, issuer, holder, verifier, raises_code):
+    """I13. Compacting the whole ``A`` to its AGID hides element 1 along with everything else.
+    The schema admits the compact form, as one written in the spec's ``oneOf`` style does; a
+    schema that demands the array refuses it earlier, which no verifier may count on."""
+    compactable = box.learn_schema(raw=scheming.Schemer(sed={
+        "$id": "", "title": "An aggregate that may travel compact", "type": "object",
+        "properties": {"A": {"type": ["array", "string"]},
+                       "e": {"type": ["object", "string"]},
+                       "r": {"type": ["object", "string"]}},
+        "required": ["A"]}).raw)
+    acdc, tel, blinder = await _aggregate_issuance(box, issuer, compactable,
+                                                   elements=_ael(holder.aid))
+    agid = serdering.SerderACDC(raw=acdc[len(GENUS):]).sad["A"][0]
+    stranger = await box.mint(**NONE)
+    wire = stranger.grant(acdc=_concealed(acdc, A=agid), tel=tel, recipient=verifier.aid,
+                          blinders=blinder)
+
+    with raises_code(errors.ISSUEE_UNDISCLOSED):
+        await verifier.admit(grant=wire, recency=60)
+
+
+async def test_i13_a_stranger_cannot_present_a_credential_whose_attributes_are_compacted(
+        box, issuer, holder, verifier, raises_code):
+    """I13, tick 6m4b (Q-KQ4D). The attribute form of the same hole: heti's own ``disclose``
+    compacts ``a`` to its SAID on request, ``iseaid`` then reads None, and the stranger who
+    holds the bytes was admitted as though the credential were an affidavit."""
+    from .test_compaction import BODY, _raw
+
+    schema = box.learn_schema(raw=_raw())
+    issuance = await issuer.issue(schema=schema, attributes=dict(BODY), issuee=holder.aid)
+    compacted = produce.disclose(acdc=issuance.acdc, conceal=("a",))
+    assert serdering.SerderACDC(raw=compacted[len(GENUS):]).iseaid is None
+    stranger = await box.mint(**NONE)
+    wire = stranger.grant(acdc=compacted, tel=issuance.chain, recipient=verifier.aid,
+                          blinders=issuance.blinder)
+
+    with raises_code(errors.ISSUEE_UNDISCLOSED):
+        await verifier.admit(grant=wire, recency=60)
+
+
+async def test_i13_an_aggregate_naming_nobody_stays_an_affidavit_with_a_block_withheld(
+        box, issuer, holder, verifier, aggregate_schema):
+    """I13's control. Withholding a block that is not element 1 hides no issuee, so an
+    aggregate whose element 1 is disclosed and names nobody is still an affidavit any party may
+    convey; without this row the fix could pass by refusing every partial disclosure."""
+    unnamed = ["", dict(d="", u=Noncer().qb64, over21=True),
+               dict(d="", u=Noncer().qb64, over18=True)]
+    acdc, tel, blinder = await _aggregate_issuance(box, issuer, aggregate_schema,
+                                                   elements=unnamed)
+    full = serdering.SerderACDC(raw=acdc[len(GENUS):])
+    stripped, _ = Aggor(ael=full.sad["A"], kind=Kinds.json).disclose(indices=[1])
+    stranger = await box.mint(**NONE)
+    wire = stranger.grant(acdc=_concealed(acdc, A=stripped), tel=tel, recipient=verifier.aid,
+                          blinders=blinder)
+
+    result = await verifier.admit(grant=wire, recency=60)
+
+    assert result.verdict.state == "issued"
+    assert result.presenter is None
 
 
 # --- I7: spurn asserts nothing ---
@@ -1061,6 +1219,10 @@ async def test_grant_parameters_are_exclusive_and_typed(box, issuer, holder, iss
         issuer.grant(issuance=issuance, recipient="")
     assert "empty" in str(caught.value), \
         "a grant names who it is for; the fork raises a bare ValueError, heti says why"
+    for garbled in ("E" + "!" * 43, holder.aid + "x", holder.aid[:-1]):
+        # @7hhr06c9: Prefixer reads the length its code declares, so the parse is compared back.
+        with pytest.raises(TypeError, match="does not parse as one"):
+            issuer.grant(issuance=issuance, recipient=garbled)
     with pytest.raises(TypeError):
         issuer.grant(issuance=issuance, recipient=holder.aid, message=42)
 

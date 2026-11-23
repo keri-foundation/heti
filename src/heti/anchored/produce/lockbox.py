@@ -21,6 +21,8 @@ entirely by locking per AID instead (@6gd83l6k).
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import os
 import pathlib
 import secrets
@@ -28,10 +30,12 @@ import shutil
 import threading
 import time
 import urllib.parse
+from collections.abc import Callable
+from typing import NamedTuple
 
 import httpx
 from keri import kering
-from keri.kering import Version
+from keri.kering import Ilks, Version, Vrsn_1_0, Vrsn_2_0
 from keri.acdc.regbasing import RegBaser
 from keri.acdc.registering import RegistryStore
 from keri.acdc.registraring import Registry as TelRegistry
@@ -42,16 +46,17 @@ from keri.db import basing, dbing
 from keri.help import helping
 
 from heti.anchored import errors as anchored_errors
+from heti.anchored import stores
 from heti.anchored.consume import Evidence, Segment, resolve_key_state
 from heti.anchored.consume.resolve import establishes, forked_at, genusify, read_key_state
 
 from . import archive as archiving
-from . import (algorithms, credentials, declaring, designation, errors, escrow, grouping, keystate,
-               pending, schemas, sealing, witnessing)
+from . import (algorithms, credentials, declaring, designation, errors, escrow, external, grouping,
+               keystate, notifying, pending, readthrough, schemas, sealing, witnessing)
 from . import copies as copies_
 from .algorithms import Algorithm
-from .bridge import Bridge
-from .facets import OtherFacet, OwnFacet
+from .lanes import Lanes
+from .facets import OtherFacet, OwnFacet, demand_held
 from .naming import Naming
 from .locking import Claim, Locks
 
@@ -123,7 +128,7 @@ class Lockbox:
 
     # --- construction ---
 
-    def __init__(self, *, path: str, hby, locks: Locks, bridge: Bridge, claim: Claim,
+    def __init__(self, *, path: str, hby, locks: Locks, claim: Claim,
                  timeout: float, now=time.monotonic,
                  retention: float = escrow.RETENTION,
                  key_state: keystate.KeyStatePolicy = keystate.DEFAULT_KEY_STATE) -> None:
@@ -144,9 +149,14 @@ class Lockbox:
         self._locks = locks
         self._claim = claim
         """The home's hold, in this process and on this machine, given back at :meth:`close`."""
-        self._bridge = bridge
         self._timeout = timeout
         self._now = now
+        self._lanes = Lanes(box=self, now=now)
+        self._announcer = notifying.Announcer()
+        """Who hears of each anchor's local write (@8zd6zygg); see :meth:`on_anchor`."""
+        self._anchorings: dict = {}
+        """Per witnessed facet, the queue its concurrent anchors coalesce in (@69ln7vtw)."""
+        """One long-lived lane per witness, shared by every AID (@887nwptd)."""
         self._contacts = organizing.Organizer(hby=hby)
         self._registries = None
         self._retained = None
@@ -157,8 +167,15 @@ class Lockbox:
         """Copies and contexts a presentation is claiming right now, so a second one in flight
         never takes either (@6ffesq9d). In memory: a claim interrupted by a crash leaves its
         seal in the KEL, which is the record that outlives the process."""
+        self._issuing: set[tuple[str, str]] = set()
+        """The (facet, credential) issues running in this process, whose in-flight markers
+        reconciliation leaves alone (@6x3jtpzh). In memory for @6ffesq9d's reason: what outlives
+        a crash is the marker itself, and a marker no running call holds is one to reconcile."""
         self._closed = False
         self._sealing_key: bytes | None = None
+        self._signers: dict[str, external.Binding] = {}
+        """The external signer bound to each identifier that has one, for this session only
+        (@5t0f8uuy)."""
         self._observed: dict[str, float] = {}
         """When this process last learned each contact's KEL first-hand, from a corroborated
         gather or from a watcher's poll as the watcher dated it, on this lockbox's own clock — the instants recency is measured against (@3t2th0fp,
@@ -167,6 +184,11 @@ class Lockbox:
         self._silence: dict[str, tuple[str, ...]] = {}
         """Per contact, the designated witnesses the last gather asked that contributed
         nothing — the omission caveat a verdict carries (@oiuds2)."""
+        self._cursors: dict[tuple[str, str], _Cursor] = {}
+        """Per contact and designated witness, how many of the contact's events that witness has
+        served this lockbox in first-seen order that keripy accepted, and the last of them, which
+        a refresh asks it to open with (@6nwugfvw). In memory: a lost cursor costs one whole
+        fetch."""
 
     @classmethod
     def create(cls, *, path, passcode: str, recovery: str, now=time.monotonic,
@@ -196,12 +218,13 @@ class Lockbox:
             raise errors.NO_PARENT(parent=str(parent))
         if _keystore(home).exists():
             raise errors.LOCKBOX_EXISTS(path=home)
+        stores.map_size()  # a size that is not one refuses before anything is built (@023sxlw5)
         _prepare(home)
 
         claim = Claim(home)
         with claim:
             box = cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
-                      bridge=Bridge(now=now), timeout=timeout, now=now, retention=retention,
+                      timeout=timeout, now=now, retention=retention,
                       key_state=key_state)
             try:
                 sealing.install(box, recovery)
@@ -224,12 +247,13 @@ class Lockbox:
         home = _resolve(path)
         if not _keystore(home).exists():
             raise errors.NO_LOCKBOX(path=home, found=_describe(home))
+        stores.map_size()
         _prepare(home)
 
         claim = Claim(home)
         with claim:
             box = cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
-                      bridge=Bridge(now=now), timeout=timeout, now=now, retention=retention,
+                      timeout=timeout, now=now, retention=retention,
                       key_state=key_state)
             try:
                 if recovery is not None:
@@ -240,6 +264,7 @@ class Lockbox:
             except BaseException:
                 box._shut()
                 raise
+            box._lanes.resume()
             return box
 
     @property
@@ -286,12 +311,13 @@ class Lockbox:
         home = _resolve(path)
         if not _keystore(home).exists():
             raise errors.NO_LOCKBOX(path=home, found=_describe(home))
+        stores.map_size()
         _prepare(home)
 
         claim = Claim(home, refusal=errors.LOCKBOX_BUSY, release=True)
         with claim:
             reader = cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
-                         bridge=Bridge(), timeout=witnessing.DEFAULT_TIMEOUT)
+                         timeout=witnessing.DEFAULT_TIMEOUT)
             try:
                 manifest = archiving.describe(lockbox=reader, created=helping.nowIso8601())
             finally:
@@ -366,7 +392,7 @@ class Lockbox:
         """
         self._closed = True
         self._sealing_key = None
-        self._bridge.close()
+        self._lanes.close()
         if self._registries is not None:
             self._registries.close(clear=False)
         self._hby.close()
@@ -382,6 +408,35 @@ class Lockbox:
         """Every public verb starts here. A closed lockbox never quietly reopens itself."""
         if self._closed:
             raise errors.LOCKBOX_CLOSED()
+
+    def on_anchor(self, *, callback: Callable[[notifying.Anchored], object]) -> Callable[[], None]:
+        """Call ``callback`` with an :class:`Anchored` each time an anchor's event is written here.
+
+        Returns a zero-argument function that unregisters it, and calling that twice is harmless.
+
+        The notice comes once per interaction event an OwnFacet of this lockbox writes into its
+        local KEL — through ``anchor``, ``issue``, ``revoke`` or a registry's inception alike —
+        after the event is signed and stored and before any witness is asked for a receipt. When
+        concurrent anchors coalesce (@69ln7vtw), the one event carrying all their seals is one
+        notice. Establishment events (inception, rotation, abandonment) are not announced, nor are a
+        GroupFacet's interaction events, nor a retry that finds its seals already written, since it
+        writes nothing (@8zd6zygg).
+
+        **Keep it cheap.** The callback runs synchronously on the writing thread, inside the
+        anchoring caller's own call, so whatever it costs every anchor pays. Hand the notice off
+        rather than doing work in it.
+
+        **It cannot change an outcome.** An exception the callback raises, ``asyncio.CancelledError``
+        included, is logged on heti's logger and swallowed, and later callbacks still run; only
+        ``KeyboardInterrupt`` and ``SystemExit`` escape. Callbacks run in registration order. A
+        coroutine function, or an object whose ``__call__`` is one, is refused with ``TypeError``; a
+        coroutine a plain callback returns is closed unrun and logged.
+
+        **It is not durable.** A process that dies between the write and the callback, or that
+        registers after the write, never hears of it; the KEL remains the record.
+        """
+        self._open_or_raise()
+        return self._announcer.add(callback)
 
     def prune(self) -> None:
         """Release every held grant whose window has lapsed (@029hw48g).
@@ -660,26 +715,36 @@ class Lockbox:
             if remaining <= 0:
                 raise errors.OOBI_UNANSWERED(oobi=where, cause="the deadline expired")
             try:
-                content = await _fetch(candidate, remaining / (len(candidates) - index))
+                content, since = await self._answer(aid, candidate,
+                                                    remaining / (len(candidates) - index))
             except errors.BakoboError as failure:
                 if failure.code != errors.OOBI_UNANSWERED.code:
                     raise
                 last_failure = failure
                 continue
-            if previous is not None and not establishes(aid=aid, stream=genusify(content)):
-                continue
-            where = candidate
-            break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise errors.OOBI_UNANSWERED(oobi=candidate, cause="the deadline expired")
+            with self._locks.environment:
+                head = self._held_head(aid) if previous is not None else None
+            carried = await self._replay(aid=aid, oobi=candidate, content=content,
+                                         deadline=deadline)
+            self._advance(aid, candidate, carried, since)
+            # A refresh credits an answer only if it agrees with the KEL already held, so a host
+            # that answered with something else does not stand in for the designated witnesses.
+            # A fork it revealed dominates, as it does everywhere (@d6gxvs): it never agrees, and
+            # it is reported below rather than passed over for the next candidate.
+            if (previous is None
+                    or _credits(self._hby.db, aid, content, carried, since=since, head=head)
+                    or forked_at(db=self._hby.db, aid=aid)):
+                where = candidate
+                break
         else:
             if last_failure is not None:
                 raise last_failure
             raise errors.OOBI_UNANSWERED(oobi=where, cause="no designated witness answered")
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise errors.OOBI_UNANSWERED(oobi=where, cause="the deadline expired")
 
         with self._locks.environment:
-            _absorb_replies(self._hby.db, content)
             try:
                 state = self._established(aid)
             except errors.BakoboError as failure:
@@ -691,12 +756,39 @@ class Lockbox:
         # The introducing witness counts only if the state it just proved still designates it. An
         # OOBI written down before a witness rotation names somebody who no longer witnesses
         # anything, and that is the case this design exists for rather than an error (@7xvdw8yv).
+        # What is left of the one deadline, replay charged (land hostile pass 1): a replay that
+        # spent it leaves corroboration nothing, and an unanswered witness fails closed.
         introducer = _eid_in(where)
         return await self._corroborate(
             aid=aid, state=state, host=where,
             credited={introducer} if introducer else set(),
-            timeout=remaining,
+            timeout=deadline - time.monotonic(),
         )
+
+    async def _replay(self, *, aid: str, oobi: str, content: bytes, deadline: float):
+        """Replay an answer into this lockbox in steps, and return what it carried (@557x8ypw).
+
+        Only what the lockbox does not already hold reaches keripy (:func:`_skim`), so a refresh
+        costs what is new. A first resolution has nothing to skip and is the one replay that can
+        be long, so the steps look at the deadline between them and yield to the event loop: a
+        key history too long for one deadline stops with what was replayed kept, and the retry
+        that ``e.state.pending.replay.r`` invites skims those events and starts after them.
+
+        The environment-wide lock is held for each step and never across the yield, for
+        @7xvdw8yv's reason: the parse writes through the shared ``Kevery``.
+        """
+        with self._locks.environment:
+            skimmed = _skim(self._hby.db, content)
+        total = len(skimmed.messages)
+        for index, step in enumerate(skimmed.steps(REPLAY_STEP)):
+            if index and time.monotonic() >= deadline:
+                raise errors.REPLAY_UNFINISHED(aid=aid, oobi=oobi, replayed=index * REPLAY_STEP,
+                                               total=total)
+            with self._locks.environment:
+                _parse(self._hby.db, step)
+            await asyncio.sleep(0)
+        with self._locks.environment:
+            return skimmed.confirmed(self._hby.db)
 
     def _take_watched(self, aid: str, segment, *, received: float) -> bool:
         """Replay a watcher's answer about ``aid`` as a gathered KEL is replayed, then date it.
@@ -734,7 +826,7 @@ class Lockbox:
         return vouches
 
     def _head(self, aid: str):
-        kever = self._hby.kevers.get(aid)
+        kever = readthrough.kever(self._hby.kevers, aid)
         return None if kever is None else (kever.sn, kever.serder.said)
 
     def _refuse_if_forked(self, aid: str, segment) -> None:
@@ -795,6 +887,11 @@ class Lockbox:
         the second of the two places keripy breaks per-AID independence. It is held around each
         write and never across an await.
         """
+        # One deadline for the whole loop (land hostile pass 2): each witness asked in turn is
+        # given its share of what the ones before it left, never the whole timeout again, and a
+        # share rather than all of it for the reason the bootstrap divides its time — one
+        # silent witness must not consume the deadline before the others are tried (@7xvdw8yv).
+        deadline = time.monotonic() + timeout
         asked, taught = set(credited), set()
         while True:
             wanted = state.witness_threshold
@@ -812,7 +909,8 @@ class Lockbox:
             if not reachable:
                 if unasked and (teacher := self._who_knows_the_set(state, credited, host, taught)):
                     taught.add(teacher)
-                    await self._learn_where_witnesses_live(aid, teacher, timeout)
+                    await self._learn_where_witnesses_live(aid, teacher,
+                                                           deadline - time.monotonic())
                     continue
                 raise errors.PENDING_CORROBORATION(
                     aid=aid, threshold=wanted,
@@ -822,7 +920,8 @@ class Lockbox:
 
             witness = reachable[0]
             asked.add(witness)
-            if await self._ask_witness(aid, witness, timeout):
+            share = (deadline - time.monotonic()) / len(reachable)
+            if await self._ask_witness(aid, witness, share):
                 credited.add(witness)
             with self._locks.environment:
                 state = self._established(aid)
@@ -870,29 +969,184 @@ class Lockbox:
     async def _ask_witness(self, aid: str, witness: str, timeout: float) -> bool:
         """Fetch one witness's answer about ``aid``, and say whether it contributed anything.
 
-        Contributed means the bytes establish this identifier **on their own** — the same test the
-        consume half applies per segment. A witness that answers about somebody else, or with
-        something that is not a stream at all, has not answered the question, and crediting it
-        toward the threshold would let one witness satisfy a quorum by replying with noise.
+        Contributed means the answer agrees with the KEL the lockbox holds once it is replayed, up
+        to the head it held before (:func:`_credits`, @557x8ypw, @6x6gfmql). A witness that answers
+        about somebody else, or with something that is not a stream at all, has not answered the
+        question, and crediting it toward the threshold would let one witness satisfy a quorum by
+        replying with noise.
         """
         for url in _endpoints(self._hby.db, witness):
+            oobi = f"{url.rstrip('/')}/oobi/{aid}/witness/{witness}"
             try:
-                content = await _fetch(f"{url.rstrip('/')}/oobi/{aid}/witness/{witness}", timeout)
+                content, since = await self._answer(aid, oobi, timeout)
             except errors.BakoboError:
                 continue
-            if not establishes(aid=aid, stream=genusify(content)):
-                continue
             with self._locks.environment:
-                _absorb_replies(self._hby.db, content)
-            return True
+                head = self._held_head(aid)
+                carried = _absorb_replies(self._hby.db, content)
+                self._advance(aid, oobi, carried, since)
+                if _credits(self._hby.db, aid, content, carried, since=since, head=head):
+                    return True
         return False
+
+    async def _answer(self, aid: str, oobi: str, timeout: float) -> tuple[bytes, int | None]:
+        """One witness's answer about ``aid``, from its cursor when heti holds one (@6nwugfvw).
+
+        Returns the bytes and the first-seen ordinal they were asked from, ``None`` when they are
+        the whole OOBI answer, or :data:`BY_SEQUENCE` when they were asked by sequence number. A
+        cursor is only ever held for a designated witness at one of its own endpoints, so ``oobi``
+        is rewritten to that witness's KEL query from one before the cursor's count. The answer
+        must open with the event heti took there last. One that does not, an empty one included,
+        and a refusal of the route itself (:func:`_refused_route`), are not by themselves a break
+        in that witness's log (@6x6gfmql): the witness is asked by sequence number from that event
+        (:meth:`_tail`), and only an answer there that opens on another event, or a refusal of
+        that query too, drops the cursor and asks the OOBI. A whole answer, from a witness that
+        ignores ``fn``, opens with the inception and is kept as it is. A query that is not
+        answered raises, and leaves the cursor where it was (@2vdu69r6): a failure to arrive says
+        nothing about the witness's log, and the same host's whole OOBI is the one answer that
+        cannot finish once the KEL is large.
+
+        With no cursor for a witness of a KEL heti holds, the cursor is seeded at the held head:
+        for an undisputed KEL a witness's first-seen ordinal is the sequence number, and the
+        opening check proves or refutes that. Only a first resolution, with nothing held, starts
+        whole.
+        """
+        with self._locks.environment:
+            witness = self._witness_at(aid, oobi)
+            cursor = self._cursor_for(aid, witness)
+        if cursor is not None:
+            started = time.monotonic()
+            since = cursor.count - 1
+            query = urllib.parse.urlencode({"typ": "kel", "pre": aid, "fn": since})
+            try:
+                content = await _fetch(f"{_host(oobi)}/query?{query}", timeout)
+            except errors.BakoboError as failure:
+                if not _refused_route(failure):
+                    raise
+            else:
+                opening = self._opening(aid, content)
+                if opening is not None and opening[0] == 0:
+                    return content, None
+                if opening == (cursor.sn, cursor.said):
+                    return content, since
+            # A miss is not by itself a break in that witness's log (@6x6gfmql): its first-seen
+            # order is what is in doubt, so it is asked by sequence number before anything whole.
+            timeout -= time.monotonic() - started
+            if timeout <= 0:
+                raise errors.OOBI_UNANSWERED(oobi=oobi, cause="the deadline expired")
+            started = time.monotonic()
+            tail = await self._tail(aid, oobi, cursor, timeout)
+            if tail is not None:
+                return tail
+            self._cursors.pop((aid, witness), None)
+            timeout -= time.monotonic() - started
+            if timeout <= 0:
+                raise errors.OOBI_UNANSWERED(oobi=oobi, cause="the deadline expired")
+        return await _fetch(oobi, timeout), None
+
+    async def _tail(self, aid: str, oobi: str, cursor, timeout: float):
+        """One witness's events from the cursor's sequence number on, or None to ask it whole.
+
+        Asked when a first-seen answer missed its opening (@6x6gfmql), and returned as ``_answer``
+        returns. keripy's stock query serves a sequence number on every witness. An answer that
+        opens with the cursor's event is the witness's tail, and one that opens with the inception
+        is its whole history, already in hand. A witness that holds no event there, answering 400
+        or nothing of the identifier's at all, is behind heti and has nothing to add, so it counts
+        as not having answered and is asked nothing whole. Some other event there, or a refusal of
+        the query itself, is a break, and only that costs the whole OOBI.
+        """
+        query = urllib.parse.urlencode({"typ": "kel", "pre": aid, "sn": cursor.sn})
+        url = f"{_host(oobi)}/query?{query}"
+        try:
+            content = await _fetch(url, timeout)
+        except errors.BakoboError as failure:
+            if _behind(failure):
+                raise errors.OOBI_UNANSWERED(
+                    oobi=url, cause="the witness holds no event at the sequence number heti holds",
+                ) from failure
+            if _refused_route(failure) or _answered_status(failure) == BEHIND_STATUS:
+                return None
+            raise
+        opening = self._opening(aid, content)
+        if opening is None:
+            raise errors.OOBI_UNANSWERED(
+                oobi=url, cause="the witness answered with none of the identifier's events")
+        if opening[0] == 0:
+            return content, None
+        return (content, BY_SEQUENCE) if opening == (cursor.sn, cursor.said) else None
+
+    def _opening(self, aid: str, content: bytes):
+        """The first of ``aid``'s events an answer carries, as (sn, said), or None."""
+        with self._locks.environment:
+            return next(((sn, said) for prefix, sn, said
+                         in _skim(self._hby.db, content).carried if prefix == aid), None)
+
+    def _held_head(self, aid: str) -> tuple[int, str]:
+        """The sequence number and SAID of the latest event this lockbox holds for ``aid``."""
+        kever = readthrough.kever(self._hby.kevers, aid)
+        return kever.sn, kever.serder.said
+
+    def _cursor_for(self, aid: str, witness: str | None):
+        """The cursor to ask ``witness`` from: the one held, or one seeded at the held head.
+
+        ``witness`` is already one of ``aid``'s designated witnesses at one of its own endpoints
+        (:meth:`_witness_at`), or ``None``, which places no cursor at all.
+        """
+        if witness is None:
+            return None
+        cursor = self._cursors.get((aid, witness))
+        if cursor is not None:
+            return cursor
+        kever = readthrough.kever(self._hby.kevers, aid)
+        return _Cursor(count=kever.sn + 1, sn=kever.sn, said=kever.serder.said)
+
+    def _witness_at(self, aid: str, oobi: str) -> str | None:
+        """The designated witness of ``aid`` that ``oobi`` names, if it is at one of its endpoints.
+
+        Only a witness's own signed loc-scheme says where it lives, so an answer fetched anywhere
+        else is not evidence of that witness's first-seen order and may not place its cursor.
+        """
+        witness = _eid_in(oobi)
+        kever = readthrough.kever(self._hby.kevers, aid)
+        if witness is None or kever is None or witness not in kever.wits:
+            return None
+        here = _host(oobi)
+        if not any(url.rstrip("/") == here for url in _endpoints(self._hby.db, witness)):
+            return None
+        return witness
+
+    def _advance(self, aid: str, oobi: str, carried, since: int | None) -> None:
+        """Move one witness's cursor over the events of an answer keripy accepted (@6nwugfvw).
+
+        An answer that carries the inception counts from nought, whatever it was asked from: a
+        witness that ignores the ordinal answers with everything. Otherwise it counts from where
+        it was asked. The count stops at the first event keripy did not accept, so an event held
+        in escrow is asked for again.
+        """
+        with self._locks.environment:
+            witness = self._witness_at(aid, oobi)
+            if witness is None:
+                return
+            if since == BY_SEQUENCE:
+                # Its first-seen order is what was in doubt, so the next ask is seeded afresh.
+                self._cursors.pop((aid, witness), None)
+                return
+            whole = since is None or any(prefix == aid and sn == 0 for prefix, sn, _ in carried)
+            accepted = _accepted(self._hby.db, aid, carried)
+            if not accepted:
+                self._cursors.pop((aid, witness), None)
+                return
+            _, sn, said = [event for event in carried if event[0] == aid][accepted - 1]
+            self._cursors[(aid, witness)] = _Cursor(
+                count=(0 if whole else since) + accepted, sn=sn, said=said)
 
     # --- making one ---
 
     async def mint(self, *, witnesses, toad: int | None = None, alias: str | None = None,
                    establishment_only: bool = False, do_not_delegate: bool = False,
                    delegator: str | None = None, algorithm=None,
-                   timeout: float | None = None, recovery: str | None = None):
+                   timeout: float | None = None, recovery: str | None = None,
+                   signer=None, signer_timeout: float | None = None):
         """Create a facet: a new transferable AID, witnessed as the caller says and no other way.
 
         ``witnesses`` has no default, because incepting without any is supported and is not a good
@@ -921,9 +1175,32 @@ class Lockbox:
         would break every caller who has no reason to care. ``Algorithm.P256`` is the one to reach
         for when an EU verifier will see the signatures, since the ECCG list the ARF binds every
         actor to does not agree EdDSA at all.
+
+        ``signer`` makes an identifier whose keys this lockbox never holds (@0kzj6lfu): the signer
+        makes the current key and commits to the next, heti builds the inception on them and
+        awaits the signature holding no lock. The algorithm is then the signer's, and a recovery
+        code has nothing to seal, so passing either alongside it is a mistake. ``signer_timeout``
+        bounds every operation of that signer in this session, and is absent by default because a
+        person may be the one signing. The binding lasts while this lockbox is open; after a
+        reopen, :meth:`attach_signer` binds it again. With ``delegator`` as well, the inception is
+        a ``dip`` and the facet comes back unapproved, exactly as it does for keys this lockbox
+        holds (@02wuqkny).
         """
         self._open_or_raise()
-        key = sealing.resolve(self, recovery)
+        if delegator is not None:
+            _demand_delegator(delegator)
+        binding = None
+        if signer is None:
+            if signer_timeout is not None:
+                raise TypeError("signer_timeout bounds an external signer; pass one, or drop it")
+        else:
+            binding = external.bind(signer, signer_timeout)
+            if algorithm is not None:
+                raise TypeError("an external signer's keys fix its algorithm; drop algorithm=")
+            if recovery is not None:
+                raise TypeError("a recovery code seals next keys this lockbox holds, and an "
+                                "external signer holds its own; drop recovery=")
+        key = sealing.resolve(self, recovery) if binding is None else None
         if alias is not None and not isinstance(alias, str):
             raise TypeError(f"alias must be a str, not {type(alias).__name__}")
         chosen = Algorithm.ED25519 if algorithm is None else algorithms.named(algorithm)
@@ -932,29 +1209,42 @@ class Lockbox:
             if not _endpoints(self._hby.db, witness_aid):
                 raise errors.NO_ENDPOINT(aid=witness_aid)
 
-        # Inside the transient span, so neither key keripy creates here is ever written under
-        # the passcode before heti decides where it lives (@7eg285mu).
-        with self._locks.environment, sealing.transient(self, key):
-            hab = self._hby.makeHab(
-                name=secrets.token_urlsafe(9),  # keripy insists this be unique; an alias need not be
-                transferable=True,
-                wits=list(designated),
-                toad=threshold,
-                estOnly=bool(establishment_only),
-                DnD=bool(do_not_delegate),
-                delpre=delegator,
-                algo=keeping.Algos.randy,
-                # Only icode is passed: the fork defaults the next-key commitment to the same
-                # algorithm, and every later rotation recovers it from the current key. Naming
-                # ncode here too would state twice what must never disagree.
-                icode=chosen.seed_code,
-            )
-            sealing.repair(self, hab.pre, key)
-        if alias is not None:
-            self._contacts.set(pre=hab.pre, field=ALIAS_FIELD, val=alias)
+        # Held from before the inception is written, so another thread's loop using the lanes
+        # refuses this mint while nothing exists yet, rather than after (@2895dm2h).
+        with self._lanes.using() if designated else contextlib.nullcontext():
+            if binding is not None:
+                aid = await external.incept(self, binding=binding, wits=designated,
+                                            toad=threshold,
+                                            establishment_only=bool(establishment_only),
+                                            do_not_delegate=bool(do_not_delegate),
+                                            delegator=delegator)
+                self._signers[aid] = binding
+            else:
+                # Inside the transient span, so neither key keripy creates here is ever written
+                # under the passcode before heti decides where it lives (@7eg285mu).
+                with self._locks.environment, sealing.transient(self, key):
+                    hab = self._hby.makeHab(
+                        # keripy insists this be unique; an alias need not be
+                        name=secrets.token_urlsafe(9),
+                        transferable=True,
+                        wits=list(designated),
+                        toad=threshold,
+                        estOnly=bool(establishment_only),
+                        DnD=bool(do_not_delegate),
+                        delpre=delegator,
+                        algo=keeping.Algos.randy,
+                        # Only icode is passed: the fork defaults the next-key commitment to the
+                        # same algorithm, and every later rotation recovers it from the current
+                        # key. Naming ncode here too would state twice what must never disagree.
+                        icode=chosen.seed_code,
+                    )
+                    sealing.repair(self, hab.pre, key)
+                aid = hab.pre
+            if alias is not None:
+                self._contacts.set(pre=aid, field=ALIAS_FIELD, val=alias)
 
-        facet = OwnFacet(lockbox=self, aid=hab.pre)
-        reached = await self._witness(hab.pre, timeout=timeout)
+            facet = OwnFacet(lockbox=self, aid=aid)
+            reached = await self._witness(aid, timeout=timeout)
         if delegator is not None:
             # Approval is not heti's to finish, so its absence is the normal outcome of step one
             # rather than a failure — and an unwitnessed delegated event is expected too, since a
@@ -962,8 +1252,26 @@ class Lockbox:
             # everything a verifier would reject.
             return facet
         if reached < threshold:
-            raise errors.PENDING_WITNESS(aid=hab.pre)
+            raise errors.PENDING_WITNESS(aid=aid)
         return facet
+
+    async def attach_signer(self, *, aid: str, signer, timeout: float | None = None) -> None:
+        """Bind an external signer to one of this lockbox's identifiers for this session.
+
+        A lockbox stores no signer configuration, because what reaches an HSM is the deployment's
+        to hold (@5t0f8uuy), so every reopen binds its signers again. The signer must stand where
+        the key history does, or one rotation ahead of it when a rotation it promoted never
+        landed; any other signer is refused before it can sign anything.
+        """
+        self._open_or_raise()
+        binding = external.bind(signer, timeout)
+        if not isinstance(aid, str) or aid not in self._hby.habs:
+            raise errors.NO_SUCH_FACET(addressed=f"with the AID {aid}")
+        hab = self._hby.habs[aid]
+        if not external.is_external(hab):
+            raise errors.SIGNER_LOCAL(aid=aid)
+        await external.demand_matches(hab, binding)
+        self._signers[aid] = binding
 
     # --- the schema tier: immutable, SAID-keyed, loaded before anything issues against it ---
 
@@ -1109,7 +1417,8 @@ class Lockbox:
     # --- the verify half: bytes in, one verdict out (@5j6lwe52) ---
 
     async def verify_acdc(self, *, acdc, tel=None, recency, timeout: float | None = None,
-                          far=None, blinders=None, as_of=None, rule=None):
+                          far=None, blinders=None, as_of=None, rule=None,
+                          strict_direct: bool = True):
         """Verify an ACDC from bytes, gathering the issuer's KEL for itself.
 
         ``acdc`` is the credential, in any serialization ``SerderACDC`` parses, genus-pinned or
@@ -1144,6 +1453,11 @@ class Lockbox:
         chooses which state is judged, so a presenter-chosen position is a presenter-chosen
         verdict, exactly as a request-asserted KEL ``as_of`` would be (@nh3txp).
 
+        ``strict_direct`` selects the rule for a credential presented without registry evidence,
+        near or far. ``True``, the default, is sedi-1's: its schema must forbid ``rd`` and only the
+        digest seal ``{d}`` of its SAID commits it. ``False`` is ACDC v1.0's: any schema, and any
+        seal of the issuer's whose digest is the SAID (@8k0xerwm).
+
         Returns an :class:`~heti.anchored.produce.AcdcVerdict` — what was verified and nothing
         more, and never a presenter claim: bytes have no presenter, so verifying a targeted
         ACDC this way proves what the artifact is, not who conveys it (@8wgrc4ld).
@@ -1152,7 +1466,7 @@ class Lockbox:
 
         return await verifying.verify(lockbox=self, acdc=acdc, tel=tel, recency=recency,
                                       timeout=timeout, far=far, blinders=blinders,
-                                      as_of=as_of, rule=rule)
+                                      as_of=as_of, rule=rule, strict_direct=strict_direct)
 
     async def verify_current_acdc(self, *, acdc, source, freshness, recency,
                                   timeout: float | None = None, far=None, blinders=None,
@@ -1215,13 +1529,17 @@ class Lockbox:
     def _reger(self):
         """The registry event store, opened the first time a registry needs it.
 
-        Lazy for the same reason the bridge is: most lockboxes hold no registries, and those pay
+        Lazy for the same reason the lanes are: most lockboxes hold no registries, and those pay
         nothing. It lives inside this lockbox's home like every other store (@3qsuwul8), and
         :meth:`close` shuts it with the rest.
         """
         if self._registries is None:
-            self._registries = RegBaser(name=ENVIRONMENT, base="", temp=False,
-                                        headDirPath=self._path, reopen=True)
+            # Mapped for a Utah issuer, whose registries are what filled keripy's 100 MiB first
+            # (@023sxlw5).
+            with stores.opening(RegBaser, where=str(_registry_store(self._path))) as size:
+                registries = RegBaser(name=ENVIRONMENT, base="", temp=False,
+                                      headDirPath=self._path, reopen=True)
+            self._registries = stores.held(registries, size)
         return self._registries
 
     @property
@@ -1309,11 +1627,34 @@ class Lockbox:
         self._open_or_raise()
         return self._hby.habs[aid]
 
+    def _anchoring(self, facet):
+        """The queue that coalesces one witnessed facet's anchors, on the calling loop (@69ln7vtw).
+
+        Made on first use and kept for the life of the lockbox. One made on a loop that has since
+        gone is replaced, which is all a caller running each operation under its own
+        ``asyncio.run`` ever sees: nothing of a finished loop's is still queued.
+        """
+        from . import coalescing
+
+        loop = asyncio.get_running_loop()
+        # The caller holds the lanes under ``using`` (@2895dm2h), so this loop is the only one
+        # making or reading queues, and one made on a loop the lanes have left is replaced.
+        held = self._anchorings.get(facet.aid)
+        if held is None or held._loop is not loop:
+            held = self._anchorings[facet.aid] = coalescing.Anchoring(
+                facet_for=lambda: facet, loop=loop)
+        return held
+
+    def _demand_held(self, aid: str, act: str) -> None:
+        """Refuse ``act`` for an identifier an external signer holds, for modules that must not
+        import the facets (the courier is a leaf of this half, C18)."""
+        demand_held(self, aid, act)
+
     async def _witness(self, aid: str, *, timeout: float | None) -> int:
         """Drive receipting for one facet's latest event, and report the count reached."""
-        return await witnessing.witness(
-            hab=self._hab(aid), bridge=self._bridge,
-            toad=self._hab(aid).kever.toader.num,
+        hab = self._hab(aid)
+        return await self._lanes.receipted(
+            hab, toad=hab.kever.toader.num,
             timeout=self._timeout if timeout is None else timeout,
         )
 
@@ -1337,6 +1678,12 @@ class Lockbox:
         the latest event *is* the establishment event under decision.
         """
         hab = self._hab(aid)
+        # A DND delegator's seal approves nothing, including one recorded before accept refused
+        # them, and a delegator whose key state cannot be read cannot be checked (@02wuqkny).
+        # Asked only of a delegated identifier: ``approved`` answers a root one itself.
+        delegator = readthrough.kever(self._hby.kevers, hab.kever.delpre)
+        if delegator is None or delegator.doNotDelegate:
+            return False
         return self._hby.db.aess.get(keys=(aid.encode(), hab.kever.lastEst.d.encode())) is not None
 
     async def _take_approval(self, aid: str, approval: bytes, *, timeout):
@@ -1350,6 +1697,10 @@ class Lockbox:
             _absorb_replies(self._hby.db, approval)
             if delegator not in self._hby.kevers:
                 raise errors.MISSING_KEL(aid=delegator)
+            # A validator drops a delegated event whose delegator carries DND, and keripy skips that
+            # here because this lockbox owns the delegatee's event (@02wuqkny).
+            if self._hby.kevers[delegator].doNotDelegate:
+                raise errors.DELEGATION_FORBIDDEN(aid=aid, delegator=delegator)
             seal = dict(i=aid, s=hab.kever.serder.ked["s"], d=hab.kever.serder.said)
             sealing = self._hby.db.fetchLastSealingEventByEventSeal(delegator, seal=seal)
             if sealing is None:
@@ -1465,13 +1816,9 @@ class Lockbox:
         bootstrap = (self._contacts.get(aid) or {}).get(OOBI_FIELD)
         if bootstrap:
             found.append(bootstrap)
-        # keripy's kevers mapping reads through to the database on `[]` and on `in`, and
-        # deliberately does NOT on `.get` — measured 2026-08-16 in `basing.statedict`, whose
-        # `get` returns the default whenever the key is not already in memory. So `.get` here
-        # answered ``None`` for every contact in a freshly opened lockbox, and this method
-        # silently collapsed to the bootstrap URL alone. keripy's own callers all spell it
-        # this way, which is the tell.
-        kever = self._hby.kevers[aid] if aid in self._hby.kevers else None
+        # Read through (see readthrough): `.get` collapsed this to the bootstrap URL alone for
+        # every contact in a freshly opened lockbox, measured 2026-08-16.
+        kever = readthrough.kever(self._hby.kevers, aid)
         for witness_aid in (kever.wits if kever else ()):
             for url in _endpoints(self._hby.db, witness_aid):
                 found.append(f"{url.rstrip('/')}/oobi/{aid}/witness/{witness_aid}")
@@ -1494,6 +1841,25 @@ class Lockbox:
 
 
 # --- module-level helpers, kept out of the class so the public surface stays the surface ---
+
+
+def _demand_delegator(delegator) -> None:
+    """Refuse a ``delegator=`` that is not a canonical, transferable prefix, before anything is made.
+
+    Before, because an external signer's ``incept`` cannot be undone: refusing afterwards would
+    leave that signer holding keys no identifier uses, and a corrected retry refusing it (@02wuqkny).
+    """
+    if not isinstance(delegator, str):
+        raise TypeError(f"delegator must be an identifier prefix, not {type(delegator).__name__}")
+    try:
+        prefixer = coring.Prefixer(qb64=delegator)
+    except Exception:
+        prefixer = None
+    if prefixer is None or prefixer.qb64 != delegator:
+        raise ValueError(f"delegator must be an identifier prefix, not {delegator!r}")
+    if not prefixer.transferable:
+        raise ValueError(f"delegator must be a transferable identifier, since {delegator} has no "
+                         f"key history to seal an approval into")
 
 
 def _check_policy(key_state) -> None:
@@ -1597,7 +1963,9 @@ def _environment(home: str, passcode: str):
     so a relocation can only land somewhere the caller already owns; and the resulting store paths
     are then checked against the two heti actually asked for.
     """
-    with _OPENING:
+    with _OPENING, stores.opening(basing.Baser, keeping.Keeper, where=home) as size:
+        # Sized before keripy opens the stores, so one that filled at a smaller map has room
+        # again before anything is written to it (@023sxlw5).
         redirected = [basing.Baser, keeping.Keeper, configing.Configer]
         restore = [(klas, klas.AltHeadDirPath, klas.AltTailDirPath) for klas in redirected]
         old_max_dbs = keeping.Keeper.MaxNamedDBs
@@ -1623,6 +1991,8 @@ def _environment(home: str, passcode: str):
         raise errors.FILESYSTEM_REFUSED(
             path=home, cause=f"the store would have been relocated to {hby.db.path}",
         )
+    stores.held(hby.db, size)
+    stores.held(hby.ks, size)
     return hby
 
 
@@ -1841,6 +2211,22 @@ async def _fetch(oobi: str, timeout: float) -> bytes:
         async with httpx.AsyncClient(timeout=timeout) as client:
             async with client.stream("GET", oobi,
                                      headers={"Accept-Encoding": "identity"}) as answer:
+                if answer.status_code == BEHIND_STATUS:
+                    # What the refusal says, to its bound, so a witness that holds no event at a
+                    # sequence number can be told from one that refused the query (@6x6gfmql).
+                    # Inside the same deadline, since a peer can drip it (codex's fix pass), and
+                    # one cut off is a failure to arrive, which keeps the cursor (@2vdu69r6).
+                    said = bytearray()
+                    try:
+                        async with asyncio.timeout(timeout):
+                            async for chunk in answer.aiter_raw():
+                                said += chunk[:REFUSAL_CAP - len(said)]
+                                if len(said) >= REFUSAL_CAP:
+                                    break
+                    except TimeoutError as slow:
+                        raise httpx.ReadTimeout("the refusal outlasted the deadline",
+                                                request=answer.request) from slow
+                    answer.heti_refusal = bytes(said)
                 answer.raise_for_status()
                 if answer.headers.get("Content-Encoding", "identity").lower() != "identity":
                     raise httpx.DecodingError("heti reads only identity-encoded answers",
@@ -1858,19 +2244,277 @@ async def _fetch(oobi: str, timeout: float) -> bytes:
     return bytes(held)
 
 
-def _absorb_replies(db, stream: bytes, *, local: bool = False) -> None:
+def _absorb_replies(db, stream: bytes, *, local: bool = False) -> tuple:
     """Parse a witness's own introduction into this lockbox's database.
 
     Not lax about who signed what: the end-role and loc-scheme replies in an OOBI are signed by the
     witness, and the parser verifies them against the inception event carried alongside. What is
     unverified is dropped, so a URL that answers with somebody else's bytes teaches heti nothing.
+
+    Key events the lockbox already holds are skimmed off first (@557x8ypw), and what comes back is
+    every key event the stream carried, held or not, for :func:`_credits` to judge, with any whose
+    bytes are not the ones the lockbox verified marked as held by no KEL (@9h5punc5).
     """
+    skimmed = _skim(db, stream)
+    _parse(db, skimmed.stream, local=local)
+    return skimmed.confirmed(db)
+
+
+def _parse(db, stream: bytes, *, local: bool = False) -> None:
+    """Hand ``stream`` to keripy as it is, then let keripy's escrows run."""
     router = routing.Router()
     revery = routing.Revery(db=db, rtr=router, lax=False, local=False)
     kevery = eventing.Kevery(db=db, lax=False, local=local, rvy=revery)
     kevery.registerReplyRoutes(router=router)
     parsing.Parser(framed=True, kvy=kevery, rvy=revery).parse(ims=bytearray(stream), local=local)
     kevery.processEscrows()
+
+
+REPLAY_STEP = 100
+"""Messages heti hands keripy between two looks at the deadline (@557x8ypw).
+
+keripy accepts a new key event in about 2 ms on this pin, so a step is a fifth of a second: short
+enough that a deadline is overrun by at most that much and other coroutines are not starved, long
+enough that the yields between steps cost nothing worth measuring."""
+
+_KEY_EVENTS = frozenset({Ilks.icp, Ilks.rot, Ilks.ixn, Ilks.dip, Ilks.drt})
+"""The ilks keripy logs in a KEL, which are the only messages a skim may drop."""
+
+_GENERA = (Vrsn_1_0, Vrsn_2_0)
+
+
+class _Skimmed(NamedTuple):
+    """An answer with the key events the lockbox already holds taken out (@557x8ypw)."""
+
+    genus: bytes
+    """The genus pin the answer opened with, restated before every step so each frames alike."""
+
+    messages: tuple
+    """Each message kept, attachments and all, in the order the answer gave them."""
+
+    rest: bytes
+    """Whatever followed the last message heti could frame, passed through unread."""
+
+    carried: tuple
+    """``(prefix, sn, said)`` of every key event the answer carried, held or not, as claimed."""
+
+    unconfirmed: tuple = ()
+    """``(index into carried, body)`` of each key event handed to keripy rather than dropped,
+    whose claim only keripy's replay can bear out (@9h5punc5)."""
+
+    def confirmed(self, db) -> tuple:
+        """``carried`` after replay, with every event whose bytes are not the ones the lockbox
+        now holds under its SAID made one no KEL contains, so no credit rule counts it."""
+        carried = list(self.carried)
+        for index, body in self.unconfirmed:
+            prefix, sn, said = carried[index]
+            if not _verified(db, prefix, said, body):
+                carried[index] = (prefix, sn, "")
+        return tuple(carried)
+
+    @property
+    def stream(self) -> bytes:
+        return self.genus + b"".join(self.messages) + self.rest
+
+    def steps(self, size: int) -> list[bytes]:
+        """The kept stream in steps of ``size`` messages; at least one, so escrows always run."""
+        chunks = [self.messages[at:at + size] for at in range(0, len(self.messages), size)]
+        chunks = chunks or [()]
+        return [self.genus + b"".join(chunk) + (self.rest if last else b"")
+                for last, chunk in ((index == len(chunks) - 1, chunk)
+                                    for index, chunk in enumerate(chunks))]
+
+
+def _skim(db, stream: bytes) -> _Skimmed:
+    """Take out of ``stream`` every key event this lockbox has already accepted (@557x8ypw).
+
+    keripy treats an event it holds as a likely duplicate and walks back to the last establishment
+    event to re-verify it, so replaying a held KEL of interaction events costs reads quadratic in
+    its length. Dropping those events before keripy sees them makes a refresh cost what is new.
+
+    Framing reads only what the bytes say about their own extent: the version string sizes the
+    body and the attachment group counts its quadlets. The first message heti cannot frame that
+    way ends the skim, and it and everything after it go to keripy untouched, so the skim can make
+    heti cheaper and never makes it refuse what keripy would have taken. An event is dropped only
+    if its claimed prefix, sequence number and SAID name an event the lockbox has accepted, and
+    never one of the lockbox's own prefixes, whose receipts may still be arriving, and only when
+    its body is byte for byte the lockbox's own copy (@9h5punc5). A claim alone once sufficed, on
+    the reasoning that nothing dropped is believed, but the credit rule read the claim, so a body
+    naming a held SAID and nothing else counted as a witness's answer (F-B3DT).
+    """
+    gvrsn, at = Version, 0
+    for genus in _GENERA:
+        pin = bytes(Counter.makeGVC(version=genus))
+        if stream.startswith(pin):
+            gvrsn, at = genus, len(pin)
+    head, view = stream[:at], memoryview(stream)
+    kept, carried, unconfirmed = [], [], []
+    while at < len(stream):
+        framed = _frame(view, at, gvrsn)
+        if framed is None:
+            break
+        event, body, end = framed
+        if event is not None:
+            prefix, sn, said = event
+            carried.append(event)
+            # Dropped only when the body is the very one the lockbox verified (@9h5punc5): a
+            # claim alone is what a forger can make, a SAID being public and often the AID.
+            if (prefix not in db.prefixes and said in db.kels.get(keys=prefix, on=sn)
+                    and _verified(db, prefix, said, view[at:body])):
+                at = end
+                continue
+            unconfirmed.append((len(carried) - 1, bytes(view[at:body])))
+        kept.append(bytes(view[at:end]))
+        at = end
+    return _Skimmed(genus=head, messages=tuple(kept), rest=bytes(view[at:]), carried=tuple(carried),
+                    unconfirmed=tuple(unconfirmed))
+
+
+def _verified(db, prefix: str, said: str, body) -> bool:
+    """Whether ``body`` is byte for byte the event the lockbox holds under ``prefix`` and ``said``.
+
+    The lockbox's copy is the one keripy verified when it took it, signatures and all, so a body
+    identical to it is that event; anything else is a claim (@9h5punc5).
+    """
+    stored = db.evts.get(keys=(prefix, said))
+    return stored is not None and bytes(stored.raw) == bytes(body)
+
+
+def _frame(view, at: int, gvrsn):
+    """Where the message at ``at`` ends, with ``(prefix, sn, said)`` if it is a key event.
+
+    ``None`` if heti cannot tell. Every field is read inside the guard, since a body framed
+    without verification may say anything (land hostile pass 1: a malformed ``s`` raised).
+    """
+    try:
+        size = kering.smell(view[at:at + kering.SMELLSIZE]).size
+        serder = serdering.SerderKERI(raw=bytearray(view[at:at + size]), verify=False)
+        event = ((serder.pre, serder.sn, serder.said) if serder.ilk in _KEY_EVENTS else None)
+        end = body = at + serder.size
+        if end < len(view) and view[end] == ord("-"):
+            counter = Counter(qb64b=bytes(view[end:end + _COUNTER_SPAN]), version=gvrsn)
+            if counter.name not in ("AttachmentGroup", "BigAttachmentGroup"):
+                return None
+            end += counter.byteSize() + counter.byteCount()
+    except Exception:
+        # Bytes heti cannot frame go to keripy as they are, and keripy decides what they are; a
+        # narrower catch could only turn a skim that gave up into a refusal keripy would not make.
+        return None
+    return (event, body, end) if end <= len(view) else None
+
+
+_COUNTER_SPAN = 8
+"""Enough of the stream to hold the longest attachment-group counter, so one is read whole."""
+
+
+class _Cursor(NamedTuple):
+    """Where heti stands in one witness's first-seen log of one contact (@6nwugfvw)."""
+
+    count: int
+    """How many of the contact's events, from ordinal nought, heti has accepted from it."""
+
+    sn: int
+    said: str
+    """The last of them, which the next answer from this witness must open with."""
+
+
+def _credits(db, aid: str, content: bytes, carried, *, since: int | None,
+             head: tuple[int, str]) -> bool:
+    """Whether an answer about a held ``aid`` counts toward corroboration (@6nwugfvw, @6x6gfmql).
+
+    ``head`` is the latest event the lockbox held before the answer was replayed, and only the
+    prefix keripy verified up to it is credited (:func:`_reaches`). One that carries the inception,
+    or was asked from nought, must carry the inception. One asked from a cursor opens with the
+    event heti took from that witness last, so it needs no inception, but it must be nothing but
+    ``aid``'s key events in bytes heti can frame: an empty answer, another identifier's events, or
+    bytes heti cannot read are not an answer about ``aid`` at all.
+    """
+    own = [(sn, said) for prefix, sn, said in carried if prefix == aid]
+    if not since or any(sn == 0 for sn, _ in own):
+        return any(sn == 0 for sn, _ in own) and _reaches(db, aid, own, head)
+    return (bool(own) and len(own) == len(carried) and not _skim(db, content).rest
+            and _reaches(db, aid, own, head))
+
+
+def _reaches(db, aid: str, own, head: tuple[int, str]) -> bool:
+    """Whether ``own`` events agree with the KEL up to the held ``head`` and reach it (@6x6gfmql).
+
+    Only the prefix keripy verified, up to the head heti held before the answer was replayed, is
+    credited. An event at or below that head that is not in the KEL contradicts it. Events past it,
+    accepted or escrowed, neither credit nor contradict. An answer that does not carry the held
+    head itself is not credited, so a refresh never succeeds on held state alone.
+    """
+    held_sn, _ = head
+    if any(sn <= held_sn and said not in db.kels.get(keys=aid, on=sn) for sn, said in own):
+        return False
+    return head in own
+
+
+def _accepted(db, aid: str, carried) -> int:
+    """How many of ``aid``'s events lead an answer, in its order, before one keripy did not accept."""
+    count = 0
+    for prefix, sn, said in carried:
+        if prefix != aid:
+            continue
+        if said not in db.kels.get(keys=aid, on=sn):
+            break
+        count += 1
+    return count
+
+
+BY_SEQUENCE = -1
+"""What :meth:`Lockbox._answer` returns for ``since`` when the answer was asked by sequence number.
+
+Truthy and never a first-seen ordinal, so :func:`_credits` judges it as a cursor answer, opening
+with the cursor's event, and :meth:`Lockbox._advance` places no first-seen cursor from it."""
+
+BEHIND_STATUS = 400
+"""How keripy's KEL query answers a sequence number the witness holds no event at."""
+
+BEHIND_SAYS = (b"non-existant event at seq-num", b"non-existent event at seq-num")
+"""What keripy's query says in that 400, in its own spelling and the corrected one."""
+
+REFUSAL_CAP = 1024
+"""How much of a 400's body heti reads to learn what it says."""
+
+
+def _behind(failure: errors.BakoboError) -> bool:
+    """Whether a refused ask by sequence number says the witness holds no event there.
+
+    Only keripy's own words count (kimi and codex on @6x6gfmql): a 400 that says
+    anything else, an unsupported query for one, is a refusal of the query, not news about the
+    witness's log.
+    """
+    if _answered_status(failure) != BEHIND_STATUS:
+        return False
+    said = getattr(failure.__cause__.response, "heti_refusal", b"")
+    return any(phrase in said for phrase in BEHIND_SAYS)
+
+_ROUTE_REFUSALS = frozenset({404, 405, 501})
+"""HTTP statuses that say a server has no KEL query route at all, rather than that it failed."""
+
+
+def _refused_route(failure: errors.BakoboError) -> bool:
+    """Whether a failed KEL query was answered with a refusal of the route itself (@2vdu69r6).
+
+    Read from the HTTP error :func:`_fetch` wraps. A timeout, a connection that failed, a 5xx or
+    an oversized answer is a failure to arrive and says nothing about whether the witness serves
+    the query; only one of :data:`_ROUTE_REFUSALS`, answered, does.
+    """
+    return _answered_status(failure) in _ROUTE_REFUSALS
+
+
+def _answered_status(failure: errors.BakoboError) -> int | None:
+    """The HTTP status a host answered with, from the error :func:`_fetch` wraps, or None."""
+    cause = failure.__cause__
+    if failure.code == errors.OOBI_UNANSWERED.code and isinstance(cause, httpx.HTTPStatusError):
+        return cause.response.status_code
+    return None
+
+
+def _host(oobi: str) -> str:
+    """The scheme and authority an OOBI is served from, without a trailing slash."""
+    return oobi.split("/oobi/", 1)[0].rstrip("/")
 
 
 def _endpoints(db, aid: str) -> tuple[str, ...]:

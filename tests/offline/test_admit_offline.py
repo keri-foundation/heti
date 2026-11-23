@@ -13,6 +13,7 @@ from heti.anchored.produce import errors
 from heti.anchored.produce import offline as offline_admit
 from heti.offline import Engagement
 
+from produce import issuing
 from produce.test_registries import ATTRS, SCHEMA_RAW
 from produce.test_verify_current import _serve, _source, observer  # noqa: F401 — a fixture
 
@@ -114,7 +115,8 @@ async def test_a_grant_short_of_its_senders_threshold_is_refused_not_held(party,
 
 
 async def test_a_direct_credential_has_no_registry_state_to_read_offline(party, raises_code):
-    direct = await party.issuer.issue_direct(schema=party.schema, attributes=ATTRS,
+    schema = party.box.learn_schema(raw=issuing.direct(SCHEMA_RAW))
+    direct = await party.issuer.issue_direct(schema=schema, attributes=ATTRS,
                                              issuee=party.holder.aid)
     with raises_code(errors.NO_REGISTRY):
         await party.admit(party.grant(acdc=direct.acdc, tel=None, blinders=None))
@@ -130,6 +132,22 @@ async def test_a_credential_presented_by_a_stranger_is_refused(party, raises_cod
     stranger = await party.box.mint(**NONE)
     with raises_code(errors.STRANGER_PRESENTER):
         await party.admit(party.grant(presenter=stranger), kel=stranger.kel())
+
+
+async def test_a_credential_whose_issuee_is_concealed_is_refused(party, raises_code):
+    """@2zj4n54h offline: a compacted attribute section hides whether the credential names an
+    issuee, and the face-to-face path binds a presenter exactly as the online one does."""
+    from produce.test_compaction import BODY, _raw
+
+    schema = party.box.learn_schema(raw=_raw())
+    issuance = await party.issuer.issue(schema=schema, attributes=dict(BODY),
+                                        issuee=party.holder.aid)
+    _serve(issuance.regid, issuance.chain)
+    compacted = produce.disclose(acdc=issuance.acdc, conceal=("a",))
+    stranger = await party.box.mint(**NONE)
+    with raises_code(errors.ISSUEE_UNDISCLOSED):
+        await party.admit(party.grant(presenter=stranger, acdc=compacted, tel=issuance.chain,
+                                      blinders=issuance.blinder), kel=stranger.kel())
 
 
 async def test_a_kel_over_the_bound_is_refused_before_it_is_parsed(party, raises_code,
@@ -202,3 +220,26 @@ async def test_an_observer_batch_stamped_in_the_future_is_refused_not_taken_as_f
         await party.box.verify_current_acdc(acdc=party.issuance.acdc, source=party.source,
                                             freshness=30, recency=60,
                                             blinders=party.issuance.blinder)
+
+
+async def test_the_verb_returns_the_disclosures_it_verified_for_a_later_check(party, raises_code):
+    """@9zc89rwz: nothing is retained offline, so the disclosures come back on the result, and
+    they are what ``verify_current_acdc`` needs to re-read the Observer's state."""
+    result = await party.admit()
+    assert result.blinders == party.issuance.blinder.encode()
+    verdict = await party.box.verify_current_acdc(acdc=result.acdc, source=party.source,
+                                                  freshness=30, recency=60,
+                                                  blinders=result.blinders)
+    assert verdict.state == "issued"
+    with raises_code(errors.MISSING_BLINDER):
+        await party.box.verify_current_acdc(acdc=result.acdc, source=party.source,
+                                            freshness=30, recency=60)
+
+
+async def test_the_verb_returns_only_disclosures_the_observed_chain_commits_to(party):
+    """@00f7u87n, offline: a disclosure that rode along verified nothing and is not returned."""
+    other = await party.issuer.issue(schema=party.schema, attributes=ATTRS,
+                                     issuee=party.holder.aid)
+    result = await party.admit(grant=party.grant(blinders=party.issuance.blinder + other.blinder))
+    assert result.verdict.state == "issued"
+    assert result.blinders == party.issuance.blinder.encode()

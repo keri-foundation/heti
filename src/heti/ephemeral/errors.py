@@ -166,10 +166,11 @@ SIG_STALE = ErrorCode(
     args=("created", "now", "max_age"),
 )
 
-# The five fiki 0.8.0 refusals (`this.i` @8cknk6eg). Only DUPLICATE_COVERED_COMP can reach a caller
-# of the vanilla dialect today: the other four need a minimum, a resolver, an expected keyid or a
-# response, and heti passes fiki none of them. They are coded anyway, because @4n9m4xfz's mapping
-# is total and the day heti passes one is not the day to start naming codes.
+# The five fiki 0.8.0 refusals (`this.i` @8cknk6eg). DUPLICATE_COVERED_COMP and, since fiki 0.10
+# applies a covered-set floor by default, INSUFFICIENT_COVERAGE can reach a caller of the vanilla
+# dialect (@5gs7jyj9). The other three need a resolver, an expected keyid or a response, and heti
+# passes fiki none of them. They are coded anyway, because @4n9m4xfz's mapping is total and the day
+# heti passes one is not the day to start naming codes.
 
 DUPLICATE_COVERED_COMP = ErrorCode(
     "e.input.format.covered-comp.dup.f",

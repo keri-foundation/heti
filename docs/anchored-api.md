@@ -37,7 +37,8 @@ class KeriRfc9421Dialect:
     def verify(self, *, method, path, headers) -> EphemeralVerdict: ...
 
 class VanillaRfc9421Dialect:
-    def verify(self, *, method, path, headers, expected_key=None) -> EphemeralVerdict: ...
+    def verify(self, *, method, path, headers, max_age, authorities, body=None, expected_key=None,
+               now=None, minimum=<fiki's default>) -> EphemeralVerdict: ...
 
 def sign_request(*, key, method, path, headers=None, fields=None, timestamp=None) -> dict: ...
 def verify_request(*, method, path, headers) -> EphemeralVerdict: ...
@@ -342,7 +343,9 @@ class Lockbox:
 
     async def mint(self, *, witnesses, toad=None, alias=None,
                    establishment_only=False, do_not_delegate=False, delegator=None,
-                   algorithm=None, timeout=None, recovery=None) -> OwnFacet: ...
+                   algorithm=None, timeout=None, recovery=None,
+                   signer=None, signer_timeout=None) -> OwnFacet: ...
+    async def attach_signer(self, *, aid, signer, timeout=None) -> None: ...  # after each reopen
     async def learn_witness(self, *, oobi, timeout=10.0) -> str: ...
     async def add_other(self, *, oobi, alias=None, timeout=10.0) -> OtherFacet: ...
     def remember(self, *, aid, alias) -> OtherFacet: ...     # non-transferable only; no network
@@ -365,8 +368,12 @@ class OwnFacet(Facet):
     @property
     def split(self) -> bool: ...                   # its committed next key is unavailable without the code
     def sign(self, *, data: bytes) -> bytes: ...  # indexed qb64; sync, because it is pure
+    async def sign_async(self, *, data: bytes) -> bytes: ...  # the same, whoever holds the key
     def sign_request(self, *, method: str, url: str, headers=None,
                      body: bytes | None = None) -> dict[str, str]: ...
+    def sign_response(self, *, status: int, request=None, headers=None, body=None,
+                      covered=None) -> dict[str, str]: ...  # RFC 9421, through fiki
+    async def sign_response_async(self, **same) -> dict[str, str]: ...  # the same, whoever holds the key
     def issue_signed(self, *, schema: str, issuee: str, attributes,
                      nonce: str) -> bytes: ...  # JSON ACDC plus transferable CESR proof
     async def rotate(self, *, cuts=None, adds=None, toad=None, timeout=None,
@@ -375,12 +382,29 @@ class OwnFacet(Facet):
     async def abandon(self, *, timeout=None, recovery=None) -> KeyState: ...  # a one-way door
     async def publish(self, *, timeout=None) -> int: ...        # finish a mint short of toad
 
+class ExternalSigner(Protocol):
+    """What holds a facet's keys when the lockbox does not (`@0kzj6lfu`, `@5t0f8uuy`)."""
+    async def incept(self) -> SignerKeys: ...      # a current key, and the next one's digest
+    async def rotate(self, *, current: str, last=False) -> SignerKeys: ...  # only if still current
+    async def keys(self) -> SignerKeys | None: ...
+    async def sign(self, *, data: bytes) -> bytes: ...  # raw signature bytes
+
+@dataclass(frozen=True)
+class SignerKeys:
+    verkey: str                                    # qb64 current public key
+    next_digest: str | None                        # None once the last key is promoted
+
+class SoftwareSigner: ...      # reference: keys in memory from salt= and index= (`@9pd5q4u5`)
+class HsmProfile: ...          # one device: latency= seconds per op, rate= ops per second
+class ThrottledSigner: ...     # any signer, on its own profile or a shared one (`@5dmsz9h5`)
+
 class OtherFacet(Facet):
     """Somebody else's. No mutators at all, absent at the type level rather than raising."""
     @property
     def confirmed(self) -> bool: ...              # a human act, never automatic
     def confirm(self) -> None: ...
-    async def refresh(self, *, timeout=10.0) -> KeyState: ...
+    async def refresh(self, *, timeout=10.0) -> KeyState: ...  # asks each witness only for what it
+                                                  # first saw since it last answered (`@6nwugfvw`)
 
 @dataclass(frozen=True)
 class Pending:
@@ -397,7 +421,18 @@ class Pending:
     missing: tuple[str, ...]                      # from whom the rest is owed
 ```
 
-Seven things worth reading twice, each of which cost a design argument:
+Eight things worth reading twice, each of which cost a design argument:
+
+- **A facet's keys may live outside the lockbox.** `mint(signer=...)` makes an identifier whose
+  current and next keys an external signer holds; the lockbox never sees a private key of it. heti
+  builds each event, awaits the signer holding no lock, verifies the signature, and submits under
+  the identifier's lock, refusing with `e.state.conflict.kel.moved.r` if the key history moved
+  meanwhile (`@0kzj6lfu`). The binding lasts one session, so `attach_signer` rebinds after every
+  reopen, checking the signer's keys against the KEL. It covers mint, anchor (and so issue and
+  revoke), rotate, abandon, publish, `admit`, and the awaited `sign_async`, `grant_async`,
+  `exchange_async` and `sign_response_async`; every synchronous signing verb refuses with
+  `e.feature.unsupported.external-signer.f` naming itself, pointing at its awaited form where it
+  has one (`@57vqcqh6`).
 
 - **The recovery code is separate from the passcode.** `create` requires one; `open` may hold one
   for its lifetime. `mint`, `rotate` and `abandon` accept `recovery=` per act when none is held.
@@ -440,8 +475,11 @@ def disclose(*, acdc: bytes, reveal: Sequence[int] = (),
 
 class Lockbox:
     def learn_schema(self, *, raw: bytes) -> str: ...   # immutable tier: SAID-keyed, self-addressing, idempotent
+    # strict_direct=True (default): a credential with no registry evidence needs a schema that
+    # forbids rd and a {d} seal (sedi-1); False reads it as ACDC v1.0 does (`@8k0xerwm`)
     async def verify_acdc(self, *, acdc, tel=None, recency, timeout=None,
-                          far=None, blinders=None, as_of=None, rule=None) -> AcdcVerdict: ...
+                          far=None, blinders=None, as_of=None, rule=None,
+                          strict_direct=True) -> AcdcVerdict: ...
     async def verify_signed_acdc(self, *, acdc: bytes, recency: float,
                                  timeout: float | None = None) -> SignedAcdcVerdict: ...
     async def verify_nonce_seal(self, *, aid: str, nonce: str, recency: float,
@@ -458,12 +496,16 @@ class OwnFacet(Facet):
     async def incept_registry(self, *, timeout=None) -> Registry: ...
     async def revoke(self, *, said, timeout=None) -> Revocation: ...
     async def churn(self, *, said, timeout=None) -> Revocation: ...  # a no-op blinded update
+    # registry-less, sealed {d}; by default only under a schema whose top level lists no rd and
+    # closes with additionalProperties false; strict_direct=False lifts that (`@8k0xerwm`)
     async def issue_direct(self, *, schema, attributes, issuee=None, edge=None,
-                           rules=None, compact_rules=False, nonce=None, timeout=None) -> DirectIssuance: ...
+                           rules=None, compact_rules=False, nonce=None, timeout=None,
+                           strict_direct=True) -> DirectIssuance: ...
     def registries(self) -> tuple[Registry, ...]: ...   # every registry it incepted, used or empty; this facet's only (`@3v6pr7st`)
     def grant(self, *, recipient, issuance=None, acdc=None, tel=None,
               far=None, message="", blinders=None, challenge=None,
               prior=None) -> bytes: ...           # prior= is the answered exn's SAID, signed as p (`@27crntey`)
+    async def grant_async(self, **same) -> bytes: ...  # grant, whoever holds the key
     async def admit(self, *, grant, recency, timeout=None, message="",
                     blinders=None) -> AdmitResult: ...
     def spurn(self, *, grant, message="") -> bytes: ...  # a signed refusal that asserts nothing
@@ -471,6 +513,7 @@ class OwnFacet(Facet):
     # inside it; returns Exchange(said, wire) (`@27crntey`, imbu's Overture agent)
     def exchange(self, *, route, recipient, attributes, nests=(), prior=None,
                  stamp=None) -> Exchange: ...
+    async def exchange_async(self, **same) -> Exchange: ...  # exchange, whoever holds the key
 
 class Registry:
     """A read-only handle over one credential's registry; `regid` is the rip's SAID."""
@@ -556,7 +599,8 @@ class AdmitResult:
     presenter: str | None            # proven against CURRENT keys; None for an untargeted affidavit
     acdc: bytes
     tel: bytes | None                # None for a direct credential; both forms can be re-granted
-    far: tuple[tuple[bytes, bytes | None], ...]  # verified far nodes, ready to regrant
+    blinders: bytes | None           # the disclosures acdc was verified with, one CESR stream
+    far: tuple[tuple[bytes, bytes | None, bytes | None], ...]  # (acdc, tel, blinders) per far node
     issuer: str                      # the credential's issuer, as admit judged it
     issuee: str | None               # its issuee; None for an untargeted affidavit
     grant_said: str                  # the admitted grant's SAID, from the verified exn
@@ -623,7 +667,9 @@ Six things worth reading twice, each of which cost a design argument:
   **current** key state of its sender, gathered under the same `recency` (`@8sgnrd8g`), not
   against the establishment event the signer names (the superseded-key window, upstream-ledger `5lnt`).
   A stranger presenting a targeted credential is refused by name; an untargeted one admits with
-  `presenter=None`. `spurn` refuses without judging. The negotiation verbs — apply, offer,
+  `presenter=None`. A credential whose issuee position is concealed — a compacted `a`, a compacted
+  `A`, or an `A` whose element 1 travels as its SAID — refuses by name whoever presents it,
+  because it cannot be told from an affidavit (`@2zj4n54h`). `spurn` refuses without judging. The negotiation verbs — apply, offer,
   agree — are deferred and refused by name (`@6me0wc5r`, tick `3fyx`).
 - **`recency` is required wherever revocation is consulted** — `verify_acdc` and `admit`, keyword,
   no default, `TypeError` when absent (`@3t2th0fp`, closing `@j5r4mt`'s volatile tier). It bounds
@@ -688,6 +734,13 @@ Six things worth reading twice, each of which cost a design argument:
   reproduces every update on the chain, and from then on derives its own disclosures. Every grant
   carries the disclosures a recipient needs (`a.blinders`) — derived from the granting facet's
   salt when it holds one, else from `blinders=` — and never the salt itself, except to the issuee.
+  An issuee whose key history the granting lockbox does not hold, including one it has never met,
+  is granted the disclosures and no salt; conveying needs no contact (`@24n8tv37`).
+- **Admit returns the disclosures it verified with** (`@9zc89rwz`). `AdmitResult.blinders` and
+  `OfflineAdmitResult.blinders` are the near credential's disclosures as one CESR stream, or `None`
+  where there were none. A verifier is not retained as the credential's holder, so this is its only
+  copy: pass it as `blinders=` to `verify_acdc` or `verify_current_acdc` to judge the credential
+  again. It reads the chain admit saw, so a later churn or revocation needs a fresh presentation.
 
 - **`rules` on `issue` takes either form the section travels in** (`@6lqnrpkh`): a **mapping** is
   the expanded section — its own `d` alongside the legal language — and a **str** is that section
@@ -765,6 +818,14 @@ caller *named* gathers under `e.input.format.witness.`. The retryable ones are e
 codes — the `e.state.pending.*` family, `e.state.missing.kel.r` and `e.env.oobi.timeout.r`;
 everything else is permanent.
 
+A store heti opens adds these, raised by either half (`@023sxlw5`). Each wins over whatever keripy wrapped it in, and over any other code, because nothing else in that home can succeed until an operator acts:
+
+| Code | Obstacle |
+|---|---|
+| `e.self.resource.store.full.f` | A store has used its whole map. Set `HETI_LMDB_MAP_SIZE` larger and restart; retrying does not help. |
+| `e.self.unknown.store.f` | LMDB failed in some other way, named in the detail. |
+| `e.self.config.store.map-size.f` | `HETI_LMDB_MAP_SIZE` is not a positive whole number of bytes. |
+
 The recovery code adds these leaves (`@7eg285mu`):
 
 | Code | Obstacle |
@@ -774,6 +835,20 @@ The recovery code adds these leaves (`@7eg285mu`):
 | `e.state.missing.recovery-code.f` | Mint, rotate or abandon needs a code; none is held or supplied. |
 | `e.state.missing.lockbox.recovery-code.f` | This older lockbox has no code yet; call `set_recovery` or use the terminal's `recovery` command. |
 | `e.state.conflict.lockbox.recovery-code.f` | This lockbox already has a code; replacing it would strand its sealed next keys. |
+
+An external signer adds these leaves (`@5t0f8uuy`, `@57vqcqh6`). Every one of them leaves the key
+history exactly as it was:
+
+| Code | Obstacle |
+|---|---|
+| `e.feature.unsupported.external-signer.f` | A synchronous signing verb, or a delegated inception, on an identifier an external signer holds. `sign_async`, `grant_async`, `exchange_async` and `sign_response_async` are the awaited forms of `sign`, `grant`, `exchange` and `sign_response`. |
+| `e.state.missing.signer.f` | The identifier's signer is not attached in this session; `attach_signer` binds it. |
+| `e.state.conflict.signer.keys.f` | The signer stands neither where the KEL does nor one promoted rotation ahead, or reports keys heti cannot commit to. |
+| `e.state.conflict.signer.local.f` | `attach_signer` on an identifier whose keys the lockbox holds. |
+| `e.proof.signer.signature.f` | The signer returned a signature that does not verify against the key it should have used. |
+| `e.env.signer.timeout.r` | The signer missed its deadline (`signer_timeout`, absent by default). |
+| `e.env.signer.unavailable.r` | The signer raised something heti cannot classify; the cause travels with it. |
+| `e.state.conflict.kel.moved.r` | Another event landed while this one was being signed; retrying builds on the new latest event. |
 
 The ACDC surface (§2.5) adds these leaves, translating the fork verifier's own refusals where a
 caller's handling genuinely differs (`@5j6lwe52`, `@wrhnq3`); the fork's sentence travels as the
@@ -810,6 +885,10 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.input.range.acdc.oversize.f` | The credential passed to `verify_acdc` exceeds 256 KiB, or its registry evidence exceeds 16 MiB; checked before either is parsed. |
 | `e.feature.unsupported.group.direct.f` | A group has no joint anchoring ceremony for registry-less direct issuance. |
 | `e.proof.anchor.f` | The only seal sits in somebody else's KEL: an endorsement, not a commitment. |
+| `e.proof.anchor.shape.f` | A credential presented with no registry evidence is named in its issuer's KEL only by a seal of another shape — `{s, d}`, `{i, s, d}` or a bare digest — and only the digest seal `{d}` commits it (`@8k0xerwm`). |
+| `e.proof.credential.registry.f` | A credential with no registry stands under a schema that does not forbid `rd`, so it could have named a registry and its direct seal does not commit it; `issue_direct` refuses to issue under such a schema; neither applies with `strict_direct=False` (`@8k0xerwm`). |
+| `e.input.missing.evidence.registry.f` | Judged at the presented head, the issuer's KEL seals events of the credential's registry that the presented chain lacks, any of which could be a revocation (`@3rgwvpsj`). |
+| `e.input.missing.evidence.registry.seal.f` | Judged at the presented head, a presented registry event is anchored by a seal that does not name its registry, so withheld updates could not be detected (`@3rgwvpsj`). |
 | `e.state.pending.anchor.r` | No anchoring seal in the issuer's KEL as held — the anchor may be in flight, so nothing is established. |
 | `e.state.pending.observation.r` | heti's view of a consulted KEL is older than the caller's `recency` bound. |
 | `e.state.conflict.acdc.revoked.f` | The verified head records the credential revoked — a refusal, never a warning. |
@@ -819,6 +898,7 @@ cause, so nothing established is flattened into "something went wrong":
 | `e.input.format.grant.f` | Not an IPEX grant heti can act on; the envelope refused before anything inside is judged. |
 | `e.feature.unsupported.ipex.f` | A negotiation verb — apply, offer, agree — deferred and refused by name (tick `3fyx`). |
 | `e.proof.presenter.f` | A targeted credential presented by a party that is neither its issuee nor its issuer (`@8sgnrd8g`). |
+| `e.input.missing.issuee.f` | `admit` or `admit_offline` was given a credential whose issuee position is concealed, so neither its targeting nor its presenter can be decided (`@2zj4n54h`). |
 | `e.proof.sig.grant.f` | The grant's signature does not verify against its sender's **current** key state (upstream-ledger `5lnt`). |
 
 `e.proof.request.sig.f` is a structural finding, not just a table row: it already lives in

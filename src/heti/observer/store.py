@@ -5,6 +5,10 @@ pruned: per registry the newest verified chain and whether it is gapped, plus th
 (last number, when it arrived, the current subscription's nonce, whether the subscription is in a
 gap) and the Observer's own signing seed. Every batch is applied in one transaction, and a read
 takes a registry's chain and freshness in one snapshot.
+
+Beside the verified chains it keeps the heads refused for a retryable reason, one per registry, so
+a retry can judge them again (@3prxc795). They are unverified and never answered from; a new
+subscription clears them, since its full batch 1 delivers every head again.
 """
 
 from __future__ import annotations
@@ -23,7 +27,30 @@ _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS registries (regid TEXT PRIMARY KEY, issuer TEXT NOT NULL, "
     "chain BLOB NOT NULL, gap INTEGER NOT NULL DEFAULT 1)",
     "CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value)",
+    "CREATE TABLE IF NOT EXISTS pending (regid TEXT PRIMARY KEY, chain BLOB NOT NULL, "
+    "due REAL NOT NULL, attempts INTEGER NOT NULL, token INTEGER NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS pending_due ON pending (due, token)",
 )
+
+
+_SIZE = "(length(CAST(regid AS BLOB)) + length(chain))"
+"""What one retained head costs against the byte cap: its registry name as well as its chain, since
+both come from the untrusted Registrar and both are stored (codex's hostile pass on this land)."""
+
+
+def _size(regid: str, chain: bytes) -> int:
+    return len(regid.encode()) + len(chain)
+
+
+class Retained(NamedTuple):
+    """One head kept for a retry: unverified, so it is judged again and never answered from."""
+
+    regid: str
+    chain: bytes
+    attempts: int
+    token: int
+    """Which retention this is. A head retained again for the same registry gets a new token, so
+    a retry that judged the older one cannot reschedule or release the newer."""
 
 
 class RetryStamp(NamedTuple):
@@ -74,6 +101,10 @@ class ObserverStore:
                                 ("missing", 0), ("nonce", None),
                                 ("seed", fiki.Key.generate().seed)):
                 self._db.execute("INSERT OR IGNORE INTO meta VALUES (?, ?)", (name, value))
+            count, size, token = self._db.execute(
+                f"SELECT count(*), coalesce(sum({_SIZE}), 0), coalesce(max(token), 0) "
+                "FROM pending").fetchone()
+        self._retained_count, self._retained_bytes, self._token = count, size, token
 
     @contextmanager
     def _tx(self):
@@ -198,6 +229,77 @@ class ObserverStore:
                 self._set("missing", int(missing))
                 self._global_changes += 1
 
+    def retain(self, heads: dict[str, bytes], *, due: float, max_heads: int,
+               max_bytes: int) -> bool:
+        """Keep each refused head for a retry, replacing any older one for its registry, and
+        say whether every one fit under the caps. A head that does not fit is not kept; the
+        caller must not let its registry depend on it (@3prxc795)."""
+        fitted = True
+        with self._tx():
+            for regid, chain in heads.items():
+                row = self._db.execute(f"SELECT {_SIZE} FROM pending WHERE regid=?",
+                                       (regid,)).fetchone()
+                count = self._retained_count - (row is not None)
+                size = self._retained_bytes - (row[0] if row is not None else 0)
+                if count + 1 > max_heads or size + _size(regid, chain) > max_bytes:
+                    fitted = False
+                    continue
+                self._token += 1
+                self._db.execute("INSERT OR REPLACE INTO pending VALUES (?, ?, ?, 0, ?)",
+                                 (regid, chain, due, self._token))
+                self._retained_count = count + 1
+                self._retained_bytes = size + _size(regid, chain)
+        return fitted
+
+    def release(self, regids=None) -> None:
+        """Forget the retained heads for ``regids``, or every one when it is None: a later head
+        or a new subscription supersedes them."""
+        with self._tx():
+            self._release(regids)
+
+    def _release(self, regids) -> None:
+        if regids is None:
+            self._db.execute("DELETE FROM pending")
+            self._retained_count = self._retained_bytes = 0
+            return
+        for regid in regids:
+            row = self._db.execute(f"DELETE FROM pending WHERE regid=? RETURNING {_SIZE}",
+                                   (regid,)).fetchone()
+            if row is not None:
+                self._retained_count -= 1
+                self._retained_bytes -= row[0]
+
+    def release_if(self, regid: str, token: int) -> None:
+        """Forget a retained head only if it is still the retention a retry judged."""
+        with self._tx():
+            row = self._db.execute(
+                f"DELETE FROM pending WHERE regid=? AND token=? RETURNING {_SIZE}",
+                (regid, token)).fetchone()
+            if row is not None:
+                self._retained_count -= 1
+                self._retained_bytes -= row[0]
+
+    def reschedule(self, regid: str, token: int, *, due: float, attempts: int) -> None:
+        """Move a retained head's next judgment, unless a newer head has replaced it."""
+        with self._tx():
+            self._db.execute("UPDATE pending SET due=?, attempts=? WHERE regid=? AND token=?",
+                             (due, attempts, regid, token))
+
+    def due(self, now: float, limit: int) -> list[Retained]:
+        """The retained heads whose judgment is due, soonest first, at most ``limit``."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT regid, chain, attempts, token FROM pending WHERE due<=? "
+                "ORDER BY due, token LIMIT ?", (now, limit)).fetchall()
+        return [Retained(regid, bytes(chain), attempts, token)
+                for regid, chain, attempts, token in rows]
+
+    def retained(self) -> dict[str, tuple[float, int]]:
+        """Every retained head's (due, attempts), by registry."""
+        with self._lock:
+            return {regid: (due, attempts) for regid, due, attempts in self._db.execute(
+                "SELECT regid, due, attempts FROM pending")}
+
     def retry_stamp(self, regid: str) -> RetryStamp:
         """The gap generation a retry saw before it awaited KEL judgment."""
         with self._lock:
@@ -242,4 +344,5 @@ class ObserverStore:
             self._set("missing", 0)
             self._set("nonce", nonce)
             self._db.execute("UPDATE registries SET gap=1")
+            self._release(None)
             self._global_changes += 1

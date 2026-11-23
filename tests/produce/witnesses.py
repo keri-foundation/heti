@@ -167,6 +167,9 @@ class Relay:
     by a follow-up that cannot.
     """
 
+    handlers: set = field(default_factory=set)
+    """The connections being served, so stopping does not wait out a slow one's delay."""
+
     served: int = 0
     """Connections handled since a test last zeroed it — how a test sees *who was asked*.
 
@@ -182,6 +185,8 @@ class Relay:
 
     async def stop(self) -> None:
         self.server.close()
+        for handler in list(self.handlers):
+            handler.cancel()
         await self.server.wait_closed()
 
     @property
@@ -189,6 +194,16 @@ class Relay:
         return f"http://127.0.0.1:{self.port}/"
 
     async def _serve(self, reader, writer) -> None:
+        handler = asyncio.current_task()
+        self.handlers.add(handler)
+        try:
+            await self._handle(reader, writer)
+        except asyncio.CancelledError:
+            writer.close()
+        finally:
+            self.handlers.discard(handler)
+
+    async def _handle(self, reader, writer) -> None:
         self.served += 1
         if self.mode == DROP or (self.fail_after is not None and self.served > self.fail_after):
             writer.close()
@@ -345,6 +360,16 @@ class Pool:
             held for held in self._closers if aid in held.habs
         )
         return sum(1 for _ in environment.db.clonePreIter(pre=controller))
+
+    def wigs_seen_by(self, aid: str, *, controller: str, said: str) -> int:
+        """How many witness receipts this witness holds for one of ``controller``'s events.
+
+        Read from the witness's own database, so it is evidence of propagation from outside heti:
+        a witness that holds every co-witness's receipt is one that considers the event fully
+        witnessed and will serve it.
+        """
+        environment = next(held for held in self._closers if aid in held.habs)
+        return len(environment.db.wigs.get(keys=(controller.encode(), said.encode())))
 
 
 async def settle(seconds: float = 0.4) -> None:

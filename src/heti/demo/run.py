@@ -474,15 +474,16 @@ class _Demo:
         self.says(
             "Revoking is the issuer's public word: an act in a registry anybody can gather.\n"
             "What it is not is a message. Nobody has conveyed the grown chain to Bob, so his\n"
-            "own copy still re-checks as issued — the window the spec says exists, showing\n"
-            "through exactly where it lives. The screen says so rather than letting Alice\n"
-            "believe her counterparty has been told."
+            "own copy cannot read the revocation. It no longer reads as issued either: Alice's\n"
+            "key history anchors an update his copy lacks, and that is enough to know it is\n"
+            "stale. The screen says so rather than letting Alice believe Bob has been told."
         )
         await self.typed("alice", "revoke {said}")
         self.says("Alice's own copy reads the revocation, because revoking grew the chain "
                   "she retained:")
         await self.typed("alice", "credential {said}")
-        self.says("Bob's does not, because nothing reached him:")
+        self.says("Bob's cannot say revoked, because nothing reached him, and will not say "
+                  "issued, because it can see that something did not:")
         await self.typed("bob", "credential {said}")
 
     async def declines(self) -> None:

@@ -29,6 +29,7 @@ from heti.anchored import produce
 from heti.anchored.produce import errors as produce_errors
 from heti.anchored.produce import lockbox as boxing
 from heti.anchored.produce import grouping as produce_grouping
+from heti.anchored.produce import lanes as produce_lanes
 from heti.anchored.produce import sealing
 from heti.anchored.produce import pending as produce_pending
 from heti import coia
@@ -1377,9 +1378,9 @@ def revoke_command(arguments: list[str], session: Session) -> int:
         f"{name} revoked that credential.\n"
         f"The registry says so from now on, so anybody who gathers it — including anyone who "
         f"has already been shown the credential — reads it as revoked when they next look.\n"
-        f"The holder has NOT been told. Nobody has conveyed the grown chain to them, so their "
-        f"own copy still re-checks as issued until somebody does; heti moves nothing between "
-        f"parties and this act is no exception.\n"
+        f"The holder has NOT been told. Nobody has conveyed the grown chain to them, so once "
+        f"they gather your key history their own copy re-checks as unknown, not revoked, until "
+        f"somebody does; heti moves nothing between parties and this act is no exception.\n"
     )
     return 0
 
@@ -2752,8 +2753,9 @@ def _assembled_revocation(box, session, described, revocation, alias, signatures
         f"{_registry_words(box, described, console.style)}.\n"
         f"The registry says so from now on, so anybody who gathers it — including anyone who "
         f"has already been shown the credential — reads it as revoked when they next look.\n"
-        f"The holder has NOT been told. Nobody has conveyed the grown chain to them, so their "
-        f"own copy still re-checks as issued until somebody does.\n"
+        f"The holder has NOT been told. Nobody has conveyed the grown chain to them, so once "
+        f"they gather your key history their own copy re-checks as unknown, not revoked, until "
+        f"somebody does.\n"
         + _unnamed(described, alias)
     )
 
@@ -3194,8 +3196,8 @@ def _revocation_screen(box, described, acting: str, style: Style) -> str:
         "",
         f"It is recorded in the registry {_registry_words(box, described, style)}.",
         "The holder is not told by this. Anybody who gathers the registry reads it as revoked "
-        "from then on, and their own copy re-checks as issued until somebody conveys the grown "
-        "chain to them — heti moves nothing between parties.",
+        "from then on, and their own copy re-checks as unknown, never as issued, until somebody "
+        "conveys the grown chain to them — heti moves nothing between parties.",
         "",
     ]
     lines += _tel_lines(box, described, style, verb="this revocation into it")
@@ -4015,8 +4017,19 @@ def _finish(coroutine):
     """The library's network verbs are async; the REPL is a synchronous flow. Each such
     command runs its one coroutine to completion on a fresh loop — the calling thread
     holds none, and holding one open between commands would be state the session model
-    does not grant this layer (docs/tui-design.md §3)."""
-    return asyncio.run(coroutine)
+    does not grant this layer (docs/tui-design.md §3).
+
+    A witnessed verb returns at toad and leaves its stragglers to the lockbox's lanes, which
+    live on this loop and die with it, so the command waits a bounded few seconds for them to
+    settle before the loop ends (@2895dm2h). What is left resumes on the next command."""
+    return asyncio.run(_settled(coroutine))
+
+
+async def _settled(coroutine):
+    try:
+        return await coroutine
+    finally:
+        await produce_lanes.quiesce()
 
 
 # --- composing an alias out of what a person answered (`this.i` @8t5uez4y) ---------------

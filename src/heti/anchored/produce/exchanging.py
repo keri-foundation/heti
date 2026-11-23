@@ -24,7 +24,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from keri.acdc import ipexing
-from keri.core import Counter, Diger, Parser, Prefixer, exchange as build, messagize
+from keri.core import Counter, Diger, Number, Parser, Prefixer, exchange as build, messagize
 from keri.help import helping
 from keri.kering import KeriError, Kinds, Vrsn_2_0
 
@@ -167,8 +167,40 @@ def _reemitted(dom) -> bytes:
                            nested=True, gvrsn=Vrsn_2_0))
 
 
-def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exchange:
+def exchange(*, facet, **given) -> Exchange:
     """The body of :meth:`OwnFacet.exchange`: check, bound, build, sign."""
+    serder, framed = _built(facet=facet, **given)
+    hab = facet._lockbox._hab(facet.aid)
+    return _exchanged(serder, hab.endorse(serder=serder, nested=True, gvrsn=Vrsn_2_0,
+                                          nests=framed or None))
+
+
+async def exchange_external(*, facet, **given) -> Exchange:
+    """:func:`exchange` for a facet whose keys an external signer holds (@57vqcqh6).
+
+    The same body, framed as ``Hab.endorse`` frames it; only the signature is awaited, holding no
+    lock, and it is refused if a rotation moved the key while the signer was signing.
+    """
+    from . import external
+
+    serder, framed = _built(facet=facet, **given)
+    lockbox = facet._lockbox
+    siger, last = await external.current(lockbox, facet.aid, bytes(serder.raw))
+    kever = lockbox._hab(facet.aid).kever
+    return _exchanged(serder, messagize(
+        serder=serder, tsgs=[(kever.prefixer, Number(sn=last.s), Diger(qb64=last.d), [siger])],
+        nested=True, gvrsn=Vrsn_2_0, nests=framed or None))
+
+
+def _exchanged(serder, signed) -> Exchange:
+    wire = _GENUS + bytes(signed)
+    if len(wire) > _BYTES_LIMIT:
+        raise errors.EXCHANGE_OVERSIZE(size=len(wire), limit=_BYTES_LIMIT)
+    return Exchange(said=serder.said, wire=wire)
+
+
+def _built(*, facet, route, recipient, attributes, nests, prior, stamp):
+    """The exn and the framed nests it carries, checked and built but not signed."""
     facet._lockbox._open_or_raise()
     if not isinstance(route, str) or not route.startswith("/"):
         raise TypeError("route must be a str path beginning with '/'.")
@@ -238,8 +270,4 @@ def exchange(*, facet, route, recipient, attributes, nests, prior, stamp) -> Exc
     serder = build(sender=hab.pre, receiver=recipient, prior=p, route=route,
                    attributes=attributes, stamp=stamp, pvrsn=Vrsn_2_0, gvrsn=Vrsn_2_0,
                    kind=Kinds.json)
-    wire = _GENUS + bytes(hab.endorse(serder=serder, nested=True, gvrsn=Vrsn_2_0,
-                                      nests=framed or None))
-    if len(wire) > _BYTES_LIMIT:
-        raise errors.EXCHANGE_OVERSIZE(size=len(wire), limit=_BYTES_LIMIT)
-    return Exchange(said=serder.said, wire=wire)
+    return serder, framed

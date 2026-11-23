@@ -496,6 +496,40 @@ async def test_an_assembled_rotation_leaves_the_queue_empty_again(boss, staff, p
     assert [row for row in boss.pending() if row.act == ROTATION] == []
 
 
+async def test_a_rotation_row_still_names_who_owes_it_after_a_restart(
+        boss, staff, pool, home, passcode):
+    """Q21 across a close. A reopened lockbox holds only its own key state in memory, and keripy's
+    ``kevers.items()`` walks memory alone, so the member still owed went unnamed (imbu ad3b07c)."""
+    _, bob, _, _ = await rotating(boss, staff, pool)
+    boss.close()
+
+    with produce.Lockbox.open(path=home, passcode=passcode, timeout=8.0) as reopened:
+        (row,) = [row for row in reopened.pending() if row.act == ROTATION]
+        assert row.missing == (bob.aid,)
+
+
+def test_the_owed_are_named_from_stored_key_state_and_never_a_remote_group():
+    """The restart fix's hostile passes on the land. Every party is read off the stored records,
+    so a member learned without a contact is named and no kever is rebuilt (``kevers`` is absent
+    here, so touching it fails). A remote group carries no ``mhab`` here, so with two keys it names
+    nothing, and a key two single-key parties share (a group cut to one member, a replacement
+    reusing a departing member's key) is left unnamed rather than guessed at."""
+    from types import SimpleNamespace
+
+    from heti.anchored.produce import pending
+
+    states = {"Egroup": ["Ka", "Kb"], "Ealice": ["Ka"], "Ebob": ["Kb"], "Etheirs": ["Kb", "Kc"],
+              "Eremote": ["Kb"], "Enew": ["Kn"], "Ecarol": ["Kc"]}
+    lockbox = SimpleNamespace(
+        _hby=SimpleNamespace(
+            db=SimpleNamespace(states=SimpleNamespace(getTopItemIter=lambda: iter(
+                [((aid,), SimpleNamespace(k=keys)) for aid, keys in states.items()]))),
+            habs={"Egroup": SimpleNamespace(mhab=object()), "Ealice": SimpleNamespace(mhab=None)}))
+    keys = ["Ka", "Kb", "Kn", "Kc"]
+    assert pending._unsigned(lockbox, keys, {0}) == ("Enew", "Ecarol")
+    assert pending._unsigned(lockbox, keys, set()) == ("Ealice", "Enew", "Ecarol")
+
+
 async def test_an_inception_and_a_rotation_are_never_the_same_row(boss, staff, pool):
     """Q23. The two multisig rows key on opposite facts, and one group is only ever in one.
 

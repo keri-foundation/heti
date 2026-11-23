@@ -98,7 +98,7 @@ from keri.help import nowIso8601
 from keri.kering import Ilks, Kinds, MissingSignatureError, Version
 from keri.peer.exchanging import serializeParsedSubstream
 
-from . import designation, errors, fitness
+from . import designation, errors, fitness, readthrough
 from .facets import OtherFacet, OwnFacet, _demand_live
 
 __all__ = ["GroupFacet", "GroupGrant", "GroupIssuance", "GroupMember", "GroupProposal",
@@ -2187,7 +2187,7 @@ def _resuming(lockbox, described) -> bool:
     stand down once the act has landed. Without this a second assembly of a settled registry
     ceremony reports a collision with the registry it produced itself.
     """
-    kever = lockbox._hby.kevers.get(described.gid)
+    kever = readthrough.kever(lockbox._hby.kevers, described.gid)
     return kever is not None and kever.serder.said == described.said
 
 
@@ -2458,7 +2458,7 @@ def _landed_tel(lockbox, described) -> bool:
     witnesses. Acceptance is drained once the anchor settles at toad, and what a member keeps is
     gated on the TEL separately, by :func:`_committed`.
     """
-    kever = lockbox._hby.kevers.get(described.gid)
+    kever = readthrough.kever(lockbox._hby.kevers, described.gid)
     return kever is not None and kever.serder.said == described.said
 
 
@@ -2501,7 +2501,7 @@ def _yielded_issuance(lockbox, described: GroupIssuance, alias):
     salt = blinding.salt(lockbox=lockbox, aid=described.gid, regid=described.regid)
     blinder = blinding.blind(salt=salt, sn=1, acdc=described.said_acdc, state=ISSUED)
     issuance = Issuance(acdc=_pinned(described.events[0].raw), chain=registry.chain(),
-                        kel=facet.kel(), said=described.said_acdc, regid=described.regid,
+                        kel=facet.kel, said=described.said_acdc, regid=described.regid,
                         blinder=blinder.qb64)
     if _committed(lockbox, described, ISSUED):
         credentials.keep(lockbox=lockbox, aid=described.gid, role=credentials.ISSUED,
@@ -2531,7 +2531,7 @@ def _yielded_revocation(lockbox, described: GroupRevocation, alias):
     del alias
     registry = Registry(lockbox=lockbox, aid=described.gid, regid=described.regid)
     facet = OwnFacet(lockbox=lockbox, aid=described.gid)
-    revocation = Revocation(chain=registry.chain(), kel=facet.kel())
+    revocation = Revocation(chain=registry.chain(), kel=facet.kel)
     credentials.renew(lockbox=lockbox, aid=described.gid, role=credentials.ISSUED,
                       said=described.said_acdc, tel=revocation.chain)
     return revocation

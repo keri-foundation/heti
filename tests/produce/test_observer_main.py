@@ -14,6 +14,7 @@ from heti.anchored.produce import errors
 from heti.anchored.produce.observed import RegistrySource
 from heti.errors import BakoboError
 from heti.observer import __main__ as entry
+from heti.observer.registrar import PAGE_SIZE
 from heti.observer.service import Observer
 
 from .test_registries import ATTRS, SCHEMA_RAW
@@ -82,9 +83,11 @@ async def test_it_announces_itself_and_subscribes_its_callback(tmp_path):
     assert [request.method for request in registrar.requests[:2]] == ["DELETE", "POST"]
     posted = registrar.requests[1]
     assert json.loads(posted.content) == {"callback": shown["callback"],
-                                          "nonce": json.loads(posted.content)["nonce"]}
+                                          "nonce": json.loads(posted.content)["nonce"],
+                                          "pages": PAGE_SIZE}
     verdict = fiki.verify_request(method="POST", url=str(posted.url),
-                                  headers=dict(posted.headers), body=posted.content, max_age=60)
+                                  headers=dict(posted.headers), body=posted.content, max_age=60,
+                                  authorities=None)
     assert verdict.aid == shown["aid"]
     with pytest.raises(BakoboError) as caught:
         await RegistrySource(shown["url"], aid=shown["aid"]).read("Eunknown")
@@ -156,6 +159,120 @@ async def test_it_learns_witnesses_and_issuers_it_is_told_about(tmp_path, monkey
     stop.set()
     await task
     assert learned == [("witness", "http://w/oobi"), ("issuer", "http://i/oobi")]
+
+
+HELD_OOBI = "http://i/oobi/EHeldIssuer0000000000000000000000000000000000/witness/BWit"
+
+
+async def test_a_held_issuer_is_refreshed_after_the_announcement_and_retried_at_each_resync(
+        tmp_path, monkeypatch):
+    """@9kkwzny9, the bench's restart at 40,000 credentials: an issuer whose KEL the lockbox
+    holds is not re-resolved before the Observer announces, and a refresh that fails is logged
+    and tried again at the next resync rather than ending the process."""
+    happened = []
+
+    async def add_other(self, *, oobi, alias=None, timeout=10.0):
+        happened.append(("refresh", oobi))
+        raise errors.OOBI_UNANSWERED(oobi=oobi, cause="ReadTimeout")
+
+    monkeypatch.setattr(produce.Lockbox, "add_other", add_other)
+    monkeypatch.setattr(entry, "_held", lambda box, oobi: oobi == HELD_OOBI)
+    registrar, announced = Registrar(), []
+    announce = lambda line: (happened.append(("announce", None)), announced.append(line))  # noqa: E731
+    stop = asyncio.Event()
+    task = asyncio.create_task(entry.serve(_args(tmp_path, "--issuer-oobi", HELD_OOBI),
+                                           passcode=PASSCODE, stop=stop, announce=announce,
+                                           transport=registrar.transport))
+    for _ in range(400):
+        if sum(1 for kind, _ in happened if kind == "refresh") >= 2:
+            break
+        await asyncio.sleep(0.02)
+    stop.set()
+    await task
+
+    assert happened[0] == ("announce", None), happened
+    assert [oobi for kind, oobi in happened if kind == "refresh"][:2] == [HELD_OOBI] * 2
+
+
+async def test_the_observer_resubscribes_before_it_refreshes_a_held_issuer(tmp_path, monkeypatch):
+    """codex on the land of @9kkwzny9: a refresh that takes its whole deadline must not hold back
+    the full batch 1 that closes the restart's gap, so the subscription goes first."""
+    happened = []
+
+    async def add_other(self, *, oobi, alias=None, timeout=10.0):
+        happened.append("refresh")
+
+    monkeypatch.setattr(produce.Lockbox, "add_other", add_other)
+    monkeypatch.setattr(entry, "_held", lambda box, oobi: True)
+    registrar, announced = Registrar(), []
+    original = registrar.handle
+
+    def handle(request):
+        happened.append(request.method)
+        return original(request)
+
+    registrar.transport = httpx.MockTransport(handle)
+    stop, task = await _serving(_args(tmp_path, "--issuer-oobi", HELD_OOBI), registrar,
+                                announced)
+    for _ in range(100):
+        if "refresh" in happened:
+            break
+        await asyncio.sleep(0.02)
+    stop.set()
+    await task
+    assert happened.index("POST") < happened.index("refresh"), happened
+
+
+async def test_a_held_issuers_refresh_that_succeeds_is_not_repeated(tmp_path, monkeypatch):
+    refreshed = []
+
+    async def add_other(self, *, oobi, alias=None, timeout=10.0):
+        refreshed.append(oobi)
+
+    monkeypatch.setattr(produce.Lockbox, "add_other", add_other)
+    monkeypatch.setattr(entry, "_held", lambda box, oobi: True)
+    registrar, announced = Registrar(), []
+    stop, task = await _serving(_args(tmp_path, "--issuer-oobi", HELD_OOBI), registrar,
+                                announced)
+    await asyncio.sleep(0.3)  # six resync intervals
+    stop.set()
+    await task
+    assert refreshed == [HELD_OOBI]
+
+
+async def test_an_issuer_never_held_must_resolve_before_the_observer_announces(
+        tmp_path, monkeypatch, raises_code):
+    """Without its key state the Observer could judge nothing of that issuer's, so a first
+    resolution that fails still refuses the start (@9kkwzny9)."""
+    async def add_other(self, *, oobi, alias=None, timeout=10.0):
+        raise errors.OOBI_UNANSWERED(oobi=oobi, cause="ReadTimeout")
+
+    monkeypatch.setattr(produce.Lockbox, "add_other", add_other)
+    announced = []
+    with raises_code(errors.OOBI_UNANSWERED):
+        await entry.serve(_args(tmp_path, "--issuer-oobi", HELD_OOBI), passcode=PASSCODE,
+                          stop=asyncio.Event(), announce=announced.append,
+                          transport=Registrar().transport)
+    assert announced == []
+
+
+async def test_held_means_the_lockbox_holds_somebody_elses_key_state(tmp_path, recovery):
+    """What makes an issuer held is a KEL the lockbox holds for an identifier it did not mint.
+    An OOBI heti cannot read an AID out of is not held, so its resolution reports why."""
+    with produce.Lockbox.create(path=str(tmp_path / "box"), passcode=PASSCODE,
+                                recovery=recovery) as box:
+        mine = await box.mint(**NONE, alias="mine", recovery=recovery)
+        from heti.testing import Baseline
+
+        theirs = Baseline.inception(witnesses=0)
+        from heti.anchored.produce import lockbox as boxing
+
+        with box._locks.environment:
+            boxing._absorb_replies(box._hby.db, theirs.stream())
+        assert entry._held(box, f"http://w/oobi/{theirs.aid}/witness/BWit")
+        assert not entry._held(box, f"http://w/oobi/{mine.aid}/controller")
+        assert not entry._held(box, HELD_OOBI)
+        assert not entry._held(box, "http://w/not-an-oobi")
 
 
 async def test_a_pushed_batch_is_served_to_a_verifier(tmp_path, monkeypatch, recovery):
@@ -265,3 +382,22 @@ def test_a_host_other_than_loopback_is_refused_at_startup(tmp_path, capsys):
                      "--registrar-aid", "B", "--host", "0.0.0.0"])
     assert stopped.value.code == 2
     assert "--host" in capsys.readouterr().err
+
+
+async def test_the_observer_waits_its_resync_interval_for_a_held_batchs_next_page(
+        tmp_path, monkeypatch):
+    """The resync interval must exceed the Registrar's window, so it exceeds any delivery deadline
+    the Registrar may be given; that is the page grace the service runs with (@8n6c2cl4)."""
+    built = []
+
+    class Recording(Observer):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            built.append(self)
+
+    monkeypatch.setattr(entry, "Observer", Recording)
+    registrar, announced = Registrar(), []
+    stop, task = await _serving(_args(tmp_path, "--resync", "2"), registrar, announced)
+    stop.set()
+    await task
+    assert built and built[0].page_grace == 2.0

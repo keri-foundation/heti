@@ -67,6 +67,12 @@ must first be given one with the terminal's `recovery` command or `Lockbox.set_r
 each existing identifier must be rotated once to replace its derivable next key with a sealed
 random one. Until that rotation, the identifier is reported as not split (`@7eg285mu`).
 
+### How large a lockbox may grow
+
+A lockbox is three LMDB stores, and LMDB fixes each store's largest size, its map, when the store opens. heti maps every store a lockbox or a KERI 1.x holder opens at 16 GiB, about a million credentials per issuer at the 4.2 KB each that keri-bench measured, with almost four times headroom; keripy's own 100 MiB held 24,681 (`@023sxlw5`). On Linux and macOS a map is reserved address space, not disk, so a store's file grows only as it is used. Windows preallocates the file at the full map size. Set `HETI_LMDB_MAP_SIZE` to a byte count to choose another size for every store the process opens; a value that is not a positive whole number refuses with `e.self.config.store.map-size.f` before anything opens.
+
+A store that fills refuses the write with `e.self.resource.store.full.f`, and every later write fails the same way, so retrying does not help. The remedy belongs to the operator: set `HETI_LMDB_MAP_SIZE` larger and restart. LMDB keeps the larger map when the store reopens, so nothing needs to be copied. Any other failure inside a store is `e.self.unknown.store.f`; check the disk, and keep the store's files before changing anything.
+
 ## Signing an HTTP request
 
 The v1 embodiment is the **KERI flavor of RFC 9421** — the signature base binds the AID through a
@@ -206,13 +212,16 @@ the signer through a KERI lens (`@s4v6kd`, `@c3m5wp`).
 from heti.ephemeral import VanillaRfc9421Dialect
 
 verdict = VanillaRfc9421Dialect().verify(method="POST", path="/foo?page=2", headers=request_headers,
-                                          body=request_body)
+                                          body=request_body, max_age=300,
+                                          authorities={"api.example.com"})
 verdict.aid                               # a pseudonymous non-transferable AID
 ```
 
+`max_age` and `authorities` are required and have no default, because each is a policy only your service knows (`@5gs7jyj9`). `max_age` is how many seconds old a signature may be, or `None` to decline the check; a signer's own `expires` is enforced either way. `authorities` is the collection of `@authority` values your service answers to, or `None` to decline the check; a signature covering any other authority is refused, so a request signed for one service cannot be replayed to another. Two optional arguments pass to fiki unchanged: `now` pins the clock, and `minimum` replaces fiki's default floor of covered components (`None` opts out).
+
 Pass `path` exactly as the request carried it, query string included. The dialect splits it into the RFC 9421 `@path` and `@query` components, so a signature that covers `@query` fails to verify if you strip the query first — and covering the query is the main reason to use this dialect.
 
-Pass `body` (the raw request body, as `bytes`) whenever the request has one. When the signature covers `content-digest`, the dialect recomputes the digest over the body you pass; a body that does not match raises `e.proof.request.digest.f`, and so does leaving `body` out, since a covered digest with nothing to check it against is refused rather than skipped. The reverse gap is yours to close: a signature that does not cover `content-digest` protects no body at all, so check `verdict.covered` for it when the body matters. The authority comes from the `Host` header, as RFC 9421 prescribes for HTTP/1.1.
+Pass `body` (the raw request body, as `bytes`) whenever the request has one. When the signature covers `content-digest`, the dialect recomputes the digest over the body you pass; a body that does not match raises `e.proof.request.digest.f`, and so does leaving `body` out, since a covered digest with nothing to check it against is refused rather than skipped. The reverse gap is yours to close: a signature that does not cover `content-digest` protects no body at all, so check `verdict.covered` for it when the body matters. The authority comes from the `Host` header, as RFC 9421 prescribes for HTTP/1.1, unless `path` is an absolute-form target (`https://api.example.com/foo`), in which case it comes from the target. heti never guesses a scheme; if you know the one you served on, pass the absolute-form target and the default-port rule applies.
 
 The verifying key is recovered two ways, both pure:
 

@@ -226,3 +226,39 @@ POLL_PENDING = ErrorCode(
     args=("url", "aid"),
     hint="Retryable: the watcher's next successful poll answers it.",
 )
+
+# --- heti's own persistent stores (@023sxlw5) ---
+#
+# Both halves open LMDB stores, so the codes live here where both can raise them. A full map and
+# any other LMDB failure are kept apart because an operator remedies them differently: one wants
+# a larger map and a restart, the other wants someone to look at the store.
+
+STORE_FULL = ErrorCode(
+    "e.self.resource.store.full.f",
+    "A store this process keeps is full, so I could not write to it.",
+    detail="The store at {path} has used all of its {size}-byte map, so the write was refused and "
+           "nothing it was part of took effect.",
+    args=("path", "size"),
+    hint="An operator remedy, not a caller's: set HETI_LMDB_MAP_SIZE to a larger byte count and "
+         "restart the process. LMDB keeps the larger map when the store is reopened, so nothing "
+         "needs copying, and on Linux the map is address space rather than disk. Retrying "
+         "against the same map fails the same way.",
+)
+
+STORE_FAILED = ErrorCode(
+    "e.self.unknown.store.f",
+    "A store this process keeps failed in a way I cannot attribute, so I could not use it.",
+    detail="The store at {path} raised {kind}: {cause}.",
+    args=("path", "kind", "cause"),
+    hint="This is a fault on this host rather than anything a caller sent. Check the disk and "
+         "the store's directory, and keep the store's files before changing anything.",
+)
+
+MAP_SIZE_INVALID = ErrorCode(
+    "e.self.config.store.map-size.f",
+    "The configured store size is not a byte count, so I opened nothing.",
+    detail="HETI_LMDB_MAP_SIZE is {value!r}, which is not a positive whole number of bytes.",
+    args=("value",),
+    hint="Set it to a byte count such as 17179869184 for 16 GiB, or unset it to take that "
+         "default.",
+)

@@ -12,7 +12,9 @@ from keri.core.signing import Decrypter
 from keri.kering import Ilks
 
 from heti.anchored import produce
+from heti.anchored.produce import errors
 
+from . import issuing
 from .test_registries import ATTRS, SCHEMA_RAW
 
 NONE = dict(witnesses=(), toad=0)
@@ -217,9 +219,14 @@ async def test_a_holder_presents_onward_and_the_verifier_needs_nothing_conveyed_
     verifier = await box.mint(alias="verifier", **NONE)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     await holder.admit(grant=issuer.grant(recipient=holder.aid, issuance=issuance), recency=60)
-    await issuer.churn(said=issuance.said)
+    churned = await issuer.churn(said=issuance.said)
     held = holder.credentials(role="held")[0]
-    onward = holder.grant(recipient=verifier.aid, acdc=held.acdc, tel=held.tel)
+    stale = holder.grant(recipient=verifier.aid, acdc=held.acdc, tel=held.tel)
+    with pytest.raises(errors.BakoboError) as caught:
+        await verifier.admit(grant=stale, recency=60)
+    assert caught.value.code == errors.REGISTRY_WITHHELD.code, \
+        "the held chain predates the churn, and the issuer's KEL says so (@3rgwvpsj)"
+    onward = holder.grant(recipient=verifier.aid, acdc=held.acdc, tel=churned.chain)
     result = await verifier.admit(grant=onward, recency=60)
     assert result.verdict.state == "issued"
     assert result.presenter == holder.aid
@@ -441,7 +448,8 @@ async def test_an_interrupted_issue_is_settled_recorded_and_refused_on_retry(
         # Retained neighbours the reconciliation must pass over untouched: one fully issued, one
         # direct (no chain at all), and a kept chain whose registry this lockbox never accepted.
         whole = await issuer.issue(schema=schema, attributes=ATTRS, timeout=8.0)
-        await issuer.issue_direct(schema=schema, attributes=ATTRS, timeout=8.0)
+        await issuer.issue_direct(schema=box.learn_schema(raw=issuing.direct(SCHEMA_RAW)),
+                                  attributes=ATTRS, timeout=8.0)
         from heti.anchored.produce import credentials
 
         stray = await (await box.mint(alias="stray", **NONE)).issue(schema=schema,
@@ -498,8 +506,7 @@ async def test_an_issue_settled_by_another_act_is_still_recorded_and_refused(box
                                    timeout=4.0)
             pool.set(witnesses[1], PASS)
             await issuer.anchor(seals=({"d": A_DIGEST},), timeout=8.0)  # settles it, then acts
-            said = blinding.in_flight(lockbox=box, aid=issuer.aid)
-            assert said is not None, "the anchor settled, and the issue is not yet recorded"
+            (said,) = blinding.in_flight(lockbox=box, aid=issuer.aid)  # settled, not yet recorded
             if then == "issue":
                 with raises_code(errors.PRIOR_SETTLED):
                     await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid,
@@ -510,7 +517,7 @@ async def test_an_issue_settled_by_another_act_is_still_recorded_and_refused(box
                     [Ilks.rip, Ilks.bup, Ilks.bup]
             settled = {entry.said: entry for entry in issuer.credentials(role="issued")}
             assert len(_events(settled[said].tel)) >= 2
-            assert blinding.in_flight(lockbox=box, aid=issuer.aid) is None
+            assert blinding.in_flight(lockbox=box, aid=issuer.aid) == ()
     finally:
         await pool.stop()
 
@@ -580,7 +587,8 @@ async def test_a_revocation_settled_on_retry_is_recorded_before_the_refusal(box,
 async def test_a_directly_issued_credential_has_no_registry_to_revoke_or_churn(box, raises_code):
     from heti.anchored.produce import errors
 
-    issuer, _, schema = await _issuer_and_holder(box)
+    issuer, _, _ = await _issuer_and_holder(box)
+    schema = box.learn_schema(raw=issuing.direct(SCHEMA_RAW))
     direct = await issuer.issue_direct(schema=schema, attributes=ATTRS)
     for verb in ("revoke", "churn"):
         with raises_code(errors.NO_REGISTRY):
@@ -627,15 +635,15 @@ async def test_an_anchor_that_resumed_instead_of_sealing_is_refused(box, monkeyp
     issuer, holder, schema = await _issuer_and_holder(box)
     issuance = await issuer.issue(schema=schema, attributes=ATTRS)
 
-    async def resumed(self, *, seals, timeout=None):
-        return self.key_state
+    async def resumed(self, seals, timeout):
+        return self._lockbox._hab(self._aid).kever.sner.num  # the event that already stood
 
-    monkeypatch.setattr(OwnFacet, "anchor", resumed)
+    monkeypatch.setattr(OwnFacet, "_anchor", resumed)
     with raises_code(errors.PRIOR_SETTLED):
         await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     with raises_code(errors.PRIOR_SETTLED):
         await issuer.churn(said=issuance.said)
-    assert blinding.in_flight(lockbox=box, aid=issuer.aid) is not None
+    assert blinding.in_flight(lockbox=box, aid=issuer.aid) != ()
 
 
 async def test_a_revoke_that_settles_an_interrupted_issue_keeps_its_update(box, raises_code):
@@ -651,30 +659,49 @@ async def test_a_revoke_that_settles_an_interrupted_issue_keeps_its_update(box, 
         pool.set(witnesses[1], DROP)
         with pytest.raises(errors.BakoboError):
             await issuer.issue(schema=schema, attributes=ATTRS, timeout=4.0)
-        said = blinding.in_flight(lockbox=box, aid=issuer.aid)
+        (said,) = blinding.in_flight(lockbox=box, aid=issuer.aid)
         pool.set(witnesses[1], PASS)
         with raises_code(errors.PRIOR_SETTLED):
             await issuer.revoke(said=said, timeout=8.0)
         (kept,) = issuer.credentials(role="issued")
         assert [event.ilk for event in _events(kept.tel)] == [Ilks.rip, Ilks.bup]
-        assert blinding.in_flight(lockbox=box, aid=issuer.aid) is None
+        assert blinding.in_flight(lockbox=box, aid=issuer.aid) == ()
         revocation = await issuer.revoke(said=said, timeout=8.0)
         assert len(_events(revocation.chain)) == 3
     finally:
         await pool.stop()
 
 
-async def test_an_issuee_this_lockbox_has_not_resolved_is_issued_to_and_checked_at_grant(
-        box, raises_code):
+async def test_an_issuee_this_lockbox_never_met_is_granted_the_disclosures_and_no_salt(box):
+    """@24n8tv37. Conveying needs no address-book entry: a grant to an AID this lockbox has no
+    facet or contact for carries the disclosures, and no salt, since no keys are known to seal
+    it to — the same answer as a contact with no key history."""
     from keri.core.signing import Salter
-
-    from heti.anchored.produce import errors
 
     issuer, _, schema = await _issuer_and_holder(box)
     remote = Salter().signer(transferable=False).verfer.qb64
     issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=remote)
-    with raises_code(errors.NO_SUCH_FACET):
-        issuer.grant(recipient=remote, issuance=issuance)
+    attributes = _attributes(issuer.grant(recipient=remote, issuance=issuance))
+    assert "sealed" not in attributes
+    assert attributes["blinders"] == [issuance.blinder]
+    verdict = await box.verify_acdc(acdc=issuance.acdc, tel=issuance.chain, recency=60,
+                                    blinders=attributes["blinders"])
+    assert verdict.state == "issued"
+
+
+async def test_a_transferable_issuee_in_another_lockbox_is_granted_without_being_remembered(
+        box, tmp_path, passcode, recovery):
+    """@24n8tv37, imbu's case: the issuee is a holder's transferable AID the issuer never
+    resolved, so the issuer's lockbox holds neither a contact nor its key history."""
+    issuer, _, schema = await _issuer_and_holder(box)
+    with produce.Lockbox.create(path=str(tmp_path / "holding"), passcode=passcode,
+                                recovery=recovery) as holding:
+        citizen = (await holding.mint(**NONE)).aid
+    assert citizen not in box._hby.kevers
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=citizen)
+    attributes = _attributes(issuer.grant(recipient=citizen, issuance=issuance))
+    assert "sealed" not in attributes
+    assert attributes["blinders"] == [issuance.blinder]
 
 
 def test_an_anchor_that_seals_only_the_inception_is_not_an_issuance(box, raises_code):
@@ -683,12 +710,16 @@ def test_an_anchor_that_seals_only_the_inception_is_not_an_issuance(box, raises_
 
     from heti.anchored.produce import errors, registries
 
-    hab = SimpleNamespace(kever=SimpleNamespace(serder=SimpleNamespace(
-        sad={"a": [{"s": "0", "d": "Erip"}, "not a seal"]})))
+    event = SimpleNamespace(sad={"a": [{"s": "0", "d": "Erip"}, "not a seal"]})
+    events = {1: event}
+    hab = SimpleNamespace(db=SimpleNamespace(
+        getEvtLastPreIter=lambda pre, sn: iter([events[sn]] if sn in events else [])))
     lockbox = SimpleNamespace(_hab=lambda aid: hab)
     with raises_code(errors.PRIOR_SETTLED):
-        registries._demand_sealed(lockbox, "Eaid", "Erip", "Ebup")
-    registries._demand_sealed(lockbox, "Eaid", "Erip")
+        registries._demand_sealed(lockbox, "Eaid", 1, "Erip", "Ebup")
+    registries._demand_sealed(lockbox, "Eaid", 1, "Erip")
+    with raises_code(errors.PRIOR_SETTLED):  # no event at that sn seals nothing
+        registries._demand_sealed(lockbox, "Eaid", 2, "Erip")
 
 
 async def test_an_issuer_holding_no_salt_hands_none_over(box):
@@ -704,3 +735,363 @@ async def test_an_issuer_holding_no_salt_hands_none_over(box):
                                           blinders=issuance.blinder))
     assert "sealed" not in attributes
     assert attributes["blinders"] == [issuance.blinder]
+
+
+async def test_an_issuance_says_when_it_was_constructed_and_when_its_registry_was_updated(
+        box, monkeypatch):
+    """@3ec64md4: both moments precede the anchor, blinding falls between them, and updated is
+    the blinded update's own dt rather than a second clock reading beside it."""
+    from datetime import datetime
+
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    blinded, real_blind = [], blinding.blind
+
+    def timed_blind(**kwargs):
+        blinded.append(datetime.now().astimezone())
+        return real_blind(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", timed_blind)
+    anchors = []
+    box.on_anchor(callback=anchors.append)
+    started = datetime.now().astimezone()
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    constructed = datetime.fromisoformat(issuance.constructed)
+    updated = datetime.fromisoformat(issuance.updated)
+    assert constructed.utcoffset().total_seconds() == 0
+    assert started <= constructed <= blinded[0] <= updated <= anchors[-1].at
+    rip, bup = _events(issuance.chain)
+    assert bup.sad["dt"] == issuance.updated
+
+
+async def test_a_registry_incepted_ahead_reports_both_moments_too(box):
+    issuer, holder, schema = await _issuer_and_holder(box)
+    registry = await issuer.incept_registry()
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid,
+                                  registry=registry.regid)
+    assert issuance.constructed <= issuance.updated
+    assert _events(issuance.chain)[-1].sad["dt"] == issuance.updated
+
+
+def test_an_issuance_heti_did_not_build_in_this_call_reports_no_moments():
+    issuance = produce.Issuance(acdc=b"a", chain=b"c", kel=b"k", said="E")
+    assert (issuance.constructed, issuance.updated) == ("", "")
+
+
+def test_the_moments_follow_every_earlier_field_so_positional_construction_is_unchanged():
+    """hostile pass on heti#73: fields added before ``nonced`` would shift it."""
+    issuance = produce.Issuance(b"a", b"c", b"k", "E", "R", "B", ("u", "a.u"))
+    assert issuance.nonced == ("u", "a.u") and issuance.constructed == ""
+
+
+def _counting_blinds(monkeypatch):
+    """Count keripy's argon2 derivations, which @2tr6lhe0 exists to avoid repeating."""
+    from heti.anchored.produce import blinding
+
+    calls, real = [], blinding.blind
+
+    def counted(**kwargs):
+        calls.append(kwargs)
+        return real(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", counted)
+    return calls
+
+
+async def test_a_grant_of_a_fresh_issuance_reuses_its_blinder_rather_than_deriving_it(
+        box, monkeypatch):
+    """@2tr6lhe0: same disclosure, no second argon2 pass."""
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    calls = _counting_blinds(monkeypatch)
+    grant = await issuer.grant_async(recipient=holder.aid, issuance=issuance)
+    assert calls == []
+    assert _attributes(grant)["blinders"] == [issuance.blinder]
+
+
+def _disclosed(box, issuer, issuance, *, tel=None, held=None, kept=None):
+    from heti.anchored.produce import credentials
+
+    found = credentials.disclosures(lockbox=box, aid=issuer.aid, acdc=issuance.acdc,
+                                    tel=issuance.chain if tel is None else tel, held=held,
+                                    kept=kept)
+    return found
+
+
+async def test_a_held_blinder_whose_fields_do_not_match_its_said_is_ignored_and_derived(
+        box, monkeypatch):
+    """A blinder parsed without verification can claim the committed d over other fields; its SAID
+    is recomputed, so it is never used, and the committed one is derived instead."""
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    real = Blinder(clan=BlindState, qb64=issuance.blinder)
+    crew = real.crew._asdict()
+    crew["ts"] = "revoked"
+    forged = Blinder(crew=crew, clan=BlindState, makify=False, verify=False)
+    assert forged.said == real.said
+    calls = _counting_blinds(monkeypatch)
+    found = _disclosed(box, issuer, issuance, held=forged.qb64b)
+    assert len(calls) == 1 and found == real.qb64b
+
+
+async def test_a_blinder_a_caller_conveys_never_spares_a_derivation(box, monkeypatch):
+    """hostile pass on heti#74: only derivation proves the salt and the sequence number, so only
+    heti's own values may stand in for it."""
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    issuer.forget(said=issuance.said)  # so nothing heti kept can stand in
+    calls = _counting_blinds(monkeypatch)
+    grant = issuer.grant(recipient=holder.aid, acdc=issuance.acdc, tel=issuance.chain,
+                         blinders=[issuance.blinder])
+    assert len(calls) == 1
+    assert _attributes(grant)["blinders"] == [issuance.blinder]
+
+
+async def test_a_held_blinder_naming_another_credential_is_not_used(box, monkeypatch):
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    other = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    calls = _counting_blinds(monkeypatch)
+    found = _disclosed(box, issuer, issuance, held=other.blinder)
+    assert len(calls) == 1 and found == issuance.blinder.encode()
+
+
+@pytest.mark.parametrize("damaged", (b"X", b"\x00\xff", "not cesr"))
+async def test_a_damaged_held_row_costs_a_derivation_and_never_the_disclosure(
+        box, monkeypatch, damaged):
+    """hostile pass on heti#74: parsing what is held must not stop the salt-backed path."""
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    calls = _counting_blinds(monkeypatch)
+    assert _disclosed(box, issuer, issuance, held=damaged) == issuance.blinder.encode()
+    assert len(calls) == 1
+
+
+async def test_after_a_churn_only_the_update_no_held_blinder_answers_is_derived(
+        box, monkeypatch):
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    churned = await issuer.churn(said=issuance.said)
+    calls = _counting_blinds(monkeypatch)
+    reused = _disclosed(box, issuer, issuance, tel=churned.chain, held=issuance.blinder)
+    assert calls and all(call["sn"] == 2 for call in calls)
+    monkeypatch.undo()
+    assert reused == _disclosed(box, issuer, issuance, tel=churned.chain)
+
+
+async def test_an_issuance_whose_salt_is_gone_still_conveys_no_unverified_blinder(box):
+    """@2tr6lhe0: the issuance's blinder only spares a derivation; it is not a fallback."""
+    from heti.anchored.produce import credentials
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    assert credentials.disclosures(lockbox=box, aid=holder.aid, acdc=issuance.acdc,
+                                   tel=issuance.chain, held=issuance.blinder) is None
+
+
+async def test_a_held_blinder_object_that_was_never_verified_is_checked_before_use(box,
+                                                                                  monkeypatch):
+    """Stored bytes are verified as they parse, but a Blinder object built with verify=False can
+    reach disclosed() directly, so its SAID is recomputed there too (@2tr6lhe0)."""
+    from heti.anchored.produce import blinding, verifying
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    real = Blinder(clan=BlindState, qb64=issuance.blinder)
+    crew = real.crew._asdict()
+    crew["ts"] = "revoked"
+    forged = Blinder(crew=crew, clan=BlindState, makify=False, verify=False)
+    _, updates = verifying._chain(issuance.chain)
+    salt = blinding.salt(lockbox=box, aid=issuer.aid, regid=issuance.regid)
+    calls = _counting_blinds(monkeypatch)
+    found = blinding.disclosed(salt=salt, said=issuance.said, updates=updates, held=[forged])
+    assert [one.qb64 for one in found] == [issuance.blinder] and len(calls) == 1
+
+
+async def test_a_grant_reads_the_blinder_heti_kept_never_the_one_an_issuance_claims(
+        box, monkeypatch):
+    """Fix pass on heti#74: an Issuance is a plain value a caller can build, so its blinder field
+    is not heti's; the blinder kept with the issued credential is what spares the derivation."""
+    import dataclasses
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    other = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    claimed = dataclasses.replace(issuance, blinder=other.blinder)
+    calls = _counting_blinds(monkeypatch)
+    grant = await issuer.grant_async(recipient=holder.aid, issuance=claimed)
+    assert calls == [] and _attributes(grant)["blinders"] == [issuance.blinder]
+
+
+async def test_a_credential_heti_no_longer_keeps_is_derived_at_grant(box, monkeypatch):
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    issuer.forget(said=issuance.said)
+    calls = _counting_blinds(monkeypatch)
+    grant = await issuer.grant_async(recipient=holder.aid, issuance=issuance)
+    assert len(calls) == 1 and _attributes(grant)["blinders"] == [issuance.blinder]
+
+
+async def test_a_kept_blinder_never_stands_in_for_an_update_at_another_sequence_number(
+        box, monkeypatch):
+    """Fix pass on heti#74: heti keeps only the issued blinder, made at sn 1, so an update at any
+    other sn whose b names it was not made with this salt there, and is derived (to nothing)."""
+    from keri.acdc import messaging
+
+    from heti.anchored.produce import blinding, verifying
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    rip, updates = verifying._chain(issuance.chain)
+    kept = Blinder(clan=BlindState, qb64=issuance.blinder)
+    replay = messaging.blindate(regid=issuance.regid, prior=updates[0].said, blid=kept.said, sn=2)
+    salt = blinding.salt(lockbox=box, aid=issuer.aid, regid=issuance.regid)
+    calls = _counting_blinds(monkeypatch)
+    found = blinding.disclosed(salt=salt, said=issuance.said, updates=[replay], held=[kept])
+    assert found == [] and len(calls) == 3
+
+
+async def test_an_issue_derives_its_blinder_off_the_event_loop(box, monkeypatch):
+    """@8nxxzgxj: argon2 releases the GIL, so a thread spares the loop a quarter second."""
+    import threading
+
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    threads, real = [], blinding.blind
+
+    def where(**kwargs):
+        threads.append(threading.get_ident())
+        return real(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", where)
+    await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
+    assert threads and threading.get_ident() not in threads
+
+
+async def test_the_loop_keeps_answering_while_an_issue_is_blinded(box, monkeypatch):
+    import asyncio
+    import threading
+
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    started, release, real = threading.Event(), threading.Event(), blinding.blind
+
+    def slow(**kwargs):
+        started.set()
+        release.wait(5)
+        return real(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", slow)
+    issuing = asyncio.ensure_future(
+        issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid))
+    while not started.is_set():
+        await asyncio.sleep(0.01)
+    ticked = 0
+    for _ in range(3):
+        await asyncio.sleep(0)
+        ticked += 1
+    assert ticked == 3 and not issuing.done()
+    release.set()
+    assert (await issuing).blinder
+
+
+def test_at_most_blind_workers_derivations_run_at_once():
+    """@8nxxzgxj: argon2 holds 64 MiB a call, so the pool is bounded, and shared process-wide."""
+    from heti.anchored.produce import blinding
+
+    pool = blinding._pool()
+    assert pool is blinding._pool()
+    assert pool._max_workers == blinding.BLIND_WORKERS == 4
+
+
+async def test_an_issue_cancelled_while_blinding_keeps_nothing(box, monkeypatch):
+    import asyncio
+    import threading
+
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    started, release, real = threading.Event(), threading.Event(), blinding.blind
+
+    def slow(**kwargs):
+        started.set()
+        release.wait(5)
+        return real(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", slow)
+    issuing = asyncio.ensure_future(
+        issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid))
+    while not started.is_set():
+        await asyncio.sleep(0.01)
+    issuing.cancel()
+    release.set()
+    try:
+        await issuing
+    except asyncio.CancelledError:
+        pass
+    assert issuer.credentials(role="issued") == () and issuer.registries() == ()
+
+
+async def test_an_issuer_abandoned_while_its_blinder_is_derived_keeps_nothing(
+        box, monkeypatch, raises_code):
+    """Hostile pass on heti#75: the await on the pool is a window, so liveness is checked again
+    once the blinder is back, before anything is kept."""
+    import asyncio
+    import threading
+
+    from heti.anchored.produce import blinding
+
+    issuer, holder, schema = await _issuer_and_holder(box)
+    started, release, real = threading.Event(), threading.Event(), blinding.blind
+
+    def slow(**kwargs):
+        started.set()
+        release.wait(5)
+        return real(**kwargs)
+
+    monkeypatch.setattr(blinding, "blind", slow)
+    issuing = asyncio.ensure_future(
+        issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid))
+    while not started.is_set():
+        await asyncio.sleep(0.01)
+    monkeypatch.setattr(blinding, "blind", real)
+    await issuer.abandon()
+    release.set()
+    with raises_code(errors.ABANDONED):
+        await issuing
+    assert issuer.credentials(role="issued") == () and issuer.registries() == ()
+
+
+def test_a_forked_child_blinds_on_a_pool_of_its_own():
+    """Hostile pass on heti#75: a child inherits the parent's pool object but none of its threads,
+    so the pool is dropped in the child and made again on first use."""
+    import os
+
+    from heti.anchored.produce import blinding
+
+    parent = blinding._pool()
+    for future in [parent.submit(int) for _ in range(blinding.BLIND_WORKERS)]:
+        future.result()
+    pid = os.fork()
+    if pid == 0:  # pragma: no cover - the child reports through its exit status
+        try:
+            ok = blinding._pool() is not parent and blinding._pool().submit(int).result(5) == 0
+        except BaseException:
+            ok = False
+        os._exit(0 if ok else 1)
+    _, status = os.waitpid(pid, 0)
+    assert os.waitstatus_to_exitcode(status) == 0
+
+
+def test_forgetting_the_pool_makes_the_next_use_build_a_fresh_one():
+    """What the fork hook runs in the child, run here so the gate sees it."""
+    from heti.anchored.produce import blinding
+
+    before = blinding._pool()
+    blinding._forget_pool()
+    after = blinding._pool()
+    assert after is not before and after.submit(int).result(5) == 0
+    before.shutdown(wait=False)

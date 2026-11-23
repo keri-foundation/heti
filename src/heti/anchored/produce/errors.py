@@ -167,6 +167,18 @@ LOCKBOX_BUSY = ErrorCode(
     hint="Close the lockbox first. A coherent copy is only possible when nobody is inside it.",
 )
 
+LOCKBOX_LOOP = ErrorCode(
+    # Under `e.state.conflict.lockbox.` because the conflict is with the lockbox's own receipting,
+    # which lives on one event loop at a time. Retryable: it clears when the other loop ends, and
+    # nothing was written.
+    "e.state.conflict.lockbox.loop.r",
+    "This lockbox's witnessed work belongs to another event loop, so I stopped before writing.",
+    detail="This lockbox's witness lanes and anchor queues belong to an event loop still running "
+           "in another thread. An event written from this one could reach the KEL before its "
+           "predecessor reaches toad, and moving the lanes would strand that loop's waiters.",
+    hint="Drive one lockbox's witnessed AIDs from one event loop, or retry once that loop has ended.",
+)
+
 LOCKBOX_HELD = ErrorCode(
     # The fourth leaf under `e.state.conflict.lockbox.`, and one leaf rather than two even though
     # three acts reach it. LOCKBOX_OPEN and LOCKBOX_BUSY are split because their remedies are
@@ -463,6 +475,16 @@ PENDING_APPROVAL = ErrorCode(
          "keripy accepts a delegatee's own event locally, so the facet looks ready before it is.",
 )
 
+DELEGATION_FORBIDDEN = ErrorCode(
+    "e.state.conflict.delegation-forbidden.f",
+    "That delegator forbids delegation, so its seal approves nothing.",
+    detail="{delegator} carries the DND trait, and a validator must drop every event it would "
+           "delegate. {aid} would look approved here and be established by nobody else.",
+    args=("aid", "delegator"),
+    hint="DND is fixed at the delegator's inception, so no approval from it can ever count. "
+         "Incept again naming a delegator that allows delegation.",
+)
+
 WRONG_DELEGATOR = ErrorCode(
     "e.state.conflict.delegator.f",
     "That request asks a different identifier to approve it, so this one will not.",
@@ -721,6 +743,18 @@ PRIOR_SETTLED = ErrorCode(
          "performs your act (@0jqunqv7).",
 )
 
+REPLAY_UNFINISHED = ErrorCode(
+    "e.state.pending.replay.r",
+    "I ran out of time replaying this identifier's key history, so I have not resolved it yet.",
+    detail="The deadline passed after I had replayed {replayed} of the {total} messages {oobi} "
+           "answered about {aid} that I did not already hold. I kept them, so asking again "
+           "replays only the rest.",
+    args=("aid", "oobi", "replayed", "total"),
+    hint="Retryable: ask again with the same timeout or a longer one. Each attempt replays only "
+         "what the one before it did not, so a key history too long for one deadline still "
+         "resolves in a few, and nothing reaches the address book until one finishes (@557x8ypw).",
+)
+
 PENDING_CORROBORATION = ErrorCode(
     "e.state.pending.corroboration.r",
     "Too few of this identifier's own witnesses answered for me to trust what I learned.",
@@ -929,6 +963,18 @@ EDGE_UNDECIDABLE = ErrorCode(
          "undecided, and undecided is not accepted.",
 )
 
+FAR_ISSUEE_UNDISCLOSED = ErrorCode(
+    "e.input.missing.issuee.farnode.f",
+    "That credential's chain rests on one whose issuee is hidden, so I cannot tell which rule "
+    "its edge applies.",
+    detail="The ACDC {said} has an edge with no operator to {far}, which was presented with its "
+           "{where} concealed. With no operator, the edge demands I2I if that credential names an "
+           "issuee and NI2I if it names none, and from these bytes I cannot tell which.",
+    args=("said", "far", "where"),
+    hint="Present the far node with its issuee disclosed: the attribute section expanded, or an "
+         "aggregate's element 1 revealed (@48sfwh2p).",
+)
+
 EDGE_MALFORMED = ErrorCode(
     "e.input.format.acdc.edges.f",
     "That credential's edge section is not shaped like one, so I refuse it.",
@@ -1067,6 +1113,30 @@ UNANCHORED = ErrorCode(
          "once the anchor has actually been written.",
 )
 
+REGISTRY_WITHHELD = ErrorCode(
+    "e.input.missing.evidence.registry.f",
+    "The issuer's key history anchors registry updates that were not presented, so I cannot "
+    "say where that credential stands now.",
+    detail="The issuer's KEL seals {count} event(s) of registry {regid} that are not in the "
+           "presented evidence for {said}, the first being {event}. Any of them could be a "
+           "revocation, so the presented head is not the current state.",
+    args=("said", "regid", "count", "event"),
+    hint="Present the registry's whole chain as it stands now, or judge the credential as of a "
+         "recorded position with as_of (@3rgwvpsj).",
+)
+
+REGISTRY_SEALS_UNTIED = ErrorCode(
+    "e.input.missing.evidence.registry.seal.f",
+    "The issuer anchors that registry's events without naming the registry, so I cannot tell "
+    "whether any of its updates were withheld.",
+    detail="Event {event} of registry {regid}, presented for {said}, is anchored in the issuer's "
+           "KEL by a seal that does not name the registry. A revocation anchored the same way "
+           "would be invisible to me, so the presented head cannot stand for the current state.",
+    args=("said", "regid", "event"),
+    hint="Judge the credential as of a recorded position with as_of, or have the issuer anchor "
+         "registry events as {i, s, d} event seals (@3rgwvpsj).",
+)
+
 ANCHOR_SUPERSEDED = ErrorCode(
     "e.state.conflict.anchor.superseded.f",
     "The issuer's recovery superseded the key event that anchored that artifact.",
@@ -1103,6 +1173,30 @@ DIRECT_REGISTRY_CONFLICT = ErrorCode(
            "({regid}) presented for it. Two attestation paths for one credential is duplicity "
            "one level up.",
     args=("said", "regid"),
+)
+
+DIRECT_REGISTRY_ADMITTED = ErrorCode(
+    "e.proof.credential.registry.f",
+    "That credential could have named a registry and did not, so a direct seal does not commit it.",
+    detail="The ACDC {said} stands on no registry, but its schema {schema} "
+           "does not forbid rd: its top level lists rd, or does not close with "
+           "additionalProperties false. Only a credential whose schema forbids rd is issued "
+           "directly, so an issuer cannot put a revocable credential beyond revocation by "
+           "leaving its registry out.",
+    args=("said", "schema"),
+    hint="Issue it through a registry and present that registry's evidence with it, or issue it "
+         "under a schema whose top level lists no rd and closes with additionalProperties false.",
+)
+
+DIRECT_SEAL_SHAPE = ErrorCode(
+    "e.proof.anchor.shape.f",
+    "The issuer's key history names that credential only in a seal of the wrong shape, so it "
+    "does not commit it.",
+    detail="The issuer's KEL names {said} only as {shape}. A directly issued credential is "
+           "committed by the digest seal {{d}} of its SAID and by no other shape.",
+    args=("said", "shape"),
+    hint="Only the issuer can fix this, by anchoring the digest seal {d} of the credential's "
+         "SAID in its own key history.",
 )
 
 REGISTRY_CONFLICT = ErrorCode(
@@ -1293,6 +1387,17 @@ STRANGER_PRESENTER = ErrorCode(
     hint="Verifying the bytes alone would still succeed — that is what makes a stolen "
          "credential dangerous. Presenter-binding is exactly what the IPEX path adds "
          "(@8sgnrd8g), so it refuses here rather than describing.",
+)
+
+ISSUEE_UNDISCLOSED = ErrorCode(
+    "e.input.missing.issuee.f",
+    "That credential hides whether it names an issuee, so I cannot tell who may present it.",
+    detail="The grant presents {said} with its {where} concealed, which is where an issuee would "
+           "be named. A credential that names nobody and one whose issuee was withheld read the "
+           "same from here, and only the first may be presented by anybody.",
+    args=("said", "where"),
+    hint="Present the credential with its issuee disclosed: the attribute section expanded, or "
+         "an aggregate's element 1 revealed, as heti's disclose always does (@2zj4n54h).",
 )
 
 # --- the group ceremony: propose, review, join, assemble (@7eqlgph8, @8se38kck, @0zv3wt9w) ---
@@ -1780,8 +1885,11 @@ OBSERVER_STALE = ErrorCode(
 
 OBSERVER_GAP = ErrorCode(
     "e.state.pending.resync.r",
-    "The Observer missed a batch and is resynchronizing, so its registry state may be incomplete.",
-    hint="Retryable: the Observer resubscribes and the Registrar's next full batch closes the gap.",
+    "The Observer cannot vouch that its state for this registry is current: it missed a batch, or "
+    "it holds a newer head for this registry that it has not yet been able to verify.",
+    hint="Retryable: the Observer judges that head again, or resubscribes after a missed batch, "
+         "and the gap closes once a head for this registry verifies. A head that fails for good "
+         "keeps it open until the issuer publishes another.",
 )
 
 OBSERVER_UNAUTHENTICATED = ErrorCode(
@@ -1852,6 +1960,72 @@ REGISTRAR_REFUSED = ErrorCode(
     "The Registrar refused this Observer's subscription request.",
     detail="The Registrar at {url} answered {status} {code}.",
     args=("url", "status", "code"),
+)
+
+# --- an external signer holds this identifier's keys (@0kzj6lfu, @5t0f8uuy, @57vqcqh6) ---
+
+EXTERNAL_SIGNER_UNSUPPORTED = ErrorCode(
+    "e.feature.unsupported.external-signer.f",
+    "This identifier's keys are held by an external signer, and that act cannot use one yet.",
+    detail="{aid}'s keys are held by an external signer, and {act} cannot await one yet.",
+    args=("aid", "act"),
+    hint="sign_async, grant_async, exchange_async and sign_response_async are the awaited forms "
+         "of sign, grant, exchange and sign_response; the other verbs are getting awaited forms "
+         "one at a time.",
+)
+
+SIGNER_DETACHED = ErrorCode(
+    "e.state.missing.signer.f",
+    "No external signer is attached for this identifier, so I cannot sign for it.",
+    detail="{aid}'s keys are held by an external signer, and none is attached in this session.",
+    args=("aid",),
+    hint="A signer is bound per session: pass it to Lockbox.attach_signer after opening.",
+)
+
+SIGNER_KEYS_MISMATCH = ErrorCode(
+    "e.state.conflict.signer.keys.f",
+    "That signer's keys cannot serve this identifier.",
+    detail="The signer's keys cannot serve this identifier: {cause}.",
+    args=("cause",),
+)
+
+SIGNER_LOCAL = ErrorCode(
+    "e.state.conflict.signer.local.f",
+    "This identifier's keys are held in this lockbox, so no external signer can be attached.",
+    detail="{aid}'s keys are held in this lockbox, so no external signer can be attached to it.",
+    args=("aid",),
+)
+
+SIGNER_SIGNATURE = ErrorCode(
+    "e.proof.signer.signature.f",
+    "The external signer returned a signature that does not verify, so nothing was written.",
+    detail="The signature does not verify against {verkey}, the key it should have been made "
+           "with, so nothing was written.",
+    args=("verkey",),
+)
+
+SIGNER_TIMEOUT = ErrorCode(
+    "e.env.signer.timeout.r",
+    "The external signer did not answer before its deadline, so nothing was written.",
+    hint="Retryable: nothing was written, and the next attempt builds its event afresh.",
+)
+
+SIGNER_UNAVAILABLE = ErrorCode(
+    "e.env.signer.unavailable.r",
+    "The external signer failed, so nothing was written.",
+    detail="The external signer failed, so nothing was written: {cause}.",
+    args=("cause",),
+    hint="Retryable: nothing was written, and the next attempt builds its event afresh.",
+)
+
+KEL_MOVED = ErrorCode(
+    "e.state.conflict.kel.moved.r",
+    "This identifier's key history moved on while its signer was signing, so the signed event "
+    "was not written.",
+    detail="{aid}'s key history moved past sequence number {sn} while its signer was signing, so "
+           "the signed event was not written.",
+    args=("aid", "sn"),
+    hint="Retryable: the next attempt builds its event on the new latest one.",
 )
 
 # --- presenting from a set of copies (@6ffesq9d) ---

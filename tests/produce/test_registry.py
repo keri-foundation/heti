@@ -38,7 +38,7 @@ _MINTED_HERE = {
     "NO_FRESH_COPY", "CONTEXT_COPY_NOT_OFFERED", "CONTEXT_COPY_LACKS_SCHEMA", "AMBIGUOUS_COPY",
     "COPY_CLAIM_PENDING", "COPY_CLAIM_RACED",
     "BAD_PASSCODE", "SHORT_PASSCODE", "LOCKBOX_EXISTS", "LOCKBOX_OPEN", "LOCKBOX_CLOSED",
-    "LOCKBOX_BUSY", "LOCKBOX_HELD",
+    "LOCKBOX_BUSY", "LOCKBOX_HELD", "LOCKBOX_LOOP",
     "MALFORMED_RECOVERY", "WRONG_RECOVERY", "RECOVERY_REQUIRED", "NO_RECOVERY_SET",
     "RECOVERY_EXISTS", "SEALED_KEY_UNREADABLE",
     "NO_LOCKBOX", "NO_PARENT", "FILESYSTEM_REFUSED", "NO_SUCH_FACET", "AMBIGUOUS_ALIAS",
@@ -48,7 +48,7 @@ _MINTED_HERE = {
     "MALFORMED_CONTACT", "TRANSFERABLE_CONTACT", "NO_OOBI", "OVERSIZE",
     "DATA_OOBI", "ROLELESS_OOBI_EMPTY", "IDENTIFIER_OOBI",
     "OOBI_UNANSWERED", "NO_ENDPOINT", "ABANDONED", "ROTATION_DIGEST_MISMATCH",
-    "PENDING_CORROBORATION", "PENDING_APPROVAL", "WRONG_DELEGATOR",
+    "PENDING_CORROBORATION", "REPLAY_UNFINISHED", "PENDING_APPROVAL", "WRONG_DELEGATOR", "DELEGATION_FORBIDDEN",
     "MALFORMED_REQUEST", "UNSAFE_WITNESS_CHANGE", "NOT_DELEGATED",
     "MALFORMED_SCHEMA", "UNKNOWN_SCHEMA", "MISNAMED_SCHEMA", "SCHEMA_DIALECT", "SCHEMA_MISMATCH",
     "MALFORMED_RULES", "MISSAIDED_RULES", "MISSAIDED_ATTRIBUTES",
@@ -64,16 +64,17 @@ _MINTED_HERE = {
     "AS_OF_UNNEEDED",
     "TOO_MANY_AS_OF",
     "FAR_NODE_MISSING", "FAR_NODE_REVOKED", "FAR_NODE_INDETERMINATE",
-    "EDGE_UNSATISFIED", "EDGE_UNDECIDABLE", "DELEGATION_PENDING",
+    "EDGE_UNSATISFIED", "EDGE_UNDECIDABLE", "FAR_ISSUEE_UNDISCLOSED", "DELEGATION_PENDING",
     "EDGE_MALFORMED", "MISFIT_ACDC", "MISAGGREGATED", "MISBOUND",
     "PRESENTATION_REGISTRY_MISMATCH", "UNSUPPORTED_SEDI_PROFILE",
     "WARD_ISSUEE_MISMATCH", "WARD_AUTHORITY_MISMATCH", "WARD_GUARDIANSHIP_UNDATED",
     "SEDI_AGE_UNBOUND", "SEDI_GUARDIANS_UNBOUND",
     "MISANCHORED",
-    "UNANCHORED", "ANCHOR_SUPERSEDED", "STALE_OBSERVATION", "ACDC_REVOKED", "DIRECT_REGISTRY_CONFLICT",
+    "UNANCHORED", "REGISTRY_WITHHELD", "REGISTRY_SEALS_UNTIED", "ANCHOR_SUPERSEDED", "STALE_OBSERVATION", "ACDC_REVOKED", "DIRECT_REGISTRY_CONFLICT",
+    "DIRECT_REGISTRY_ADMITTED", "DIRECT_SEAL_SHAPE",
     "REGISTRY_CONFLICT", "MALFORMED_REGISTRY", "UNVERIFIED_BLIND", "MISSING_BLINDER",
     "BLINDER_OVERSIZE",
-    "NOT_A_CURRENT_MEMBER", "MALFORMED_GRANT", "GRANT_OVERSIZE", "GRANT_BODY_OVERSIZE", "EXCHANGE_OVERSIZE", "EXCHANGE_BODY_OVERSIZE", "MALFORMED_NEST", "NEGOTIATION_DEFERRED", "STRANGER_PRESENTER", "GRANT_SIG_MISMATCH", "GRANT_MISADDRESSED",
+    "NOT_A_CURRENT_MEMBER", "MALFORMED_GRANT", "GRANT_OVERSIZE", "GRANT_BODY_OVERSIZE", "EXCHANGE_OVERSIZE", "EXCHANGE_BODY_OVERSIZE", "MALFORMED_NEST", "NEGOTIATION_DEFERRED", "STRANGER_PRESENTER", "ISSUEE_UNDISCLOSED", "GRANT_SIG_MISMATCH", "GRANT_MISADDRESSED",
     "GRANT_CHALLENGE_MISMATCH", "GRANT_SHORT_OFFLINE", "PRESENTER_KEL_UNVERIFIED",
     "GRANT_TOO_OLD",
     "SHORT_SECRET", "BAD_SECRET", "ARCHIVE_EXISTS", "MALFORMED_ARCHIVE", "FOREIGN_ARCHIVE",
@@ -95,6 +96,8 @@ _MINTED_HERE = {
     "BATCH_BACKLOG",
     "REGISTRAR_UNAVAILABLE", "REGISTRAR_REFUSED", "OBSERVER_UNAUTHENTICATED", "BATCH_FOREIGN",
     "READ_MALFORMED",
+    "EXTERNAL_SIGNER_UNSUPPORTED", "SIGNER_DETACHED", "SIGNER_KEYS_MISMATCH", "SIGNER_LOCAL",
+    "SIGNER_SIGNATURE", "SIGNER_TIMEOUT", "SIGNER_UNAVAILABLE", "KEL_MOVED",
 }
 """The leaves this half minted, as opposed to the ones it re-exports from the consume half.
 
@@ -203,6 +206,7 @@ RAISED_BY = {
     "WITNESS_CUT_AND_ADDED": "test_designation.py",
     "BAD_TOAD": "test_designation.py",
     "NO_ENDPOINT": "test_witnessing.py",
+    "LOCKBOX_LOOP": "test_witnessing.py",
     "OOBI_UNANSWERED": "test_witnessing.py",
     "PENDING_WITNESS": "test_witnessing.py",
     "ABANDONED": "test_rotate.py",
@@ -219,8 +223,10 @@ RAISED_BY = {
     "MISSING_KEL": "test_others.py",
     "DUPLICITY": "test_others.py",
     "PENDING_CORROBORATION": "test_corroboration.py",
+    "REPLAY_UNFINISHED": "test_consumer_kel.py",
     "PENDING_APPROVAL": "test_delegating.py",
     "WRONG_DELEGATOR": "test_delegating.py",
+    "DELEGATION_FORBIDDEN": "test_delegating.py",
     "MALFORMED_REQUEST": "test_delegating.py",
     "UNSAFE_WITNESS_CHANGE": "test_delegating.py",
     "NOT_DELEGATED": "test_delegating.py",
@@ -260,6 +266,7 @@ RAISED_BY = {
     "FAR_NODE_INDETERMINATE": "test_verify_chain.py",
     "EDGE_UNSATISFIED": "test_verify_chain.py",
     "EDGE_UNDECIDABLE": "test_verify_chain.py",
+    "FAR_ISSUEE_UNDISCLOSED": "test_verify_chain.py",
     "DELEGATION_PENDING": "test_verify_chain.py",
     "EDGE_MALFORMED": "test_verify_chain.py",
     "MISFIT_ACDC": "test_verify_acdc.py",
@@ -278,6 +285,8 @@ RAISED_BY = {
     "STALE_OBSERVATION": "test_verify_acdc.py",
     "ACDC_REVOKED": "test_verify_acdc.py",
     "DIRECT_REGISTRY_CONFLICT": "test_verify_acdc.py",
+    "DIRECT_REGISTRY_ADMITTED": "test_verify_acdc.py",
+    "DIRECT_SEAL_SHAPE": "test_verify_acdc.py",
     "REGISTRY_CONFLICT": "test_verify_acdc.py",
     "MALFORMED_REGISTRY": "test_verify_acdc.py",
     "UNVERIFIED_BLIND": "test_blinded_verification.py",
@@ -292,6 +301,9 @@ RAISED_BY = {
     "MALFORMED_NEST": "test_exchange.py",
     "NEGOTIATION_DEFERRED": "test_ipex.py",
     "STRANGER_PRESENTER": "test_ipex.py",
+    "ISSUEE_UNDISCLOSED": "test_ipex.py",
+    "REGISTRY_WITHHELD": "test_registry_withheld.py",
+    "REGISTRY_SEALS_UNTIED": "test_registry_withheld.py",
     "GRANT_SIG_MISMATCH": "test_ipex.py",
     "GRANT_MISADDRESSED": "test_ipex.py",
     # The offline admit's own refusals (G18, @8wvrnmd3), pinned beside the verb they guard.
@@ -357,6 +369,14 @@ RAISED_BY = {
     "OBSERVER_UNAUTHENTICATED": "test_verify_current.py",
     "BATCH_FOREIGN": "test_observer.py",
     "READ_MALFORMED": "test_observer.py",
+    "EXTERNAL_SIGNER_UNSUPPORTED": "test_external_signer.py",
+    "SIGNER_DETACHED": "test_external_signer.py",
+    "SIGNER_KEYS_MISMATCH": "test_external_signer.py",
+    "SIGNER_LOCAL": "test_external_signer.py",
+    "SIGNER_SIGNATURE": "test_external_signer.py",
+    "SIGNER_TIMEOUT": "test_external_signer.py",
+    "SIGNER_UNAVAILABLE": "test_external_signer.py",
+    "KEL_MOVED": "test_external_signer.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test.
 
@@ -422,7 +442,7 @@ def test_the_pending_prefix_gathers_the_liveness_conditions():
 
 # --- E4: the disposition is earned, code by code ---
 
-def test_exactly_twenty_three_codes_are_retryable_and_each_names_a_remedy():
+def test_exactly_twenty_eight_codes_are_retryable_and_each_names_a_remedy():
     """E4. `.r` where another attempt is the remedy, `.f` otherwise — and never as a shrug."""
     retryable = {entry.code for _, entry in _REGISTRY if entry.code.endswith(".r")}
     assert retryable == {
@@ -434,6 +454,7 @@ def test_exactly_twenty_three_codes_are_retryable_and_each_names_a_remedy():
         "e.state.missing.kel.roleless.r",   # an identifier not yet witnessed may establish
         "e.env.oobi.timeout.r",             # nothing was written, so asking again is honest
         "e.state.pending.corroboration.r",  # a witness that was unreachable may reply later
+        "e.state.pending.replay.r",         # a retry replays only what the last one did not
         "e.state.pending.approval.r",       # the delegator may still seal it
         "e.state.pending.approval.edge.r",  # a DI2I issuer's delegator may still seal it
         "e.state.pending.prior.r",          # the prior act settled; asking again performs yours
@@ -444,9 +465,13 @@ def test_exactly_twenty_three_codes_are_retryable_and_each_names_a_remedy():
         "e.env.observer.unavailable.r",     # an Observer that is restarting answers again
         "e.state.pending.registry.r",       # the Registrar's next full batch may carry it
         "e.state.pending.freshness.r",      # the next window's batch refreshes the Observer
-        "e.state.pending.resync.r",         # the resubscription's full batch 1 closes the gap
+        "e.state.pending.resync.r",         # a retried or resubscribed head closes the gap
         "e.state.pending.batch.backlog.r",  # the worker drains earlier accepted batches
         "e.env.registrar.unavailable.r",    # a Registrar unreachable now may answer later
+        "e.state.conflict.lockbox.loop.r",  # the other loop's witnessed work finishes
+        "e.env.signer.timeout.r",           # nothing was written; a later attempt rebuilds
+        "e.env.signer.unavailable.r",       # nothing was written; the signer may come back
+        "e.state.conflict.kel.moved.r",     # a retry builds on the new latest event
         "e.state.pending.copy-claim.r",     # the copy's witnesses may answer the claim later
         "e.state.conflict.copy-claim.r",    # the next attempt chooses another fresh copy
     }

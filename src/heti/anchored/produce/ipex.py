@@ -50,13 +50,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from keri.acdc import ipexing
-from keri.core import Counter, Diger, Noncer, Parser, exchange
+from keri.core import Counter, Diger, Noncer, Parser, Siger, exchange
+from keri.core.indexing import IdrDex
 from keri.kering import Ilks, Version, Vrsn_2_0
 
 from heti.anchored.consume.resolve import (meets_threshold, read_key_state,
                                            satisfied_by)
 
-from . import credentials, errors, escrow, verifying
+from . import credentials, errors, escrow, external, readthrough, verifying
 from . import lockbox as boxing
 
 __all__ = ["AdmitResult", "HeldGrant"]
@@ -138,6 +139,13 @@ class AdmitResult:
     """The conveyed credential and its registry chain, if any, exactly as verified —
     what a holder keeps, and what a re-grant takes (@8ht325vx's bytes-are-the-artifact shape)."""
 
+    blinders: bytes | None = None
+    """The disclosures the credential's blinded registry state was verified with, as one CESR
+    stream, or ``None`` where there were none (@9zc89rwz). Hand them to ``verify_acdc`` or
+    ``verify_current_acdc`` as ``blinders=`` to judge the credential again: a verifier is not
+    retained as its holder, so this is the only copy it has. They read the chain admit saw and
+    nothing later, so a newer update needs newer disclosures."""
+
     far: tuple[tuple[bytes, bytes | None, bytes | None], ...] = ()
     """The verified far nodes as ``(acdc, tel, blinders)``, ready for a holder to regrant:
     each node's registry evidence, and the disclosures it was verified with as a CESR stream,
@@ -161,9 +169,31 @@ class AdmitResult:
     ``None`` when the signed grant carries no text message, which is never the same as ``""``."""
 
 
-def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=None,
-          challenge=None, prior=None) -> bytes:
+def grant(*, facet, **given) -> bytes:
     """The body of :meth:`OwnFacet.grant`: build and sign the grant exn, return the bytes."""
+    exn, nests = _grant_exn(facet=facet, **given)
+    return _granted(ipexing._sign(hab=facet._lockbox._hab(facet.aid), serder=exn, nests=nests))
+
+
+async def grant_external(*, facet, **given) -> bytes:
+    """:func:`grant` for a facet whose keys an external signer holds (@57vqcqh6).
+
+    The same exn, built by the same code; only the signature is awaited, holding no lock.
+    """
+    exn, nests = _grant_exn(facet=facet, **given)
+    return _granted(await external.signed_exn(facet._lockbox, facet.aid, exn, nests=nests))
+
+
+def _granted(signed) -> bytes:
+    wire = _GENUS + bytes(signed)
+    if len(wire) > _GRANT_BYTES_LIMIT:
+        raise errors.GRANT_OVERSIZE(size=len(wire), limit=_GRANT_BYTES_LIMIT)
+    return wire
+
+
+def _grant_exn(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=None,
+               challenge=None, prior=None):
+    """The grant exn and the nested substreams it carries, checked and built but not signed."""
     from .exchanging import prior_said
 
     lockbox = facet._lockbox
@@ -188,6 +218,10 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=
     if not recipient:
         raise TypeError("recipient is an AID and a grant is addressed to somebody: it cannot "
                         "be the empty string.")
+    # Nothing downstream checks it: keripy's exchange takes any string as `ri` (@7hhr06c9).
+    from .registries import _demand_aid
+
+    _demand_aid(recipient, role="recipient")
     if not isinstance(message, str):
         raise TypeError(f"message must be a str, not {type(message).__name__}")
     if challenge is not None and (not isinstance(challenge, str) or not challenge or
@@ -217,7 +251,11 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=
     sealed = _handoff(facet, serder=verifying._acdc(bytes(acdc)), recipient=recipient, tel=tel)
     disclosed = credentials.disclosures(lockbox=lockbox, aid=facet.aid, acdc=bytes(acdc),
                                         tel=None if tel is None else bytes(tel),
-                                        kept=blinders)
+                                        kept=blinders,
+                                        # What heti kept when it issued this credential, never a
+                                        # value the caller handed in (@2tr6lhe0).
+                                        held=credentials.kept_blinders(
+                                            lockbox=lockbox, aid=facet.aid, said=serder.said))
     if disclosed is not None:
         disclosed = [blinder.qb64 for blinder in verifying._disclosures(disclosed)]
     hab = lockbox._hab(facet.aid)
@@ -276,10 +314,7 @@ def grant(*, facet, recipient, issuance, acdc, tel, message, far=None, blinders=
     nests = [ipexing._normalizeNodeStream(bytes(serder.raw))]
     nests += [ipexing._normalizeNestedStream(bytes(event.raw)) for event in events]
     nests += far_nests
-    wire = _GENUS + bytes(ipexing._sign(hab=hab, serder=exn, nests=nests))
-    if len(wire) > _GRANT_BYTES_LIMIT:
-        raise errors.GRANT_OVERSIZE(size=len(wire), limit=_GRANT_BYTES_LIMIT)
-    return wire
+    return exn, nests
 
 
 async def admit(*, facet, grant, recency, timeout, message,
@@ -341,19 +376,18 @@ async def admit(*, facet, grant, recency, timeout, message,
                                      recency=recency, timeout=timeout, far=far,
                                      blinders=blinders)
 
-    issuer = credential.sad["i"]
-    # The fork's own answer, never a hand-read of `a` (@u75gb3uv): an aggregate ACDC has
-    # no attribute section at all -- `a` and `A` are an alternate pair -- and names its issuee in
-    # a blinded block inside `A`, which `iseaid` reads and a lookup here would miss.
-    issuee = credential.iseaid
+    issuer, issuee = credential.sad["i"], bound_issuee(credential)
     if issuee is not None and sender not in (issuee, issuer):
         raise errors.STRANGER_PRESENTER(presenter=sender, issuee=issuee, issuer=issuer)
 
     if all(observation.aid != sender for observation in verdict.observed):
         verdict = dataclasses.replace(verdict, observed=verdict.observed + (observed,))
 
+    # Only what the chain commits to is kept or returned (@00f7u87n), so the retained copy and
+    # the result agree and neither passes on a disclosure that verified nothing.
+    blinders = _committed(blinders, tel)
     facet._demand_approved()
-    exn, atc = ipexing.admit(hab=lockbox._hab(facet.aid), message=message, grant=dom.serder)
+    admitted = await _admit_exn(facet, message=message, grant=dom.serder)
     if issuee == facet.aid:
         # Retention is for what a facet HOLDS or issued (@368skmjs), and holding is being the
         # issuee. A credential merely presented to this facet — the verifier's case, and the
@@ -367,14 +401,71 @@ async def admit(*, facet, grant, recency, timeout, message,
             blinding.keep(lockbox=lockbox, aid=facet.aid, regid=credential.sad["rd"], salt=salt)
         credentials.keep(lockbox=lockbox, aid=facet.aid, role=credentials.HELD,
                          acdc=acdc, tel=tel, blinders=blinders)
-    return AdmitResult(admit=_GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
+    return AdmitResult(admit=admitted, verdict=verdict,
                        presenter=sender if issuee is not None else None,
-                       acdc=acdc, tel=tel, far=() if far is None else tuple(
-                           (raw, evidence, None if given is None else _stream(given))
+                       acdc=acdc, tel=tel, blinders=_streamed(blinders),
+                       far=() if far is None else tuple(
+                           (raw, evidence, _streamed(_committed(given, evidence)))
                            for raw, evidence, given in far),
                        issuer=issuer, issuee=issuee,
                        grant_said=dom.serder.said, recipient=recipient,
                        message=_signed_message(dom.serder.sad["a"]))
+
+
+async def _admit_exn(facet, *, message, grant) -> bytes:
+    """The signed admit exn, from the keystore or awaited from an external signer (@57vqcqh6).
+
+    keripy's builder stamps the time, so it cannot be run twice to the same bytes; for an external
+    signer it builds against a stand-in that signs nothing, and the body it built is what the
+    signer signs. A grant asking for an anchored admit is refused there, because the builder would
+    write that anchor through the keystore, synchronously; heti's own grants never ask for one.
+    """
+    # keripy's builder reads a.ax[0] unchecked; a peer's malformed one is refused by name here.
+    attributes = grant.sad.get("a", {})
+    ax = attributes.get("ax", [False]) if isinstance(attributes, Mapping) else None
+    if not (isinstance(ax, list) and len(ax) == 1 and type(ax[0]) is bool):
+        raise errors.MALFORMED_GRANT(cause="its anchor request a.ax is not one boolean in a list")
+    hab = facet._lockbox._hab(facet.aid)
+    if not external.is_external(hab):
+        exn, atc = ipexing.admit(hab=hab, message=message, grant=grant)
+        return _GENUS + bytes(exn.raw) + bytes(atc)
+    if ax[0] is True:
+        raise errors.EXTERNAL_SIGNER_UNSUPPORTED(aid=facet.aid, act="an anchored admit")
+    exn, _ = ipexing.admit(hab=_Unsigned(hab), message=message, grant=grant)
+    return _GENUS + await external.signed_exn(facet._lockbox, facet.aid, exn)
+
+
+class _Unsigned:
+    """A hab that builds through keripy and signs nothing, for a body an external signer signs.
+
+    Its placeholder signature is discarded with the attachments it went into.
+    """
+
+    def __init__(self, hab):
+        self._hab = hab
+
+    def __getattr__(self, name):
+        return getattr(self._hab, name)
+
+    def sign(self, ser, **_):
+        return [Siger(raw=bytes(64), code=IdrDex.Ed25519_Sig, index=0)]
+
+
+def bound_issuee(credential) -> str | None:
+    """The issuee presenter-binding holds a sender to, or ``None`` for an affidavit; refused by
+    name when the presented bytes hide which of the two the credential is (@2zj4n54h).
+
+    The answer is the fork's own, never a hand-read of ``a`` (@u75gb3uv): an aggregate has no
+    attribute section at all and names its issuee in a blinded block inside ``A``, which
+    ``iseaid`` reads and a lookup here would miss. But ``iseaid`` also reads ``None`` where the
+    position it reads is concealed, and a credential whose issuee was withheld is not an
+    affidavit: taking it for one let anybody present a stolen credential. So a concealed
+    position refuses before the fork is asked.
+    """
+    where = verifying._concealed_issuee(credential.sad)
+    if where is not None:
+        raise errors.ISSUEE_UNDISCLOSED(said=credential.said, where=where)
+    return credential.iseaid
 
 
 def _handoff(facet, *, serder, recipient, tel) -> tuple[str, ...]:
@@ -398,12 +489,12 @@ def _handoff(facet, *, serder, recipient, tel) -> tuple[str, ...]:
     salt = blinding.held(lockbox=lockbox, aid=facet.aid, regid=serder.sad["rd"])
     if salt is None:
         return ()
-    lockbox.facet(aid=recipient)  # NO_SUCH_FACET for a party this lockbox has never met
-    kever = lockbox._hby.kevers.get(recipient)
+    kever = readthrough.kever(lockbox._hby.kevers, recipient)
     if kever is None:
-        # A contact this lockbox holds no key history for has no current keys to seal to. The
-        # grant still carries the disclosures, so the issuee can verify and present; the salt
-        # waits for a grant made once its key history is known.
+        # An issuee this lockbox holds no key history for, whether a contact or a party it has
+        # never met, has no current keys to seal to (@24n8tv37). The grant still carries the
+        # disclosures, so the issuee can verify and present; the salt waits for a grant made
+        # once its key history is known. Conveying needs no address-book entry.
         return ()
     return blinding.sealed(keys=tuple(verfer.qb64 for verfer in kever.verfers), salt=salt)
 
@@ -578,6 +669,26 @@ def _carried(dom):
     return (_GENUS + bytes(events[0].raw),
             None if chain is None else
             _GENUS + b"".join(bytes(event.raw) for event in events[1:near_end]), far)
+
+
+def _committed(blinders, tel):
+    """The verified disclosures a blinded update on ``tel`` commits to, in the order given, or
+    ``None`` where there were none or there is no chain to commit to them (@00f7u87n).
+
+    ``vetBinds`` ignores a disclosure it does not need, and a direct credential, near or far,
+    reads none at all, so a disclosure that rode along verified nothing, and a holder regranting
+    from the result or from its retained copy must not pass it on.
+    """
+    if blinders is None or tel is None:
+        return None
+    _, updates = verifying._chain(bytes(tel))
+    committed = {update.sad["b"] for update in updates if update.ilk == Ilks.bup}
+    return [one for one in blinders if one.said in committed]
+
+
+def _streamed(blinders) -> bytes | None:
+    """Disclosures as one CESR stream, or ``None`` for none."""
+    return None if blinders is None else _stream(blinders)
 
 
 def _stream(blinders) -> bytes:

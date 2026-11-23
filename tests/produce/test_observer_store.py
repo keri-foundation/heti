@@ -171,3 +171,90 @@ def test_a_full_queued_batch_or_missing_number_invalidates_an_in_flight_retry(st
     assert store.snapshot("EReg")[2] is True
     assert store.accept_retry("EReg", "EIss", b"rip", expected=before,
                               queued_for=lambda: False) is None
+
+
+# --- refused heads kept for a retry (@3prxc795) ------------------------------------------------
+
+def _retain(store, heads, *, due=10.0, max_heads=10, max_bytes=1000):
+    return store.retain(heads, due=due, max_heads=max_heads, max_bytes=max_bytes)
+
+
+def _cost(regid, chain):
+    """A retained head costs its name and its chain against the byte cap."""
+    return len(regid) + len(chain)
+
+
+def test_a_retained_head_is_replaced_by_the_registrys_newer_one(store):
+    assert _retain(store, {"EReg": b"old", "EOther": b"x"})
+    (old, _) = store.due(10.0, 8)
+    assert _retain(store, {"EReg": b"newer"}, due=20.0, max_heads=2,
+                   max_bytes=_cost("EReg", b"newer") + _cost("EOther", b"x"))
+    assert store.retained() == {"EReg": (20.0, 0), "EOther": (10.0, 0)}
+    assert [item.regid for item in store.due(10.0, 8)] == ["EOther"]
+    store.reschedule("EReg", old.token, due=99.0, attempts=5)
+    store.release_if("EReg", old.token)
+    assert store.retained()["EReg"] == (20.0, 0), "a retry of the older head touches nothing"
+    (newer,) = [item for item in store.due(20.0, 8) if item.regid == "EReg"]
+    assert newer.chain == b"newer" and newer.token != old.token
+
+
+def test_retention_stops_at_either_cap_and_says_so(store):
+    assert not _retain(store, {"EOne": b"a", "ETwo": b"b"}, max_heads=1)
+    assert list(store.retained()) == ["EOne"]
+    assert not _retain(store, {"EThree": b"c"}, max_bytes=_cost("EOne", b"a") + 6)
+    assert list(store.retained()) == ["EOne"]
+
+
+def test_a_registry_name_counts_against_the_byte_cap(store):
+    """codex's hostile pass on this land: a long name with a short chain must not slip past."""
+    name = "E" + "x" * 999
+    assert not _retain(store, {name: b"c"}, max_bytes=100)
+    assert store.retained() == {}
+    assert _retain(store, {name: b"c"}, max_bytes=_cost(name, b"c"))
+
+
+def test_due_heads_come_soonest_first_and_bounded(store):
+    _retain(store, {"ELate": b"l"}, due=30.0)
+    _retain(store, {"EEarly": b"e"}, due=10.0)
+    _retain(store, {"EFuture": b"f"}, due=99.0)
+    assert [item.regid for item in store.due(50.0, 8)] == ["EEarly", "ELate"]
+    assert [item.regid for item in store.due(50.0, 1)] == ["EEarly"]
+    (early,) = store.due(10.0, 8)
+    store.reschedule("EEarly", early.token, due=60.0, attempts=1)
+    assert store.retained()["EEarly"] == (60.0, 1)
+
+
+def test_release_forgets_named_heads_or_all_and_frees_their_room(store):
+    _retain(store, {"EOne": b"a", "ETwo": b"b"})
+    store.release(["EOne", "ENever"])
+    assert list(store.retained()) == ["ETwo"]
+    room = _cost("ETwo", b"b") + _cost("EThree", b"c")
+    assert _retain(store, {"EThree": b"c"}, max_heads=2, max_bytes=room)
+    store.release()
+    assert store.retained() == {}
+    assert _retain(store, {"EFour": b"dd"}, max_heads=1, max_bytes=_cost("EFour", b"dd"))
+    (four,) = store.due(10.0, 1)
+    store.release_if("EFour", four.token)
+    assert store.retained() == {}
+    assert _retain(store, {"EFive": b"ee"}, max_heads=1, max_bytes=_cost("EFive", b"ee"))
+
+
+def test_retained_heads_survive_a_reopen_until_a_new_subscription(tmp_path):
+    path = tmp_path / "observer.sqlite3"
+    first = ObserverStore(path)
+    _retain(first, {"EOne": b"abc"})
+    (one,) = first.due(10.0, 1)
+    first.close()
+    reopened = ObserverStore(path)
+    try:
+        assert not _retain(reopened, {"ETwo": b"d"}, max_heads=1), "its room is still taken"
+        assert not _retain(reopened, {"ETwo": b"d"},
+                           max_bytes=_cost("EOne", b"abc") + _cost("ETwo", b"d") - 1)
+        assert _retain(reopened, {"ETwo": b"d"})
+        assert reopened.due(10.0, 8)[1].token > one.token, "a reopen never reuses a token"
+        reopened.restart_sequence("n1")
+        assert reopened.retained() == {}
+        assert _retain(reopened, {"EThree": b"e"}, max_heads=1,
+                       max_bytes=_cost("EThree", b"e"))
+    finally:
+        reopened.close()

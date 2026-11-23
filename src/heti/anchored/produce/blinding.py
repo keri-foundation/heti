@@ -13,12 +13,17 @@ its own registry without asking the issuer per event.
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
+import functools
+import os
+import threading
 from dataclasses import dataclass
 
 from keri.core import Blinder, BlindState, MtrDex
 from keri.core.signing import Decrypter, Encrypter, Salter
 
-from . import errors
+from . import errors, external
 from .credentials import _Blobs
 
 
@@ -38,19 +43,29 @@ def store(*, reger) -> _Salts:
 
 
 def begin(*, lockbox, aid: str, said: str) -> None:
-    """Mark ``said`` as the issue ``aid`` has in flight, until :func:`finish` clears it."""
-    store(reger=lockbox._reger).pending.pin(keys=(aid,), val=said.encode())
+    """Mark ``said`` as an issue ``aid`` has in flight, until :func:`finish` clears it.
+
+    Keyed by the credential as well as the facet, so concurrent issues on one facet each keep a
+    marker of their own (@6x3jtpzh)."""
+    store(reger=lockbox._reger).pending.pin(keys=(aid, said), val=said.encode())
 
 
-def finish(*, lockbox, aid: str) -> None:
-    """Clear ``aid``'s in-flight issue."""
-    store(reger=lockbox._reger).pending.rem(keys=(aid,))
+def finish(*, lockbox, aid: str, said: str) -> None:
+    """Clear ``aid``'s in-flight issue of ``said``, and no other."""
+    store(reger=lockbox._reger).pending.rem(keys=(aid, said))
 
 
-def in_flight(*, lockbox, aid: str) -> str | None:
-    """The SAID of the issue ``aid`` left in flight, or None."""
-    said = store(reger=lockbox._reger).pending.get(keys=(aid,))
-    return None if said is None else bytes(said).decode()
+def in_flight(*, lockbox, aid: str) -> tuple[str, ...]:
+    """The SAIDs of every issue ``aid`` has in flight, running or left by an interrupted call.
+
+    A marker an earlier build pinned under ``aid`` alone is re-keyed the first time it is read, so
+    an issue a crash interrupted under that build is still reconciled (@6x3jtpzh)."""
+    pending = store(reger=lockbox._reger).pending
+    legacy = pending.get(keys=(aid,))
+    if legacy is not None:
+        pending.pin(keys=(aid, legacy.decode()), val=legacy)
+        pending.rem(keys=(aid,))
+    return tuple(said.decode() for _, said in pending.getTopItemIter(keys=(aid,), topive=True))
 
 
 def mint() -> str:
@@ -82,6 +97,46 @@ def salt(*, lockbox, aid: str, regid: str) -> str:
     return found
 
 
+BLIND_WORKERS = 4
+"""How many derivations run at once in this process (@8nxxzgxj): argon2 holds 64 MiB a call, so
+four bounds it at 256 MiB, and lets a busy home blind on about four cores without one home taking
+a whole box."""
+
+_POOL: list = []
+_POOL_LOCK = threading.Lock()
+
+
+def _forget_pool() -> None:
+    """In a forked child: the parent's pool object survives the fork and its threads do not, so a
+    job sent to it would wait forever. The child makes its own on first use (hostile pass on
+    heti#75)."""
+    global _POOL_LOCK
+    _POOL.clear()
+    _POOL_LOCK = threading.Lock()
+
+
+os.register_at_fork(after_in_child=_forget_pool)
+
+
+def _pool():
+    """The process-wide pool, made on first use; its idle threads wait on a queue at no CPU."""
+    with _POOL_LOCK:
+        if not _POOL:
+            _POOL.append(concurrent.futures.ThreadPoolExecutor(
+                max_workers=BLIND_WORKERS, thread_name_prefix="heti-blind"))
+        return _POOL[0]
+
+
+async def blind_async(*, salt: str, sn: int, acdc: str = "", state: str = "") -> Blinder:
+    """:func:`blind` on the bounded pool, so argon2, which releases the GIL, leaves the loop free.
+
+    Looked up by name when called, so whatever ``blind`` is at that moment is what runs.
+    """
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(
+        _pool(), functools.partial(blind, salt=salt, sn=sn, acdc=acdc, state=state))
+
+
 def blind(*, salt: str, sn: int, acdc: str = "", state: str = "") -> Blinder:
     """The blinder for one update: keripy's own derivation, with the sequence number as path."""
     return Blinder.blind(salt=salt, sn=sn, acdc=acdc, state=state)
@@ -109,8 +164,13 @@ def opened(*, lockbox, aid: str, sealed) -> str | None:
     Every cipher is tried against every current key, because the issuer sealed to the keys it
     saw and the issuee may since have reordered or rotated some of them; a cipher none of them
     opens is simply not this facet's to read.
+
+    An identifier an external signer holds has no private key here, and is refused by name rather
+    than answered from whatever key the keystore might hold under its public key (@0kzj6lfu).
     """
     hab = lockbox._hab(aid)
+    if external.is_external(hab):
+        raise errors.EXTERNAL_SIGNER_UNSUPPORTED(aid=aid, act="opening a sealed registry salt")
     for verfer in hab.kever.verfers:
         signer = hab.ks.pris.get(verfer.qb64, decrypter=hab.mgr.decrypter)
         if signer is None:
@@ -125,7 +185,32 @@ def opened(*, lockbox, aid: str, sealed) -> str | None:
     return None
 
 
-def disclosed(*, salt: str, said: str, updates) -> list[Blinder]:
+def _committed(held, said: str) -> dict:
+    """The held disclosures keyed by their SAID as recomputed from their fields (@2tr6lhe0).
+
+    A blinder parsed from storage is not verified, so its claimed ``d`` proves nothing about the
+    fields beside it; one whose fields do not reproduce its ``d`` is left out. So is one that does
+    not name this credential issued. Only heti's own values are held: the blinder it kept when it
+    issued the credential, which it derived from this registry's salt at sequence number 1, so
+    :func:`disclosed` uses one only for the update at sn 1. A blinder a caller conveys never
+    spares a derivation, and neither does anything for a later update (churn, revocation).
+    """
+    from keri.kering import ValidationError
+
+    from .registries import ISSUED
+
+    verified = {}
+    for blinder in held:
+        try:
+            checked = Blinder(clan=BlindState, qb64b=bytes(blinder.qb64b), saidive=True)
+        except ValidationError:
+            continue
+        if (checked.crew.td, checked.crew.ts) == (said, ISSUED):
+            verified[checked.said] = checked
+    return verified
+
+
+def disclosed(*, salt: str, said: str, updates, held=()) -> list[Blinder]:
     """The disclosure for every blinded update in ``updates``, rebuilt from the registry's salt.
 
     Each update commits to one blinder, derived at its own sequence number from one of the
@@ -133,14 +218,22 @@ def disclosed(*, salt: str, said: str, updates) -> list[Blinder]:
     all (churn). The candidate whose SAID matches the update's ``b`` is its disclosure. An update
     none of them reproduces is left out, and a verifier then refuses for want of it, which is the
     fail-closed outcome rather than a guessed state.
+
+    ``held`` are disclosures already in hand; an update one of them answers, by its recomputed
+    SAID, takes it rather than being derived again (@2tr6lhe0).
     """
     from keri.kering import Ilks
 
     from .registries import ISSUED, REVOKED
 
-    blinders = []
+    blinders, known = [], _committed(held, said)
     for update in updates:
         if update.ilk != Ilks.bup:
+            continue
+        if update.sad["b"] in known and int(update.sad["n"], 16) == 1:
+            # Already in hand and verified: the same bytes derivation would select, without
+            # another argon2 pass (@2tr6lhe0).
+            blinders.append(known[update.sad["b"]])
             continue
         sn = int(update.sad["n"], 16)
         for acdc, state in ((said, ISSUED), (said, REVOKED), ("", "")):

@@ -21,10 +21,12 @@ import fiki
 from heti.anchored.produce import errors
 from heti.anchored.produce.observed import sign_answer
 
-from .service import MalformedBatch
+from .registrar import PAGE_SIZE
+from .service import _REGID, MalformedBatch
 
-MAX_BATCH = 16 * 1024 * 1024
-"""The largest batch read. A full batch carries every head the Registrar holds."""
+MAX_BATCH = PAGE_SIZE
+"""The largest body read, a batch or one page of one; the subscription declares it, so a larger
+batch arrives in pages (@8n6c2cl4)."""
 
 ACCEPT_TIMEOUT = 5.0
 """The callback waits for bounded admission, never for KEL gathering or TEL judgment."""
@@ -36,9 +38,9 @@ LOOPBACK = ("127.0.0.1", "::1", "localhost")
 """The only hosts the Observer listens on: its read answers a verifier on the same machine."""
 
 _NONCE = re.compile(r"[A-Za-z0-9_-]{16,64}")
-_REGID = re.compile(r"[A-Za-z0-9_-]{1,128}")
-"""A registry identifier is a qb64 SAID: base64url, and 128 characters covers the longest digest
-code. Bounded and shaped before the store sees it, as the nonce beside it is (@43yrwwmz)."""
+# _REGID: a registry identifier is a qb64 SAID: base64url, and 128 characters covers the longest
+# digest code. Bounded and shaped before the store sees it, as the nonce beside it is (@43yrwwmz).
+# Defined beside the Observer's retry, which holds names to the same shape.
 
 
 class ObserverServer:
@@ -112,8 +114,12 @@ def _handler(owner: ObserverServer, loop):
                 return self._refuse(400, errors.BATCH_MALFORMED)
             body = self.rfile.read(length)
             try:
+                # authorities=None, stated rather than omitted (fiki @524c8qgv): the URL verified
+                # is this observer's own configured callback, never the received Host, so the
+                # signed @authority is bound to it by construction and a batch signed for another
+                # service fails the signature (@5gs7jyj9).
                 fiki.verify_request(method="POST", url=owner.callback, headers=dict(self.headers),
-                                    body=body, max_age=owner.max_age,
+                                    body=body, max_age=owner.max_age, authorities=None,
                                     expected_aid=owner.registrar_aid)
             except fiki.FikiError:
                 return self._refuse(401, errors.BATCH_UNAUTHENTICATED)
