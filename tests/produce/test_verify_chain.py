@@ -366,6 +366,69 @@ async def test_di2i_consults_the_delegation_heti_holds(box, sedi, raises_code):
                               far=[_pair(sedi.agent)], blinders=stranger.blinder)
 
 
+async def _approved(delegator, delegate):
+    """The delegator seals the delegate's inception and the delegate takes that up. Both live in
+    one lockbox here, where ``approve`` finds nothing awaiting approval, because keripy already
+    accepted the locally owned inception; the seal it would write is written directly."""
+    await delegator.anchor(seals=({"i": delegate.aid, "s": "0", "d": delegate.aid},))
+    await delegate.accept(approval=delegator.kel())
+    assert delegate.approved
+    return delegate
+
+
+async def test_di2i_holds_for_a_delegate_its_delegator_approved(box, sedi):
+    """DI2I's delegation arm, end to end (@9l888c39): Pat is delegated by Sue, the agency
+    credential's issuee, and Sue sealed Pat's inception, so a credential Pat issues stands on
+    Sue's agency. So does one issued by Pat's own approved delegate, at any depth."""
+    pat = await _approved(sedi.sue, await box.mint(delegator=sedi.sue.aid, **NONE))
+    eve = await _approved(pat, await box.mint(delegator=pat.aid, **NONE))
+    for issuer in (pat, eve):
+        near = await issuer.issue(
+            schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
+            edge={"link": {"n": _said(sedi.agent), "o": "DI2I"}})
+        verdict = await box.verify_acdc(acdc=near.acdc, tel=near.chain, recency=60,
+                                        far=[_pair(sedi.agent)], blinders=near.blinder)
+        assert verdict.walked == (_said(sedi.agent),)
+
+
+async def test_di2i_reads_the_delegators_seal_not_the_delegates_claim(box, sedi, raises_code,
+                                                                      monkeypatch):
+    """Pat's inception names Sue as delegator and Sue never sealed it. keripy accepts Pat's own
+    inception locally anyway, so ``delpre`` says Sue; only Sue's anchor says she agreed, and
+    without it DI2I waits on that anchor rather than holding (@9l888c39). heti's issue verb
+    refuses an unapproved facet (Y10), so the credential is forged past that guard: what a
+    verifier is handed is bytes, from anybody."""
+    pat = await box.mint(delegator=sedi.sue.aid, **NONE)
+    assert box._hab(pat.aid).kever.delpre == sedi.sue.aid and not pat.approved
+    monkeypatch.setattr(type(pat), "_demand_approved", lambda self: None)
+    near = await pat.issue(
+        schema=sedi.schema, attributes=ATTRS, issuee=sedi.guy.aid,
+        edge={"link": {"n": _said(sedi.agent), "o": "DI2I"}})
+    monkeypatch.undo()
+    with raises_code(errors.DELEGATION_PENDING):
+        await box.verify_acdc(acdc=near.acdc, tel=near.chain, recency=60,
+                              far=[_pair(sedi.agent)], blinders=near.blinder)
+
+
+def test_a_pending_delegation_beside_an_unsupported_operator_is_not_retryable(sedi,
+                                                                             raises_code):
+    """Under AND, a DI2I awaiting its delegator's seal and an operator nobody evaluates are an
+    unknown no arrival settles, so the refusal must not say a retry could help (heti#72 hostile
+    pass)."""
+    from keri.acdc import chaining, edging
+
+    from heti.anchored.produce import verifying
+
+    pending = chaining.unknown("awaiting the seal", retryable=True,
+                               cause=edging.DelegationPending("EPat", "ESue"))
+    unsupported = chaining.unknown("XYZ is not an operator", retryable=False)
+    serder = serdering.SerderACDC(raw=_acdc_raw(sedi.core))
+    with raises_code(errors.EDGE_UNDECIDABLE):
+        verifying._judged(serder, chaining.reduceAnd([pending, unsupported]))
+    with raises_code(errors.DELEGATION_PENDING):
+        verifying._judged(serder, chaining.reduceAnd([pending]))
+
+
 async def test_or_is_carried_by_the_member_that_stands(box, sedi):
     """An Edge-group heti's issue verb does not build, so the fork's builder makes it: under
     OR, a revoked member does not refuse a group another member carries."""

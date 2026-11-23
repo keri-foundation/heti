@@ -113,10 +113,18 @@ class _AfterRestart(dict):
         return default
 
 
-def test_a_delegators_identity_is_read_through():
-    database = SimpleNamespace(kevers=_AfterRestart(Edelegate=SimpleNamespace(delpre="Eboss")))
-    assert verifying._delegator(database, "Edelegate") == "Eboss"
-    assert verifying._delegator(database, "Enobody") is None
+def test_the_delegation_climb_reads_key_state_through():
+    """DI2I's climb (keripy's ``relating.delegationRefusal``) reads only ``in`` and ``[]``, and
+    heti's set-aside view over it keeps to those, so a delegate resolved before a restart is
+    still found; an identifier set aside raises rather than answering (@48sfwh2p)."""
+    kevers = _AfterRestart(Edelegate=SimpleNamespace(delpre="Eboss"))
+    view = verifying._SetAside(kevers, {"Easide": None})
+    assert "Edelegate" in view and view["Edelegate"].delpre == "Eboss"
+    assert "Enobody" not in view
+    with pytest.raises(verifying._Unseen):
+        assert "Easide" not in view
+    with pytest.raises(verifying._Unseen):
+        assert view["Easide"] is None
 
 
 def _misreads(tree: ast.AST, methods):
