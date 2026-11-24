@@ -325,3 +325,78 @@ async def test_receipting_never_reaches_a_witness_the_policy_refuses(
         await box.mint(witnesses=witnesses, toad=1, alias="mine")
     assert all(relay.served == 0 for relay in pool.relays.values())
     assert pool.relays[witnesses[1]].url.rstrip("/") in [url.rstrip("/") for url in policy.seen]
+
+
+async def test_a_policy_failure_in_a_send_surfaces_rather_than_counting_as_a_refusal(
+        box, stranger, pool, policy, raises_code):
+    """Only the policy's refusal is passed over; anything else it raises is the deployment's own
+    and propagates, even when another mailbox would have answered (hostile pass on #51)."""
+    alice, bob, witnesses = await members(box, stranger, pool)
+    proposal = alice.propose_group(members=[alice.aid, bob.aid], isith="2",
+                                   witnesses=witnesses, toad=2)
+    broken = pool.relays[witnesses[0]].port
+
+    def failing(url):
+        if urlsplit(url).port == broken:
+            raise errors.NO_ENDPOINT(aid="the policy's own failure")
+        return True
+
+    box._egress = failing
+    with raises_code(errors.NO_ENDPOINT):
+        await Courier(lockbox=box).send(facet=alice, recipient=bob.aid, artifact=proposal)
+
+
+# --- a lane's own requests ---
+
+async def test_a_lane_asks_the_policy_about_every_url_it_posts_to(box, pool, policy):
+    """The lane was checked once, against its base URL, then posted to paths beneath it and
+    retried in the background unchecked, even after the policy changed (hostile pass on #51)."""
+    from heti.anchored.produce import witnessing
+    from heti.anchored.produce.lanes import _Lane, _Unreachable
+
+    witnesses = await known(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2, alias="mine")
+    message = witnessing.submission(box._hab(facet.aid), 0)
+    sent = []
+
+    def answer(request):
+        sent.append(str(request.url))
+        return httpx.Response(200, stream=httpx.ByteStream(b""))
+
+    lane = _Lane(lanes=box._lanes, witness=witnesses[0], url="http://witness.invalid:9/base/")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+        policy.seen.clear()
+        await lane._post(client, message, "/receipts")
+        assert policy.seen == sent == ["http://witness.invalid:9/receipts"]
+
+        policy.refused.add(9)  # the policy changes after the lane exists
+        sent.clear()
+        with pytest.raises(_Unreachable):
+            await lane._post(client, message, "/receipts")
+        assert sent == []
+
+
+async def test_a_lane_whose_policy_raises_sends_nothing_and_stays_alive(box, pool):
+    """No caller is waiting on a lane's background retry, so a policy that fails there is
+    nothing sent and a retry later, never a dead lane."""
+    from heti.anchored.produce import witnessing
+    from heti.anchored.produce.lanes import _Lane, _Unreachable
+
+    witnesses = await known(box, pool)
+    facet = await box.mint(witnesses=witnesses, toad=2, alias="mine")
+    message = witnessing.submission(box._hab(facet.aid), 0)
+    sent = []
+
+    def answer(request):
+        sent.append(request)
+        return httpx.Response(204, stream=httpx.ByteStream(b""))
+
+    def failing(url):
+        raise RuntimeError("the deployment's policy is down")
+
+    box._egress = failing
+    lane = _Lane(lanes=box._lanes, witness=witnesses[0], url="http://witness.invalid/")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+        with pytest.raises(_Unreachable):
+            await lane._post(client, message, "/")
+    assert sent == []

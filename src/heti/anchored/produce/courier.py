@@ -96,6 +96,7 @@ from keri.peer.exchanging import specialExchange
 
 from .errors import (
     CLOCK_SKEWED,
+    EGRESS_REFUSED,
     MAILBOX_UNANSWERED,
     MALFORMED_DELIVERY,
     MISSING_KEL,
@@ -261,6 +262,8 @@ class Courier:
                 try:
                     lockbox._permit(url)
                 except BakoboError as refusal:
+                    if refusal.code != EGRESS_REFUSED.code:
+                        raise  # the policy's own failure, which is the deployment's to see
                     barred.append(refusal)
                     continue
                 try:
