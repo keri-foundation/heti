@@ -683,8 +683,8 @@ Six things worth reading twice, each of which cost a design argument:
   carry the evidence a refusal-by-name of a *revoked* credential requires. This is also how a
   revocation propagates: the grown chain rides the same grant→admit rails the issuance travelled.
 - **An `aggregate` issues as an `acg`, and `edge` is how you chain one** (`@3fp05p2f`).
-  `attributes` builds an `acm`; `aggregate` builds an `acg`, the ilk the published `sedi-age`
-  pins with a `const`. `rd` is not lost by that — `acg` is fixed-field with no optional fields,
+  `attributes` builds an `acm`; `aggregate` builds an `acg`, the ilk Sam Smith's `sedi-age`
+  is issued as. `rd` is not lost by that — `acg` is fixed-field with no optional fields,
   so `rd` is *required* rather than permitted, and the revocability the earlier `acm` choice was
   protecting was never at risk. `edge` is a mapping of named edge blocks carrying each far node,
   its schema and the operator, or edge groups (no far node of their own; members are edge blocks or
@@ -744,8 +744,9 @@ Six things worth reading twice, each of which cost a design argument:
 
 - **`rules` on `issue` takes either form the section travels in** (`@6lqnrpkh`): a **mapping** is
   the expanded section — its own `d` alongside the legal language — and a **str** is that section
-  compacted to its SAID, which is the only form `sedi-age`, `sedi-id`, `sedi-guardian`,
-  `sedi-present-age-portrait`, `citation` and `org-vet` will validate. The two are not
+  compacted to its SAID. Schemas differ in which they take: `sedi-id` and
+  `sedi-present-age-portrait` declare the SAID only, while Sam Smith's SEDI schemas, `citation`
+  and `org-vet` take either form. The two are not
   text-versus-SAID and build the same credential; what differs is what heti had to be told.
   `compact_rules=True` reduces a mapping to its SAID so a caller holding the document need not
   assert one, and defaults False because compaction discards the language a reader may need. A

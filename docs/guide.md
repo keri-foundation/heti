@@ -208,6 +208,28 @@ The anchored codes use both dispositions. Those ending `.r` — a missing KEL, e
 
 Credentials are verified by the produce half, which needs a lockbox: `await lockbox.verify_acdc(acdc=..., tel=..., recency=...)` on a `heti.anchored.produce.Lockbox` gathers the issuer's KEL for itself and returns an `AcdcVerdict`. `recency` (seconds) is required and has no default, because only your policy knows how old an observation of the issuer may be. The issuer must already be a contact, added with `await lockbox.add_other(oobi=...)`, or it raises `e.state.missing.kel.r`; the schema must already be known to the lockbox, through `learn_schema` or `resolve_schema`, or it raises `e.state.missing.schema.f`. Section 2.5 of [`anchored-api.md`](anchored-api.md) describes that surface.
 
+## Testing your own verification paths
+
+`heti.testing` is the kit heti's own suite tests its verifier with, and it is public API on the same terms as the rest (`@4zqk7d`). Use it to test what your code does with a forked log, a forged receipt or a withheld rotation, rather than writing those fixtures yourself.
+
+A `Baseline` is a recipe for a valid, witnessed key event log that keripy itself builds, so the valid material is never a second implementation that could share a bug with the verifier it tests. Every adversarial fixture is that baseline with one named deviation applied:
+
+```python
+from heti.anchored.consume import resolve_key_state
+from heti.testing import Baseline
+from heti.testing.mutations import drop_receipts, truncate
+
+kel = Baseline.inception(witnesses=3, tally=2).interact().rotate()
+
+resolve_key_state(aid=kel.aid, evidence=kel.evidence())        # verifies, at sn 2
+short = kel.mutate(truncate())                                   # valid, just shorter
+resolve_key_state(aid=kel.aid, evidence=short.evidence())        # verifies, at sn 0
+resolve_key_state(aid=kel.aid, evidence=kel.mutate(drop_receipts()).evidence())
+#   → raises PENDING_WITNESS: under-witnessed, and retryable
+```
+
+`mutate` leaves the baseline untouched, so one module-scoped baseline serves every test. `evidence(sources=...)` presents the same replay as several sources, and `forked_with(other)` presents both branches of a fork as one source would. The deviations come in two kinds. Some apply while the log is built: `drop_receipts`, `resign_event`, `break_prior_digest`, `reorder`, `receipt_over`, `receipt_from_stranger` and `drop_event`. Others apply to the finished replay: `truncate`, `desync`, `strip_genus`, `unknown_genus` and `regenus`. Each docstring says what it breaks. `FakeWatcher` is a scripted watcher for `Verifier` tests, which can answer, stay silent or hang.
+
 ## Verifying parties who don't speak KERI
 
 A second dialect verifies standard **RFC 9421 + Ed25519** — no CESR, no Signify headers — and presents
