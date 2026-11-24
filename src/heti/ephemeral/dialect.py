@@ -156,6 +156,10 @@ def rebuild_signed_request(method, path, found, siginput, signature):
     if not inputs:
         raise MISSING_SIG_LABEL(label=_LABEL)
     inputage = inputs[0]
+    # RFC 8941 lets an inner list hold integers, booleans and byte sequences, and a component name
+    # is only ever a string, so anything else is a malformed header rather than a coverage gap.
+    if not all(isinstance(field, str) for field in inputage.fields):
+        raise MALFORMED_SIG_INPUT(expected="covered components that are all strings")
     _require_floor(inputage.fields, INSUFFICIENT_COVERAGE)
 
     ser = _rebuild_base(method, path, found, inputage)

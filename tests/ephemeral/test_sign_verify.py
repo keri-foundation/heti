@@ -187,6 +187,18 @@ def test_verify_rejects_an_unparseable_signature_input(raises_code):
         verify_request(method="POST", path="/boot", headers=headers)
 
 
+@pytest.mark.parametrize("item", ["0", "?1", ":YQ==:"])
+def test_verify_refuses_a_covered_component_that_is_not_a_string(raises_code, item):
+    """A covered list holding the floor plus an integer, boolean or byte sequence passed the
+    coverage check and then crashed rebuilding the base, uncoded (hostile pass on #50)."""
+    key = EphemeralKey.generate()
+    headers = sign_request(key=key, method="POST", path="/boot")
+    siginput = headers["Signature-Input"]
+    headers["Signature-Input"] = siginput.replace(")", f" {item})", 1)
+    with raises_code(errors.MALFORMED_SIG_INPUT):
+        verify_request(method="POST", path="/boot", headers=headers)
+
+
 def test_verify_rejects_an_unparseable_signature(raises_code):
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
