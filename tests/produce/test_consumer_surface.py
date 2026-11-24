@@ -20,13 +20,18 @@ from .test_registries import ATTRS, SCHEMA_RAW
 NONE = dict(witnesses=(), toad=0)
 
 
+def _registry(issuer, issuance):
+    """The handle on the registry ``issuance`` incepted, one per credential (tick 7vhf)."""
+    return next(one for one in issuer.registries() if one.regid == issuance.regid)
+
+
 @pytest.fixture
 async def issued(home, passcode, recovery):
     with produce.Lockbox.create(path=home, passcode=passcode, timeout=8.0, recovery=recovery) as box:
         issuer = await box.mint(**NONE)
         schema = box.learn_schema(raw=SCHEMA_RAW)
-        registry = await issuer.create_registry()
-        issuance = await registry.issue(schema=schema, attributes=ATTRS)
+        issuance = await issuer.issue(schema=schema, attributes=ATTRS)
+        registry = _registry(issuer, issuance)
         yield box, issuer, registry, issuance, schema
 
 
@@ -84,7 +89,7 @@ def test_read_acdc_is_keyword_only():
         produce.read_acdc(b"{}")
 
 
-# --- Registry.state: the walked transaction state of one credential ---
+# --- Registry.state: one credential's state, read through the registry's salt ---
 
 async def test_a_registry_answers_issued_for_what_it_issued(issued):
     _, _, registry, issuance, _ = issued
@@ -92,8 +97,8 @@ async def test_a_registry_answers_issued_for_what_it_issued(issued):
 
 
 async def test_a_registry_answers_revoked_once_it_revokes(issued):
-    _, _, registry, issuance, _ = issued
-    await registry.revoke(said=issuance.said)
+    _, issuer, registry, issuance, _ = issued
+    await issuer.revoke(said=issuance.said)
     assert registry.state(said=issuance.said) == produce.Registry.REVOKED == "revoked"
 
 
@@ -102,13 +107,16 @@ async def test_a_registry_answers_none_for_a_credential_its_chain_never_names(is
     assert registry.state(said="E" + "A" * 43) is None
 
 
-async def test_the_state_is_walked_so_a_later_issuance_does_not_hide_an_earlier_one(issued):
-    _, _, registry, first, schema = issued
-    second = await registry.issue(schema=schema, attributes={**ATTRS, "name": "Frotz"})
-    assert second.said != first.said
-    await registry.revoke(said=first.said)
-    assert registry.state(said=first.said) == produce.Registry.REVOKED
-    assert registry.state(said=second.said) == produce.Registry.ISSUED
+async def test_each_registry_answers_for_its_own_credential_and_no_other(issued):
+    _, issuer, first_registry, first, schema = issued
+    second = await issuer.issue(schema=schema, attributes={**ATTRS, "name": "Frotz"})
+    second_registry = _registry(issuer, second)
+    assert second_registry.regid != first_registry.regid
+    await issuer.revoke(said=first.said)
+    assert first_registry.state(said=first.said) == produce.Registry.REVOKED
+    assert second_registry.state(said=second.said) == produce.Registry.ISSUED
+    assert first_registry.state(said=second.said) is None
+    assert second_registry.state(said=first.said) is None
 
 
 async def test_a_registry_state_read_after_close_says_the_lockbox_is_closed(issued, raises_code):
