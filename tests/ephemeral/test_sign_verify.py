@@ -187,6 +187,18 @@ def test_verify_rejects_an_unparseable_signature_input(raises_code):
         verify_request(method="POST", path="/boot", headers=headers)
 
 
+@pytest.mark.parametrize("item", ["0", "?1", ":YQ==:"])
+def test_verify_refuses_a_covered_component_that_is_not_a_string(raises_code, item):
+    """A covered list holding the floor plus an integer, boolean or byte sequence passed the
+    coverage check and then crashed rebuilding the base, uncoded (hostile pass on #50)."""
+    key = EphemeralKey.generate()
+    headers = sign_request(key=key, method="POST", path="/boot")
+    siginput = headers["Signature-Input"]
+    headers["Signature-Input"] = siginput.replace(")", f" {item})", 1)
+    with raises_code(errors.MALFORMED_SIG_INPUT):
+        verify_request(method="POST", path="/boot", headers=headers)
+
+
 def test_verify_rejects_an_unparseable_signature(raises_code):
     key = EphemeralKey.generate()
     headers = sign_request(key=key, method="POST", path="/boot")
@@ -241,3 +253,81 @@ def test_a_forged_signature_and_an_incomplete_request_are_different_failures(rai
     with raises_code(errors.MISSING_COVERED_COMP) as caught:
         verify_request(method="POST", path="/boot", headers=incomplete)
     assert caught.value.is_a("e.input")
+
+
+# --- the covered-set floor (@6he8xqk8, panel SEC-F2) ---------------------------------
+
+_FLOOR = ("signify-resource", "@method", "@path", "signify-timestamp")
+
+
+def _sign_covering(key, fields, *, method="POST", path="/boot"):
+    """A genuine signature over exactly ``fields``, made through keripy's own ``siginput``.
+
+    heti's ``sign_request`` refuses to make one below the floor, so the attack is built the way an
+    attacker would build it: with the reference library, which signs whatever it is asked to.
+    """
+    from keri.end import ending
+
+    hdrs = {"signify-resource": key.aid, "signify-timestamp": _TS}
+    siginput, cigar = ending.siginput(
+        "signify", method, path, hdrs, fields=list(fields), signers=[key._signer],
+        alg="ed25519", keyid=key.aid,
+    )
+    signage = ending.Signage(markers={"signify": cigar}, indexed=False,
+                             signer=None, ordinal=None, digest=None, kind=None)
+    return {"Signify-Resource": key.aid, "Signify-Timestamp": _TS, **siginput,
+            **ending.signature([signage])}
+
+
+@pytest.mark.parametrize("missing", _FLOOR)
+def test_verify_refuses_a_genuine_signature_that_leaves_out_a_floor_component(
+        raises_code, missing):
+    """Before the floor, a signature over signify-resource alone verified for ANY method and
+    path, so one captured request authorized every route the signer could reach."""
+    key = EphemeralKey.generate()
+    headers = _sign_covering(key, [field for field in _FLOOR if field != missing])
+    with raises_code(errors.INSUFFICIENT_COVERAGE) as caught:
+        verify_request(method="POST", path="/boot", headers=headers)
+    assert caught.value.is_a("e.rule")
+    assert missing in str(caught.value)
+
+
+def test_verify_refuses_a_signature_over_nothing_but_the_resource(raises_code):
+    key = EphemeralKey.generate()
+    headers = _sign_covering(key, ["signify-resource"], method="GET", path="/harmless")
+    with raises_code(errors.INSUFFICIENT_COVERAGE):
+        verify_request(method="DELETE", path="/everything", headers=headers)
+
+
+def test_verify_refuses_the_empty_covered_list(raises_code):
+    key = EphemeralKey.generate()
+    headers = _sign_covering(key, [])
+    with raises_code(errors.INSUFFICIENT_COVERAGE):
+        verify_request(method="POST", path="/boot", headers=headers)
+
+
+def test_verify_accepts_a_signature_covering_more_than_the_floor():
+    key = EphemeralKey.generate()
+    headers = sign_request(key=key, method="POST", path="/boot",
+                           headers={"Content-Type": "application/json"},
+                           fields=[*_FLOOR, "content-type"])
+    headers["Content-Type"] = "application/json"
+    result = verify_request(method="POST", path="/boot", headers=headers)
+    assert result.covered == (*_FLOOR, "content-type")
+
+
+@pytest.mark.parametrize("missing", _FLOOR)
+def test_sign_refuses_fields_below_the_floor(raises_code, missing):
+    """heti never emits a request its own verifier would refuse."""
+    key = EphemeralKey.generate()
+    with raises_code(errors.INSUFFICIENT_SIGN_COVERAGE) as caught:
+        sign_request(key=key, method="POST", path="/boot",
+                     fields=[field for field in _FLOOR if field != missing])
+    assert missing in str(caught.value)
+
+
+def test_sign_reads_header_names_in_the_floor_case_insensitively():
+    key = EphemeralKey.generate()
+    headers = sign_request(key=key, method="POST", path="/boot",
+                           fields=["SIGNIFY-RESOURCE", "@method", "@path", "Signify-Timestamp"])
+    assert verify_request(method="POST", path="/boot", headers=headers).aid == key.aid

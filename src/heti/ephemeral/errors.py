@@ -190,6 +190,17 @@ INSUFFICIENT_COVERAGE = ErrorCode(
     args=("component",),
 )
 
+# The KERI dialect's own floor, at signing (@6he8xqk8): heti refuses to emit a request that its
+# own verifier, or keria's convention, would not bind to its method, path, signer and time.
+INSUFFICIENT_SIGN_COVERAGE = ErrorCode(
+    "e.rule.coverage.sign.f",
+    "Those covered components leave out one the signature must cover, so I won't sign with them.",
+    detail="The covered components leave out {component}, which every KERI-dialect signature "
+           "must cover, so a verifier would refuse the request.",
+    args=("component",),
+    hint="Cover signify-resource, @method, @path and signify-timestamp, plus anything else.",
+)
+
 UNKNOWN_SIGNER = ErrorCode(
     "e.id.invalid.signer.f",
     "The request is signed by a key I don't accept for this request.",
