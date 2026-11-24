@@ -454,6 +454,17 @@ OOBI_UNANSWERED = ErrorCode(
          "nothing either way.",
 )
 
+EGRESS_REFUSED = ErrorCode(
+    # A norm the deployment enforces through the policy it handed the lockbox (@7kp370s5), so
+    # `rule`, and final: the same URL under the same policy is refused again.
+    "e.rule.egress.f",
+    "This deployment's egress policy does not permit that address, so I did not contact it.",
+    detail="The egress policy refused {url}, so nothing was sent there.",
+    args=("url",),
+    hint="The policy is the one this lockbox was opened with. If that host should be reachable, "
+         "widen the policy and try again.",
+)
+
 NOT_DELEGATED = ErrorCode(
     "e.state.conflict.not-delegated.f",
     "That identifier has no delegator, so there is nothing for anybody to approve.",

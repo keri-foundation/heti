@@ -96,11 +96,13 @@ from keri.peer.exchanging import specialExchange
 
 from .errors import (
     CLOCK_SKEWED,
+    EGRESS_REFUSED,
     MAILBOX_UNANSWERED,
     MALFORMED_DELIVERY,
     MISSING_KEL,
     NO_MAILBOX,
     NOT_MINE_TO_SEND,
+    BakoboError,
 )
 
 __all__ = ["CREDENTIAL", "Courier", "DELEGATE", "Delivery", "MULTISIG"]
@@ -250,14 +252,20 @@ class Courier:
 
         stream = bytearray(facet.kel())
         stream.extend(_enveloped(lockbox._hab(facet.aid), facet.aid, recipient, topic, artifact))
-        accepted, refused = [], ["no address answered"]
+        accepted, refused, barred = [], ["no address answered"], []
         async with httpx.AsyncClient(timeout=timeout) as client:
             for witness, url in mailboxes:
-                # ~26cy — this URL comes from a loc-scheme reply the witness signed for itself, so
-                # the host is chosen by whoever controls that witness AID and never by heti, and a
-                # send POSTs a body of the caller's choosing where OOBI resolution only GETs. The
-                # analysis and the seam that would serve both paths are on that tick; do not
-                # re-derive them, and do not solve it here.
+                # This URL comes from a loc-scheme reply the witness signed for itself, so the host
+                # is chosen by whoever controls that witness AID and never by heti, and a send puts
+                # a body of the caller's choosing on the wire. So the deployment's egress policy is
+                # asked first, and a refused mailbox is passed over like a silent one (@7kp370s5).
+                try:
+                    lockbox._permit(url)
+                except BakoboError as refusal:
+                    if refusal.code != EGRESS_REFUSED.code:
+                        raise  # the policy's own failure, which is the deployment's to see
+                    barred.append(refusal)
+                    continue
                 try:
                     # Streamed and never read: a send learns only the status, so the witness's
                     # body is left on the wire rather than taken whole (tick 4jvf).
@@ -268,6 +276,8 @@ class Courier:
                     accepted.append(witness)
                 except httpx.HTTPError as failure:
                     refused.append(type(failure).__name__)
+        if len(barred) == len(mailboxes):
+            raise barred[0]
         if not accepted:
             raise MAILBOX_UNANSWERED(aid=recipient, cause=refused[-1])
         return tuple(accepted)
@@ -313,6 +323,7 @@ class Courier:
                    "CESR-DESTINATION": chosen,
                    "Accept-Encoding": "identity"}
 
+        lockbox._permit(mailboxes[chosen])
         async with httpx.AsyncClient(timeout=httpx.Timeout(bound, read=bound)) as client:
             try:
                 # The bracket the witness stamped its clock inside, closed the moment the headers

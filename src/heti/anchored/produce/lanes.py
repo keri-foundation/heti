@@ -215,6 +215,10 @@ class Lanes:
         which is a different fact, and still not something to guess around.
         """
         url = _address(hab, witness)  # read every time: an address can be lost or moved
+        # The address comes from a loc-scheme reply the witness signed for itself, so the
+        # deployment's egress policy is asked before a lane is pointed at it (@7kp370s5). A refusal
+        # raises where an unaddressable witness already does, before any request goes out.
+        self._box._permit(url)
         lane = self._lanes.get(witness)
         if lane is None:
             lane = _Lane(lanes=self, witness=witness, url=url)
@@ -545,9 +549,18 @@ class _Lane:
     async def _post(self, client, stream: bytes, path: str) -> bytes:
         """POST each message in ``stream``, and return the last answer's body, read bounded."""
         body = b""
+        url = urljoin(self._url, path)
         for payload, headers in witnessing.requests(stream, dest=self.witness):
+            # Asked before every request, about the URL it goes to: a lane outlives the call that
+            # made it and retries on its own clock, so the policy as it stands now is the one that
+            # decides (@7kp370s5). No caller waits on that retry, so a policy that fails here,
+            # however it fails, is nothing sent and a retry later rather than a dead lane.
             try:
-                async with client.stream("POST", urljoin(self._url, path), content=payload,
+                self._lanes._box._permit(url)
+            except Exception as refusal:
+                raise _Unreachable() from refusal
+            try:
+                async with client.stream("POST", url, content=payload,
                                          headers={**headers,
                                                   "Accept-Encoding": "identity"}) as answer:
                     # keripy's witness answers 204 (or 200, for a receipt it has no ilk branch

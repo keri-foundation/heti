@@ -131,9 +131,13 @@ class Lockbox:
     def __init__(self, *, path: str, hby, locks: Locks, claim: Claim,
                  timeout: float, now=time.monotonic,
                  retention: float = escrow.RETENTION,
-                 key_state: keystate.KeyStatePolicy = keystate.DEFAULT_KEY_STATE) -> None:
+                 key_state: keystate.KeyStatePolicy = keystate.DEFAULT_KEY_STATE,
+                 egress=None) -> None:
         """Private. Use :meth:`create` or :meth:`open`, which is what owns the lifetime."""
         self._path = path
+        self._egress = egress
+        """The deployment's say over which addresses heti may reach, or None to reach any
+        (@7kp370s5)."""
         self._key_state = key_state
         """Where a verify looks for another identifier's key state (@58m9nwx0)."""
         self._hby = hby
@@ -194,7 +198,8 @@ class Lockbox:
     def create(cls, *, path, passcode: str, recovery: str, now=time.monotonic,
                timeout: float = witnessing.DEFAULT_TIMEOUT,
                retention: float = escrow.RETENTION,
-               key_state: keystate.KeyStatePolicy = keystate.DEFAULT_KEY_STATE) -> Lockbox:
+               key_state: keystate.KeyStatePolicy = keystate.DEFAULT_KEY_STATE,
+               egress=None) -> Lockbox:
         """Build a lockbox at ``path``, refusing anything already there.
 
         The passcode floor is checked here and nowhere else. On create it is a refusal to build
@@ -205,6 +210,11 @@ class Lockbox:
         (@58m9nwx0). The default gathers from that identifier's own witnesses, then falls back to
         what is held; sedi's G8 configuration asks the enterprise's watcher instead, and never the
         witnesses.
+
+        ``egress``, here and on :meth:`open`, is the deployment's say over which addresses heti may
+        reach: called with each URL somebody else chose before anything is sent there, and only
+        ``True`` permits it. ``None`` permits every address, which is what heti did before it
+        existed (@7kp370s5). It belongs to the deployment rather than the store, so it is not kept.
         """
         _check_policy(key_state)
         _check_passcode(passcode)
@@ -225,7 +235,7 @@ class Lockbox:
         with claim:
             box = cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
                       timeout=timeout, now=now, retention=retention,
-                      key_state=key_state)
+                      key_state=key_state, egress=egress)
             try:
                 sealing.install(box, recovery)
             except BaseException:
@@ -237,11 +247,12 @@ class Lockbox:
     def open(cls, *, path, passcode: str, recovery: str | None = None, now=time.monotonic,
              timeout: float = witnessing.DEFAULT_TIMEOUT,
              retention: float = escrow.RETENTION,
-             key_state: keystate.KeyStatePolicy = keystate.DEFAULT_KEY_STATE) -> Lockbox:
+             key_state: keystate.KeyStatePolicy = keystate.DEFAULT_KEY_STATE,
+             egress=None) -> Lockbox:
         """Open the lockbox at ``path``, refusing if there is none or the passcode does not fit.
 
-        ``key_state`` is as for :meth:`create`: a policy is configuration, never stored, so a
-        reopened lockbox follows whatever policy it is opened with."""
+        ``key_state`` and ``egress`` are as for :meth:`create`: a policy is configuration, never
+        stored, so a reopened lockbox follows whatever policy it is opened with."""
         _check_policy(key_state)
         _check_passcode(passcode)
         home = _resolve(path)
@@ -254,7 +265,7 @@ class Lockbox:
         with claim:
             box = cls(path=home, hby=_environment(home, passcode), locks=Locks(), claim=claim,
                       timeout=timeout, now=now, retention=retention,
-                      key_state=key_state)
+                      key_state=key_state, egress=egress)
             try:
                 if recovery is not None:
                     box._sealing_key = sealing.resolve(box, recovery)
@@ -539,7 +550,7 @@ class Lockbox:
         """
         self._open_or_raise()
         named = _aid_in(oobi) if isinstance(oobi, str) else _demand_url(oobi)
-        content = await _fetch(oobi, timeout)
+        content = await self._fetch(oobi, timeout)
 
         with self._locks.environment:
             _absorb_replies(self._hby.db, content)
@@ -718,7 +729,9 @@ class Lockbox:
                 content, since = await self._answer(aid, candidate,
                                                     remaining / (len(candidates) - index))
             except errors.BakoboError as failure:
-                if failure.code != errors.OOBI_UNANSWERED.code:
+                # A refused candidate is passed over like a silent one, so a policy naming the
+                # deployment's own witnesses still refreshes through them (@7kp370s5).
+                if failure.code not in (errors.OOBI_UNANSWERED.code, errors.EGRESS_REFUSED.code):
                     raise
                 last_failure = failure
                 continue
@@ -960,7 +973,7 @@ class Lockbox:
         """
         role = f"{host.rstrip('/')}/oobi/{aid}/witness"
         try:
-            content = await _fetch(role, timeout)
+            content = await self._fetch(role, timeout)
         except errors.BakoboError:
             return
         with self._locks.environment:
@@ -1019,7 +1032,7 @@ class Lockbox:
             since = cursor.count - 1
             query = urllib.parse.urlencode({"typ": "kel", "pre": aid, "fn": since})
             try:
-                content = await _fetch(f"{_host(oobi)}/query?{query}", timeout)
+                content = await self._fetch(f"{_host(oobi)}/query?{query}", timeout)
             except errors.BakoboError as failure:
                 if not _refused_route(failure):
                     raise
@@ -1042,7 +1055,7 @@ class Lockbox:
             timeout -= time.monotonic() - started
             if timeout <= 0:
                 raise errors.OOBI_UNANSWERED(oobi=oobi, cause="the deadline expired")
-        return await _fetch(oobi, timeout), None
+        return await self._fetch(oobi, timeout), None
 
     async def _tail(self, aid: str, oobi: str, cursor, timeout: float):
         """One witness's events from the cursor's sequence number on, or None to ask it whole.
@@ -1058,7 +1071,7 @@ class Lockbox:
         query = urllib.parse.urlencode({"typ": "kel", "pre": aid, "sn": cursor.sn})
         url = f"{_host(oobi)}/query?{query}"
         try:
-            content = await _fetch(url, timeout)
+            content = await self._fetch(url, timeout)
         except errors.BakoboError as failure:
             if _behind(failure):
                 raise errors.OOBI_UNANSWERED(
@@ -1357,7 +1370,7 @@ class Lockbox:
 
         if oobi is not None:
             _demand_data_oobi(oobi)
-            return self._learn_fetched(await _fetch(oobi, timeout), oobi=oobi, wanted=None)
+            return self._learn_fetched(await self._fetch(oobi, timeout), oobi=oobi, wanted=None)
 
         entry = self.schema(said=said)  # UNKNOWN_SCHEMA when nothing here points at it either
         if entry.known:
@@ -1369,7 +1382,7 @@ class Lockbox:
         refusal = None
         for where in entry.oobis:
             try:
-                fetched = await _fetch(where, timeout)
+                fetched = await self._fetch(where, timeout)
             except errors.BakoboError as failure:
                 refusal = failure
                 continue
@@ -1828,6 +1841,21 @@ class Lockbox:
         """Just the rendered string, for the callers that only ever wanted that much — a
         re-resolution report, a pending row, a group's member list, a registry's own name."""
         return self._naming_of(aid).alias
+
+    def _permit(self, url: str) -> None:
+        """Refuse ``url`` unless the deployment's egress policy says yes to it (@7kp370s5).
+
+        Asked before any byte goes out, on every path that reaches an address somebody else chose.
+        Only ``True`` permits, so a policy answering something merely truthy fails closed; an
+        exception from the policy is the deployment's own and propagates as it is.
+        """
+        if self._egress is not None and self._egress(url) is not True:
+            raise errors.EGRESS_REFUSED(url=url)
+
+    async def _fetch(self, url: str, timeout: float) -> bytes:
+        """:func:`_fetch`, behind the egress policy."""
+        self._permit(url)
+        return await _fetch(url, timeout)
 
     def _reachable_at(self, aid: str) -> tuple[str, ...]:
         """The addresses this lockbox holds for one AID, whether or not it is a facet.
