@@ -57,6 +57,7 @@ import json
 import os
 import pathlib
 import shutil
+import stat
 import tempfile
 from dataclasses import dataclass
 
@@ -390,7 +391,7 @@ def _unpack(source, *, names, home: str, rows, created: str) -> Restoration:
     try:
         for name in names:
             written = source.extract(name, path=staged)
-            _match_mode(source.getinfo(name), written)
+            _match_mode(source.getinfo(name), written, home=home)
         os.replace(staged, home)
     except pyzipper.BadZipFile as failure:
         # AES over a zip authenticates as well as encrypts, and an entry whose bytes were altered
@@ -413,7 +414,7 @@ def _unpack(source, *, names, home: str, rows, created: str) -> Restoration:
     return Restoration(path=home, created=created, files=len(names), reresolutions=rows)
 
 
-def _match_mode(entry, written: str) -> None:
+def _match_mode(entry, written: str, *, home: str) -> None:
     """Give a restored file the permissions it had when it was archived.
 
     Python's own extraction does not, so a keystore that was readable by its owner alone comes
@@ -433,6 +434,11 @@ def _match_mode(entry, written: str) -> None:
     mode = entry.external_attr >> 16
     if mode:
         os.chmod(written, mode & 0o0777)
+        # A POSIX platform is not a POSIX filesystem: Linux FAT reports the chmod as done and
+        # keeps nothing. The staged copy sits beside the destination, on its filesystem, so the
+        # mode read back here is the one the restored keystore would have (@6u09gqsv).
+        if stat.S_IMODE(os.stat(written).st_mode) != mode & 0o0777:
+            raise errors.PERMISSIONS_NOT_KEPT(path=home)
 
 
 def _modes_decide_access() -> bool:

@@ -126,6 +126,13 @@ REGISTER: dict[str, Wording] = {
         hint="Pick a folder on a disk inside this computer. A FUSE folder is refused even when "
              "it is local, because I can't tell it apart from one that isn't.",
     ),
+    "e.feature.unsupported.permissions.filesystem.f": Wording(
+        title="That disk can't keep your keys private, so I didn't restore the lockbox there.",
+        detail="The disk holding {path} doesn't keep file permissions, so the restored keys "
+               "would be readable by everyone who uses this computer.",
+        hint="Restore onto your computer's own disk, or a drive formatted for Linux or macOS. "
+             "FAT and exFAT drives can't keep a file private.",
+    ),
     "e.env.filesystem.unverified.f": Wording(
         title="I couldn't tell whether that folder is on this computer's own disk, so I "
               "stopped.",

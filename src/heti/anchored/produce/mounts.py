@@ -81,10 +81,24 @@ def demand_local(*, path: str) -> None:
 
 
 def _nearest(path: str) -> str:
+    """The nearest directory on the way up from ``path`` that exists, which is what statfs can ask.
+
+    Only absence climbs. ``Path.exists()`` reads any error as absence, so an EIO at an existing
+    network mount would climb past it to a local parent and report that instead; any error but
+    absence is the probe failing, and refuses as unverified.
+    """
     where = pathlib.Path(path)
-    while not where.exists():
-        where = where.parent
-    return str(where)
+    while True:
+        try:
+            os.stat(where)
+        except (FileNotFoundError, NotADirectoryError):
+            where = where.parent
+            continue
+        except OSError as failure:
+            raise errors.UNVERIFIED_FILESYSTEM(
+                path=path, cause=failure.strerror or str(failure),
+            ) from failure
+        return str(where)
 
 
 def _statfs(call, asked: bytes, size: int) -> ctypes.Array:

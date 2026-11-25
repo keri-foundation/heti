@@ -7,6 +7,7 @@ directory, which is the check that the binding works at all on the platform the 
 """
 
 import ctypes
+import os
 import pathlib
 import struct
 
@@ -169,3 +170,43 @@ def test_a_platform_heti_cannot_ask_is_refused(tmp_path, monkeypatch, raises_cod
 def test_the_platform_probe_reads_the_running_interpreter():
     import sys
     assert mounts._platform() == sys.platform
+
+
+# --- every LMDB environment a lockbox opens, and a metadata error on the way to one ---
+
+def test_create_asks_about_the_registry_store_too(home, passcode, recovery, linux, monkeypatch):
+    """A lockbox opens a third LMDB environment under keri/acdc/reg, so a network mount there is
+    the same hazard as one under ks or db, and it has to be asked about too (hostile pass on #54).
+    """
+    linux(_Linux(EXT4))
+    asked = []
+    real = mounts.demand_local
+
+    def recording(*, path):
+        asked.append(path)
+        return real(path=path)
+
+    monkeypatch.setattr(lockbox.mounts, "demand_local", recording)
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery):
+        pass
+    assert [str(pathlib.Path(path).relative_to(home)) for path in asked] == [
+        "keri/ks/lockbox", "keri/db/lockbox", "keri/acdc/reg/lockbox"]
+
+
+def test_a_metadata_error_on_the_way_to_a_store_is_unverified_not_absent(
+        tmp_path, raises_code, linux, monkeypatch):
+    """Path.exists() reads EIO as absence, so the climb went past an existing remote mount and
+    asked about its local parent instead (hostile pass on #54)."""
+    linux(_Linux(EXT4))
+    mount = tmp_path / "remote"
+    mount.mkdir()
+    real = mounts.os.stat
+
+    def flaky(path, *args, **kwargs):
+        if os.fspath(path) == str(mount):
+            raise OSError(5, "Input/output error")
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(mounts.os, "stat", flaky)
+    with raises_code(errors.UNVERIFIED_FILESYSTEM):
+        mounts.demand_local(path=str(mount / "keri" / "ks" / "lockbox"))

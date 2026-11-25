@@ -757,6 +757,25 @@ def test_a_restore_refuses_where_permission_bits_do_not_decide_who_may_read(
             if path.name.startswith(".heti-restore-")] == []
 
 
+def test_a_restore_refuses_where_the_filesystem_does_not_keep_the_mode_it_was_given(
+        simple, passcode, archive, elsewhere, tmp_path, raises_code, monkeypatch):
+    """A POSIX platform is not enough: Linux FAT reports a chmod as done and keeps nothing, so a
+    keystore restored there would be readable by everyone (hostile pass on #54). The staged copy
+    sits on the destination's filesystem, so its mode is checked there and nothing moves into
+    place."""
+    keystore = pathlib.Path(simple, "keri", "ks", "lockbox", "data.mdb")
+    keystore.chmod(0o600)
+    produce.Lockbox.back_up(path=simple, passcode=passcode, archive=archive)
+    monkeypatch.setattr(archiving.os, "chmod", lambda path, mode: None)  # FAT's silent success
+
+    with raises_code(errors.PERMISSIONS_NOT_KEPT) as caught:
+        produce.Lockbox.restore(archive=archive, path=elsewhere, secret=passcode)
+    assert caught.value.is_a("e.feature.unsupported.permissions")
+    assert not pathlib.Path(elsewhere).exists()
+    assert [path.name for path in pathlib.Path(elsewhere).parent.iterdir()
+            if path.name.startswith(".heti-restore-")] == []
+
+
 def test_permission_bits_decide_access_exactly_where_the_platform_is_posix(monkeypatch):
     assert archiving._modes_decide_access() is (os.name == "posix")
     monkeypatch.setattr(archiving.os, "name", "nt")

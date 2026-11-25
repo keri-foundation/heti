@@ -1987,12 +1987,13 @@ def _prepare(home: str) -> None:
     (@4ee64h25): ``Filer.remake`` only calls ``makedirs`` when the path does not already exist, so
     a path that already exists is a path it cannot move.
 
-    Before either, it asks whether each store would sit on a local disk, because LMDB forbids a
+    Before either, it asks whether each of the three LMDB stores (keys, events, registries) would
+    sit on a local disk, because LMDB forbids a
     network filesystem and a writable one is not therefore a safe one (@50ccwdj4). That is asked
     first so a refusal makes nothing. Any other refusal here is the operating system's, and it is
     reported in the operating system's own words.
     """
-    for store in (_keystore(home), _events(home)):
+    for store in (_keystore(home), _events(home), _registry_store(home)):
         mounts.demand_local(path=str(store))
     try:
         for wanted in (_keystore(home), _events(home), pathlib.Path(home, "keri", "cf")):

@@ -246,6 +246,20 @@ UNENFORCEABLE_PERMISSIONS = ErrorCode(
          "with.",
 )
 
+PERMISSIONS_NOT_KEPT = ErrorCode(
+    # A child of `e.feature.unsupported.permissions.f`: the platform's permission bits do decide
+    # access, but the filesystem under the destination accepted a mode and kept another, as Linux
+    # FAT does (@6u09gqsv). Final, because asking the same filesystem again keeps nothing either.
+    "e.feature.unsupported.permissions.filesystem.f",
+    "The disk you chose doesn't keep file permissions, so I won't restore a lockbox there.",
+    detail="The filesystem holding {path} did not keep the permissions a restored file was given, "
+           "so a restored keystore would be readable by everyone on the machine. Nothing was "
+           "restored.",
+    args=("path",),
+    hint="Restore onto a disk formatted for Linux or macOS, such as ext4, btrfs or APFS. A FAT or "
+         "exFAT drive cannot keep a file private to you.",
+)
+
 # Children of the leaf above: a filesystem that would take the bytes and still cannot be trusted
 # with a memory-mapped store, and one heti could not ask about at all (@50ccwdj4).
 
