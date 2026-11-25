@@ -400,3 +400,53 @@ async def test_a_lane_whose_policy_raises_sends_nothing_and_stays_alive(box, poo
         with pytest.raises(_Unreachable):
             await lane._post(client, message, "/")
     assert sent == []
+
+
+# --- a policy that blocks does not stall the event loop ---
+
+def _slow(policy, seconds=0.3):
+    """A deployment's policy that blocks, as Egress does on a slow name lookup."""
+    import time
+
+    def slow(url):
+        time.sleep(seconds)
+        return policy(url)
+    return slow
+
+
+async def _longest_stall(work):
+    """Run ``work`` beside a 10 ms ticker and return the longest the ticker waited for the loop."""
+    import time
+
+    stalls, done = [0.0], asyncio.Event()
+
+    async def tick():
+        while not done.is_set():
+            started = time.monotonic()
+            await asyncio.sleep(0.01)
+            stalls.append(time.monotonic() - started)
+
+    ticker = asyncio.create_task(tick())
+    await asyncio.sleep(0.02)  # the ticker is waiting on the loop before the work begins
+    try:
+        result = await work
+    finally:
+        done.set()
+        await ticker
+    return result, max(stalls)
+
+
+async def test_a_blocking_policy_is_asked_off_the_event_loop_when_fetching(box, pool, policy):
+    """The egress= protocol is synchronous, so heti calls it in a thread: a policy that resolves a
+    name on the system resolver must not stall every other task (hostile pass on #55)."""
+    box._egress = _slow(policy)
+    witness, stall = await _longest_stall(box.learn_witness(oobi=pool.oobi(pool.aids[0])))
+    assert witness == pool.aids[0]
+    assert stall < 0.2
+
+
+async def test_a_blocking_policy_is_asked_off_the_event_loop_when_receipting(box, pool, policy):
+    witnesses = await known(box, pool)
+    box._egress = _slow(policy, seconds=0.15)
+    _, stall = await _longest_stall(box.mint(witnesses=witnesses, toad=2, alias="mine"))
+    assert stall < 0.1

@@ -1854,9 +1854,19 @@ class Lockbox:
         if self._egress is not None and self._egress(url) is not True:
             raise errors.EGRESS_REFUSED(url=url)
 
+    async def _permitted(self, url: str) -> None:
+        """:meth:`_permit`, asked in a thread, for every path that runs on an event loop.
+
+        The ``egress=`` protocol is synchronous, and a policy may block: :class:`Egress` resolves a
+        name with the system resolver, which no timeout bounds. Asked on the loop, a slow lookup
+        would stall every other task the loop runs (@2pzupjyw).
+        """
+        if self._egress is not None:
+            await asyncio.to_thread(self._permit, url)
+
     async def _fetch(self, url: str, timeout: float) -> bytes:
         """:func:`_fetch`, behind the egress policy."""
-        self._permit(url)
+        await self._permitted(url)
         # heti's own policy also pins the connection to the address it checked, which a
         # predicate over a URL cannot do (@2pzupjyw).
         if isinstance(self._egress, Egress):

@@ -110,9 +110,9 @@ class Egress:
         """The lockbox's ``egress=`` protocol: ``True`` only when every address of the host passes.
 
         Synchronous, because the protocol is, so a name is resolved with the blocking system
-        resolver. That answer is not what the fetch connects to: :meth:`transport` checks again at
-        connect time, and the paths that do not fetch through it (the courier, receipting) carry
-        the window between the two lookups, which @2pzupjyw records.
+        resolver; the lockbox asks it in a thread so that a slow lookup stalls no other task. That
+        answer is not what heti connects to: every path builds its client on :meth:`transport`,
+        which checks again at connect time and connects to what it checked (@2pzupjyw).
         """
         try:
             host = httpx.URL(url).host
@@ -173,7 +173,8 @@ class _Guarded(httpx.AsyncBaseTransport):
             request.url = url.copy_with(host=str(address))
             try:
                 return await self._inner.handle_async_request(request)
-            except httpx.ConnectError:
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                # A refused address and a blackholed one alike: the next was checked too.
                 continue
         request.url = url.copy_with(host=str(found[-1]))
         return await self._inner.handle_async_request(request)

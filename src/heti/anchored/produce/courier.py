@@ -262,7 +262,7 @@ class Courier:
                 # a body of the caller's choosing on the wire. So the deployment's egress policy is
                 # asked first, and a refused mailbox is passed over like a silent one (@7kp370s5).
                 try:
-                    lockbox._permit(url)
+                    await lockbox._permitted(url)
                 except BakoboError as refusal:
                     if refusal.code != EGRESS_REFUSED.code:
                         raise  # the policy's own failure, which is the deployment's to see
@@ -329,7 +329,7 @@ class Courier:
                    "CESR-DESTINATION": chosen,
                    "Accept-Encoding": "identity"}
 
-        lockbox._permit(mailboxes[chosen])
+        await lockbox._permitted(mailboxes[chosen])
         pinned = lockbox._pinned()
         async with httpx.AsyncClient(timeout=httpx.Timeout(bound, read=bound), **pinned) as client:
             try:

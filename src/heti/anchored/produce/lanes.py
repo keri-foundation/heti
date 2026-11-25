@@ -107,6 +107,12 @@ class Lanes:
             count = witnessing.receipts(hab, said)
             if count >= toad and self._established(hab, said, toad) >= toad:
                 return count
+            # Each address comes from a loc-scheme reply the witness signed for itself, so the
+            # deployment's egress policy is asked before a lane is pointed at it (@7kp370s5), off
+            # the loop because a policy may block. A refusal raises here, before any request goes
+            # out; every request a lane then makes is asked again (:meth:`_Lane._post`).
+            for witness in designated:
+                await self._box._permitted(_address(hab, witness))
             lanes = [self._lane(hab, witness) for witness in designated]
             self._owe(hab.pre, said.decode(), lanes, prompt=_short(lanes, toad))
             return await self._await(hab, said, toad=toad, timeout=timeout)
@@ -215,10 +221,6 @@ class Lanes:
         which is a different fact, and still not something to guess around.
         """
         url = _address(hab, witness)  # read every time: an address can be lost or moved
-        # The address comes from a loc-scheme reply the witness signed for itself, so the
-        # deployment's egress policy is asked before a lane is pointed at it (@7kp370s5). A refusal
-        # raises where an unaddressable witness already does, before any request goes out.
-        self._box._permit(url)
         lane = self._lanes.get(witness)
         if lane is None:
             lane = _Lane(lanes=self, witness=witness, url=url)
@@ -558,7 +560,7 @@ class _Lane:
             # decides (@7kp370s5). No caller waits on that retry, so a policy that fails here,
             # however it fails, is nothing sent and a retry later rather than a dead lane.
             try:
-                self._lanes._box._permit(url)
+                await self._lanes._box._permitted(url)
             except Exception as refusal:
                 raise _Unreachable() from refusal
             try:

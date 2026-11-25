@@ -410,6 +410,26 @@ async def test_a_name_whose_first_address_does_not_connect_is_tried_at_the_next(
     assert tried == ["2606:4700:4700::1111", "8.8.8.8"]
 
 
+async def test_a_first_address_that_times_out_is_no_reason_to_give_up_either():
+    """A blackholed address times out rather than refusing; the next checked address is still
+    tried (hostile pass on #55)."""
+    tried = []
+
+    def handler(request):
+        tried.append(request.url.host)
+        if request.url.host == "2606:4700:4700::1111":
+            raise httpx.ConnectTimeout("blackholed", request=request)
+        return httpx.Response(200)
+
+    async def resolve(host, port):
+        return [ipaddress.ip_address("2606:4700:4700::1111"), ipaddress.ip_address("8.8.8.8")]
+
+    transport = egressing._Guarded(Egress(), resolve=resolve, inner=httpx.MockTransport(handler))
+    async with httpx.AsyncClient(transport=transport) as client:
+        assert (await client.get("http://witness.example/oobi/x")).status_code == 200
+    assert tried == ["2606:4700:4700::1111", "8.8.8.8"]
+
+
 async def test_a_name_none_of_whose_addresses_connect_is_unanswered():
     def handler(request):
         raise httpx.ConnectError("no route", request=request)
