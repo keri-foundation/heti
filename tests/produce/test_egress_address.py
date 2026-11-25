@@ -426,3 +426,36 @@ async def test_a_name_none_of_whose_addresses_connect_is_unanswered():
 def test_shared_address_space_is_refused_by_name_not_by_pythons_table(monkeypatch):
     monkeypatch.setattr(ipaddress.IPv4Address, "is_global", property(lambda self: True))
     assert not Egress().permits(address=ipaddress.ip_address("100.100.100.200"))
+
+
+# --- receipting: a lane connects where the policy checked, too ---
+
+async def test_receipting_goes_through_the_pinned_transport(guarded, pool, monkeypatch):
+    """Lanes arrived after the guard and built their own client, so a witness's name was checked
+    by the policy and then resolved again, unchecked, at connect time."""
+    with guarded(Egress(allow=LOOPBACK)) as box:
+        witnesses = await known(box, pool)
+        through = _counting(monkeypatch)
+        await box.mint(witnesses=witnesses, toad=2, alias="mine")
+        ports = {httpx.URL(url).port for url in through}
+        assert ports >= {pool.relays[witness].port for witness in witnesses}
+
+
+async def test_a_lane_refused_at_connect_time_has_not_delivered_and_lives_on(guarded, pool):
+    """The pinned transport refuses with a coded error, not an httpx one; a lane reads it as an
+    address it cannot reach rather than dying on it."""
+    from heti.anchored.produce import witnessing
+    from heti.anchored.produce.lanes import _Lane, _Unreachable
+
+    with guarded(Egress(allow=LOOPBACK)) as box:
+        witnesses = await known(box, pool)
+        facet = await box.mint(witnesses=witnesses, toad=2, alias="mine")
+        message = witnessing.submission(box._hab(facet.aid), 0)
+
+        def rebinds(request):
+            raise errors.EGRESS_ADDRESS(url=str(request.url), address="10.0.0.1")
+
+        lane = _Lane(lanes=box._lanes, witness=witnesses[0], url="http://127.0.0.1:9/")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(rebinds)) as client:
+            with pytest.raises(_Unreachable):
+                await lane._post(client, message, "/")

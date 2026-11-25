@@ -405,8 +405,10 @@ class _Lane:
     async def _run(self) -> None:
         backoff = BACKOFF_FLOOR
         me = asyncio.current_task()
-        async with httpx.AsyncClient(timeout=self._lanes._box._timeout,
-                                     follow_redirects=False) as client:
+        # heti's own policy pins each connection to the address it checked (@2pzupjyw), and a lane
+        # is one more path to an address somebody else chose.
+        async with httpx.AsyncClient(timeout=self._lanes._box._timeout, follow_redirects=False,
+                                     **self._lanes._box._pinned()) as client:
             while self._task is me:
                 if not self._owed:
                     self.failing = False
@@ -576,6 +578,10 @@ class _Lane:
                     body = bytes(held)
             except httpx.HTTPError as failure:
                 raise _Unreachable() from failure
+            except errors.BakoboError as refusal:
+                # The pinned transport's refusal at connect time (@2pzupjyw): nothing was sent,
+                # and the lane retries on its own clock as it would for a silent witness.
+                raise _Unreachable() from refusal
         return body
 
 
