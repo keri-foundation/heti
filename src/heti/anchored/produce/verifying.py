@@ -30,7 +30,7 @@ from types import MappingProxyType
 
 from keri import kering
 from keri.acdc import chaining, edging, regeventing, relating
-from keri.core import Blinder, Counter, Noncer, Parser, Prefixer, serdering
+from keri.core import Blinder, Counter, Diger, Noncer, Parser, Prefixer, serdering
 from keri.core.mapping import Aggor, Compactor, Mapper
 from keri.kering import Ilks, Version, Vrsn_2_0
 
@@ -41,8 +41,9 @@ from heti.anchored.errors import UNWATCHED, WATCHER_TIMEOUT
 from . import errors, fitness, keystate, observed, schemas
 from .registries import REVOKED, _demand_strict_direct
 
-__all__ = ["AT_ACT", "CURRENT", "HEAD", "AcdcVerdict", "LinkStanding", "Observation",
-           "SignedAcdcVerdict", "WardAuthorizationEvidence"]
+__all__ = ["AT_ACT", "CURRENT", "FAR_BYTES_LIMIT", "FAR_LIMIT", "HEAD", "AcdcVerdict",
+           "LinkStanding", "Observation", "SignedAcdcVerdict", "WardAuthorizationEvidence",
+           "read_acdc"]
 
 SIGNED_ACDC_BYTES_LIMIT = 256 * 1024
 _RFC3339 = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$")
@@ -1388,6 +1389,41 @@ def _judged(serder, verdict) -> None:
                                  for cause in verdict.causes):
         raise errors.DELEGATION_PENDING(said=serder.said, cause=verdict.reason)
     raise errors.EDGE_UNDECIDABLE(said=serder.said, cause=verdict.reason)
+
+
+def read_acdc(*, raw: bytes) -> dict:
+    """The body of one ACDC, as a plain mapping the caller owns (@4z85jxhl).
+
+    The same parse every verify starts with, so it refuses what they refuse, with
+    :data:`errors.NOT_AN_ACDC`: bytes that are not one ACDC, bytes trailing it, a message whose
+    ilk is not an ACDC's, and a credential that does not name its schema by SAID. It reads; it
+    does not verify. Nothing here checks a signature, an anchor or a registry, so the body is what
+    the bytes claim and no more — a caller that needs the claim to be true asks
+    :meth:`Lockbox.verify_acdc`. Each call parses afresh, so the mapping is the caller's to change.
+
+    Bytes over :data:`ACDC_BYTES_LIMIT` are refused with :data:`errors.ACDC_OVERSIZE` before
+    anything is parsed, as every verify bounds them, since this is a door untrusted bytes reach.
+    """
+    if not isinstance(raw, (bytes, bytearray)):
+        raise TypeError(f"raw is the credential's bytes, not {type(raw).__name__}")
+    # A view measures the real buffer, which a subclass's __len__ or __bytes__ cannot misstate,
+    # and while it is held a bytearray cannot be resized, so what was bounded is what is copied.
+    # Bounded before the copy, so an oversized bytearray is never doubled.
+    with memoryview(raw) as view:
+        _demand_near_bounded(view, None)
+        copied = bytes(view)
+    body = _acdc(copied).sad
+    if not _whole_said(body["s"]):
+        raise errors.NOT_AN_ACDC(cause="the ACDC does not name its schema by SAID")
+    return body
+
+
+def _whole_said(value: str) -> bool:
+    """Whether ``value`` is one qb64 digest and nothing after it."""
+    try:
+        return Diger(qb64=value).qb64 == value
+    except (kering.KeriError, ValueError):
+        return False
 
 
 def _acdc(raw: bytes):

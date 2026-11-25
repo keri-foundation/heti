@@ -1510,7 +1510,7 @@ class Lockbox:
         regid = serder.sad.get("rd")
         if not regid:
             raise errors.NO_REGISTRY(said=serder.said)
-        observed = await source.read(regid)
+        observed = await source.read(regid=regid)
         if observed.gap:
             raise errors.OBSERVER_GAP()
         from .observed import current_age

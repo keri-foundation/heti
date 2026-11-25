@@ -478,6 +478,11 @@ Every credential gets a registry of its own, a rip/bup chain the issuing facet a
 # verification (`@4wyvymuw`, `@9qlhzd30`). No lockbox, no keys, no network.
 def disclose(*, acdc: bytes, reveal: Sequence[int] = (),
              conceal: Sequence[str] = ()) -> bytes: ...  # `A` by index; `a` by path
+# The body of one ACDC as a plain dict: the parse every verify starts with, refusing what it
+# refuses (NOT_AN_ACDC), and verifying nothing (`@4z85jxhl`).
+def read_acdc(*, raw: bytes) -> dict: ...
+FAR_LIMIT: int        # the most far nodes one verify takes (`@7x58x34w`)
+FAR_BYTES_LIMIT: int  # the most bytes one far node's credential may carry
 
 class Lockbox:
     def learn_schema(self, *, raw: bytes) -> str: ...   # immutable tier: SAID-keyed, self-addressing, idempotent
@@ -490,6 +495,13 @@ class Lockbox:
                                  timeout: float | None = None) -> SignedAcdcVerdict: ...
     async def verify_nonce_seal(self, *, aid: str, nonce: str, recency: float,
                                 timeout: float | None = None) -> Observation: ...
+    async def verify_current_acdc(self, *, acdc, source: RegistrySource, freshness, recency,
+                                  ...) -> AcdcVerdict: ...  # registry state from a local Observer
+
+class RegistrySource:
+    """A local Observer over loopback HTTP whose answers are signed by `aid` (`@9xdqkfzx`)."""
+    def __init__(self, *, url: str, aid: str) -> None: ...  # off loopback: OBSERVER_NOT_LOCAL
+    async def read(self, *, regid: str) -> ObservedTel: ...  # chain, arrived, gap
 
 class OwnFacet(Facet):
     # one registry per credential, its state blinded (`@7dcltme4`, tick 7vhf)
@@ -528,6 +540,8 @@ class Registry:
     @property
     def alias(self) -> str | None: ...                  # the owner's nickname, never a key, never wire
     def chain(self) -> bytes: ...                       # the settled TEL, rip to head, genus-pinned
+    ISSUED = "issued"; REVOKED = "revoked"
+    def state(self, *, said) -> str | None: ...         # through the salt, settled only (`@4z85jxhl`)
 
 @dataclass(frozen=True)
 class Issuance:

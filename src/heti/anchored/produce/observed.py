@@ -55,14 +55,18 @@ class ObservedTel:
 class RegistrySource:
     """A local Observer, reached over loopback HTTP, whose answers are signed by ``aid``."""
 
-    def __init__(self, url: str, *, aid: str) -> None:
-        parts = urlsplit(url)
-        if parts.scheme != "http" or parts.hostname not in ("127.0.0.1", "localhost", "::1"):
-            raise ValueError("A RegistrySource is a local Observer: an http URL on loopback.")
+    def __init__(self, *, url: str, aid: str) -> None:
+        try:
+            parts = urlsplit(url)
+            host = parts.hostname
+        except ValueError as failure:  # a malformed bracketed host, which urlsplit refuses
+            raise errors.OBSERVER_NOT_LOCAL(url=url) from failure
+        if parts.scheme != "http" or host not in ("127.0.0.1", "localhost", "::1"):
+            raise errors.OBSERVER_NOT_LOCAL(url=url)
         self.url, self.aid = url.rstrip("/"), aid
         self._key = fiki.verifying_key(aid)  # a malformed AID fails here, not at the first read
 
-    async def read(self, regid: str) -> ObservedTel:
+    async def read(self, *, regid: str) -> ObservedTel:
         """The Observer's held chain for ``regid``. Refuses by name; never falls back."""
         nonce = secrets.token_urlsafe(24)
         try:
