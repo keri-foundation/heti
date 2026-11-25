@@ -107,7 +107,16 @@ class Lanes:
             count = witnessing.receipts(hab, said)
             if count >= toad and self._established(hab, said, toad) >= toad:
                 return count
-            lanes = [self._lane(hab, witness) for witness in designated]
+            # Each address comes from a loc-scheme reply the witness signed for itself, so the
+            # deployment's egress policy is asked before a lane is pointed at it (@7kp370s5), off
+            # the loop because a policy may block. A refusal raises here, before any request goes
+            # out; every request a lane then makes is asked again (:meth:`_Lane._post`). Each address
+            # is read once, so the lane is pointed where the policy was asked, whatever moved
+            # while the loop ran other tasks during the asking.
+            addresses = {witness: _address(hab, witness) for witness in designated}
+            for url in addresses.values():
+                await self._box._permitted(url)
+            lanes = [self._lane(hab, witness, url=addresses[witness]) for witness in designated]
             self._owe(hab.pre, said.decode(), lanes, prompt=_short(lanes, toad))
             return await self._await(hab, said, toad=toad, timeout=timeout)
 
@@ -207,18 +216,15 @@ class Lanes:
                 lost.add(witness)
         self._owe(aid, said, lanes, lost=lost)
 
-    def _lane(self, hab, witness: str) -> _Lane:
+    def _lane(self, hab, witness: str, *, url: str | None = None) -> _Lane:
         """The lane for one witness, made on first use, or a refusal naming the unaddressable one.
 
         An AID is not an address. Minting checks this before an event exists (@6rhk39t8), so
         reaching it here means a witness that was reachable when it was designated and is not now —
         which is a different fact, and still not something to guess around.
         """
-        url = _address(hab, witness)  # read every time: an address can be lost or moved
-        # The address comes from a loc-scheme reply the witness signed for itself, so the
-        # deployment's egress policy is asked before a lane is pointed at it (@7kp370s5). A refusal
-        # raises where an unaddressable witness already does, before any request goes out.
-        self._box._permit(url)
+        if url is None:
+            url = _address(hab, witness)  # read every time: an address can be lost or moved
         lane = self._lanes.get(witness)
         if lane is None:
             lane = _Lane(lanes=self, witness=witness, url=url)
@@ -405,8 +411,10 @@ class _Lane:
     async def _run(self) -> None:
         backoff = BACKOFF_FLOOR
         me = asyncio.current_task()
-        async with httpx.AsyncClient(timeout=self._lanes._box._timeout,
-                                     follow_redirects=False) as client:
+        # heti's own policy pins each connection to the address it checked (@2pzupjyw), and a lane
+        # is one more path to an address somebody else chose.
+        async with httpx.AsyncClient(timeout=self._lanes._box._timeout, follow_redirects=False,
+                                     **self._lanes._box._pinned()) as client:
             while self._task is me:
                 if not self._owed:
                     self.failing = False
@@ -556,7 +564,7 @@ class _Lane:
             # decides (@7kp370s5). No caller waits on that retry, so a policy that fails here,
             # however it fails, is nothing sent and a retry later rather than a dead lane.
             try:
-                self._lanes._box._permit(url)
+                await self._lanes._box._permitted(url)
             except Exception as refusal:
                 raise _Unreachable() from refusal
             try:
@@ -576,6 +584,10 @@ class _Lane:
                     body = bytes(held)
             except httpx.HTTPError as failure:
                 raise _Unreachable() from failure
+            except errors.BakoboError as refusal:
+                # The pinned transport's refusal at connect time (@2pzupjyw): nothing was sent,
+                # and the lane retries on its own clock as it would for a silent witness.
+                raise _Unreachable() from refusal
         return body
 
 

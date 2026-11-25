@@ -55,6 +55,7 @@ from . import (algorithms, credentials, declaring, designation, errors, escrow, 
                keystate, notifying, pending, readthrough, schemas, sealing, witnessing)
 from . import copies as copies_
 from .algorithms import Algorithm
+from .egress import Egress
 from .lanes import Lanes
 from .facets import OtherFacet, OwnFacet, demand_held
 from .naming import Naming
@@ -731,7 +732,8 @@ class Lockbox:
             except errors.BakoboError as failure:
                 # A refused candidate is passed over like a silent one, so a policy naming the
                 # deployment's own witnesses still refreshes through them (@7kp370s5).
-                if failure.code not in (errors.OOBI_UNANSWERED.code, errors.EGRESS_REFUSED.code):
+                if failure.code not in (errors.OOBI_UNANSWERED.code, errors.EGRESS_REFUSED.code,
+                                        errors.EGRESS_ADDRESS.code):
                     raise
                 last_failure = failure
                 continue
@@ -1852,10 +1854,35 @@ class Lockbox:
         if self._egress is not None and self._egress(url) is not True:
             raise errors.EGRESS_REFUSED(url=url)
 
+    async def _permitted(self, url: str) -> None:
+        """:meth:`_permit`, asked in a thread, for every path that runs on an event loop.
+
+        The ``egress=`` protocol is synchronous, and a policy may block: :class:`Egress` resolves a
+        name with the system resolver, which no timeout bounds. Asked on the loop, a slow lookup
+        would stall every other task the loop runs (@2pzupjyw).
+        """
+        if self._egress is not None:
+            await asyncio.to_thread(self._permit, url)
+
     async def _fetch(self, url: str, timeout: float) -> bytes:
         """:func:`_fetch`, behind the egress policy."""
-        self._permit(url)
+        await self._permitted(url)
+        # heti's own policy also pins the connection to the address it checked, which a
+        # predicate over a URL cannot do (@2pzupjyw).
+        if isinstance(self._egress, Egress):
+            return await _fetch(url, timeout, transport=self._egress.transport())
         return await _fetch(url, timeout)
+
+    def _pinned(self) -> dict:
+        """httpx client options that pin each connection to the address heti's policy checked.
+
+        Empty unless the policy is heti's own :class:`Egress`, since a predicate over a URL has no
+        address to pin to (@2pzupjyw). Environment proxies are ignored with it, because a proxy
+        resolves the name itself and would carry the request past the check.
+        """
+        if isinstance(self._egress, Egress):
+            return {"transport": self._egress.transport(), "trust_env": False}
+        return {}
 
     def _reachable_at(self, aid: str) -> tuple[str, ...]:
         """The addresses this lockbox holds for one AID, whether or not it is a facet.
@@ -2220,7 +2247,7 @@ answer that is arbitrarily large, which nothing downstream can help with, becaus
 makes runs on bytes that are already in memory."""
 
 
-async def _fetch(oobi: str, timeout: float) -> bytes:
+async def _fetch(oobi: str, timeout: float, *, transport=None) -> bytes:
     """GET an OOBI, translating every way it can fail to answer into one retryable code.
 
     Nothing has been written when this raises, which is what makes retrying honest rather than
@@ -2236,7 +2263,11 @@ async def _fetch(oobi: str, timeout: float) -> bytes:
     arrived, so one small gzip could expand far past the bound before it was checked.
     """
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        # With a transport, environment proxies are ignored: a proxy resolves the name itself and
+        # would carry the fetch past the transport's check (@2pzupjyw). Without one, the client is
+        # built exactly as it was before there was a choice.
+        pinned = {} if transport is None else {"transport": transport, "trust_env": False}
+        async with httpx.AsyncClient(timeout=timeout, **pinned) as client:
             async with client.stream("GET", oobi,
                                      headers={"Accept-Encoding": "identity"}) as answer:
                 if answer.status_code == BEHIND_STATUS:

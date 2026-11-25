@@ -2097,3 +2097,26 @@ COPY_CLAIM_RACED = ErrorCode(
     args=("aid",),
     hint="Retry: the next attempt chooses another fresh copy.",
 )
+
+# --- the address-checking egress policy (@2pzupjyw, tick 4ma2) ---
+
+EGRESS_ADDRESS = ErrorCode(
+    # A child of the lockbox policy's refusal, `e.rule.egress.f` (@7kp370s5): it IS one, raised
+    # at connect time by the transport rather than by the policy's yes or no. Final, because an
+    # address that is not public does not become public by asking again.
+    "e.rule.egress.address.f",
+    "That host is not on the public internet, so I did not connect to it.",
+    detail="{url} resolves to {address}, which is not a globally routable address and is not "
+           "in a range this deployment named.",
+    args=("url", "address"),
+    hint="If that host really is one of your own witnesses on a private network, name its range "
+         "in the egress allowlist. There is no switch that turns the check off.",
+)
+
+EGRESS_RANGE = ErrorCode(
+    "e.input.format.egress.range.f",
+    "An entry in the egress allowlist is not a network range, so I did not build the policy.",
+    detail="The egress allowlist could not be read: {cause}.",
+    args=("cause",),
+    hint="Name each range in CIDR form with its host bits clear, such as 10.0.0.0/8 or fd00::/8.",
+)

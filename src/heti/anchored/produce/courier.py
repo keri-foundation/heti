@@ -253,14 +253,16 @@ class Courier:
         stream = bytearray(facet.kel())
         stream.extend(_enveloped(lockbox._hab(facet.aid), facet.aid, recipient, topic, artifact))
         accepted, refused, barred = [], ["no address answered"], []
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        # heti's own policy pins each connection to the address it checked (@2pzupjyw).
+        pinned = lockbox._pinned()
+        async with httpx.AsyncClient(timeout=timeout, **pinned) as client:
             for witness, url in mailboxes:
                 # This URL comes from a loc-scheme reply the witness signed for itself, so the host
                 # is chosen by whoever controls that witness AID and never by heti, and a send puts
                 # a body of the caller's choosing on the wire. So the deployment's egress policy is
                 # asked first, and a refused mailbox is passed over like a silent one (@7kp370s5).
                 try:
-                    lockbox._permit(url)
+                    await lockbox._permitted(url)
                 except BakoboError as refusal:
                     if refusal.code != EGRESS_REFUSED.code:
                         raise  # the policy's own failure, which is the deployment's to see
@@ -276,6 +278,10 @@ class Courier:
                     accepted.append(witness)
                 except httpx.HTTPError as failure:
                     refused.append(type(failure).__name__)
+                except BakoboError as refusal:
+                    # The pinned transport's refusal at connect time, which is the same refusal
+                    # as the policy's and is passed over the same way (@2pzupjyw).
+                    barred.append(refusal)
         if len(barred) == len(mailboxes):
             raise barred[0]
         if not accepted:
@@ -323,8 +329,9 @@ class Courier:
                    "CESR-DESTINATION": chosen,
                    "Accept-Encoding": "identity"}
 
-        lockbox._permit(mailboxes[chosen])
-        async with httpx.AsyncClient(timeout=httpx.Timeout(bound, read=bound)) as client:
+        await lockbox._permitted(mailboxes[chosen])
+        pinned = lockbox._pinned()
+        async with httpx.AsyncClient(timeout=httpx.Timeout(bound, read=bound), **pinned) as client:
             try:
                 # The bracket the witness stamped its clock inside, closed the moment the headers
                 # land rather than when the body finishes — the answer is a stream that never ends,

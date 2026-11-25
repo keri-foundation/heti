@@ -19,6 +19,7 @@ from .courier import CREDENTIAL, DELEGATE, MULTISIG, Courier, Delivery
 from .credentials import HELD, ISSUED, CredentialEntry
 from .declaring import TESTNET, Inherited
 from .disclosing import disclose
+from .egress import Egress
 from .exchanging import Exchange
 from .facets import Facet, OtherFacet, OwnFacet
 from .grouping import (GroupFacet, GroupGrant, GroupMember, GroupProposal,
@@ -42,7 +43,7 @@ __all__ = ["AT_ACT", "CURRENT", "HEAD", "LinkStanding",
            "UseHeld",
            "AcdcVerdict", "AdmitResult", "Anchored", "OfflineAdmitResult", "Algorithm", "Backup", "CONTACT",
            "CREDENTIAL", "Courier",
-           "CredentialEntry", "DELEGATE", "Delivery", "DirectIssuance", "Exchange", "Facet", "disclose",
+           "CredentialEntry", "DELEGATE", "Delivery", "DirectIssuance", "Egress", "Exchange", "Facet", "disclose",
            "GroupFacet", "GroupGrant", "GroupMember", "GroupProposal", "GroupRotation",
            "HELD", "HeldGrant", "ISSUED", "Inherited", "JointGrant",
            "Issuance", "Lockbox", "MULTISIG", "Membership", "Observation", "OtherFacet", "OwnFacet", "Pending",
