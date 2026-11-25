@@ -1406,9 +1406,8 @@ def read_acdc(*, raw: bytes) -> dict:
     """
     if not isinstance(raw, (bytes, bytearray)):
         raise TypeError(f"raw is the credential's bytes, not {type(raw).__name__}")
-    raw = bytes(raw)
-    _demand_near_bounded(raw, None)
-    body = _acdc(raw).sad
+    _demand_near_bounded(raw, None)  # before the copy, so an oversized bytearray is never doubled
+    body = _acdc(bytes(raw)).sad
     if not _whole_said(body["s"]):
         raise errors.NOT_AN_ACDC(cause="the ACDC does not name its schema by SAID")
     return body
