@@ -404,7 +404,13 @@ async def test_a_lane_whose_policy_raises_sends_nothing_and_stays_alive(box, poo
 
 # --- a policy that blocks does not stall the event loop ---
 
-def _slow(policy, seconds=0.3):
+BLOCK = 0.8
+"""How long the slow policy blocks. A loop that waits on it stalls at least this long, and the
+assertions allow half of it, which leaves ordinary loop work on a slow two-core CI runner (0.17 s
+was seen while minting) far inside the bound and a blocked loop far outside it."""
+
+
+def _slow(policy, seconds=BLOCK):
     """A deployment's policy that blocks, as Egress does on a slow name lookup."""
     import time
 
@@ -442,14 +448,15 @@ async def test_a_blocking_policy_is_asked_off_the_event_loop_when_fetching(box, 
     box._egress = _slow(policy)
     witness, stall = await _longest_stall(box.learn_witness(oobi=pool.oobi(pool.aids[0])))
     assert witness == pool.aids[0]
-    assert stall < 0.2
+    assert stall < BLOCK / 2
 
 
 async def test_a_blocking_policy_is_asked_off_the_event_loop_when_receipting(box, pool, policy):
     witnesses = await known(box, pool)
-    box._egress = _slow(policy, seconds=0.15)
-    _, stall = await _longest_stall(box.mint(witnesses=witnesses, toad=2, alias="mine"))
-    assert stall < 0.1
+    box._egress = _slow(policy)
+    _, stall = await _longest_stall(box.mint(witnesses=witnesses, toad=2, alias="mine",
+                                             timeout=30.0))
+    assert stall < BLOCK / 2
 
 
 async def test_a_lane_is_pointed_at_the_address_the_policy_was_asked_about(
