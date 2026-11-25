@@ -110,10 +110,13 @@ class Lanes:
             # Each address comes from a loc-scheme reply the witness signed for itself, so the
             # deployment's egress policy is asked before a lane is pointed at it (@7kp370s5), off
             # the loop because a policy may block. A refusal raises here, before any request goes
-            # out; every request a lane then makes is asked again (:meth:`_Lane._post`).
-            for witness in designated:
-                await self._box._permitted(_address(hab, witness))
-            lanes = [self._lane(hab, witness) for witness in designated]
+            # out; every request a lane then makes is asked again (:meth:`_Lane._post`). Each address
+            # is read once, so the lane is pointed where the policy was asked, whatever moved
+            # while the loop ran other tasks during the asking.
+            addresses = {witness: _address(hab, witness) for witness in designated}
+            for url in addresses.values():
+                await self._box._permitted(url)
+            lanes = [self._lane(hab, witness, url=addresses[witness]) for witness in designated]
             self._owe(hab.pre, said.decode(), lanes, prompt=_short(lanes, toad))
             return await self._await(hab, said, toad=toad, timeout=timeout)
 
@@ -213,14 +216,15 @@ class Lanes:
                 lost.add(witness)
         self._owe(aid, said, lanes, lost=lost)
 
-    def _lane(self, hab, witness: str) -> _Lane:
+    def _lane(self, hab, witness: str, *, url: str | None = None) -> _Lane:
         """The lane for one witness, made on first use, or a refusal naming the unaddressable one.
 
         An AID is not an address. Minting checks this before an event exists (@6rhk39t8), so
         reaching it here means a witness that was reachable when it was designated and is not now —
         which is a different fact, and still not something to guess around.
         """
-        url = _address(hab, witness)  # read every time: an address can be lost or moved
+        if url is None:
+            url = _address(hab, witness)  # read every time: an address can be lost or moved
         lane = self._lanes.get(witness)
         if lane is None:
             lane = _Lane(lanes=self, witness=witness, url=url)
