@@ -1406,8 +1406,13 @@ def read_acdc(*, raw: bytes) -> dict:
     """
     if not isinstance(raw, (bytes, bytearray)):
         raise TypeError(f"raw is the credential's bytes, not {type(raw).__name__}")
-    _demand_near_bounded(raw, None)  # before the copy, so an oversized bytearray is never doubled
-    body = _acdc(bytes(raw)).sad
+    # A view measures the real buffer, which a subclass's __len__ or __bytes__ cannot misstate,
+    # and while it is held a bytearray cannot be resized, so what was bounded is what is copied.
+    # Bounded before the copy, so an oversized bytearray is never doubled.
+    with memoryview(raw) as view:
+        _demand_near_bounded(view, None)
+        copied = bytes(view)
+    body = _acdc(copied).sad
     if not _whole_said(body["s"]):
         raise errors.NOT_AN_ACDC(cause="the ACDC does not name its schema by SAID")
     return body

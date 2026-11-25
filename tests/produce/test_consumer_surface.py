@@ -110,6 +110,26 @@ async def test_read_acdc_takes_a_bytearray_as_bytes(issued):
     assert produce.read_acdc(raw=bytearray(issuance.acdc)) == produce.read_acdc(raw=issuance.acdc)
 
 
+class _Understated(bytearray):
+    """Bytes that lie about their size."""
+
+    def __len__(self):
+        return 0
+
+    def __bytes__(self):
+        return b"{}"
+
+
+def test_read_acdc_measures_the_real_buffer_not_what_it_claims(raises_code):
+    with raises_code(errors.ACDC_OVERSIZE):
+        produce.read_acdc(raw=_Understated(b"x" * (verifying.ACDC_BYTES_LIMIT + 1)))
+
+
+async def test_read_acdc_parses_the_buffer_not_what_bytes_of_it_returns(issued):
+    _, _, _, issuance, _ = issued
+    assert produce.read_acdc(raw=_Understated(issuance.acdc))["d"] == issuance.said
+
+
 def test_read_acdc_is_keyword_only():
     with pytest.raises(TypeError):
         produce.read_acdc(b"{}")
