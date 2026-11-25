@@ -2254,9 +2254,10 @@ async def _fetch(oobi: str, timeout: float, *, transport=None) -> bytes:
     """
     try:
         # With a transport, environment proxies are ignored: a proxy resolves the name itself and
-        # would carry the fetch past the transport's check (@2pzupjyw).
-        async with httpx.AsyncClient(timeout=timeout, transport=transport,
-                                     trust_env=transport is None) as client:
+        # would carry the fetch past the transport's check (@2pzupjyw). Without one, the client is
+        # built exactly as it was before there was a choice.
+        pinned = {} if transport is None else {"transport": transport, "trust_env": False}
+        async with httpx.AsyncClient(timeout=timeout, **pinned) as client:
             async with client.stream("GET", oobi,
                                      headers={"Accept-Encoding": "identity"}) as answer:
                 if answer.status_code == BEHIND_STATUS:
