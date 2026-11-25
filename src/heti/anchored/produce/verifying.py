@@ -1404,6 +1404,9 @@ def read_acdc(*, raw: bytes) -> dict:
     Bytes over :data:`ACDC_BYTES_LIMIT` are refused with :data:`errors.ACDC_OVERSIZE` before
     anything is parsed, as every verify bounds them, since this is a door untrusted bytes reach.
     """
+    if not isinstance(raw, (bytes, bytearray)):
+        raise TypeError(f"raw is the credential's bytes, not {type(raw).__name__}")
+    raw = bytes(raw)
     _demand_near_bounded(raw, None)
     body = _acdc(raw).sad
     if not _whole_said(body["s"]):

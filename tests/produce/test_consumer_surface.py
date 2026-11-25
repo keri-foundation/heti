@@ -99,6 +99,17 @@ def test_read_acdc_refuses_what_is_not_an_acdc(raises_code):
         produce.read_acdc(raw=json.dumps({"v": "nonsense"}).encode())
 
 
+@pytest.mark.parametrize("raw", ["{}", None, 7])
+def test_read_acdc_takes_only_bytes(raw):
+    with pytest.raises(TypeError):
+        produce.read_acdc(raw=raw)
+
+
+async def test_read_acdc_takes_a_bytearray_as_bytes(issued):
+    _, _, _, issuance, _ = issued
+    assert produce.read_acdc(raw=bytearray(issuance.acdc)) == produce.read_acdc(raw=issuance.acdc)
+
+
 def test_read_acdc_is_keyword_only():
     with pytest.raises(TypeError):
         produce.read_acdc(b"{}")
@@ -139,6 +150,13 @@ async def test_a_registry_state_read_after_close_says_the_lockbox_is_closed(issu
     box.close()
     with raises_code(errors.LOCKBOX_CLOSED):
         registry.state(said=issuance.said)
+
+
+@pytest.mark.parametrize("said", [None, 7, b"E" + b"A" * 43])
+async def test_registry_state_takes_a_said_only_as_a_str(issued, said):
+    _, _, registry, _, _ = issued
+    with pytest.raises(TypeError):
+        registry.state(said=said)
 
 
 def test_registry_state_is_keyword_only():

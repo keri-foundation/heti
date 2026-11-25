@@ -345,6 +345,8 @@ class Registry:
         head, because the chain commits its state only blinded (@7dcltme4, @4z85jxhl). Settled,
         like :meth:`chain`: an act still short of its receipts does not count yet.
         """
+        if not isinstance(said, str):
+            raise TypeError(f"a credential is named by its SAID, a str, not {type(said).__name__}")
         self._lockbox._open_or_raise()
         return committed_state(self._lockbox, self._aid, self._regid, said)
 
