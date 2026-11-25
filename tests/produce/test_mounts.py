@@ -210,3 +210,21 @@ def test_a_metadata_error_on_the_way_to_a_store_is_unverified_not_absent(
     monkeypatch.setattr(mounts.os, "stat", flaky)
     with raises_code(errors.UNVERIFIED_FILESYSTEM):
         mounts.demand_local(path=str(mount / "keri" / "ks" / "lockbox"))
+
+
+def test_a_restore_refuses_a_destination_on_a_network_filesystem_and_writes_nothing(
+        home, passcode, recovery, tmp_path, raises_code, linux):
+    """A restore writes all three stores, so it asks what create asks, before staging a byte;
+    otherwise the key material lands on the mount and only a later open refuses (Copilot on #54).
+    """
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery):
+        pass
+    archive = str(tmp_path / "backup.zip")
+    produce.Lockbox.back_up(path=home, passcode=passcode, archive=archive)
+    destination = tmp_path / "restored"
+
+    linux(_Linux(NFS))
+    with raises_code(errors.REMOTE_FILESYSTEM):
+        produce.Lockbox.restore(archive=archive, path=str(destination), secret=passcode)
+    assert not destination.exists()
+    assert [path.name for path in tmp_path.iterdir() if path.name.startswith(".heti-restore-")] == []
