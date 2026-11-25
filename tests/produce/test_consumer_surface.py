@@ -11,6 +11,7 @@ import json
 
 import fiki
 import pytest
+from keri.core import serdering
 
 from heti.anchored import produce
 from heti.anchored.produce import errors, verifying
@@ -79,6 +80,20 @@ async def test_read_acdc_refuses_trailing_bytes(issued, raises_code):
         produce.read_acdc(raw=issuance.acdc + b"{}")
 
 
+def test_read_acdc_refuses_bytes_over_the_bound_before_parsing_them(raises_code):
+    with raises_code(errors.ACDC_OVERSIZE):
+        produce.read_acdc(raw=b"x" * (verifying.ACDC_BYTES_LIMIT + 1))
+
+
+async def test_read_acdc_refuses_a_schema_that_is_not_named_by_said(issued, raises_code):
+    _, _, _, issuance, _ = issued
+    body = produce.read_acdc(raw=issuance.acdc)
+    body["s"] = "garbage"
+    renamed = serdering.SerderACDC(sad=body, makify=True)
+    with raises_code(errors.NOT_AN_ACDC):
+        produce.read_acdc(raw=renamed.raw)
+
+
 def test_read_acdc_refuses_what_is_not_an_acdc(raises_code):
     with raises_code(errors.NOT_AN_ACDC):
         produce.read_acdc(raw=json.dumps({"v": "nonsense"}).encode())
@@ -143,7 +158,7 @@ def test_a_registry_source_is_built_by_keyword():
 
 
 @pytest.mark.parametrize("url", ["https://observer.example", "ftp://127.0.0.1:1",
-                                 "http://10.0.0.1:1"])
+                                 "http://10.0.0.1:1", "http://[::1"])
 def test_a_registry_source_refuses_an_observer_off_loopback_by_code(url, raises_code):
     with raises_code(errors.OBSERVER_NOT_LOCAL):
         produce.RegistrySource(url=url, aid=fiki.Key.generate().aid)

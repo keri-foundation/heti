@@ -30,7 +30,7 @@ from types import MappingProxyType
 
 from keri import kering
 from keri.acdc import chaining, edging, regeventing, relating
-from keri.core import Blinder, Counter, Noncer, Parser, Prefixer, serdering
+from keri.core import Blinder, Counter, Diger, Noncer, Parser, Prefixer, serdering
 from keri.core.mapping import Aggor, Compactor, Mapper
 from keri.kering import Ilks, Version, Vrsn_2_0
 
@@ -1400,8 +1400,23 @@ def read_acdc(*, raw: bytes) -> dict:
     does not verify. Nothing here checks a signature, an anchor or a registry, so the body is what
     the bytes claim and no more — a caller that needs the claim to be true asks
     :meth:`Lockbox.verify_acdc`. Each call parses afresh, so the mapping is the caller's to change.
+
+    Bytes over :data:`ACDC_BYTES_LIMIT` are refused with :data:`errors.ACDC_OVERSIZE` before
+    anything is parsed, as every verify bounds them, since this is a door untrusted bytes reach.
     """
-    return _acdc(raw).sad
+    _demand_near_bounded(raw, None)
+    body = _acdc(raw).sad
+    if not _whole_said(body["s"]):
+        raise errors.NOT_AN_ACDC(cause="the ACDC does not name its schema by SAID")
+    return body
+
+
+def _whole_said(value: str) -> bool:
+    """Whether ``value`` is one qb64 digest and nothing after it."""
+    try:
+        return Diger(qb64=value).qb64 == value
+    except (kering.KeriError, ValueError):
+        return False
 
 
 def _acdc(raw: bytes):
