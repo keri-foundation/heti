@@ -20,6 +20,7 @@ like everything heti emits, so the deployment's own transport serves and none is
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -62,6 +63,19 @@ Separate from the byte bound because work per item is not per byte: every aggreg
 edge costs a nonce and a SAID, and an empty block costs one byte. A real credential holds tens."""
 
 
+def _demand_built(acdc) -> None:
+    """Refuse a built credential larger than heti's own reader will read, before it anchors.
+
+    The door measures content before anything is built, and that estimate cannot be exact: JSON
+    writes a control character as a six-byte escape, and the envelope adds SAIDs and nonces. So the
+    serialization is held to the same bound once it exists, at every place an issuance validates
+    what it built (hostile pass on #53).
+    """
+    if len(acdc.raw) > ISSUANCE_BYTES_LIMIT:
+        raise errors.ISSUANCE_OVERSIZE(section="the built credential", measure="bytes",
+                                       limit=ISSUANCE_BYTES_LIMIT)
+
+
 def _bounded_issuance(**content) -> None:
     """The issuance door: refuse content past any bound, before anything materializes it.
 
@@ -95,7 +109,10 @@ def _bounded_issuance(**content) -> None:
             elif isinstance(value, (Mapping, Sequence)):
                 if depth > ISSUANCE_DEPTH_LIMIT:
                     refuse(section, "levels of nesting", ISSUANCE_DEPTH_LIMIT)
-                items += len(value)
+                try:
+                    items += len(value)
+                except OverflowError:  # a range too long for Python to count is long enough
+                    refuse(section, "items", ISSUANCE_ITEMS_LIMIT)
                 if items > ISSUANCE_ITEMS_LIMIT:
                     refuse(section, "items", ISSUANCE_ITEMS_LIMIT)
                 if isinstance(value, Mapping):
@@ -105,6 +122,11 @@ def _bounded_issuance(**content) -> None:
                 else:
                     stack.extend((inner, depth + 1) for inner in value)
             elif isinstance(value, int):
+                # Python will not write out an integer past its digit limit, so the credential
+                # could never be built; refused by name here rather than raised uncoded there.
+                digits = sys.get_int_max_str_digits()
+                if digits and value.bit_length() > digits * 3.32:
+                    refuse(section, "decimal digits in one number", digits)
                 size += max(1, value.bit_length() // 3)  # bool too; a digit is ~3.3 bits
             else:
                 size += 1
@@ -316,6 +338,7 @@ async def issue_direct(*, facet: OwnFacet, schema: str, attributes: Mapping,
         return acdc, nonced + edged
 
     acdc, nonced = built()
+    _demand_built(acdc)
     fitness.fit(schemer, acdc.raw, misfit=errors.SCHEMA_MISMATCH)
     if strict_direct and not fitness.forbids_rd(schemer):
         raise errors.DIRECT_REGISTRY_ADMITTED(said=acdc.said, schema=schema)
@@ -462,6 +485,7 @@ class Registry:
         acdc, nonced = self._built(schema=schema, schemer=schemer, attributes=attributes,
                                    aggregate=aggregate, issuee=issuee, edge=edge, rule=rule,
                                    nonce=nonce)
+        _demand_built(acdc)
         fitness.fit(schemer, acdc.raw, misfit=errors.SCHEMA_MISMATCH)
         constructed = nowIso8601()  # @3ec64md4: built, validated, and so to be committed to
         known = None if issuee is None else _known_keys(lockbox, issuee)

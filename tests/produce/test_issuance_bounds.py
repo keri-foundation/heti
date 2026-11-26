@@ -248,3 +248,42 @@ async def test_propose_issuance_refuses_before_anything_else_is_judged(issuer, r
         grouping.propose_issuance(facet=issuer, schema="E" + "Z" * 43, attributes=HUGE,
                                    issuee=None, rules=None, compact_rules=False, stamp=None)
     assert issuer.credentials(role="issued") == ()
+
+
+# --- the hostile pass on #53 ---
+
+async def test_content_json_expands_past_the_bound_is_refused_once_built(issuer, raises_code):
+    """The door counts UTF-8 bytes, and JSON writes a NUL as six. Whatever the estimate, the built
+    credential is held to the bound heti's own reader applies, before anything anchors."""
+    from . import issuing
+    from .test_registries import SCHEMA_RAW
+
+    sn = issuer.key_state.sn
+    schema = issuer._lockbox.learn_schema(raw=issuing.direct(SCHEMA_RAW))
+    with raises_code(errors.ISSUANCE_OVERSIZE) as caught:
+        await issuer.issue_direct(schema=schema, attributes={"name": "\0" * 50000})
+    assert "built credential" in str(caught.value)
+    assert issuer.key_state.sn == sn
+
+
+def test_the_built_credential_is_held_to_the_readers_bound():
+    assert registries.ISSUANCE_BYTES_LIMIT == verifying.ACDC_BYTES_LIMIT
+
+
+async def test_a_group_proposals_timestamp_is_bounded_too(issuer, raises_code):
+    with raises_code(errors.ISSUANCE_OVERSIZE) as caught:
+        grouping.propose_issuance(facet=issuer, schema="E" + "Z" * 43, attributes={},
+                                  issuee=None, rules=None, compact_rules=False,
+                                  stamp="2026-11-25T00:00:00." + "0" * 300000 + "+00:00")
+    assert "stamp" in str(caught.value)
+
+
+def test_a_sequence_too_long_to_measure_is_refused_by_name(raises_code):
+    with raises_code(errors.ISSUANCE_OVERSIZE):
+        _bounded_issuance(aggregate=range(10**100))
+
+
+def test_a_number_python_cannot_write_out_is_refused_by_name(raises_code):
+    with raises_code(errors.ISSUANCE_OVERSIZE) as caught:
+        _bounded_issuance(attributes={"n": 10**5000})
+    assert "digits" in str(caught.value)
