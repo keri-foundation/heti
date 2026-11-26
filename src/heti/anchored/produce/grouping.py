@@ -668,7 +668,7 @@ class Membership:
         """
         actor = self._actor(needs="signing")
         with _as_member(actor, actor.aid):
-            return _propose_issuance(facet=actor, schema=schema, attributes=attributes,
+            return propose_issuance(facet=actor, schema=schema, attributes=attributes,
                                     issuee=issuee, rules=rules, compact_rules=compact_rules,
                                     stamp=stamp)
 
@@ -2545,7 +2545,7 @@ def _pinned(raw: bytes) -> bytes:
 # --- propose, the three TEL instantiations ---
 
 
-def _propose_issuance(*, facet, schema, attributes, issuee, rules, compact_rules,
+def propose_issuance(*, facet, schema, attributes, issuee, rules, compact_rules,
                      stamp) -> bytes:
     """Build this member's copy of a joint issuance, anchor it, and return the bytes.
 

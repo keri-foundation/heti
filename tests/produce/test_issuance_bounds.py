@@ -245,6 +245,6 @@ async def test_propose_issuance_refuses_before_anything_else_is_judged(issuer, r
     """Even ahead of refusing a facet that is not a group, which is a fact about the caller and
     not about the content. Reached at the door every group's ``propose_issuance`` hands to."""
     with raises_code(errors.ISSUANCE_OVERSIZE):
-        grouping._propose_issuance(facet=issuer, schema="E" + "Z" * 43, attributes=HUGE,
+        grouping.propose_issuance(facet=issuer, schema="E" + "Z" * 43, attributes=HUGE,
                                    issuee=None, rules=None, compact_rules=False, stamp=None)
     assert issuer.credentials(role="issued") == ()
