@@ -405,10 +405,6 @@ ISSUANCE_DOOR = "_bounded_issuance"
 #: (module, qualified name) -> the (module, qualified name) it hands its content to, which must
 #: be a door. A method is named ``Class.method``.
 ISSUANCE_DELEGATES: dict[tuple[str, str], tuple[str, str]] = {
-    ("anchored/produce/facets.py", "OwnFacet.issue"):
-        ("anchored/produce/registries.py", "Registry._issue_blinded"),
-    ("anchored/produce/facets.py", "OwnFacet.issue_direct"):
-        ("anchored/produce/registries.py", "issue_direct"),
     ("anchored/produce/grouping.py", "Membership.propose_issuance"):
         ("anchored/produce/grouping.py", "propose_issuance"),
 }

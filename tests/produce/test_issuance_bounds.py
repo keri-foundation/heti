@@ -287,3 +287,27 @@ def test_a_number_python_cannot_write_out_is_refused_by_name(raises_code):
     with raises_code(errors.ISSUANCE_OVERSIZE) as caught:
         _bounded_issuance(attributes={"n": 10**5000})
     assert "digits" in str(caught.value)
+
+
+# --- Copilot on #53 ---
+
+def test_the_bound_is_on_the_pinned_bytes_the_reader_measures(raises_code):
+    """Every issuance is returned genus-pinned, and the reader bounds those bytes, so a body
+    within a pin's width of the bound would be issued and then refused."""
+    from types import SimpleNamespace
+
+    pin = len(registries._pinned(b""))
+    registries._demand_built(SimpleNamespace(raw=b"x" * (registries.ISSUANCE_BYTES_LIMIT - pin)))
+    with raises_code(errors.ISSUANCE_OVERSIZE):
+        registries._demand_built(
+            SimpleNamespace(raw=b"x" * (registries.ISSUANCE_BYTES_LIMIT - pin + 1)))
+
+
+@pytest.mark.parametrize("verb", ["issue", "issue_direct"])
+async def test_the_public_issue_verbs_bound_content_before_touching_the_lockbox(issuer, verb,
+                                                                               raises_code):
+    """The door runs first, ahead of opening the lockbox, so a closed lockbox does not hide an
+    oversized issuance behind a different refusal."""
+    issuer._lockbox.close()
+    with raises_code(errors.ISSUANCE_OVERSIZE):
+        await getattr(issuer, verb)(schema="E" + "Z" * 43, attributes=HUGE)

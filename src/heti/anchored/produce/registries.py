@@ -71,7 +71,7 @@ def _demand_built(acdc) -> None:
     serialization is held to the same bound once it exists, at every place an issuance validates
     what it built (hostile pass on #53).
     """
-    if len(acdc.raw) > ISSUANCE_BYTES_LIMIT:
+    if len(_pinned(acdc.raw)) > ISSUANCE_BYTES_LIMIT:  # pinned, as returned and as the reader reads
         raise errors.ISSUANCE_OVERSIZE(section="the built credential", measure="bytes",
                                        limit=ISSUANCE_BYTES_LIMIT)
 
