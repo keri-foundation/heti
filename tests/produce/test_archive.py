@@ -741,6 +741,47 @@ def _at_mode(name: str, mode: int):
     return info
 
 
+def test_a_restore_refuses_where_permission_bits_do_not_decide_who_may_read(
+        tmp_path, elsewhere, passcode, raises_code, monkeypatch):
+    """On Windows os.chmod keeps only the read-only bit, so the promise above would be broken.
+
+    Refused before the archive is even opened, so nothing is unpacked anywhere (@6u09gqsv).
+    """
+    where = _forged(tmp_path / "fine.zip", secret=passcode, manifest=_manifest(),
+                    entries=_SHAPED)
+    monkeypatch.setattr(archiving, "_modes_decide_access", lambda: False)
+    with raises_code(errors.UNENFORCEABLE_PERMISSIONS):
+        produce.Lockbox.restore(archive=where, path=elsewhere, secret=passcode)
+    assert not pathlib.Path(elsewhere).exists()
+    assert [path.name for path in tmp_path.iterdir()
+            if path.name.startswith(".heti-restore-")] == []
+
+
+def test_a_restore_refuses_where_the_filesystem_does_not_keep_the_mode_it_was_given(
+        simple, passcode, archive, elsewhere, tmp_path, raises_code, monkeypatch):
+    """A POSIX platform is not enough: Linux FAT reports a chmod as done and keeps nothing, so a
+    keystore restored there would be readable by everyone (hostile pass on #54). The staged copy
+    sits on the destination's filesystem, so its mode is checked there and nothing moves into
+    place."""
+    keystore = pathlib.Path(simple, "keri", "ks", "lockbox", "data.mdb")
+    keystore.chmod(0o600)
+    produce.Lockbox.back_up(path=simple, passcode=passcode, archive=archive)
+    monkeypatch.setattr(archiving.os, "chmod", lambda path, mode: None)  # FAT's silent success
+
+    with raises_code(errors.PERMISSIONS_NOT_KEPT) as caught:
+        produce.Lockbox.restore(archive=archive, path=elsewhere, secret=passcode)
+    assert caught.value.is_a("e.feature.unsupported.permissions")
+    assert not pathlib.Path(elsewhere).exists()
+    assert [path.name for path in pathlib.Path(elsewhere).parent.iterdir()
+            if path.name.startswith(".heti-restore-")] == []
+
+
+def test_permission_bits_decide_access_exactly_where_the_platform_is_posix(monkeypatch):
+    assert archiving._modes_decide_access() is (os.name == "posix")
+    monkeypatch.setattr(archiving.os, "name", "nt")
+    assert archiving._modes_decide_access() is False
+
+
 def test_a_restore_that_fails_part_way_leaves_the_destination_alone(tmp_path, elsewhere, passcode,
                                                                      monkeypatch):
     """Unpacked beside the destination and moved onto it, so a failure has nothing to clean up."""

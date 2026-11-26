@@ -132,7 +132,10 @@ def _unlinked(paths) -> bool:
 
 
 def _environment(home: str, passcode: str):
-    """Prevent hio from relocating an unusable home outside the chosen path."""
+    """Prevent hio from relocating an unusable home outside the chosen path.
+
+    ~3zvw — unlike a lockbox (@50ccwdj4), this never asks whether the home is on a network
+    filesystem, which LMDB forbids."""
     ks, db, cf, reg = _paths(home)
     if not _unlinked((ks, db, cf, reg)):
         raise holder_errors.FILESYSTEM_REFUSED(

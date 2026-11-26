@@ -33,6 +33,8 @@ from heti.tui import register
 #     `schema` and `learn` reach the schema tier, and V3's `credential` re-verifies a retained
 #     credential — which runs the whole `verify_acdc` judgment, so what it can refuse with is
 #     a revocation and whatever gathering an issuer's key history needs;
+#   * `UNENFORCEABLE_PERMISSIONS`, which only a platform whose permission bits do not decide
+#     access can raise — and heti does not import on any such platform (@6u09gqsv, @43hnyugr);
 #   * `LOCKBOX_CLOSED`, which the session model makes unreachable: `_adopt` closes the previous
 #     lockbox only after the new one is open, and clears the active identifier with it, so no
 #     command ever holds a closed one.
@@ -47,6 +49,10 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
     produce_errors.LOCKBOX_OPEN: "open/create: that path is already open in this session",
     produce_errors.LOCKBOX_HELD: "open/create/backup: another program on this machine has it",
     produce_errors.FILESYSTEM_REFUSED: "open/create, and every file a ceremony is carried in",
+    produce_errors.REMOTE_FILESYSTEM: "open/create: the home is on a network filesystem",
+    produce_errors.PERMISSIONS_NOT_KEPT: "restore: the destination's disk does not keep modes",
+    produce_errors.UNVERIFIED_FILESYSTEM: "open/create: heti could not ask what filesystem the "
+                                          "home is on",
     # `create <path>`
     produce_errors.SHORT_PASSCODE: "create: the passcode is under the floor",
     produce_errors.NO_PARENT: "create: the parent directory does not exist",

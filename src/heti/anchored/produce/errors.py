@@ -234,6 +234,56 @@ FILESYSTEM_REFUSED = ErrorCode(
     hint="I didn't decide this one, so the cause above is the operating system's own words.",
 )
 
+# Children of the leaf above: a filesystem that would take the bytes and still cannot be trusted
+# with a memory-mapped store, and one heti could not ask about at all (@50ccwdj4).
+
+REMOTE_FILESYSTEM = ErrorCode(
+    "e.env.filesystem.remote.f",
+    "That path is on a network filesystem, and a lockbox's store cannot be kept safely on one.",
+    detail="{path} is on {kind}. LMDB, which holds a lockbox's keys, forbids network filesystems "
+           "because its locking and its syncing do not hold across them, so I won't keep key "
+           "material there.",
+    args=("path", "kind"),
+    hint="Choose a path on a disk attached to this machine. A FUSE filesystem is refused even "
+         "when it is local, because from here sshfs and an encrypted overlay look the same.",
+)
+
+UNVERIFIED_FILESYSTEM = ErrorCode(
+    "e.env.filesystem.unverified.f",
+    "I could not find out whether that path is on a local disk, so I won't keep key material "
+    "there.",
+    detail="I could not tell whether {path} is on a local disk: {cause}.",
+    args=("path", "cause"),
+    hint="A lockbox's store must not be on a network filesystem, and where I cannot check, I "
+         "refuse rather than assume.",
+)
+
+UNENFORCEABLE_PERMISSIONS = ErrorCode(
+    # `feature`, not `env`: nothing failed to deliver. This platform does not offer the one thing
+    # a restore promises, a file only its owner can read, through the call heti makes (@6u09gqsv).
+    "e.feature.unsupported.permissions.f",
+    "I can't keep a restored lockbox private to you on this platform, so I won't restore one here.",
+    detail="Permission bits do not decide who may read a file on this platform ({platform}), so a "
+           "restored keystore would be readable by everyone on the machine. Nothing was unpacked.",
+    args=("platform",),
+    hint="Restore on Linux or macOS, where a restored file keeps the permissions it was archived "
+         "with.",
+)
+
+PERMISSIONS_NOT_KEPT = ErrorCode(
+    # A child of `e.feature.unsupported.permissions.f`: the platform's permission bits do decide
+    # access, but the filesystem under the destination accepted a mode and kept another, as Linux
+    # FAT does (@6u09gqsv). Final, because asking the same filesystem again keeps nothing either.
+    "e.feature.unsupported.permissions.filesystem.f",
+    "The disk you chose doesn't keep file permissions, so I won't restore a lockbox there.",
+    detail="The filesystem holding {path} did not keep the permissions a restored file was given, "
+           "so a restored keystore would be readable by everyone on the machine. Nothing was "
+           "restored.",
+    args=("path",),
+    hint="Restore onto a disk formatted for Linux or macOS, such as ext4, btrfs or APFS. A FAT or "
+         "exFAT drive cannot keep a file private to you.",
+)
+
 # --- finding a facet ---
 
 NO_SUCH_FACET = ErrorCode(

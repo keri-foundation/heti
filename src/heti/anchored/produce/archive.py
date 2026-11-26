@@ -57,6 +57,7 @@ import json
 import os
 import pathlib
 import shutil
+import stat
 import tempfile
 from dataclasses import dataclass
 
@@ -290,7 +291,13 @@ def read(*, archive, home: str, secret: str) -> Restoration:
     entry name escapes the home, and that what it holds is shaped like a lockbox — is settled from
     the manifest and the entry list, and only then is a byte written. So a refusal always leaves
     the destination exactly as it was found.
+
+    First of all, the platform: where permission bits do not decide who may read a file, the
+    permissions :func:`_match_mode` restores would be a promise the platform does not keep, so
+    nothing is unpacked at all (@6u09gqsv).
     """
+    if not _modes_decide_access():
+        raise errors.UNENFORCEABLE_PERMISSIONS(platform=os.name)
     where = _demand_readable(archive)
     with where as source:
         described = _demand_manifest(source, secret=secret)
@@ -384,7 +391,7 @@ def _unpack(source, *, names, home: str, rows, created: str) -> Restoration:
     try:
         for name in names:
             written = source.extract(name, path=staged)
-            _match_mode(source.getinfo(name), written)
+            _match_mode(source.getinfo(name), written, home=home)
         os.replace(staged, home)
     except pyzipper.BadZipFile as failure:
         # AES over a zip authenticates as well as encrypts, and an entry whose bytes were altered
@@ -407,7 +414,7 @@ def _unpack(source, *, names, home: str, rows, created: str) -> Restoration:
     return Restoration(path=home, created=created, files=len(names), reresolutions=rows)
 
 
-def _match_mode(entry, written: str) -> None:
+def _match_mode(entry, written: str, *, home: str) -> None:
     """Give a restored file the permissions it had when it was archived.
 
     Python's own extraction does not, so a keystore that was readable by its owner alone comes
@@ -419,10 +426,24 @@ def _match_mode(entry, written: str) -> None:
     this exists to undo is a loosening of readability, and those three bits say something about
     the restoring machine that whoever wrote the archive had no standing to decide — a backup is
     something a person is handed, and untrusted input never carries authority.
+
+    That holds only where the mode bits are the access check, which is why :func:`read` refuses
+    anywhere else before calling this (@6u09gqsv): on Windows ``os.chmod`` keeps the read-only bit
+    and nothing more.
     """
     mode = entry.external_attr >> 16
     if mode:
-        os.chmod(written, mode & 0o0777)  # ~2h34
+        os.chmod(written, mode & 0o0777)
+        # A POSIX platform is not a POSIX filesystem: Linux FAT reports the chmod as done and
+        # keeps nothing. The staged copy sits beside the destination, on its filesystem, so the
+        # mode read back here is the one the restored keystore would have (@6u09gqsv).
+        if stat.S_IMODE(os.stat(written).st_mode) != mode & 0o0777:
+            raise errors.PERMISSIONS_NOT_KEPT(path=home)
+
+
+def _modes_decide_access() -> bool:
+    """Whether POSIX permission bits are what decides who may read a file here."""
+    return os.name == "posix"
 
 
 def _demand_report(rows) -> tuple[Reresolution, ...]:

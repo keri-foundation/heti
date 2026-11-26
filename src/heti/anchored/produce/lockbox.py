@@ -54,6 +54,7 @@ from . import archive as archiving
 from . import (algorithms, credentials, declaring, designation, errors, escrow, external, grouping,
                keystate, notifying, pending, readthrough, schemas, sealing, witnessing)
 from . import copies as copies_
+from . import mounts
 from .algorithms import Algorithm
 from .egress import Egress
 from .lanes import Lanes
@@ -373,6 +374,12 @@ class Lockbox:
             raise errors.NO_PARENT(parent=str(parent))
         if _keystore(home).exists():
             raise errors.LOCKBOX_EXISTS(path=home)
+        # A restore writes the same three stores a create makes, so it asks the same question
+        # before staging a byte, rather than leaving key material on a mount open would refuse.
+        # It stages in the parent, so the parent is asked too: a local destination under a
+        # network parent would otherwise put the unpacked lockbox on the mount first.
+        _demand_local_stores(home)
+        mounts.demand_local(path=str(parent))
         return archiving.read(archive=archive, home=home, secret=secret)
 
     # --- the lifetime ---
@@ -1976,6 +1983,16 @@ def _describe(home: str) -> str:
     return "the directory is there but holds no keystore"
 
 
+def _demand_local_stores(home: str) -> None:
+    """Refuse unless each LMDB store a lockbox keeps in ``home`` would sit on a local disk.
+
+    Three of them: keys, events and registries, since LMDB forbids a network filesystem for each
+    (@50ccwdj4). Asked of the nearest directory that exists, so it makes nothing.
+    """
+    for store in (_keystore(home), _events(home), _registry_store(home)):
+        mounts.demand_local(path=str(store))
+
+
 def _prepare(home: str) -> None:
     """Make the directories heti wants, so hio never has to and never gets to choose.
 
@@ -1986,9 +2003,13 @@ def _prepare(home: str) -> None:
     (@4ee64h25): ``Filer.remake`` only calls ``makedirs`` when the path does not already exist, so
     a path that already exists is a path it cannot move.
 
-    Any refusal here is the operating system's, and it is reported in the operating system's own
-    words.
+    Before either, it asks whether each of the three LMDB stores (keys, events, registries) would
+    sit on a local disk, because LMDB forbids a
+    network filesystem and a writable one is not therefore a safe one (@50ccwdj4). That is asked
+    first so a refusal makes nothing. Any other refusal here is the operating system's, and it is
+    reported in the operating system's own words.
     """
+    _demand_local_stores(home)
     try:
         for wanted in (_keystore(home), _events(home), pathlib.Path(home, "keri", "cf")):
             os.makedirs(wanted, exist_ok=True)  # cf holds a file, so only its directory is ours
