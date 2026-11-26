@@ -376,7 +376,10 @@ class Lockbox:
             raise errors.LOCKBOX_EXISTS(path=home)
         # A restore writes the same three stores a create makes, so it asks the same question
         # before staging a byte, rather than leaving key material on a mount open would refuse.
+        # It stages in the parent, so the parent is asked too: a local destination under a
+        # network parent would otherwise put the unpacked lockbox on the mount first.
         _demand_local_stores(home)
+        mounts.demand_local(path=str(parent))
         return archiving.read(archive=archive, home=home, secret=secret)
 
     # --- the lifetime ---

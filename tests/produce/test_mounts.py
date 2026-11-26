@@ -228,3 +228,22 @@ def test_a_restore_refuses_a_destination_on_a_network_filesystem_and_writes_noth
         produce.Lockbox.restore(archive=archive, path=str(destination), secret=passcode)
     assert not destination.exists()
     assert [path.name for path in tmp_path.iterdir() if path.name.startswith(".heti-restore-")] == []
+
+
+def test_a_restore_refuses_when_its_staging_directory_would_be_on_a_network_filesystem(
+        home, passcode, recovery, tmp_path, raises_code, linux):
+    """A restore stages beside the destination, in its parent. A local destination under a network
+    parent would put the unpacked lockbox on the mount before the move failed (codex's fix pass on
+    #54), so the parent is asked about too."""
+    with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery):
+        pass
+    archive = str(tmp_path / "backup.zip")
+    produce.Lockbox.back_up(path=home, passcode=passcode, archive=archive)
+    parent = tmp_path / "remote-parent"
+    destination = parent / "local-mount"
+    destination.mkdir(parents=True)
+
+    linux(_Linux(NFS, where=lambda path: path == str(parent)))
+    with raises_code(errors.REMOTE_FILESYSTEM):
+        produce.Lockbox.restore(archive=archive, path=str(destination), secret=passcode)
+    assert [path.name for path in parent.iterdir()] == ["local-mount"]
