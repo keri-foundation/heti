@@ -326,6 +326,13 @@ REGISTER: dict[str, Wording] = {
              "isn't computed from its own bytes is one nobody could safely issue under. Check "
              "that the file is the whole schema and nothing has been edited since it was made.",
     ),
+    "e.input.range.issuance.f": Wording(
+        title="Those answers are more than one credential can hold, so nothing was issued.",
+        detail="Together they come to more than {limit} {measure}, which is the most I will put "
+               "into a single credential.",
+        hint="One of the answers is probably a whole document or image pasted in. A credential "
+             "should name a large thing by its digest or address, not carry it.",
+    ),
     "e.proof.schema.said.f": Wording(
         title="That address served a different schema from the one you asked for, so I stored "
               "nothing.",

@@ -383,3 +383,255 @@ def test_the_detector_passes_a_bounded_read_and_ignores_modules_without_httpx():
     assert violations(_DELEGATED, "x.py") == []
     assert violations(_NOT_HTTP, "x.py") == []
     assert violations(_FIELD_NAME_ELSEWHERE, "x.py") == [], "a field name is self.<name> only"
+
+
+# --- issuance content: the second door set (@48xdg2s2, tick 6hq6) ---
+#
+# Every verb that builds a credential from caller content takes it under one of these names, and
+# every such public verb either calls the issuance door as the first thing it does — after its
+# own imports — passing it every content input it takes, or hands the content to a function that
+# does. The door's own bounds are tests/produce/test_issuance_bounds.py; this keeps the set of
+# verbs that reach it complete, so a new verb taking `attributes` is red until it is bounded.
+
+#: The parameter names that carry credential content into a verb. Any public function taking
+#: one of them is a door or a delegate.
+ISSUANCE_INPUTS = frozenset({"attributes", "aggregate", "edge", "rules"})
+
+#: What a door must pass on to the bound, whichever of these it takes: everything the ACDC carries.
+ISSUANCE_CONTENT = ISSUANCE_INPUTS | {"schema", "issuee", "nonce"}
+
+ISSUANCE_DOOR = "_bounded_issuance"
+
+#: (module, qualified name) -> the (module, qualified name) it hands its content to, which must
+#: be a door. A method is named ``Class.method``.
+ISSUANCE_DELEGATES: dict[tuple[str, str], tuple[str, str]] = {
+    ("anchored/produce/grouping.py", "Membership.propose_issuance"):
+        ("anchored/produce/grouping.py", "propose_issuance"),
+}
+
+#: (module, function) -> why a public function taking one of the names above builds no credential.
+#: The census matches on parameter names, so a verb that shares one without building an ACDC is
+#: named here with its reason, and an exemption that no longer names a function fails.
+ISSUANCE_EXEMPT: dict[tuple[str, str], str] = {
+    ("anchored/produce/facets.py", "OwnFacet.exchange"):
+        "builds a KERI exn, not an ACDC; exchanging.py bounds its body (EXCHANGE_OVERSIZE)",
+    ("anchored/produce/facets.py", "OwnFacet.exchange_async"):
+        "exchange, awaited; the same exn body and the same bound",
+    ("anchored/produce/verifying.py", "_Walker.leaf"):
+        "a chain verifier's hook: its edge is one under verification, never content to build",
+}
+
+
+def _functions(tree: ast.AST) -> list:
+    return [node for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+
+def _qualified(tree: ast.AST) -> list[tuple[str, ast.AST]]:
+    """Every function in ``tree`` with its qualified name: ``Class.method`` for a method, so a
+    module function and a method that share a name are two verbs, not one defined twice."""
+    found = []
+
+    def walk(node, prefix):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef):
+                walk(child, prefix + (child.name,))
+            elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                found.append((".".join(prefix + (child.name,)), child))
+                walk(child, prefix + (child.name,))
+            else:
+                walk(child, prefix)  # a def under an if or a try is still a def of this scope
+
+    walk(tree, ())
+    return found
+
+
+def _parameters(function) -> set[str]:
+    arguments = function.args
+    return {a.arg for a in arguments.posonlyargs + arguments.args + arguments.kwonlyargs}
+
+
+def _calls_named(function, name: str) -> list[ast.Call]:
+    return [node for node in ast.walk(function) if isinstance(node, ast.Call)
+            and ((isinstance(node.func, ast.Name) and node.func.id == name)
+                 or (isinstance(node.func, ast.Attribute) and node.func.attr == name))]
+
+
+def _door_violation(function, where: str, name: str) -> str | None:
+    """Why ``function`` is not a door, or None when it is one."""
+    body = list(function.body)
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
+            and isinstance(body[0].value.value, str):
+        body = body[1:]  # the docstring
+    while body and isinstance(body[0], (ast.Import, ast.ImportFrom)):
+        body = body[1:]
+    first = body[0].value if body and isinstance(body[0], ast.Expr) else None
+    if not (isinstance(first, ast.Call) and first in _calls_named(body[0], ISSUANCE_DOOR)):
+        return (f"{where}:{function.lineno} {name}: takes credential content and does "
+                f"not call {ISSUANCE_DOOR}() as the first thing it does")
+    passed = {k.arg for k in first.keywords
+              if isinstance(k.value, ast.Name) and k.value.id == k.arg}
+    missing = sorted((_parameters(function) & ISSUANCE_CONTENT) - passed)
+    if missing:
+        return (f"{where}:{function.lineno} {name}: does not hand {', '.join(missing)} "
+                f"to {ISSUANCE_DOOR}()")
+    return None
+
+
+def issuance_violations(sources: dict[str, str],
+                        delegates: dict[tuple[str, str], tuple[str, str]],
+                        exempt=frozenset()) -> list[str]:
+    """Every verb taking credential content that does not bound it, across ``sources``."""
+    trees = {where: ast.parse(source) for where, source in sources.items()}
+    defined: dict[tuple[str, str], list] = {}
+    for where, tree in trees.items():
+        for name, function in _qualified(tree):
+            defined.setdefault((where, name), []).append(function)
+    found = []
+    for (where, name), functions in sorted(defined.items()):
+        public = not name.rsplit(".", 1)[-1].startswith("_") and any(
+            _parameters(f) & ISSUANCE_INPUTS for f in functions)
+        if (not public and (where, name) not in delegates.values()) or (where, name) in exempt:
+            continue
+        if len(functions) > 1:
+            found.append(f"{where} {name}: defined twice, so the census cannot tell which is "
+                         f"the door; give one of them another name")
+            continue
+        (function,) = functions
+        target = delegates.get((where, name))
+        if target is None:
+            if (violation := _door_violation(function, where, name)) is not None:
+                found.append(violation)
+            continue
+        if not _calls_named(function, target[1].rsplit(".", 1)[-1]):
+            found.append(f"{where}:{function.lineno} {name}: is listed as delegating to "
+                         f"{target[1]}, and does not call it")
+        if target in delegates:
+            found.append(f"{where} {name}: delegates to {target[1]}, which delegates again; "
+                         f"name the door itself")
+        elif target not in defined:
+            found.append(f"{where} {name}: delegates to {target[1]}, which {target[0]} does "
+                         f"not define")
+    return found
+
+
+def test_every_verb_taking_credential_content_bounds_it():
+    sources = {str(path.relative_to(SRC)): path.read_text() for path in _modules()}
+    found = issuance_violations(sources, ISSUANCE_DELEGATES, ISSUANCE_EXEMPT)
+    assert not found, "\n".join(found)
+
+
+def test_every_issuance_exemption_still_names_a_function():
+    """An exemption outliving its site would silently cover whatever takes the name next."""
+    for where, name in ISSUANCE_EXEMPT:
+        tree = ast.parse((SRC / where).read_text())
+        assert any(name == qualified for qualified, _ in _qualified(tree)), (where, name)
+
+
+def test_an_exempt_verb_is_not_counted_as_a_missing_door():
+    assert issuance_violations({"x.py": _NO_DOOR}, {}, {("x.py", "issue")}) == []
+
+
+def test_the_issuance_census_finds_the_verbs_it_exists_for():
+    """A census that matched nothing would pass forever; these four doors are the ones @48xdg2s2
+    names, so losing one from the walk is a change somebody has to make on purpose."""
+    doors = set()
+    for path in _modules():
+        where = str(path.relative_to(SRC))
+        for name, function in _qualified(ast.parse(path.read_text())):
+            if _calls_named(function, ISSUANCE_DOOR) and function.name != ISSUANCE_DOOR:
+                doors.add((where, name))
+    assert {("anchored/produce/registries.py", "Registry._issue_blinded"),
+            ("anchored/produce/registries.py", "issue_direct"),
+            ("anchored/produce/facets.py", "OwnFacet.issue_signed"),
+            ("anchored/produce/grouping.py", "propose_issuance")} <= doors
+
+
+_NO_DOOR = '''
+def issue(*, schema, attributes):
+    return dict(attributes)
+'''
+
+_DOOR_LATE = '''
+def issue(*, schema, attributes):
+    held = dict(attributes)
+    _bounded_issuance(schema=schema, attributes=attributes)
+'''
+
+_DOOR_PARTIAL = '''
+def issue(*, schema, attributes, edge=None):
+    """Docstring."""
+    from . import registries
+    registries._bounded_issuance(schema=schema, attributes=attributes)
+'''
+
+_DOOR = '''
+def issue(*, schema, attributes, edge=None):
+    """Docstring."""
+    from . import registries
+    registries._bounded_issuance(schema=schema, attributes=attributes, edge=edge)
+    return dict(attributes)
+'''
+
+_PRIVATE = '''
+def _minted(schemer, attributes):
+    return dict(attributes)
+'''
+
+_DELEGATE = '''
+def issue(*, attributes):
+    return _issue(attributes=attributes)
+def _issue(*, attributes):
+    _bounded_issuance(attributes=attributes)
+'''
+
+_TWICE = '''
+def issue(*, attributes):
+    _bounded_issuance(attributes=attributes)
+if True:
+    def issue(*, attributes):
+        return dict(attributes)
+'''
+
+_SAME_NAME_TWO_CLASSES = '''
+class A:
+    def issue(self, *, attributes):
+        _bounded_issuance(attributes=attributes)
+class B:
+    def issue(self, *, attributes):
+        return dict(attributes)
+'''
+
+
+def test_the_issuance_census_catches_a_verb_that_skips_or_delays_the_door():
+    (found,) = issuance_violations({"x.py": _NO_DOOR}, {})
+    assert "does not call _bounded_issuance()" in found
+    (found,) = issuance_violations({"x.py": _DOOR_LATE}, {})
+    assert "first thing" in found
+    (found,) = issuance_violations({"x.py": _DOOR_PARTIAL}, {})
+    assert "does not hand edge" in found
+    (found,) = issuance_violations({"x.py": _SAME_NAME_TWO_CLASSES}, {})
+    assert "B.issue" in found and "does not call _bounded_issuance()" in found
+    found = issuance_violations({"x.py": _TWICE}, {})
+    assert any("defined twice" in line for line in found)
+
+
+def test_the_issuance_census_passes_a_door_and_ignores_private_helpers():
+    assert issuance_violations({"x.py": _DOOR}, {}) == []
+    assert issuance_violations({"x.py": _PRIVATE}, {}) == []
+    assert issuance_violations({"x.py": _DELEGATE}, {("x.py", "issue"): ("x.py", "_issue")}) == []
+
+
+def test_the_issuance_census_checks_what_a_delegate_names():
+    found = issuance_violations({"x.py": _NO_DOOR}, {("x.py", "issue"): ("x.py", "_issue")})
+    assert any("does not call it" in line for line in found)
+    found = issuance_violations({"x.py": _DELEGATE}, {("x.py", "issue"): ("y.py", "_issue")})
+    assert any("does not define" in line for line in found)
+    found = issuance_violations({"x.py": _DELEGATE}, {("x.py", "issue"): ("x.py", "_issue"),
+                                                     ("x.py", "_issue"): ("x.py", "issue")})
+    assert any("delegates again" in line for line in found)
+    # A named delegate that is not a door is caught as a door violation of its own.
+    found = issuance_violations({"x.py": _DELEGATE.replace(
+        "_bounded_issuance(attributes=attributes)", "return attributes")},
+        {("x.py", "issue"): ("x.py", "_issue")})
+    assert any("_issue" in line and "first thing" in line for line in found)

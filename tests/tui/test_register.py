@@ -162,6 +162,8 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
                                     "as revoked",
     produce_errors.SCHEMA_MISMATCH: "issue, multisig issue: the answers do not fit the schema "
                                     "named",
+    produce_errors.ISSUANCE_OVERSIZE: "issue, multisig issue: the answers, a pasted document "
+                                      "say, are past the issuance bound",
     produce_errors.SCHEMA_DIALECT: "issue, multisig issue, credential: the schema is not JSON "
                                    "Schema 2020-12",
     # `backup <path> [--secret] [--force]`

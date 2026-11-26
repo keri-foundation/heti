@@ -555,6 +555,8 @@ class OwnFacet(Facet):
         from keri.kering import Vrsn_2_0
         from . import registries, verifying
         from .grouping import GroupFacet, own_facet
+        registries._bounded_issuance(schema=schema, issuee=issuee, attributes=attributes,
+                                     nonce=nonce)
 
         if isinstance(own_facet(lockbox=self._lockbox, aid=self._aid), GroupFacet):
             raise GROUP_SINGLE_SIGNATURE(aid=self._aid)
@@ -881,6 +883,8 @@ class OwnFacet(Facet):
 
         from . import blinding, registries
 
+        registries._bounded_issuance(schema=schema, attributes=attributes, aggregate=aggregate,
+                                     issuee=issuee, edge=edge, rules=rules, nonce=nonce)
         self._lockbox._open_or_raise()
         state = self.key_state
         _demand_live(state)
@@ -1074,14 +1078,16 @@ class OwnFacet(Facet):
 
         ``strict_direct=False`` issues under a schema that admits ``rd``, as ACDC v1.0 allows and
         as only a verifier passing the same flag accepts (@8k0xerwm)."""
+        from . import registries
         from .grouping import GroupFacet, own_facet
+
+        registries._bounded_issuance(schema=schema, attributes=attributes, issuee=issuee,
+                                     edge=edge, rules=rules, nonce=nonce)
 
         # OwnFacet is public, so its Python class says nothing about the AID's actual control.
         # Resolve it through the lockbox before a one-member anchor can be written.
         if isinstance(own_facet(lockbox=self._lockbox, aid=self._aid), GroupFacet):
             raise GROUP_DIRECT_ISSUANCE(aid=self._aid)
-        from . import registries
-
         return await registries.issue_direct(facet=self, schema=schema, attributes=attributes,
                                              issuee=issuee, edge=edge, rules=rules,
                                              compact_rules=compact_rules, nonce=nonce,

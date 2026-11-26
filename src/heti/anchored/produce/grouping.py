@@ -2200,7 +2200,7 @@ def _demand_issuance(facet, described: GroupIssuance, body) -> None:
     that cannot open the salt cannot tell what the blinded update commits to, so it signs nothing
     (@8phxpyt7).
     """
-    from .registries import ISSUED
+    from .registries import ISSUED, _demand_built
 
     lockbox = facet._lockbox
     _demand_group_member(facet, described)
@@ -2218,6 +2218,7 @@ def _demand_issuance(facet, described: GroupIssuance, body) -> None:
         _demand_anchorable(lockbox, described)
         _demand_fresh_registry(lockbox, described.gid, described.regid)
     schemer = lockbox._schema(described.schema)
+    _demand_built(acdc)
     fitness.fit(schemer, acdc.raw, misfit=errors.SCHEMA_MISMATCH)
     _demand_blinded(described, bup, salt=_salt_of(facet, described), prior=rip, state=ISSUED)
 
@@ -2561,7 +2562,11 @@ def propose_issuance(*, facet, schema, attributes, issuee, rules, compact_rules,
     # Imported here rather than at module scope because `registries` reaches back into this module
     # from inside its own methods, and the deferral is what keeps that from being a cycle.
     from . import blinding
-    from .registries import _demand_compact_flag, _minted, _ruled
+    from .registries import (_bounded_issuance, _demand_built, _demand_compact_flag, _minted,
+                             _ruled)
+
+    _bounded_issuance(schema=schema, attributes=attributes, issuee=issuee, rules=rules,
+                      stamp=stamp)
 
     lockbox = facet._lockbox
     lockbox._open_or_raise()
@@ -2586,6 +2591,7 @@ def propose_issuance(*, facet, schema, attributes, issuee, rules, compact_rules,
                              attribute=attrs, iseaid=issuee, rule=rule)
     # Before anything is ingested or anchored: an issuer that cannot validate its own
     # credential must not commit to it, and must not ask anybody else to (@7wd9j4m4).
+    _demand_built(acdc)
     fitness.fit(schemer, acdc.raw, misfit=errors.SCHEMA_MISMATCH)
 
     salt = blinding.mint()
