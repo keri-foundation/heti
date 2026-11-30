@@ -24,11 +24,27 @@ from heti.anchored import produce
 
 RECOVERY = produce.new_recovery_code()
 
+PASSCODE = "0123456789abcdefghijk"
+"""The passcode `create` generates in this suite, and the `passcode` fixture's value."""
+
+PASSCODE_SHOWN = (
+    f"Your passcode is {PASSCODE}.\n"
+    "Save it in a password manager. You need it every time you open this lockbox, and "
+    "heti never stores it. If you lose it, nothing can open this lockbox again.\n"
+)
+"""What `create` shows before anything else (`this.i` @58jdqk6c)."""
+
 
 @pytest.fixture(autouse=True)
 def fixed_recovery_code(monkeypatch):
     """Keep confirmation scripts and screen expectations deterministic."""
     monkeypatch.setattr(produce, "new_recovery_code", lambda: RECOVERY)
+
+
+@pytest.fixture(autouse=True)
+def fixed_passcode(monkeypatch):
+    """`create` generates its passcode (`this.i` @58jdqk6c); pin it so scripts can open the box."""
+    monkeypatch.setattr(produce, "new_passcode", lambda: PASSCODE)
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -171,15 +187,18 @@ def console_factory(rendered):
     from heti.tui.console import Console
 
     def _make(color=False, answers=(), secrets=(), prompts=None, recovery_answers=None,
-              recovery_secret=None):
+              recovery_secret=None, passcode_answers=None):
         answer_feed, secret_feed = iter(answers), iter(secrets)
         recovery_feed = iter(recovery_answers) if recovery_answers is not None else None
+        passcode_feed = iter(passcode_answers) if passcode_answers is not None else None
 
         def ask(prompt):
             if prompts is not None:
                 prompts.append(prompt)
             if prompt == "Type the recovery code back: ":
                 return RECOVERY if recovery_feed is None else _next(recovery_feed)
+            if prompt == "Type the passcode back: ":
+                return PASSCODE if passcode_feed is None else _next(passcode_feed)
             return _next(answer_feed)
 
         def ask_secret(prompt):
@@ -223,5 +242,5 @@ def home(tmp_path):
 
 @pytest.fixture
 def passcode():
-    """A passcode at keripy's 21-character floor."""
-    return "0123456789abcdefghijk"
+    """The passcode `create` generates here (see PASSCODE), in keripy's format (@58jdqk6c)."""
+    return PASSCODE

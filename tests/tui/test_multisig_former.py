@@ -14,7 +14,7 @@ from heti.anchored import produce
 from heti.tui.commands import run_line
 from heti.tui.session import Session
 
-PASSCODE = "former-member-passcode-0123"
+PASSCODE = "formerMemberPasscode1"
 
 
 @pytest.fixture

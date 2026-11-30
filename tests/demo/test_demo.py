@@ -164,7 +164,9 @@ async def test_the_transcript_shows_the_whole_story(performance):
     # before Alice issues rather than a choice between several (`this.i` @7dcltme4).
     assert "owns no registries. Each credential it issues gets one of its own." in shown
     assert "grade: gold" in shown
-    assert "Passcode: •" in shown, "a secret is shown as typed, never as itself"
+    # create generates the passcode and shows it (`this.i` @58jdqk6c); the transcript names it
+    # rather than printing it, so a secret never appears as itself.
+    assert "Your passcode is «alice's passcode»." in shown
     # The nested wizard actually walked something nested, asked a list its length, and
     # resolved a macro rather than the person typing a timestamp out.
     assert "standing.committees — how many?" in shown

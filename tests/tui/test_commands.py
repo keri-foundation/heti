@@ -7,7 +7,7 @@ builds an ``OtherFacet`` directly and gives it an alias, which puts the contact 
 same store the resolved path would use.
 """
 
-from .conftest import RECOVERY
+from .conftest import PASSCODE_SHOWN, RECOVERY
 
 import io
 import os
@@ -96,7 +96,7 @@ def test_help_lists_every_command(console_factory, assert_plain_parity):
         "\n"
         "  help                                                     Show every command and what it does.\n"
         "  open <path>                                              Open the lockbox at <path>; I ask for its passcode.\n"
-        "  create <path>                                            Create a new lockbox at <path>; I ask for a passcode.\n"
+        "  create <path>                                            Create a new lockbox at <path>; I make its passcode and show it once.\n"
         "  recovery                                                 Give an older lockbox a recovery code; I show it once.\n"
         "  use <alias>                                              Act as the identifier <alias> names from now on.\n"
         "  identifiers                                              List your own identifiers — the capacities you can act in.\n"
@@ -253,7 +253,8 @@ def test_create_builds_a_lockbox_and_adopts_it(home, passcode, console_factory):
     status, out, _ = _run(f'create "{home}"', session)
     assert status == 0
     assert out == (
-        f"Your recovery code is {RECOVERY}.\n"
+        PASSCODE_SHOWN
+        + f"Your recovery code is {RECOVERY}.\n"
         "Write it down and keep it apart from this lockbox and its backups. "
         "You need it to mint, rotate, or abandon an identifier. "
         "heti never stores it. If you lose it, none of this lockbox's identifiers "
@@ -264,11 +265,34 @@ def test_create_builds_a_lockbox_and_adopts_it(home, passcode, console_factory):
     session.lockbox.close()
 
 
-def test_create_passes_the_short_passcode_refusal_through(home, console_factory):
-    session = _session(console_factory, secrets=["tooshort"])
-    status, _, err = _run(f'create "{home}"', session)
+def test_create_generates_the_passcode_and_asks_for_none(home, console_factory):
+    """A passcode is generated, never chosen (`this.i` @58jdqk6c), so create never asks for one."""
+    prompts = []
+    session = _session(console_factory, prompts=prompts)
+    assert run_line(f'create "{home}"', session) == 0
+    assert "Passcode: " not in prompts and "Type the passcode back: " in prompts
+    session.lockbox.close()
+
+
+def test_create_builds_nothing_when_the_passcode_is_not_typed_back(home, console_factory):
+    session = _session(console_factory, passcode_answers=["wrong", "still wrong", "nope"])
+    status, out, err = _run(f'create "{home}"', session)
     assert status == 2 and session.lockbox is None
-    assert "e.input.range.passcode.f" in err
+    assert out.count("That did not match.") == 2
+    assert "e.input.missing.confirmation.passcode.f" in err
+    assert not os.path.exists(home)
+
+
+def test_a_passcode_typed_back_with_stray_spaces_still_matches(home, console_factory):
+    session = _session(console_factory, passcode_answers=["  0123456789abcdefghijk "])
+    assert run_line(f'create "{home}"', session) == 0
+    session.lockbox.close()
+
+
+def test_running_out_of_input_at_the_passcode_is_not_a_confirmation(home, console_factory):
+    session = _session(console_factory, passcode_answers=[])
+    status, _, err = _run(f'create "{home}"', session)
+    assert status == 2 and "e.input.missing.confirmation.passcode.f" in err
 
 
 def test_create_will_not_write_over_an_existing_lockbox(home, passcode, console_factory):

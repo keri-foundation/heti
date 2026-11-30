@@ -27,6 +27,7 @@ import os
 import pathlib
 import secrets
 import shutil
+import string
 import threading
 import time
 import urllib.parse
@@ -62,8 +63,23 @@ from .facets import OtherFacet, OwnFacet, demand_held
 from .naming import Naming
 from .locking import Claim, Locks
 
-PASSCODE_FLOOR = 21
-"""keripy's own minimum, restated here because heti refuses *before* keripy would."""
+PASSCODE_LENGTH = 21
+"""Characters in a passcode: exactly what keripy reads (keri/app/habbing.py:265)."""
+
+PASSCODE_CHARS = string.ascii_letters + "123456789"
+"""What :func:`new_passcode` draws from, as ``kli passcode generate`` does (no 0, so nothing is
+mistaken for O). Every one of them is a base64 character, which is what keripy reads."""
+
+_BASE64URL = frozenset(string.ascii_letters + string.digits + "-_")
+
+
+def new_passcode() -> str:
+    """A passcode for a new lockbox, made the way ``kli passcode generate`` makes one (@58jdqk6c).
+
+    21 characters drawn at random from :data:`PASSCODE_CHARS`, about 124 bits. heti generates every
+    passcode, because the word means a secret nobody chose. Keep it in a password manager or an
+    application's secret store; nothing recovers a lockbox without it."""
+    return "".join(secrets.choice(PASSCODE_CHARS) for _ in range(PASSCODE_LENGTH))
 
 ENVIRONMENT = "lockbox"
 """The keripy environment name inside a home. Fixed: one home holds one lockbox."""
@@ -204,9 +220,9 @@ class Lockbox:
                egress=None) -> Lockbox:
         """Build a lockbox at ``path``, refusing anything already there.
 
-        The passcode floor is checked here and nowhere else. On create it is a refusal to build
-        something weak, which is a decision still worth making; on open it is only a passcode that
-        does not work, and saying which way it failed helps whoever is guessing (@60sgyvuq).
+        ``passcode`` is one :func:`new_passcode` made, or one in the same format, which is
+        keripy's: 21 base64url characters. Anything else is refused, because a passcode is
+        generated rather than chosen (@58jdqk6c).
 
         ``key_state`` is the policy every verify follows for another identifier's key state
         (@58m9nwx0). The default gathers from that identifier's own witnesses, then falls back to
@@ -220,8 +236,6 @@ class Lockbox:
         """
         _check_policy(key_state)
         _check_passcode(passcode)
-        if len(passcode) < PASSCODE_FLOOR:
-            raise errors.SHORT_PASSCODE(floor=PASSCODE_FLOOR, length=len(passcode))
         sealing._key(recovery)
 
         home = _resolve(path)
@@ -313,8 +327,8 @@ class Lockbox:
         is written. That is what makes the default key trustworthy: leave ``secret`` out and the
         archive is keyed by the lockbox's own passcode, so there is one secret to lose rather than
         two, and an archive keyed by a mistyped one would only be discovered by whoever needed it.
-        Pass ``secret`` to choose a different one deliberately; it carries the same length floor,
-        because the archive protects everything the lockbox protects.
+        Pass ``secret`` to key it differently on purpose; it is held to the passcode's format,
+        one :func:`new_passcode` made, because the archive protects everything the lockbox protects.
 
         Refuses to write over a file that is already there unless ``force`` says to.
         """
@@ -380,6 +394,8 @@ class Lockbox:
         # network parent would otherwise put the unpacked lockbox on the mount first.
         _demand_local_stores(home)
         mounts.demand_local(path=str(parent))
+        if not _well_formed(secret):
+            raise errors.MALFORMED_SECRET()
         return archiving.read(archive=archive, home=home, secret=secret)
 
     # --- the lifetime ---
@@ -1932,24 +1948,33 @@ def _check_policy(key_state) -> None:
 
 
 def _check_passcode(passcode) -> None:
+    """Refuse a passcode that is not keripy's own format (@58jdqk6c): 21 base64url characters.
+
+    The format is no secret, so saying a passcode is malformed tells a guesser nothing a wrong one
+    would not. A string in the format can still be a weak one a person typed; the format is what
+    heti can check, and new_passcode is what makes the right thing the easy one."""
     if not isinstance(passcode, str):
         raise TypeError(f"passcode must be a str, not {type(passcode).__name__}")
+    if not _well_formed(passcode):
+        raise errors.MALFORMED_PASSCODE()
+
+
+def _well_formed(code: str) -> bool:
+    return len(code) == PASSCODE_LENGTH and all(char in _BASE64URL for char in code)
 
 
 def _check_secret(secret, passcode: str) -> str:
-    """Which secret an archive is keyed by, and whether it is strong enough to key one.
+    """Which secret an archive is keyed by, canonical, and refused if heti did not generate it.
 
-    The passcode when nothing else was chosen (@0sp4ygs0: one secret to lose rather than two), and
-    the floor applies either way — the archive holds everything the lockbox holds, so a weak secret
-    here is the weakness :meth:`Lockbox.create` refuses, one artifact along. The passcode arriving
-    below the floor is possible for a lockbox built before the floor existed, and is refused by the
-    same leaf rather than by a special case.
+    The passcode when nothing else was chosen (@0sp4ygs0: one secret to lose rather than two). A
+    secret chosen in its place is held to the passcode's format (@58jdqk6c), because the archive
+    holds everything the lockbox holds.
     """
     if secret is not None and not isinstance(secret, str):
         raise TypeError(f"secret must be a str or None, not {type(secret).__name__}")
     chosen = passcode if secret is None else secret
-    if len(chosen) < PASSCODE_FLOOR:
-        raise errors.SHORT_SECRET(floor=PASSCODE_FLOOR, length=len(chosen))
+    if not _well_formed(chosen):
+        raise errors.MALFORMED_SECRET()
     return chosen
 
 

@@ -33,7 +33,7 @@ that really receipt can show that.
 
 from __future__ import annotations
 
-from .conftest import RECOVERY
+from .conftest import PASSCODE_SHOWN, RECOVERY
 
 import asyncio
 import os
@@ -257,7 +257,8 @@ def test_create_without_an_application_config_is_exactly_what_it_was(home, passc
 
     assert (status, err) == (0, "")
     assert out == (
-        f"Your recovery code is {RECOVERY}.\n"
+        PASSCODE_SHOWN
+        + f"Your recovery code is {RECOVERY}.\n"
         "Write it down and keep it apart from this lockbox and its backups. "
         "You need it to mint, rotate, or abandon an identifier. "
         "heti never stores it. If you lose it, none of this lockbox's identifiers "
@@ -280,7 +281,8 @@ def test_create_copies_the_application_config_and_says_that_it_did(tmp_path, hom
     copy = config.lockbox_file(session.lockbox.path)
     assert open(copy, "rb").read() == body.encode("utf-8"), "verbatim, never rewritten"
     assert out == (
-        f"Your recovery code is {RECOVERY}.\n"
+        PASSCODE_SHOWN
+        + f"Your recovery code is {RECOVERY}.\n"
         "Write it down and keep it apart from this lockbox and its backups. "
         "You need it to mint, rotate, or abandon an identifier. "
         "heti never stores it. If you lose it, none of this lockbox's identifiers "
@@ -530,6 +532,8 @@ async def test_the_demo_does_not_read_the_config_of_whoever_runs_it(monkeypatch,
     from heti.anchored import produce
     from heti.anchored.produce import sealing
     monkeypatch.setattr(produce, "new_recovery_code", sealing.new_recovery_code)
+    from heti.anchored.produce import lockbox as lockboxing
+    monkeypatch.setattr(produce, "new_passcode", lockboxing.new_passcode)
     written(tmp_path / "config",
             naming("http://a/oobi/B/controller", "http://b/oobi/C/controller", toad=2))
     assert os.path.exists(config.application_file(os.environ)), "the fake really is in place"

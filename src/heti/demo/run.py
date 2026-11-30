@@ -37,9 +37,8 @@ from .witnesses import Witnesses
 
 __all__ = ["Performance", "perform"]
 
-PASSCODE = "0123456789abcdefghijk"
-"""One passcode for all three lockboxes, at keripy's 21-character floor. A demo that used three
-would be teaching secret management, which is not what it is for."""
+_SHOWN_PASSCODE = re.compile(r"Your passcode is ([A-Za-z0-9_-]{21})\.")
+"""How `create` shows the passcode it generated (`this.i` @58jdqk6c), read back to type it in."""
 
 SCHEMA = {
     "$id": "",
@@ -148,7 +147,9 @@ def _console(stream, party_answers: deque, party_secrets: deque, *,
 
 
 def _demo_answer(stream, prompt: str, answers: deque) -> str:
-    """Copy a newly shown recovery code back in the scripted create ceremony."""
+    """Copy a newly shown passcode or recovery code back in the scripted create ceremony."""
+    if prompt == "Type the passcode back: ":
+        answers.append(_SHOWN_PASSCODE.findall(stream.getvalue())[-1])
     if prompt == "Type the recovery code back: ":
         found = re.findall(r"Your recovery code is ([0-9A-Z-]{39})\.", stream.getvalue())
         answers.append(found[-1])
@@ -268,13 +269,15 @@ class _Demo:
         self.says(
             "A lockbox is storage and never an interface. Each of these people is at their\n"
             "own terminal, driving their own lockbox, and heti moves nothing between them. "
-            "A real lockbox shows its recovery code once, so write it down."
+            "A real lockbox shows its passcode and its recovery code once, so save both."
         )
         for who in ("alice", "bob", "carol"):
             self.joins(who)
             path = self.home / who
             self.scrub.name(str(path), f"{who}'s lockbox")
-            await self.typed(who, f"create {path}", secrets=(PASSCODE,))
+            await self.typed(who, f"create {path}")
+            self.scrub.name(_SHOWN_PASSCODE.findall(self.stream.getvalue())[-1],
+                            f"{who}'s passcode")
             self.scrub.name(self.parties[who].session.recovery, f"{who}'s recovery code")
 
     async def learn_witnesses(self) -> None:

@@ -124,6 +124,8 @@ RECOVERY_EXISTS = ErrorCode(
 )
 
 SHORT_PASSCODE = ErrorCode(
+    # The KERI 1.x holder's floor (heti.anchored.interop.keri1), which opens stores other tools
+    # made under passcodes they chose. A lockbox's own passcode is MALFORMED_PASSCODE (@58jdqk6c).
     "e.input.range.passcode.f",
     "That passcode is too short to protect a lockbox, so I won't build one around it.",
     detail="A passcode needs at least {floor} characters and yours has {length}, so I won't build "
@@ -131,6 +133,15 @@ SHORT_PASSCODE = ErrorCode(
     args=("floor", "length"),
     hint="This is checked when the lockbox is created, which is the only moment the choice is "
          "still free.",
+)
+
+MALFORMED_PASSCODE = ErrorCode(
+    # `format`, because what is wrong is the shape, which is public: saying so tells a guesser
+    # nothing a wrong passcode would not (@58jdqk6c).
+    "e.input.format.passcode.f",
+    "That passcode is not in the format heti generates.",
+    hint="A passcode is 21 base64 characters, made with new_passcode() (or kli passcode generate) "
+         "when the lockbox was created. heti does not take a password or phrase a person chose.",
 )
 
 # --- the lockbox's own condition ---
@@ -1319,14 +1330,12 @@ BLINDER_OVERSIZE = ErrorCode(
 # for BAD_PASSCODE's reason unchanged; a secret below the floor is refused at the moment the
 # archive is written, which is the one moment the choice is still free.
 
-SHORT_SECRET = ErrorCode(
-    "e.input.range.secret.f",
-    "That secret is too short to protect an archive, so I won't build one around it.",
-    detail="A secret needs at least {floor} characters and yours has {length}, so I won't write "
-           "an archive under it.",
-    args=("floor", "length"),
-    hint="The archive holds everything the lockbox holds, so this is the floor a passcode has, "
-         "one artifact along. Leave the secret out to use the lockbox's own passcode.",
+MALFORMED_SECRET = ErrorCode(
+    "e.input.format.secret.f",
+    "That secret is not in the format heti generates, so I won't key an archive with it.",
+    hint="The archive holds everything the lockbox holds, so its secret is held to the passcode's "
+         "format: make one with new_passcode(), or leave the secret out to use the lockbox's own "
+         "passcode.",
 )
 
 BAD_SECRET = ErrorCode(

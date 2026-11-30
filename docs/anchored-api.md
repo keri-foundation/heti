@@ -315,6 +315,8 @@ sketch of a one-AID `Party`, which had the arity wrong: a single identifier worn
 exactly the correlation handle isolation exists to deny.
 
 ```python
+def new_passcode() -> str: ...       # 21 random base64 characters, as `kli passcode generate`
+                                     # makes; keep it in a password manager (`@58jdqk6c`)
 def new_recovery_code() -> str: ...  # generate once and keep it apart from the lockbox
 
 class Lockbox:
@@ -832,8 +834,9 @@ first `.r` codes — everything ephemeral is `.f` because it is pure (`@x2r7mv`)
 | `e.feature.unsupported.addressing.time.f` | `as_of` was given a wall-clock instant; only sequence numbers and event SAIDs are answerable from evidence alone. |
 
 The produce half adds its own leaves in `heti.anchored.produce.errors`, graded the same way and
-listed in `this.i` `@60sgyvuq`. Three families are worth knowing from outside: a passcode that does
-not open a lockbox is one code whatever is wrong with it (`e.id.invalid.passcode.f`), the lockbox
+listed in `this.i` `@60sgyvuq`. Three families are worth knowing from outside: a passcode not in
+the format heti generates is `e.input.format.passcode.f` and a well-formed one that does not open
+the lockbox is `e.id.invalid.passcode.f` (`@58jdqk6c`), the lockbox
 lifecycle conflicts gather under `e.state.conflict.lockbox.`, and everything wrong with a witness a
 caller *named* gathers under `e.input.format.witness.`. The retryable ones are exactly the `.r`
 codes — the `e.state.pending.*` family, `e.state.missing.kel.r` and `e.env.oobi.timeout.r`;

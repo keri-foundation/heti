@@ -121,6 +121,7 @@ def test_every_minted_code_is_a_tui_leaf_reading_as_sentences():
         errors.FACET_NOT_MINE: "e.state.conflict.facet.theirs.f",
         errors.FACET_NOT_THEIRS: "e.state.conflict.facet.own.f",
         errors.CONFIRM_DECLINED: "e.input.missing.confirmation.f",
+        errors.PASSCODE_UNCONFIRMED: "e.input.missing.confirmation.passcode.f",
         errors.RECOVERY_UNCONFIRMED: "e.input.missing.confirmation.recovery-code.f",
         errors.RECOVERY_NOT_SET: "e.input.missing.confirmation.recovery-code.legacy.f",
         errors.UNCHARACTERIZED: "e.input.format.identifier.f",

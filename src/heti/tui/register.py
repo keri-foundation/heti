@@ -61,11 +61,10 @@ REGISTER: dict[str, Wording] = {
              "tell somebody guessing which half of the guess to keep. Run `open <path>` again "
              "to try another one.",
     ),
-    "e.input.range.passcode.f": Wording(
-        title="That passcode is too short to protect a lockbox, so I won't build one around it.",
-        detail="A passcode needs at least {floor} characters and yours has {length}.",
-        hint="Run `create <path>` again with a longer one. I check this only when a lockbox is "
-             "made, because that is the one moment the choice is still free.",
+    "e.input.format.passcode.f": Wording(
+        title="That isn't a passcode I made, so it can't be this lockbox's.",
+        detail="A passcode is the 21 letters and digits I showed you when the lockbox was created.",
+        hint="Copy it from wherever you saved it, such as your password manager. Capitals matter.",
     ),
 
     # --- the lockbox's own condition ---
@@ -593,11 +592,12 @@ REGISTER: dict[str, Wording] = {
 
     # --- backups: one encrypted file, and the secret that opens it ---
 
-    "e.input.range.secret.f": Wording(
-        title="That secret is too short to protect a backup, so I won't make one with it.",
-        detail="A secret needs at least {floor} characters and yours has {length}.",
-        hint="Run `backup <path> --secret` again with a longer one, or leave `--secret` off and "
-             "the backup is protected by this lockbox's own passcode instead.",
+    "e.input.format.secret.f": Wording(
+        title="That secret isn't in the form a passcode takes, so I won't protect a backup with "
+              "it.",
+        detail="A backup's secret is 21 letters and digits, the same form as a passcode, because "
+               "the backup holds everything the lockbox does.",
+        hint="Leave `--secret` off and the backup is protected by this lockbox's own passcode.",
     ),
     "e.id.invalid.secret.f": Wording(
         title="That secret doesn't open this backup.",

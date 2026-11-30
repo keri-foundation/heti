@@ -39,7 +39,8 @@ from .witnesses import Pool
 NONE = dict(witnesses=(), toad=0)
 """No witnesses, threshold nil: the one posture that completes with no network at all."""
 
-SECRET = "a different secret entirely"
+SECRET = "zyxwvutsrqponmlkjihgf"
+"""A secret chosen in place of the passcode, in the format heti generates (@58jdqk6c)."""
 """A second secret, so "keyed by the passcode by default" is testable against an alternative."""
 
 
@@ -289,12 +290,12 @@ def test_a_chosen_secret_replaces_it_rather_than_joining_it(simple, passcode, ar
     assert produce.Lockbox.restore(archive=archive, path=elsewhere, secret=SECRET).files
 
 
-def test_a_secret_below_the_floor_is_refused_before_anything_is_written(simple, passcode, archive,
-                                                                        raises_code):
-    """The archive holds everything the lockbox holds, so it carries the lockbox's own floor."""
-    with raises_code(errors.SHORT_SECRET) as caught:
+def test_a_malformed_secret_is_refused_before_anything_is_written(simple, passcode, archive,
+                                                                   raises_code):
+    """The archive holds everything the lockbox holds, so its secret is held to the passcode's
+    format (@58jdqk6c)."""
+    with raises_code(errors.MALFORMED_SECRET):
         produce.Lockbox.back_up(path=simple, passcode=passcode, archive=archive, secret="short")
-    assert "21" in str(caught.value)
     assert not pathlib.Path(archive).exists()
 
 
@@ -510,11 +511,11 @@ def test_the_wrong_secret_restores_nothing(simple, passcode, archive, elsewhere,
     assert not pathlib.Path(elsewhere).exists()
 
 
-def test_an_empty_secret_fails_the_same_way_a_wrong_one_does(simple, passcode, archive, elsewhere,
-                                                             raises_code):
-    """Telling them apart would tell somebody guessing which half of the guess to keep."""
+def test_an_empty_secret_is_malformed(simple, passcode, archive, elsewhere, raises_code):
+    """The format is public, so naming an empty secret malformed tells a guesser nothing; a
+    well-formed wrong secret is still BAD_SECRET (test_a_chosen_secret_replaces_it...)."""
     produce.Lockbox.back_up(path=simple, passcode=passcode, archive=archive)
-    with raises_code(errors.BAD_SECRET):
+    with raises_code(errors.MALFORMED_SECRET):
         produce.Lockbox.restore(archive=archive, path=elsewhere, secret="")
 
 

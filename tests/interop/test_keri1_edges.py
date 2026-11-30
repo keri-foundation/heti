@@ -10,6 +10,7 @@ from keri import kering
 from keri.core import coring, eventing, serdering, signing
 
 from heti.anchored.interop import keri1
+from heti.anchored.produce import errors
 
 
 FIXTURES = json.loads(
@@ -52,7 +53,7 @@ def test_create_checks_the_passcode_and_location(tmp_path, passcode):
         keri1.Holder.create(path=tmp_path / "holder", passcode=None)
     with pytest.raises(BakoboError) as caught:
         keri1.Holder.create(path=tmp_path / "holder", passcode="short")
-    assert caught.value.code == "e.input.range.passcode.f"
+    assert caught.value.code == errors.SHORT_PASSCODE.code
     with pytest.raises(BakoboError) as caught:
         keri1.Holder.create(path=tmp_path / "absent" / "holder", passcode=passcode)
     assert caught.value.code == "e.state.missing.parent.f"

@@ -312,6 +312,12 @@ AMBIGUOUS_CREDENTIAL = ErrorCode(
 
 # --- the ceremonies' own obstacles ---
 
+PASSCODE_UNCONFIRMED = ErrorCode(
+    "e.input.missing.confirmation.passcode.f",
+    "The passcode was not confirmed, so the lockbox was not created.",
+    hint="Run `create <path>` again, and copy the passcode exactly as shown. It is case-sensitive.",
+)
+
 RECOVERY_UNCONFIRMED = ErrorCode(
     "e.input.missing.confirmation.recovery-code.f",
     "The recovery code was not confirmed, so the lockbox was not created.",

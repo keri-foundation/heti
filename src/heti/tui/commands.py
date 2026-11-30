@@ -51,7 +51,7 @@ __all__ = ["COMMANDS", "completions", "help_text", "run_line"]
 _SURFACE: tuple[tuple[str, str], ...] = (
     ("help", "Show every command and what it does."),
     ("open <path>", "Open the lockbox at <path>; I ask for its passcode."),
-    ("create <path>", "Create a new lockbox at <path>; I ask for a passcode."),
+    ("create <path>", "Create a new lockbox at <path>; I make its passcode and show it once."),
     ("recovery", "Give an older lockbox a recovery code; I show it once."),
     ("use <alias>", "Act as the identifier <alias> names from now on."),
     ("identifiers", "List your own identifiers — the capacities you can act in."),
@@ -231,12 +231,15 @@ def create_command(arguments: list[str], session: Session) -> int:
     what this one mints under. That is a surprise waiting for whoever edits it, which is why
     the screen says out loud that a copy was taken and where it went.
 
-    Read **before** the passcode is asked for. A file the person mistyped costs them the
-    refusal and nothing else: no secret typed, no lockbox on disk to clean up.
+    Read **before** the passcode is made. A file the person mistyped costs them the refusal
+    and nothing else: no secret shown, no lockbox on disk to clean up.
+
+    The passcode is generated rather than asked for (`this.i` @58jdqk6c), shown once, and typed
+    back before anything is built, as the recovery code is.
     """
     path = _one_argument(arguments, "create <path>")
     standing = configuring.read(session.config)
-    passcode = session.console.ask_secret("Passcode: ")
+    passcode = _new_confirmed_passcode(session.console)
     recovery = _new_confirmed_recovery(session.console)
     box = produce.Lockbox.create(path=path, passcode=passcode, recovery=recovery)
     _adopt(session, box)
@@ -254,6 +257,27 @@ def create_command(arguments: list[str], session: Session) -> int:
               f"never this one.\n"
         )
     return 0
+
+
+def _new_confirmed_passcode(console) -> str:
+    """Show a newly generated passcode once and require it typed back exactly."""
+    passcode = produce.new_passcode()
+    console.out.write(
+        f"Your passcode is {passcode}.\n"
+        "Save it in a password manager. You need it every time you open this lockbox, and "
+        "heti never stores it. If you lose it, nothing can open this lockbox again.\n"
+    )
+    for attempt in range(3):
+        try:
+            confirmed = console.ask("Type the passcode back: ")
+        except EOFError:
+            confirmed = ""
+        if confirmed.strip() == passcode:
+            return passcode
+        if attempt < 2:
+            console.out.write("That did not match. Type the passcode exactly as shown; capitals "
+                              "matter.\n")
+    raise errors.PASSCODE_UNCONFIRMED()
 
 
 def _new_confirmed_recovery(console, *, creating: bool = True) -> str:

@@ -37,7 +37,8 @@ def _streamed(status, *, document=None, content=b"", headers=None):
 
 
 NONE = dict(witnesses=(), toad=0)
-PASSCODE = "observer-passcode-0123456789"
+PASSCODE = "observerPasscode12345"
+"""21 base64 characters, the format heti generates (@58jdqk6c)."""
 
 
 class Registrar:
@@ -350,7 +351,7 @@ def test_main_reports_a_refusal_at_start_by_code(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv(entry.PASSCODE_ENV, "short")
     assert entry.main(["--store", str(tmp_path / "s"), "--lockbox", str(tmp_path / "l"),
                        "--registrar", "http://127.0.0.1:1", "--registrar-aid", "B"]) == 1
-    assert errors.SHORT_PASSCODE.code in capsys.readouterr().err
+    assert errors.MALFORMED_PASSCODE.code in capsys.readouterr().err
 
 
 def test_main_runs_until_told_to_stop(tmp_path, monkeypatch, capsys):
