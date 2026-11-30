@@ -97,3 +97,32 @@ def test_a_generated_secret_keys_a_backup_that_restores(home, passcode, recovery
     restored = str(tmp_path / "restored")
     produce.Lockbox.restore(archive=archive, path=restored, secret=secret)
     produce.Lockbox.open(path=restored, passcode=passcode).close()
+
+
+class _Lying(str):
+    """A string that is "a" but reports itself as 21 well-formed characters (hostile pass, #80)."""
+
+    def __len__(self):
+        return 21
+
+    def __iter__(self):
+        return iter("A" * 21)
+
+
+def test_a_str_subclass_is_judged_by_what_it_holds_not_what_it_reports(home, passcode, recovery,
+                                                                        tmp_path, raises_code):
+    produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery).close()
+    with raises_code(errors.MALFORMED_SECRET):
+        produce.Lockbox.back_up(path=home, passcode=passcode, archive=str(tmp_path / "a.zip"),
+                                secret=_Lying("a"))
+    with raises_code(errors.MALFORMED_PASSCODE):
+        produce.Lockbox.open(path=home, passcode=_Lying("a"))
+
+
+def test_a_well_formed_str_subclass_is_used_as_the_plain_string_it_holds(home, recovery):
+    class Tagged(str):
+        pass
+
+    passcode = produce.new_passcode()
+    produce.Lockbox.create(path=home, passcode=Tagged(passcode), recovery=recovery).close()
+    produce.Lockbox.open(path=home, passcode=passcode).close()

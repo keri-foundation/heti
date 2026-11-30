@@ -235,7 +235,7 @@ class Lockbox:
         existed (@7kp370s5). It belongs to the deployment rather than the store, so it is not kept.
         """
         _check_policy(key_state)
-        _check_passcode(passcode)
+        passcode = _check_passcode(passcode)
         sealing._key(recovery)
 
         home = _resolve(path)
@@ -270,7 +270,7 @@ class Lockbox:
         ``key_state`` and ``egress`` are as for :meth:`create`: a policy is configuration, never
         stored, so a reopened lockbox follows whatever policy it is opened with."""
         _check_policy(key_state)
-        _check_passcode(passcode)
+        passcode = _check_passcode(passcode)
         home = _resolve(path)
         if not _keystore(home).exists():
             raise errors.NO_LOCKBOX(path=home, found=_describe(home))
@@ -332,7 +332,7 @@ class Lockbox:
 
         Refuses to write over a file that is already there unless ``force`` says to.
         """
-        _check_passcode(passcode)
+        passcode = _check_passcode(passcode)
         chosen = _check_secret(secret, passcode)
 
         home = _resolve(path)
@@ -394,6 +394,7 @@ class Lockbox:
         # network parent would otherwise put the unpacked lockbox on the mount first.
         _demand_local_stores(home)
         mounts.demand_local(path=str(parent))
+        secret = _plain(secret)
         if not _well_formed(secret):
             raise errors.MALFORMED_SECRET()
         return archiving.read(archive=archive, home=home, secret=secret)
@@ -1947,7 +1948,7 @@ def _check_policy(key_state) -> None:
                         f"{type(key_state).__name__}")
 
 
-def _check_passcode(passcode) -> None:
+def _check_passcode(passcode) -> str:
     """Refuse a passcode that is not keripy's own format (@58jdqk6c): 21 base64url characters.
 
     The format is no secret, so saying a passcode is malformed tells a guesser nothing a wrong one
@@ -1955,8 +1956,19 @@ def _check_passcode(passcode) -> None:
     heti can check, and new_passcode is what makes the right thing the easy one."""
     if not isinstance(passcode, str):
         raise TypeError(f"passcode must be a str, not {type(passcode).__name__}")
-    if not _well_formed(passcode):
+    plain = _plain(passcode)
+    if not _well_formed(plain):
         raise errors.MALFORMED_PASSCODE()
+    return plain
+
+
+def _plain(value: str) -> str:
+    """The exact characters a str holds, as a plain str.
+
+    A subclass can report one length and iterate other characters than it holds, while encoding
+    and hashing use what it holds (hostile pass on #80). So a passcode or secret is judged and
+    used as the plain string it is, never as the object it was handed in as."""
+    return str.__str__(value)
 
 
 def _well_formed(code: str) -> bool:
@@ -1972,7 +1984,7 @@ def _check_secret(secret, passcode: str) -> str:
     """
     if secret is not None and not isinstance(secret, str):
         raise TypeError(f"secret must be a str or None, not {type(secret).__name__}")
-    chosen = passcode if secret is None else secret
+    chosen = _plain(passcode if secret is None else secret)
     if not _well_formed(chosen):
         raise errors.MALFORMED_SECRET()
     return chosen
