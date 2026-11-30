@@ -9,7 +9,7 @@ heti requires **Python 3.14+**, inherited from keripy (`@f3k7wq`), and depends o
 fork pinned to a commit (`@v7k2np`).
 
 ```sh
-uv add git+https://github.com/bakobo/heti          # or add it to your pyproject
+uv add git+https://github.com/keri-foundation/heti          # or add it to your pyproject
 ```
 
 ## What is here, and what is not
@@ -131,7 +131,7 @@ valid signature over the wrong thing.
 ## Errors
 
 Every failure is a `BakoboError` carrying a stable
-[Bakobo error code](https://github.com/bakobo/dev/blob/main/standards/error-codes.md), and you branch
+[Bakobo error code](https://github.com/keri-foundation/dev/blob/main/standards/error-codes.md), and you branch
 on the code rather than on the prose.
 
 The class comes from [`bakobo/errors`](https://github.com/bakobo/errors) and is shared across every

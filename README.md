@@ -1,11 +1,12 @@
 # heti
 
-[![CI](https://github.com/bakobo/heti/actions/workflows/ci.yml/badge.svg)](https://github.com/bakobo/heti/actions/workflows/ci.yml)
+[![CI](https://github.com/keri-foundation/heti/actions/workflows/ci.yml/badge.svg)](https://github.com/keri-foundation/heti/actions/workflows/ci.yml)
 
 *A component for participating in a KERI/ACDC verifiable ecosystem — prove and verify.*
 
-A component — **not a product** — that lets Bakobo processes (imbu, web apps, stewards,
-cesrview, …) **prove** things cryptographically and **verify** things others prove, ergonomically, on
+> **Incubating.** heti was developed at [Bakobo](https://bakobo.com) for contribution to the KERI Foundation, and is published here under Apache-2.0 ahead of that transfer. Interfaces may still change. It pins its keripy dependency to a commit of the public [`bakobo/keripy`](https://github.com/bakobo/keripy) fork, because a few changes heti relies on are still pending upstream: [WebOfTrust/keripy#1717](https://github.com/WebOfTrust/keripy/pull/1717) (verifying a v2 edge section against far nodes presented with it), [#1685](https://github.com/WebOfTrust/keripy/pull/1685) (witnesses serving declared metadata for discovery) and [#1716](https://github.com/WebOfTrust/keripy/pull/1716) (a member removed from a multisig group processing the rotation that removed it). The pin moves back to upstream keripy as they land. To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md); to report a vulnerability, [`SECURITY.md`](SECURITY.md).
+
+A component — **not a product** — that lets applications (imbu, web apps, agents, cesrview, …) **prove** things cryptographically and **verify** things others prove, ergonomically, on
 top of keripy. It is the substrate below imbu's intent-boundary layer, designed as its own OSS library
 (peer to keripy) rather than as a part of imbu.
 
@@ -152,7 +153,6 @@ A holder can present a credential in person to a verifier that has no network. T
 - [`this.i`](this.i) — the intent tree (**source of truth**; read it before making design decisions).
 - [`docs/design.md`](docs/design.md) — the derived design narrative and the open questions.
 - [`docs/anchored-api.md`](docs/anchored-api.md) — the anchored bundle's contract, as designed.
-- [`reviews/`](reviews/) — adversarial reviews, and the evidence behind what `this.i` decided.
 - [`AGENTS.md`](AGENTS.md) — the authoritative operating contract for this repo.
 
 *Name: **heti** — coined 2026-07-24 (imbu family).*
