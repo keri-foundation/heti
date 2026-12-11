@@ -39,6 +39,11 @@ QUARANTINED = ("anchored", "ephemeral")
 #: The layer the standing witness set lives in, which those planes may not reach for.
 SESSION_LAYER = "heti.tui"
 
+#: The library-level reader of the same file (`this.i` @5lz940sh). A caller may ask it for the
+#: standing set; a plane may not, because a plane that read it would be defaulting from it, and
+#: @5lz940sh holds @0wrjurj0's posture exactly by keeping it out of ``heti.anchored.produce``.
+LIBRARY_READER = "heti.config"
+
 #: Every module name that reads TOML. A plane that imported one of these would be parsing the
 #: config whether or not it imported heti's own reader, so the ban is on the capability rather
 #: than on the module that wraps it.
@@ -92,14 +97,14 @@ def imported_modules(tree: ast.AST, package: str) -> set[str]:
 
 
 def offenders_in(source: str, filename: str, package: str) -> set[str]:
-    """The forbidden modules ``source`` imports: the session layer, and any TOML reader."""
+    """The forbidden modules ``source`` imports: the session layer, the library-level reader of
+    the same file, and any TOML reader."""
     named = imported_modules(ast.parse(source, filename=filename), package)
-    within = SESSION_LAYER + "."
     return {
         name
         for name in named
-        if name == SESSION_LAYER
-        or name.startswith(within)
+        if any(name == layer or name.startswith(layer + ".")
+               for layer in (SESSION_LAYER, LIBRARY_READER))
         or name.partition(".")[0] in TOML_READERS
     }
 
@@ -166,6 +171,12 @@ def test_the_guard_catches_every_shape_of_the_import_it_forbids() -> None:
         "from tomllib import loads\n",
         "def mint():\n    import tomllib\n    return tomllib\n",
         "from ...tui.config import read\n",
+        "import heti.config\n",
+        "from heti.config import load\n",
+        "from heti import config\n",
+        "def mint():\n    from heti.config import load\n    return load\n",
+        "from ...config import load\n",
+        "from ... import config\n",
     ):
         assert offenders_in(source, "anchored/produce/facets.py", "heti.anchored.produce"), source
     # And does not fire on the imports these planes legitimately make.
@@ -175,6 +186,7 @@ def test_the_guard_catches_every_shape_of_the_import_it_forbids() -> None:
         "from .facets import OwnFacet\n",
         "import json\n",
         "import pyzipper\n",
+        "from heti.configuration_of_something_else import x\n",
     ):
         assert not offenders_in(
             innocent, "anchored/produce/archive.py", "heti.anchored.produce"
@@ -193,7 +205,12 @@ def test_package_of_answers_the_same_for_a_module_and_its_package_init() -> None
 SHARED_ERRORS = "heti.anchored.produce.errors"
 
 
-def test_the_session_layers_own_reader_holds_no_lockbox() -> None:
+@pytest.mark.parametrize(("relative", "package"), [
+    (("tui", "config.py"), "heti.tui"),
+    # The reader itself, since @5lz940sh moved it to library level.
+    (("config.py",), "heti"),
+])
+def test_the_session_layers_own_reader_holds_no_lockbox(relative, package) -> None:
     """The quarantine's other side, which is a smaller claim and still worth pinning.
 
     The forbidden direction is a plane reaching *up*; a surface reaching down into the library
@@ -202,9 +219,9 @@ def test_the_session_layers_own_reader_holds_no_lockbox() -> None:
     the standing set a thing the library participates in rather than a file somebody hands it a
     path to. So it may name the shared error registry and nothing else.
     """
-    module = SRC / "tui" / "config.py"
+    module = SRC.joinpath(*relative)
     named = imported_modules(
-        ast.parse(module.read_text(encoding="utf-8"), filename=str(module)), "heti.tui"
+        ast.parse(module.read_text(encoding="utf-8"), filename=str(module)), package
     )
     reached = {
         name
@@ -214,6 +231,6 @@ def test_the_session_layers_own_reader_holds_no_lockbox() -> None:
         and name != "heti.anchored.produce"
     }
     assert not reached, (
-        f"src/heti/tui/config.py imports {sorted(reached)}. It reads a file and reports what "
+        f"{module.relative_to(SRC.parent)} imports {sorted(reached)}. It reads a file and reports what "
         "is in it; the lockbox is handed to it as a path by whoever has one."
     )
