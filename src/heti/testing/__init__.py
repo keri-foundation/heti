@@ -30,12 +30,15 @@ from .mutations import (
     unknown_genus,
 )
 from .watchers import FakeWatcher
+from .witnesses import TemporaryWitnesses
 
 __all__ = [
     # the material
     "Baseline",
     "Material",
     "FakeWatcher",
+    # throwaway witnesses for a script, a test or a demo (@5qnlx0wr)
+    "TemporaryWitnesses",
     # deviations over events
     "break_prior_digest",
     "drop_event",
