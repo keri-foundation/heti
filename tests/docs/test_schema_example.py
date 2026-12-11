@@ -20,7 +20,7 @@ from keri.core.serdering import SerderACDC
 from keri.kering import Version
 
 from heti.anchored.consume import saidify
-from heti.anchored.produce import Lockbox, errors
+from heti.anchored.produce import Lockbox, errors, new_passcode, new_recovery_code
 
 REPO = Path(__file__).resolve().parents[2]
 README = REPO / "docs" / "examples" / "schemas" / "README.md"
@@ -92,22 +92,23 @@ def test_a_credential_issued_under_it_names_it(walked):
 
 async def test_the_same_schema_serves_a_registry(walked, tmp_path):
     """The README says `rd` is optional so one schema serves both ways of issuing; hold it to that."""
-    with Lockbox.create(path=str(tmp_path / "registry"), passcode="p" * 44) as other:
+    with Lockbox.create(path=str(tmp_path / "registry"), passcode=new_passcode(),
+                        recovery=new_recovery_code()) as other:
         said = other.learn_schema(raw=json.dumps(walked["schema"]).encode())
         issuer = await other.mint(witnesses=(), toad=0)
         member = await other.mint(witnesses=(), toad=0)
-        registry = await issuer.create_registry()
-        issued = await registry.issue(schema=said, issuee=member.aid, attributes={
+        issued = await issuer.issue(schema=said, issuee=member.aid, attributes={
             "dt": "2026-10-09T12:00:00+00:00", "memberName": "Ada Lovelace", "role": "member"})
         sad = SerderACDC(raw=issued.acdc[len(GENUS):]).sad
-        assert (sad["s"], sad["rd"]) == (said, registry.regid)
+        assert (sad["s"], sad["rd"]) == (said, issued.regid)
 
 
 def test_an_edited_schema_that_was_not_resaidified_is_refused(walked, tmp_path, raises_code):
     tampered = copy.deepcopy(walked["schema"])
     attributes = tampered["properties"]["a"]["oneOf"][1]["properties"]
     attributes["role"]["enum"].append("president")
-    with Lockbox.create(path=str(tmp_path / "other"), passcode="p" * 44) as other:
+    with Lockbox.create(path=str(tmp_path / "other"), passcode=new_passcode(),
+                        recovery=new_recovery_code()) as other:
         with raises_code(errors.MALFORMED_SCHEMA):
             other.learn_schema(raw=json.dumps(tampered).encode())
         assert other.schemas() == ()

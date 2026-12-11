@@ -36,7 +36,7 @@ A witness is a server that an identifier's controller designates in its KEL. It 
 
 ## Toad
 
-The witness threshold: how many witness receipts an event needs before it counts as published. It is written into the KEL with the witness set. When heti's `mint`, `rotate` or `create_registry` gathers fewer receipts than the toad, it raises `e.state.pending.witness.r` and the event still exists locally; `publish()` finishes collecting the receipts later.
+The witness threshold: how many witness receipts an event needs before it counts as published. It is written into the KEL with the witness set. When heti's `mint`, `rotate` or `issue` gathers fewer receipts than the toad, it raises `e.state.pending.witness.r` and the event still exists locally; `publish()` finishes collecting the receipts later.
 
 ## OOBI
 
@@ -72,11 +72,11 @@ A JSON Schema that says what an ACDC of one kind must contain, named by its own 
 
 ## Registry and TEL
 
-A registry is where an issuer records the status of the credentials it issues. Its history is a transaction event log (TEL): an inception event, then one event per issuance or revocation. Every TEL event is anchored by a seal in the issuer's KEL, so the TEL is as hard to forge as the KEL. A registry is named by the SAID of its inception event, which heti calls `regid`, and heti calls the TEL's bytes the `chain`.
+A registry is where an issuer records the status of a credential it issued. heti gives every credential a registry of its own, made when it is issued, and records its state blinded, so reading the state needs a disclosure the issuer and holder can derive and pass on. Its history is a transaction event log (TEL): an inception event, then an event for the issuance and one for any revocation. Every TEL event is anchored by a seal in the issuer's KEL, so the TEL is as hard to forge as the KEL. A registry is named by the SAID of its inception event, which heti calls `regid`, and heti calls the TEL's bytes the `chain`.
 
 ## Issuance and revocation
 
-Issuing a credential from a registry appends an event to the TEL that commits to the credential's SAID with the state `issued`; revoking appends one that changes the state to `revoked`. heti refuses a revoked credential with `e.state.conflict.acdc.revoked.f` rather than reporting it as a state. A verifier learns of a revocation only from a TEL that contains it, so a holder who never passes on the newer TEL can hide one. The [tutorial](tutorial.md#step-10-revoke-and-what-the-verifier-then-sees) shows exactly what that looks like. heti can also issue a credential directly (`issue_direct`), sealed in the issuer's KEL with no registry; it has no TEL, so there is nothing to revoke it in.
+Issuing a credential from a registry appends an event to the TEL that commits to the credential's SAID with the state `issued`; revoking appends one that changes the state to `revoked`. heti refuses a revoked credential with `e.state.conflict.acdc.revoked.f` rather than reporting it as a state. A holder cannot hide a revocation by withholding the newer TEL: heti checks a presented TEL against the issuer's KEL, which seals every registry event, and refuses one that stops short with `e.input.missing.evidence.registry.f`. Learning that it was revoked, rather than only that the presented copy is stale, takes the grown TEL. The [tutorial](tutorial.md#step-10-revoke-and-what-everyone-then-sees) shows both. heti can also issue a credential directly (`issue_direct`), sealed in the issuer's KEL with no registry, but only under a schema that forbids `rd`; it has no TEL, so there is nothing to revoke it in.
 
 ## IPEX grant and admit
 
@@ -88,7 +88,7 @@ Showing a credential you hold to a verifier. In IPEX it is a grant from the hold
 
 ## Lockbox
 
-heti's encrypted store, opened with a passcode, holding a party's private keys and the credentials it keeps. It is a directory on disk. The passcode must be at least 21 characters, and heti stretches the whole of it with Argon2id. `Lockbox.create` makes one and `Lockbox.open` opens an existing one.
+heti's encrypted store, opened with a passcode, holding a party's private keys and the credentials it keeps. It is a directory on disk. heti generates the passcode (`new_passcode()`), 21 random base64 characters in the format keripy reads, because a passcode is a secret nobody chose. `Lockbox.create` makes one and `Lockbox.open` opens an existing one.
 
 ## Facet
 

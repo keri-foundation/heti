@@ -2,7 +2,7 @@
 
 This tutorial follows one credential through its whole life, entirely in Python. A club (the issuer) issues a membership credential to Ada (the holder), Ada shows it to a door (the verifier), and then the club revokes it. Along the way you create three lockboxes, stand up two witnesses, make an identifier for each party, introduce the parties to each other, and verify everything twice. Each step says what just happened in KERI terms and links to the [concepts page](concepts.md), which defines every term in a few sentences.
 
-It takes about ten seconds to run and needs nothing but heti installed (see the [README](../README.md#install)) and a heti checkout to run from, because it reads the example schema at `docs/examples/schemas/membership.json`. If you installed heti without cloning it, save [that file](examples/schemas/membership.json) somewhere and change the path in step 1.
+It takes about ten seconds to run and needs nothing but heti installed (see the [README](../README.md#from-a-fresh-clone-to-passing-tests)) and a heti checkout to run from, because it reads the example schema at `docs/examples/schemas/membership.json`. If you installed heti without cloning it, save [that file](examples/schemas/membership.json) somewhere and change the path in step 1.
 
 The code blocks below are one script, in order. Step 1 opens `async def main()`, every later block is the body of that function and is indented accordingly, and the last block runs it. Paste them one after another into `tutorial.py` and run `python tutorial.py`. The test suite runs exactly these blocks and compares what they print with the output shown here, so they work as written.
 
@@ -16,22 +16,24 @@ import json
 import tempfile
 
 from heti.anchored.consume import saidify
-from heti.anchored.produce import Lockbox
+from heti.anchored.produce import Lockbox, new_passcode, new_recovery_code
 from heti.errors import BakoboError
 from heti.testing import TemporaryWitnesses
 
 SCHEMA_FILE = "docs/examples/schemas/membership.json"
-PASSCODE = "use-a-passcode-of-your-own-at-least-21-characters"
 
 
 async def main():
     home = tempfile.mkdtemp()
-    issuing = Lockbox.create(path=f"{home}/issuer", passcode=PASSCODE)
-    holding = Lockbox.create(path=f"{home}/holder", passcode=PASSCODE)
-    verifying = Lockbox.create(path=f"{home}/verifier", passcode=PASSCODE)
+    issuing = Lockbox.create(path=f"{home}/issuer", passcode=new_passcode(),
+                             recovery=new_recovery_code())
+    holding = Lockbox.create(path=f"{home}/holder", passcode=new_passcode(),
+                             recovery=new_recovery_code())
+    verifying = Lockbox.create(path=f"{home}/verifier", passcode=new_passcode(),
+                               recovery=new_recovery_code())
 ```
 
-A passcode must be at least 21 characters, and any characters will do. heti stretches the whole of it with Argon2id before using it.
+heti generates every passcode, because a passcode is a secret nobody chose: 21 random base64 characters, the format keripy reads and `kli passcode generate` makes. A real application keeps it in its secret store, since nothing opens the lockbox without it. The [recovery code](guide.md#your-lockbox-its-backup-and-its-recovery-code) seals the keys each identifier will rotate to, and a real application keeps it apart from the lockbox and its backups. This script throws all three lockboxes away, so it keeps neither.
 
 ## Step 2: two witnesses
 
@@ -107,13 +109,12 @@ schema EIHgp7gMUSL27iS8bBEy-Q1V8du1gC7q0sXRt7QNSvqx
 
 The schema's name is a digest of its content, so every party that learns these bytes arrives at the same SAID, and a party handed different bytes would not.
 
-## Step 7: a registry, and an issued credential
+## Step 7: issue a credential
 
-A [registry](concepts.md#registry-and-tel) is where the club records whether each credential it issued still stands. Creating one starts a transaction event log (TEL) and anchors it in the club's key event log. Issuing builds the [ACDC](concepts.md#acdc), checks it against the schema, and records it as issued in the registry.
+Issuing builds the [ACDC](concepts.md#acdc), checks it against the schema, and records it as issued in a [registry](concepts.md#registry-and-tel) of its own: a transaction event log (TEL) where the club records whether this credential still stands, anchored in the club's key event log. Each credential gets its own registry, and its state is recorded blinded, so only someone given the matching disclosure can read it.
 
 ```python
-    registry = await issuer.create_registry(alias="members")
-    issued = await registry.issue(
+    issued = await issuer.issue(
         schema=schema,
         issuee=holder.aid,
         attributes={"dt": "2026-10-09T12:00:00+00:00", "memberName": "Ada Lovelace",
@@ -144,10 +145,11 @@ Admitting is verifying. `admit` fetches the club's key event log from its witnes
 
 ## Step 9: present it to the verifier
 
-A [presentation](concepts.md#presentation) is the same exchange in the other direction: the holder grants what it holds to the verifier, and the verifier admits it.
+A [presentation](concepts.md#presentation) is the same exchange in the other direction: the holder grants what it holds to the verifier, and the verifier admits it. `received.blinders` are the disclosures that let the verifier read the registry's blinded state; the holder passes on the ones it was given.
 
 ```python
-    presentation = holder.grant(acdc=received.acdc, tel=received.tel, recipient=verifier.aid)
+    presentation = holder.grant(acdc=received.acdc, tel=received.tel, recipient=verifier.aid,
+                                blinders=received.blinders)
     presented = await verifier.admit(grant=presentation, recency=60)
     print("the verifier sees", presented.verdict.state,
           "and the presenter was Ada:", presented.presenter == holder.aid)
@@ -161,33 +163,38 @@ the registry and the credential name each other: mutual
 
 The verifier fetched both the club's and Ada's key histories from the witnesses itself. `presented.verdict` is an `AcdcVerdict`, a [verdict](concepts.md#verdict): it says the credential was issued under the named schema, by the club, and is recorded as `issued` at the head of the TEL Ada supplied. `presented.presenter` says Ada presented it, proven against her current keys. Neither says whether the club is entitled to make Ada a member; that judgement is your application's.
 
-## Step 10: revoke, and what the verifier then sees
+## Step 10: revoke, and what everyone then sees
 
 The club revokes. That appends a revocation event to the registry's TEL and anchors it in the club's key event log.
 
 ```python
-    revocation = await registry.revoke(said=issued.said)
-
-    again = await verifying.verify_acdc(acdc=presented.acdc, tel=presented.tel, recency=60)
-    print("with the TEL it was shown, the verifier still sees", again.state)
-    rechecked = await holder.recheck(said=issued.said, recency=60)
-    print("with the TEL it was given, the holder still sees", rechecked.state)
+    revocation = await issuer.revoke(said=issued.said)
 
     try:
-        await verifying.verify_acdc(acdc=presented.acdc, tel=revocation.chain, recency=60)
+        await verifying.verify_acdc(acdc=presented.acdc, tel=presented.tel, recency=60,
+                                    blinders=presented.blinders)
     except BakoboError as refusal:
-        print("with the revocation in hand, the verifier refuses:", refusal.code)
+        print("with the TEL it was shown, the verifier now refuses:", refusal.code)
+    try:
+        await holder.recheck(said=issued.said, recency=60)
+    except BakoboError as refusal:
+        print("nobody conveyed the revocation, so the holder's copy now refuses:", refusal.code)
+    try:
+        conveyed = issuer.grant(acdc=issued.acdc, tel=revocation.chain, recipient=verifier.aid)
+        await verifier.admit(grant=conveyed, recency=60)
+    except BakoboError as refusal:
+        print("handed the grown chain by the club, the verifier refuses:", refusal.code)
 ```
 
 ```text
-with the TEL it was shown, the verifier still sees issued
-with the TEL it was given, the holder still sees issued
-with the revocation in hand, the verifier refuses: e.state.conflict.acdc.revoked.f
+with the TEL it was shown, the verifier now refuses: e.input.missing.evidence.registry.f
+nobody conveyed the revocation, so the holder's copy now refuses: e.input.missing.evidence.registry.f
+handed the grown chain by the club, the verifier refuses: e.state.conflict.acdc.revoked.f
 ```
 
-This is the most important limit to understand before you rely on a verdict. A verifier learns of a revocation only from a TEL that contains it. The TEL Ada presented ends before the revocation, so checking it again still says `issued`, and so does Ada's own `recheck` of what she holds. heti fetched the club's key event log fresh both times, but a revocation's anchor in that log is a bare digest, and heti cannot tell from it which credential was revoked without the TEL event itself. A holder who never passes on the newer TEL can therefore hide a revocation.
+A verifier cannot be fooled by a TEL that stops short. heti fetches the club's key event log fresh, and that log now seals a registry event the TEL Ada presented does not contain. heti cannot tell from the seal alone whether that event is a revocation, so it refuses rather than call the credential issued. Ada's own `recheck` gets the same answer for the same reason. heti moves nothing between parties, so nobody has given her the grown chain.
 
-`revocation.chain` is the grown TEL. Given it, from the club, from Ada, or from anywhere, the verifier refuses the credential by name, and the code ends in `f` because more evidence can never un-revoke it. A verifier that cannot rely on the holder to pass on revocations must get the registry's state from somewhere the holder does not control. heti ships an Observer for that (`python -m heti.observer`, read through `Lockbox.verify_current_acdc`), which subscribes to the issuer's registry updates; its documentation is still being written. Otherwise, decide how old a presented TEL you are willing to accept, which is policy heti leaves to you.
+`revocation.chain` is the grown TEL. Handed it by the club, the verifier refuses the credential as revoked by name, and that code ends in `f` because more evidence can never un-revoke it. A verifier that wants to learn of a revocation without waiting to be handed it reads the registry's state from somewhere the holder does not control. heti ships an Observer for that (`python -m heti.observer`, read through `Lockbox.verify_current_acdc`), which subscribes to the issuer's registry updates.
 
 ## Step 11: clean up, and run it
 
@@ -207,4 +214,4 @@ The whole script runs under one `asyncio.run`. Lockboxes and witnesses also work
 - [Concepts](concepts.md) defines every term used here.
 - The [guide](guide.md) covers signing and verifying HTTP requests, error codes and how to branch on them, and verifying a transferable identifier's signatures without a lockbox.
 - [`examples/schemas/`](examples/schemas/README.md) explains how to write a schema of your own.
-- `heti demo` runs the same story at a terminal, with a third party, and `heti` gives you an interactive session over a lockbox (see the [README](../README.md#at-a-terminal)).
+- `heti demo` runs the same story at a terminal, with a third party, and `heti` gives you an interactive session over a lockbox (see the [README](../README.md#as-a-person-at-a-terminal)).

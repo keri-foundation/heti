@@ -8,7 +8,7 @@
 
 `$schema`, `title`, `description` and `type` are ordinary JSON Schema. The title and description are for people; nothing checks them, but they are part of the bytes, so they are part of the SAID.
 
-The top-level `properties` describe the credential envelope, and heti writes every one of them for you. `v` is the version string, `t` the message type, `d` the credential's own SAID, `i` the issuer, and `s` the schema's SAID. `rd` names the issuer's registry when the credential is issued from one, and is declared but not required, so the same schema serves a credential issued straight from an identifier (which has no `rd`) and one issued from a registry. `u` is a salty nonce. When a schema declares a `u`, heti fills it with a fresh random value, and that stops anybody who can guess what a credential says from confirming the guess against its published SAID. Leave it declared.
+The top-level `properties` describe the credential envelope, and heti writes every one of them for you. `v` is the version string, `t` the message type, `d` the credential's own SAID, `i` the issuer, and `s` the schema's SAID. `rd` names the registry heti records the credential's standing in, which is where a revocation goes. heti issues every credential from a registry of its own and fills `rd` for you. A credential issued straight from an identifier, with no registry and so no way to revoke it, needs a schema that forbids `rd` altogether, so that nobody can put a revocable credential beyond revocation by leaving its registry out; this schema is for revocable credentials. `u` is a salty nonce. When a schema declares a `u`, heti fills it with a fresh random value, and that stops anybody who can guess what a credential says from confirming the guess against its published SAID. Leave it declared.
 
 `a` is the attribute block, which holds what the credential says. It is a `oneOf` with two arms because a holder may present the block either in full, as an object, or compacted to its SAID, a string, and the schema has to accept both. Inside the object arm, `d` is the block's own SAID and `u` is another nonce, and heti fills both. `i` is the member, the issuee, and heti fills it from the `issuee=` you pass when you issue. `dt` is when the credential was issued, and you supply it. `memberName` and `role` are the club's own fields, and this is where your fields go.
 
@@ -43,15 +43,15 @@ assert saidify(schema, label="$id")["$id"] == said
 
 ## Step 3: hand it to a lockbox
 
-A lockbox only issues and verifies under schemas it has learned. `learn_schema` takes the SAIDified schema as bytes, checks that its `$id` reproduces, stores it, and returns the SAID. The lockbox here lives in a throwaway directory; use a passcode of your own, at least 21 characters long.
+A lockbox only issues and verifies under schemas it has learned. `learn_schema` takes the SAIDified schema as bytes, checks that its `$id` reproduces, stores it, and returns the SAID. The lockbox here lives in a throwaway directory, with a passcode and recovery code heti generates; a real one keeps both.
 
 ```python
 import tempfile
 
-from heti.anchored.produce import Lockbox
+from heti.anchored.produce import Lockbox, new_passcode, new_recovery_code
 
-box = Lockbox.create(path=tempfile.mkdtemp() + "/club",
-                     passcode="use-a-passcode-of-your-own-at-least-21-characters")
+box = Lockbox.create(path=tempfile.mkdtemp() + "/club", passcode=new_passcode(),
+                     recovery=new_recovery_code())
 learned = box.learn_schema(raw=json.dumps(schema).encode())
 assert learned == said
 ```
@@ -66,7 +66,7 @@ import asyncio
 issuer = asyncio.run(box.mint(witnesses=(), toad=0))
 member = asyncio.run(box.mint(witnesses=(), toad=0))
 
-issued = asyncio.run(issuer.issue_direct(
+issued = asyncio.run(issuer.issue(
     schema=said,
     issuee=member.aid,
     attributes={"dt": "2026-10-09T12:00:00+00:00", "memberName": "Ada Lovelace",
@@ -75,7 +75,7 @@ issued = asyncio.run(issuer.issue_direct(
 print(issued.said)
 ```
 
-You supplied only `dt`, `memberName` and `role`. heti filled the rest of the attribute block and the envelope, checked the credential against the schema before signing anything, and wrote the schema's SAID into the credential's `s` field. `issued.acdc` holds the credential's bytes, ready to convey to the member.
+You supplied only `dt`, `memberName` and `role`. heti filled the rest of the attribute block and the envelope, gave the credential a registry of its own, checked the credential against the schema before anchoring anything, and wrote the schema's SAID into the credential's `s` field. `issued.acdc` holds the credential's bytes, ready to convey to the member.
 
 ## Step 5: close the lockbox
 

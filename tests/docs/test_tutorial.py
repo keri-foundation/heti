@@ -1,4 +1,4 @@
-"""The tutorial runs exactly as written, and prints exactly what it says it prints (`this.i` @6qpdz60t).
+"""The tutorial runs exactly as written, and prints exactly what it says it prints.
 
 ``docs/tutorial.md`` is the first thing an outside Python developer reads after the README: one
 credential's life between an issuer, a holder and a verifier, in Python. A tutorial like that rots
