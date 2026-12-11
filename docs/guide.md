@@ -1,5 +1,7 @@
 # Using heti
 
+If you are new to heti, start with the [tutorial](tutorial.md), which takes one credential from issue to revocation between three parties in Python, and keep [concepts](concepts.md) open beside it for the KERI and ACDC terms. This guide is the reference that follows.
+
 A consumer's guide to heti as a library. For *why* it is shaped this way, read
 [`design.md`](design.md); for the decisions themselves, [`this.i`](../this.i), which wins over both.
 
