@@ -132,7 +132,7 @@ class TemporaryWitnesses:
     Usage::
 
         async with TemporaryWitnesses(count=2) as witnesses:
-            with Lockbox.create(path=home, passcode=passcode) as box:
+            with Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
                 designated = [await box.learn_witness(oobi=o) for o in witnesses.oobis]
                 facet = await box.mint(witnesses=designated, toad=len(witnesses.oobis))
                 ...

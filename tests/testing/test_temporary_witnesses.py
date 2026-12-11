@@ -14,11 +14,13 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from heti.anchored.produce import Lockbox, witnessing
+from heti.anchored.produce import Lockbox, new_recovery_code, witnessing
 from heti.testing import TemporaryWitnesses
 from heti.testing import witnesses as temporary
 
-PASSCODE = "temporary-witness-passcode-0123"
+# 21 characters from keripy's passcode alphabet: long enough for the floor today, and the exact
+# format a generated passcode has, so this test does not depend on which rule is in force.
+PASSCODE = "TemporaryWitness12345"
 
 
 def ports(pool: TemporaryWitnesses) -> list[int]:
@@ -38,7 +40,8 @@ def answers(port: int) -> bool:
 async def test_a_script_mints_a_fully_receipted_identifier_inside_the_block(tmp_path):
     """The usage the docstring leads with, end to end: learn every witness, mint at full toad."""
     async with TemporaryWitnesses(count=2) as witnesses:
-        with Lockbox.create(path=tmp_path / "box", passcode=PASSCODE) as box:
+        with Lockbox.create(path=tmp_path / "box", passcode=PASSCODE,
+                            recovery=new_recovery_code()) as box:
             designated = [await box.learn_witness(oobi=oobi) for oobi in witnesses.oobis]
             facet = await box.mint(witnesses=designated, toad=len(witnesses.oobis))
 
