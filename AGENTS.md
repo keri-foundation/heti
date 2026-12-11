@@ -3,8 +3,8 @@
 ## Bakobo engineering standards
 
 How every Bakobo repo builds is governed by cross-cutting standards, canonical in the sibling
-[`bakobo/dev`](../dev) repo. If `../dev` is not checked out beside this one, clone it before design
-work: `git clone --depth 1 https://github.com/keri-foundation/dev`. Always on:
+[`bakobo/dev`](../dev) repo. That repo is not public; [`CONTRIBUTING.md`](CONTRIBUTING.md) restates what governs an outside
+contribution. Always on:
 
 - **Intent-first** development and **strict TDD at 100% branch coverage of new code** — see the
   sections below and [`dev/methodology.md`](../dev/methodology.md). A new `this.i` node's id is a

@@ -1,0 +1,14 @@
+version: 2
+updates:
+  # Dependencies resolved through uv.lock. keripy, fiki and bakobo-errors are pinned to git
+  # commits on purpose (see pyproject.toml); a proposal to move one of them is a version change
+  # that needs its own reasoning, not a routine bump.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
