@@ -34,6 +34,7 @@ from .observed import ObservedTel, RegistrySource
 from .pending import Pending
 from .registries import DirectIssuance, Issuance, Registry, Revocation
 from .schemas import SchemaEntry, SchemaField
+from .lockbox import new_passcode
 from .sealing import new_recovery_code
 from .signers import ExternalSigner, HsmProfile, SignerKeys, SoftwareSigner, ThrottledSigner
 from .verifying import (AT_ACT, CURRENT, FAR_BYTES_LIMIT, FAR_LIMIT, HEAD, AcdcVerdict,
@@ -52,7 +53,7 @@ __all__ = ["AT_ACT", "CURRENT", "FAR_BYTES_LIMIT", "FAR_LIMIT", "HEAD", "LinkSta
            "Registry", "RegistrySource", "Reresolution", "Restoration", "Revocation", "SchemaEntry", "SchemaField",
            "ExternalSigner", "HsmProfile", "SignerKeys", "SoftwareSigner", "ThrottledSigner",
            "TESTNET", "WITNESS", "SignedAcdcVerdict", "WardAuthorizationEvidence",
-           "new_recovery_code", "ONE_TIME", "Presentation", "read_acdc"]
+           "new_passcode", "new_recovery_code", "ONE_TIME", "Presentation", "read_acdc"]
 
 # A store error keripy caught and re-raised as one of its own reaches a caller by its own name
 # (@023sxlw5). Wrapped here, over everything published and the heti classes beneath it, so a verb

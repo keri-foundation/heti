@@ -69,7 +69,7 @@ no row here, the row is added before the branch is written.
 |---|---|---|
 | P1 | **[D]** Create, close, reopen with the same passcode | Same facets, same AIDs, still able to sign and rotate |
 | P2 | **[D]** Reopen with the wrong passcode | Refuses; nothing is readable |
-| P3 | Reopen with no passcode | Refuses; same code as P2 |
+| P3 | Reopen with no passcode | Refuses as malformed, since the passcode format is public (`@58jdqk6c`) |
 | P4 | **[D]** Create where a lockbox already exists | Refuses — key material is never clobbered |
 | P5 | **[D]** Use a facet after `close()` | Raises; no silent reopen |
 | P6 | **[D]** On-disk shape | Private keys nowhere in plaintext; public keys and AIDs are. Docs say *secrets* are encrypted, not the container |
@@ -77,7 +77,7 @@ no row here, the row is added before the branch is written.
 | P8 | `open` on a path that exists but holds no lockbox | Refuses, naming what was found |
 | P9 | `create` on a path whose parent does not exist | Refuses rather than creating parents |
 | P10 | `create` on an unwritable path | Refuses, surfacing the OS cause |
-| P11 | Passcode shorter than keripy's 21-character floor | Raises before any file is touched |
+| P11 | Passcode not in the format heti generates (21 base64 characters) | Raises before any file is touched |
 | P12 | Passcode of the wrong type (`bytes`, `None`) | `TypeError` — programmer contract violation |
 | P13 | Context-manager entry and normal exit | Closed on exit; `closed` reports true |
 | P14 | Context-manager exit on an exception | Still closed; the original exception propagates unchanged |

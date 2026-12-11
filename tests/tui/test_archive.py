@@ -130,7 +130,7 @@ def test_backup_takes_a_separate_secret_without_echoing_it_either(home, passcode
     """A secret is asked for rather than typed on the line, because a line goes into history."""
     prompts = []
     where = str(tmp_path / "lockbox.zip")
-    chosen = "a different secret entirely"
+    chosen = "zyxwvutsrqponmlkjihgf"  # a secret in the passcode's format (@58jdqk6c)
     _furnished(home, passcode)
     with produce.Lockbox.open(path=home, passcode=passcode) as box:
         session = _session(console_factory, box, secrets=[passcode, chosen], prompts=prompts)
@@ -214,7 +214,7 @@ def test_a_wrong_passcode_writes_nothing_and_leaves_the_lockbox_shut(home, passc
     assert session.lockbox is None and session.active is None
 
 
-def test_a_secret_below_the_floor_is_refused_in_the_user_register(home, passcode, tmp_path,
+def test_a_secret_not_in_the_passcode_s_form_is_refused_in_the_user_register(home, passcode, tmp_path,
                                                                   console_factory):
     _furnished(home, passcode)
     with produce.Lockbox.open(path=home, passcode=passcode) as box:
@@ -222,7 +222,7 @@ def test_a_secret_below_the_floor_is_refused_in_the_user_register(home, passcode
         status, _, err = _run(f"backup {tmp_path / 'a.zip'} --secret", session)
 
     assert status == 2
-    assert "e.input.range.secret.f" in err
+    assert "e.input.format.secret.f" in err
     assert "21" in err
     assert not (tmp_path / "a.zip").exists()
     if session.lockbox is not None:

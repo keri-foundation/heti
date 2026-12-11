@@ -148,7 +148,9 @@ def main(argv=None) -> int:
     args = parse(argv)
     passcode = os.environ.get(PASSCODE_ENV)
     if not passcode:
-        print(f"Set {PASSCODE_ENV} to the Observer lockbox's passcode.", file=sys.stderr)
+        print(f"Set {PASSCODE_ENV} to the Observer lockbox's passcode. For a new lockbox, make "
+              f"one with kli passcode generate, or with heti.anchored.produce.new_passcode().",
+              file=sys.stderr)
         return 2
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
 

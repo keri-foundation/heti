@@ -25,7 +25,11 @@ consumer (`@r5w4np`), so names can still move. Pin a commit.
 
 ## Your lockbox, its backup, and its recovery code
 
-A lockbox is one home directory for one party, opened with one passcode. It holds the private keys
+A lockbox is one home directory for one party, opened with one passcode. heti generates the
+passcode, because a passcode is a secret nobody chose: `new_passcode()` in the library, and
+`create <path>` in the terminal shows one and asks you to type it back. It is 21 base64
+characters, the format keripy reads and `kli passcode generate` makes, so keep it in a password
+manager (`@58jdqk6c`). The lockbox holds the private keys
 and key histories of your identifiers, plus your contacts, schemas and credentials. The library
 opens and closes that home for you; the terminal's `create <path>` and `open <path>` commands use
 the same lockbox (`@3qsuwul8`).
@@ -51,7 +55,7 @@ archive=...)` in the library, while the lockbox is closed. The archive contains 
 as it stood then: keys, key histories, contacts, schemas, credentials, configuration and sealed
 next keys. It does not contain the recovery code. The archive is encrypted, and its secret
 defaults to the lockbox passcode; `--secret` in the terminal or `secret=` in the library lets
-you choose another. Keep the archive and the recovery code apart (`@0sp4ygs0`, `@7eg285mu`).
+you use another, in the same format, made with `new_passcode()`. Keep the archive and the recovery code apart (`@0sp4ygs0`, `@7eg285mu`).
 
 Use `restore <archive> <path>` in the terminal, or `Lockbox.restore(archive=..., path=...,
 secret=...)` in the library. The restored home contains what the archive held, including its

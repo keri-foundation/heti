@@ -93,22 +93,21 @@ async def test_the_wrong_passcode_opens_nothing(home, passcode, raises_code, rec
         produce.Lockbox.open(path=home, passcode="kjihgfedcba9876543210")
 
 
-async def test_an_empty_passcode_fails_the_same_way_as_a_wrong_one(home, passcode, raises_code, recovery):
-    """P3. One leaf, because from outside they are one fact: this passcode does not open this box.
-
-    Distinguishing "too short" from "wrong" on open would tell an attacker which half of a guess
-    was right (@60sgyvuq).
-    """
+async def test_an_empty_passcode_is_malformed_on_open(home, passcode, raises_code, recovery):
+    """P3. Empty is malformed rather than wrong. @60sgyvuq kept wrong, empty and short as one leaf
+    so a refusal would not say which half of a guess was right; under @58jdqk6c the format is
+    public, so naming a malformed passcode tells a guesser nothing, while a well-formed wrong one
+    is still BAD_PASSCODE (tests/produce/test_generated_passcode.py)."""
     with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
         await box.mint(**NONE)
 
-    with raises_code(errors.BAD_PASSCODE):
+    with raises_code(errors.MALFORMED_PASSCODE):
         produce.Lockbox.open(path=home, passcode="")
 
 
-def test_a_passcode_below_the_floor_is_refused_before_anything_is_written(home, raises_code, recovery):
-    """P11. On *create* the floor is a refusal to build something weak, so it has its own code."""
-    with raises_code(errors.SHORT_PASSCODE):
+def test_a_malformed_passcode_is_refused_before_anything_is_written(home, raises_code, recovery):
+    """P11. heti generates passcodes (@58jdqk6c), so a chosen one is refused before a byte lands."""
+    with raises_code(errors.MALFORMED_PASSCODE):
         produce.Lockbox.create(path=home, passcode="tooshort", recovery=recovery)
     assert not pathlib.Path(home).exists(), "the refusal touched the filesystem"
 

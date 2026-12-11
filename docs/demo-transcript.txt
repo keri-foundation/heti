@@ -4,24 +4,30 @@
 ════════════════════════════════════════════════════════════════════════
 
 A lockbox is storage and never an interface. Each of these people is at their
-own terminal, driving their own lockbox, and heti moves nothing between them. A real lockbox shows its recovery code once, so write it down.
+own terminal, driving their own lockbox, and heti moves nothing between them. A real lockbox shows its passcode and its recovery code once, so save both.
 
 [alice] heti> create «alice's lockbox»
-Passcode: •••••••••••••••••••••
+Your passcode is «alice's passcode».
+Save it in a password manager. You need it every time you open this lockbox, and heti never stores it. If you lose it, nothing can open this lockbox again.
+Type the passcode back: «alice's passcode»
 Your recovery code is «alice's recovery code».
 Write it down and keep it apart from this lockbox and its backups. You need it to mint, rotate, or abandon an identifier. heti never stores it. If you lose it, none of this lockbox's identifiers can ever rotate again.
 Type the recovery code back: «alice's recovery code»
 Created a new lockbox at «alice's lockbox».
 
 [bob] heti> create «bob's lockbox»
-Passcode: •••••••••••••••••••••
+Your passcode is «bob's passcode».
+Save it in a password manager. You need it every time you open this lockbox, and heti never stores it. If you lose it, nothing can open this lockbox again.
+Type the passcode back: «bob's passcode»
 Your recovery code is «bob's recovery code».
 Write it down and keep it apart from this lockbox and its backups. You need it to mint, rotate, or abandon an identifier. heti never stores it. If you lose it, none of this lockbox's identifiers can ever rotate again.
 Type the recovery code back: «bob's recovery code»
 Created a new lockbox at «bob's lockbox».
 
 [carol] heti> create «carol's lockbox»
-Passcode: •••••••••••••••••••••
+Your passcode is «carol's passcode».
+Save it in a password manager. You need it every time you open this lockbox, and heti never stores it. If you lose it, nothing can open this lockbox again.
+Type the passcode back: «carol's passcode»
 Your recovery code is «carol's recovery code».
 Write it down and keep it apart from this lockbox and its backups. You need it to mint, rotate, or abandon an identifier. heti never stores it. If you lose it, none of this lockbox's identifiers can ever rotate again.
 Type the recovery code back: «carol's recovery code»

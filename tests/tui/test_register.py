@@ -54,7 +54,7 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
     produce_errors.UNVERIFIED_FILESYSTEM: "open/create: heti could not ask what filesystem the "
                                           "home is on",
     # `create <path>`
-    produce_errors.SHORT_PASSCODE: "create: the passcode is under the floor",
+    produce_errors.MALFORMED_PASSCODE: "open: what was typed is not a passcode heti made",
     produce_errors.NO_PARENT: "create: the parent directory does not exist",
     produce_errors.LOCKBOX_EXISTS: "create: a lockbox is already there",
     # every command that names an entry: use, whois, status, kel, rename, confirm, refresh,
@@ -167,7 +167,7 @@ PERSON_REACHABLE: dict[ErrorCode, str] = {
     produce_errors.SCHEMA_DIALECT: "issue, multisig issue, credential: the schema is not JSON "
                                    "Schema 2020-12",
     # `backup <path> [--secret] [--force]`
-    produce_errors.SHORT_SECRET: "backup --secret: the secret is under the floor",
+    produce_errors.MALFORMED_SECRET: "backup --secret, restore: the secret is not a passcode's form",
     produce_errors.ARCHIVE_EXISTS: "backup: a file is already at that path",
     # `restore <archive> <path>`
     produce_errors.BAD_SECRET: "restore: the secret does not open the archive",
