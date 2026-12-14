@@ -2,13 +2,12 @@
 
 [![CI](https://github.com/keri-foundation/heti/actions/workflows/ci.yml/badge.svg)](https://github.com/keri-foundation/heti/actions/workflows/ci.yml)
 
-*A component for participating in a KERI/ACDC verifiable ecosystem — prove and verify.*
+*Participate in a KERI/ACDC verifiable ecosystem with a high-level interface that does all the basics right. Issue, prove, and verify with a handful of function calls instead of dozens or hundreds.*
 
-> **Incubating.** heti was developed at [Bakobo](https://bakobo.com) for contribution to the KERI Foundation, and is published here under Apache-2.0 ahead of that transfer. Interfaces may still change. It pins its keripy dependency to a commit of the public [`bakobo/keripy`](https://github.com/bakobo/keripy) fork, because a few changes heti relies on are still pending upstream: [WebOfTrust/keripy#1717](https://github.com/WebOfTrust/keripy/pull/1717) (verifying a v2 edge section against far nodes presented with it), [#1685](https://github.com/WebOfTrust/keripy/pull/1685) (witnesses serving declared metadata for discovery) and [#1716](https://github.com/WebOfTrust/keripy/pull/1716) (a member removed from a multisig group processing the rotation that removed it). The pin moves back to upstream keripy as they land. To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md); to report a vulnerability, [`SECURITY.md`](SECURITY.md).
+> **Incubating.** heti pins its keripy dependency to a commit of the public [`bakobo/keripy`](https://github.com/bakobo/keripy) fork, because a few changes heti relies on are still pending upstream: [WebOfTrust/keripy#1717](https://github.com/WebOfTrust/keripy/pull/1717) (verifying a v2 edge section against far nodes presented with it), [#1685](https://github.com/WebOfTrust/keripy/pull/1685) (witnesses serving declared metadata for discovery) and [#1716](https://github.com/WebOfTrust/keripy/pull/1716) (a member removed from a multisig group processing the rotation that removed it). The pin moves back to upstream keripy as they land. To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md); to report a vulnerability, [`SECURITY.md`](SECURITY.md).
 
-A component — **not a product** — that lets applications (imbu, web apps, agents, cesrview, …) **prove** things cryptographically and **verify** things others prove, ergonomically, on
-top of keripy. It is the substrate below imbu's intent-boundary layer, designed as its own OSS library
-(peer to keripy) rather than as a part of imbu.
+A component — **not a product** — that lets applications (imbu, web apps, agents, cesrview, …) **issue**, **prove** things cryptographically, and **verify** things others prove, ergonomically, on
+top of keripy.
 
 The seam is **evidentiary strength — ephemeral vs anchored** ([`docs/design.md`](docs/design.md) §3),
 which gives heti two feature bundles rather than layers: **ephemeral** signatures (bare keys, the KERI
