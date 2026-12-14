@@ -1,5 +1,7 @@
 # Using heti
 
+If you are new to heti, start with the [tutorial](tutorial.md), which takes one credential from issue to revocation between three parties in Python, and keep [concepts](concepts.md) open beside it for the KERI and ACDC terms. This guide is the reference that follows.
+
 A consumer's guide to heti as a library. For *why* it is shaped this way, read
 [`design.md`](design.md); for the decisions themselves, [`this.i`](../this.i), which wins over both.
 
@@ -210,7 +212,7 @@ The verdict is an `AnchoredVerdict`. `key_state` is the `KeyState` the check ran
 
 The anchored codes use both dispositions. Those ending `.r` — a missing KEL, events still waiting on witnesses or escrow, too little agreement, silent sources — can clear with more evidence or more time, so retry by gathering again; those ending `.f` cannot. A non-transferable AID raises `e.feature.unsupported.aid.nontrans.f`, the mirror of the ephemeral refusal, because it has no key history to replay; verify it with `heti.ephemeral`. [`anchored-api.md`](anchored-api.md) sections 2.2, 2.3 and 4 give the full contract and error table.
 
-Credentials are verified by the produce half, which needs a lockbox: `await lockbox.verify_acdc(acdc=..., tel=..., recency=...)` on a `heti.anchored.produce.Lockbox` gathers the issuer's KEL for itself and returns an `AcdcVerdict`. `recency` (seconds) is required and has no default, because only your policy knows how old an observation of the issuer may be. The issuer must already be a contact, added with `await lockbox.add_other(oobi=...)`, or it raises `e.state.missing.kel.r`; the schema must already be known to the lockbox, through `learn_schema` or `resolve_schema`, or it raises `e.state.missing.schema.f`. Section 2.5 of [`anchored-api.md`](anchored-api.md) describes that surface.
+Credentials are verified by the produce half, which needs a lockbox: `await lockbox.verify_acdc(acdc=..., tel=..., recency=...)` on a `heti.anchored.produce.Lockbox` gathers the issuer's KEL for itself and returns an `AcdcVerdict`. `recency` (seconds) is required and has no default, because only your policy knows how old an observation of the issuer may be. The issuer must already be a contact, added with `await lockbox.add_other(oobi=...)`, or it raises `e.state.missing.kel.r`; the schema must already be known to the lockbox, through `learn_schema` or `resolve_schema`, or it raises `e.state.missing.schema.f`. Section 2.5 of [`anchored-api.md`](anchored-api.md) describes that surface. If you have never written a credential schema, [`examples/schemas/`](examples/schemas/README.md) has a minimal one to copy and walks it from the file to its SAID, into a lockbox, and through a first issued credential.
 
 ## Testing your own verification paths
 
