@@ -1,13 +1,20 @@
 version: 2
 updates:
   # Dependencies resolved through uv.lock. keripy, fiki and bakobo-errors are pinned to git
-  # commits on purpose (see pyproject.toml); a proposal to move one of them is a version change
-  # that needs its own reasoning, not a routine bump.
+  # commits on purpose (see pyproject.toml); moving one of them is a version change that needs
+  # its own reasoning, not a routine bump. Dependabot also cannot follow them: it looks the name
+  # up on PyPI, where "keri" is upstream's release rather than the fork heti pins, finds nothing
+  # that resolves, and fails the whole run. So they are ignored here.
   - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: keri
+      - dependency-name: fiki
+      - dependency-name: fiki-vectors
+      - dependency-name: bakobo-errors
   - package-ecosystem: github-actions
     directory: /
     schedule:
