@@ -31,9 +31,13 @@ dependencies = [
     # their upstream identity, upstream's keri.acdc.relating climb, and keri.acdc.edging
     # evaluating DI2I through it rather than through a caller's delpre lookup. It merged into v4
     # as bakobo/keripy#2 (7f0691a7), adding edging reading only "" as delegated (f95aae9a) and
-    # upstream's WASM pytest pin. The pin below is v4 one merge later, bakobo/keripy#3: Merkle
-    # batch-tree root seals (keri.acdc.merkling, vet's proofs=), which no heti caller uses yet.
-    "keri @ git+https://github.com/bakobo/keripy@a9ce456c495abe727f9670eeba270d876016fbf2",
+    # upstream's WASM pytest pin. bakobo/keripy#3 then added Merkle batch-tree root seals
+    # (keri.acdc.merkling, vet's proofs=), which no heti caller uses yet, and #4 changed only
+    # docs and tests. The pin below is v4 after #4 plus one commit, branch heti-pin-bumps, which
+    # moves four exact pins past their security advisories: msgpack 1.2.4, semver 3.2.1,
+    # multidict 6.9.1 and setuptools 84.2.1, so a pip install of heti gets them too; a lock
+    # override would fix only what uv installs here.
+    "keri @ git+https://github.com/bakobo/keripy@542520a25022e6b1841d9b0ba25c46f8969c95fd",
     "httpx>=0.27",
     # The vanilla RFC-9421 dialect is a translation layer over this now (@4n9m4xfz); heti no
     # longer owns an RFC-9421 implementation of its own. Pinned by commit for the same reason
@@ -117,15 +121,6 @@ override-dependencies = [
     "winrt-Windows.Foundation>=3.1; sys_platform == 'win32'",
     "winrt-Windows.Foundation.Collections>=3.1; sys_platform == 'win32'",
     "winrt-Windows.Storage.Streams>=3.1; sys_platform == 'win32'",
-    # The keripy fork pins these four exactly, at versions Dependabot reports as vulnerable:
-    # msgpack 1.2.2 (GHSA-j586-36cw-2gc2), multidict 6.8.0 (GHSA-54p9-h82j-f925), semver 3.0.4
-    # (GHSA-3qgw-g8j9-rcg4) and setuptools 84.0.0 (GHSA-xmj3-9gf7-h52w). WebOfTrust/keripy main
-    # already pins each past its fix, so the lock takes upstream's versions until the fork pin
-    # moves. Like the winrt lines above, this changes only the lock, not what heti publishes.
-    "msgpack==1.2.4",
-    "multidict==7.2.1",
-    "semver==3.2.1",
-    "setuptools==84.2.1",
 ]
 
 [build-system]
