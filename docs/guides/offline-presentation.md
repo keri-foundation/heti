@@ -12,7 +12,9 @@ An offline verifier cannot ask anybody anything, so it has to collect beforehand
 - the credential's schema, learned with `learn_schema`;
 - a recent copy of the credential's registry history, which says whether the credential has been revoked.
 
-The last of these comes from an Observer: a small service, `python -m heti.observer`, that runs on the verifier's own machine, subscribes to a Registrar that distributes registry updates, and keeps the latest verified registry histories. The verifier reads it over loopback, so reading it needs no network. The Registrar is a separate service that heti does not include.
+The last of these comes from an Observer: a small service, `python -m heti.observer`, that runs on the verifier's own machine, subscribes to a Registrar that distributes registry updates, and keeps the latest verified registry histories. The verifier reads it over loopback, so reading it needs no network.
+
+The Registrar is run on the issuer's behalf, and heti does not include one. The protocol between a Registrar and an Observer is heti's own, not yet written down as a specification, and no Registrar that speaks it is publicly available yet. So offline verification works only with an issuer that runs a compatible Registrar. Without an Observer, the verifier has no registry history to check against.
 
 A verifier that never collected an issuer's key history refuses that issuer's credentials offline. A verifier whose copy of the registry is older than its `freshness` limit refuses with `e.state.pending.freshness.r`, and says how old its copy is.
 

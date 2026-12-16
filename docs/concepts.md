@@ -132,7 +132,7 @@ heti's optional transport for the bytes ceremonies produce. It leaves them in th
 
 ## Observer and Registrar
 
-A Registrar is a service that distributes updates to credential registries, and an Observer is a small service, included in heti as `python -m heti.observer`, that runs beside a verifier, subscribes to a Registrar, and keeps the latest verified registry histories, so that the verifier can learn of a revocation nobody sent it. heti does not include a Registrar.
+A Registrar is a service that distributes updates to credential registries, and an Observer is a small service, included in heti as `python -m heti.observer`, that runs beside a verifier, subscribes to a Registrar, and keeps the latest verified registry histories, so that the verifier can learn of a revocation nobody sent it. A Registrar is run on the issuer's behalf. heti does not include one, the protocol between the two is heti's own and not yet a specification, and no Registrar that speaks it is publicly available yet.
 
 ## Egress policy
 
