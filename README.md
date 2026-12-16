@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/keri-foundation/heti/actions/workflows/ci.yml/badge.svg)](https://github.com/keri-foundation/heti/actions/workflows/ci.yml)
 
-*A component for participating in a KERI/ACDC verifiable ecosystem — prove and verify.*
+*keripy, made easy to use correctly: identifiers, credentials and signatures for a KERI/ACDC ecosystem, a few calls each.*
 
 > **Status: pre-release.** heti is published under Apache-2.0. Interfaces may still change. It pins its keripy dependency to a commit of the public [`bakobo/keripy`](https://github.com/bakobo/keripy) fork, because a few changes heti relies on are still pending upstream: [WebOfTrust/keripy#1717](https://github.com/WebOfTrust/keripy/pull/1717) (verifying a v2 edge section against far nodes presented with it), [#1685](https://github.com/WebOfTrust/keripy/pull/1685) (witnesses serving declared metadata for discovery) and [#1716](https://github.com/WebOfTrust/keripy/pull/1716) (a member removed from a multisig group processing the rotation that removed it). The pin moves back to upstream keripy as they land. To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md); to report a vulnerability, [`SECURITY.md`](SECURITY.md).
 
-A component — **not a product** — that lets applications (imbu, web apps, agents, cesrview, …) **prove** things cryptographically and **verify** things others prove, ergonomically, on
-top of keripy. It is the substrate below imbu's intent-boundary layer, designed as its own OSS library
-(peer to keripy) rather than as a part of imbu.
+heti is a Python library on top of [keripy](https://github.com/WebOfTrust/keripy), the KERI reference implementation. keripy provides every KERI and ACDC primitive and leaves composing them to you: the scheduler that drives them, witness receipting, escrows, and the checks to make before trusting a credential. heti composes them, so that an application — a web service, an agent, a wallet, a tool — can **prove** things cryptographically and **verify** things others prove in a few calls, and every verification refuses, with a stable error code, whatever it cannot establish. It is a component, not a product, and a peer to keripy rather than part of any one application.
+
+**Start here.** The [tutorial](docs/tutorial.md) takes one credential from issue to revocation between three parties in Python, and [concepts](docs/concepts.md) defines each KERI and ACDC term it uses. [Why heti](docs/why-heti.md) does the same work in raw keripy beside it, act by act, so you can see what heti saves and what it checks. The [guide](docs/guide.md) is the reference.
 
 The seam is **evidentiary strength — ephemeral vs anchored** ([`docs/design.md`](docs/design.md) §3),
 which gives heti two feature bundles rather than layers: **ephemeral** signatures (bare keys, the KERI

@@ -20,7 +20,7 @@ heti has two feature bundles, distinguished by the kind of evidence each deals i
 layers or L0/L1/L2 (`@vyv56d`).
 
 - **`heti.ephemeral`** — **shipped**. A bare Ed25519 key applied to a raw sign/verify usage. It answers exactly one question: *does this verify right now?* Most of this guide is about it.
-- **`heti.anchored`** — **shipped**. KEL/TEL evidence: replay someone's key history, place a signature against the key state at a point in that history, verify anchored ACDCs. It has two halves: `heti.anchored.consume` verifies and holds no keys, and `heti.anchored.produce` maintains your own identifiers in a lockbox. [Verifying a transferable AID](#verifying-a-transferable-aid) below covers the consume half. The contract for both is in [`anchored-api.md`](anchored-api.md), adjudicated in [`../reviews/2026-08-06-anchored-contract/`](../reviews/2026-08-06-anchored-contract/).
+- **`heti.anchored`** — **shipped**. KEL/TEL evidence: replay someone's key history, place a signature against the key state at a point in that history, verify anchored ACDCs. It has two halves: `heti.anchored.consume` verifies and holds no keys, and `heti.anchored.produce` maintains your own identifiers in a lockbox. [Verifying a transferable AID](#verifying-a-transferable-aid) below covers the consume half. The contract for both is in [`anchored-api.md`](anchored-api.md).
 
 The version is 0.0.0 and the polished public surface is still gated on the first real external
 consumer (`@r5w4np`), so names can still move. Pin a commit.
@@ -136,9 +136,7 @@ valid signature over the wrong thing.
 
 ## Errors
 
-Every failure is a `BakoboError` carrying a stable
-[Bakobo error code](https://github.com/keri-foundation/dev/blob/main/standards/error-codes.md), and you branch
-on the code rather than on the prose.
+Every failure is a `BakoboError` carrying a stable error code, whose grammar is described below, and you branch on the code rather than on the prose.
 
 The class comes from [`bakobo/errors`](https://github.com/bakobo/errors) and is shared across every
 Bakobo library, so in a process that uses more than one, `except BakoboError` catches all of them.
