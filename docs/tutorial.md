@@ -2,7 +2,7 @@
 
 This tutorial follows one credential through its whole life, entirely in Python. A club (the issuer) issues a membership credential to Ada (the holder), Ada shows it to a door (the verifier), and then the club revokes it. Along the way you create three lockboxes, stand up two witnesses, make an identifier for each party, introduce the parties to each other, and verify everything twice. Each step says what just happened in KERI terms and links to the [concepts page](concepts.md), which defines every term in a few sentences.
 
-It takes about ten seconds to run and needs nothing but heti installed (see the [README](../README.md#from-a-fresh-clone-to-passing-tests)) and a heti checkout to run from, because it reads the example schema at `docs/examples/schemas/membership.json`. If you installed heti without cloning it, save [that file](examples/schemas/membership.json) somewhere and change the path in step 1.
+It takes about ten seconds to run and needs nothing but heti installed (see [Install heti](installing.md)) and a heti checkout to run from, because it reads the example schema at `docs/examples/schemas/membership.json`. If you installed heti without cloning it, save [that file](examples/schemas/membership.json) somewhere and change the path in step 1.
 
 The code blocks below are one script, in order. Step 1 opens `async def main()`, every later block is the body of that function and is indented accordingly, and the last block runs it. Paste them one after another into `tutorial.py` and run `python tutorial.py`. The test suite runs exactly these blocks and compares what they print with the output shown here, so they work as written.
 
@@ -33,7 +33,7 @@ async def main():
                                recovery=new_recovery_code())
 ```
 
-heti generates every passcode, because a passcode is a secret nobody chose: 21 random base64 characters, the format keripy reads and `kli passcode generate` makes. A real application keeps it in its secret store, since nothing opens the lockbox without it. The [recovery code](guide.md#your-lockbox-its-backup-and-its-recovery-code) seals the keys each identifier will rotate to, and a real application keeps it apart from the lockbox and its backups. This script throws all three lockboxes away, so it keeps neither.
+heti generates every passcode, because a passcode is a secret nobody chose: 21 random base64 characters, the format keripy reads and `kli passcode generate` makes. A real application keeps it in its secret store, since nothing opens the lockbox without it. The [recovery code](guides/lockbox-and-identifiers.md#create-a-lockbox) seals the keys each identifier will rotate to, and a real application keeps it apart from the lockbox and its backups. This script throws all three lockboxes away, so it keeps neither.
 
 ## Step 2: two witnesses
 
@@ -212,6 +212,7 @@ The whole script runs under one `asyncio.run`. Lockboxes and witnesses also work
 ## Where to go next
 
 - [Concepts](concepts.md) defines every term used here.
-- The [guide](guide.md) covers signing and verifying HTTP requests, error codes and how to branch on them, and verifying a transferable identifier's signatures without a lockbox.
+- [How heti works](how-heti-works.md) explains why each step was needed.
+- [The guides](guides/credentials.md) go further into credentials, and into [rotating identifiers](guides/verify-rotating-identifiers.md), [delegation](guides/delegation.md), [groups](guides/multisig.md) and [errors](guides/errors.md).
 - [Write a credential schema](guides/schemas.md) explains how to write a schema of your own.
-- `heti demo` runs the same story at a terminal, with a third party, and `heti` gives you an interactive session over a lockbox (see the [README](../README.md#as-a-person-at-a-terminal)).
+- `heti demo` runs the same story at a terminal, with a third party, and `heti` gives you an interactive session over a lockbox (see [Use the terminal](terminal.md)).
