@@ -161,7 +161,7 @@ the verifier sees issued and the presenter was Ada: True
 the registry and the credential name each other: mutual
 ```
 
-The verifier fetched both the club's and Ada's key histories from the witnesses itself. `presented.verdict` is an `AcdcVerdict`, a [verdict](concepts.md#verdict): it says the credential was issued under the named schema, by the club, and is recorded as `issued` at the head of the TEL Ada supplied. `presented.presenter` says Ada presented it, proven against her current keys. Neither says whether the club is entitled to make Ada a member; that judgement is your application's.
+The verifier fetched both the club's and Ada's key histories from the witnesses itself. `presented.verdict` is an `AcdcVerdict`, a [verdict](concepts.md#verdict): it says the credential was issued under the named schema, by the club, and is recorded as `issued` at the head of the TEL Ada supplied. `presented.presenter` says Ada presented it, proven against her current keys. `admit` refuses, with `e.proof.presenter.f`, a credential that names an issuee when anyone other than that issuee or its issuer presents it, so you need not compare the two yourself. Neither says whether the club is entitled to make Ada a member; that judgement is your application's.
 
 ## Step 10: revoke, and what everyone then sees
 
@@ -194,7 +194,7 @@ handed the grown chain by the club, the verifier refuses: e.state.conflict.acdc.
 
 A verifier cannot be fooled by a TEL that stops short. heti fetches the club's key event log fresh, and that log now seals a registry event the TEL Ada presented does not contain. heti cannot tell from the seal alone whether that event is a revocation, so it refuses rather than call the credential issued. Ada's own `recheck` gets the same answer for the same reason. heti moves nothing between parties, so nobody has given her the grown chain.
 
-`revocation.chain` is the grown TEL. Handed it by the club, the verifier refuses the credential as revoked by name, and that code ends in `f` because more evidence can never un-revoke it. A verifier that wants to learn of a revocation without waiting to be handed it reads the registry's state from somewhere the holder does not control. heti ships an Observer for that (`python -m heti.observer`, read through `Lockbox.verify_current_acdc`), which subscribes to the issuer's registry updates.
+`revocation.chain` is the grown TEL. Handed it by the club, the verifier refuses the credential as revoked by name, and that code ends in `f` because more evidence can never un-revoke it. A verifier that wants to learn of a revocation without waiting to be handed it reads the registry's state from somewhere the holder does not control. heti ships an Observer for that (`python -m heti.observer`, read through `Lockbox.verify_current_acdc`), which subscribes to a Registrar run on the issuer's behalf. heti does not include a Registrar and none is publicly available yet; [Issue, present and revoke credentials](guides/credentials.md) says what that means.
 
 ## Step 11: clean up, and run it
 

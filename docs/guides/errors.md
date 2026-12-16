@@ -91,7 +91,7 @@ The messages are written in the first person, as heti speaking, and are meant to
 
 | Code | What to do |
 |---|---|
-| `e.state.pending.witness.r` | An event did not gather enough witness receipts in time. It still exists locally. Call `publish()` on the facet once the witnesses answer, or simply retry; see [When a witness is down](lockbox-and-identifiers.md#when-a-witness-is-down). |
+| `e.state.pending.witness.r` | An event did not gather enough witness receipts in time. It still exists locally. Call `publish()` on the facet, or the same method again, once the witnesses answer; retrying finishes the pending event and never repeats the act; see [When a witness is down](lockbox-and-identifiers.md#when-a-witness-is-down). |
 | `e.state.pending.agreement.r` | Too few sources agreed on an identifier's key state. Gather again, or ask more sources; see [What the threshold means](verify-rotating-identifiers.md#what-the-threshold-means). |
 | `e.env.watcher.timeout.r` | No source answered at all. |
 | `e.state.missing.kel.r` | heti has no key history for an identifier it needs, often a credential's issuer. Introduce it with `Lockbox.add_other`. |

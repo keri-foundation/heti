@@ -44,7 +44,7 @@ Some of what a verifier relies on never changes, such as a schema or a past key 
 
 A few rules hold across the whole public surface, so that you can rely on them without checking each function:
 
-- Every argument is passed by keyword. Nothing in the public surface takes positional arguments.
+- Arguments are keyword-only wherever a call takes more than one thing, so a call reads the same whatever order it is written in. The exceptions take their one obvious subject first: the facet that acts, in `heti.offline` (`present(ada, offer=...)`), or the single value a small helper works on.
 - A returned value means success, and every deliberate failure raises a `BakoboError`.
 - What crosses into or out of heti is plain data: strings, bytes, dictionaries, tuples and frozen dataclasses. No keripy object escapes, so keripy's internals can change without breaking your code.
 - Calls that fetch over the network are `async`, and calls that only judge what they are given are not. Nothing in `heti.ephemeral` does any input or output, so nothing in it is `async`.

@@ -30,7 +30,7 @@ The witnesses in the diagram are servers that keep copies of each party's key hi
 
 ## Identifiers made from keys
 
-In heti, a party is known by an *identifier*: a string such as `EOLNy8WD…` that is derived from the party's own public keys. Nobody hands it out. Because it is made from keys, anyone holding a signature and the identifier can check that the signature belongs to it, without asking a registry, a certificate authority or the party itself. KERI, the protocol heti implements, calls such an identifier an autonomic identifier, or AID, and so does heti's API.
+In heti, a party is known by an *identifier*: a string such as `EOLNy8WD…` that is derived from the party's own public keys. Nobody hands it out. Because it is made from keys, anyone holding a signature and the identifier can check that the signature belongs to it, without asking a registry, a certificate authority or the party itself. For an identifier made from one key that never changes, the identifier is all the check needs; for one whose keys rotate, the check also needs its key history, as the next sections explain. KERI, the protocol heti implements, calls such an identifier an autonomic identifier, or AID, and so does heti's API.
 
 The simplest identifier is a single public key, written out with a prefix that says what kind of key it is. heti calls that a *non-transferable* identifier, because its key can never change. If its private key is stolen, the identifier belongs to the thief as much as to its owner, and nothing can fix that except abandoning it.
 

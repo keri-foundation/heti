@@ -34,6 +34,7 @@ sealed = present(ada, offer=offer, acdc=credential.acdc, tel=credential.tel,
                  blinders=credential.blinders)
 
 # The verifier opens the answer and decides, with no network.
+# observer_aid is the identifier the Observer prints as JSON when it starts.
 observer = RegistrySource(url="http://127.0.0.1:5700", aid=observer_aid)
 result = await admit(door, presentation=sealed, engagement=engagement,
                      source=observer, freshness=3600, recency=86400)

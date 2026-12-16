@@ -71,7 +71,7 @@ verified at sequence number 0 with 3 witnesses agreeing
 
 As everywhere in heti, a returned verdict means the check passed, and a failure raises. `verdict.key_state` is the signer's key state the check ran against, and `verdict.agreement` says which sources agreed on it.
 
-In a real deployment you need each witness's identifier and its base URL, such as `http://witness.example:5631`. The signer's identifier names its witnesses in its key history, and their addresses usually come from the signer out of band, as [OOBIs](../concepts.md#oobi). If the verifying side keeps a lockbox, `Lockbox.add_other` resolves an OOBI and does the fetching for you, which is how the [tutorial](../tutorial.md#step-5-introduce-the-parties) does it.
+In a real deployment you need each witness's identifier and its base URL, such as `http://witness.example:5631`, and a verifier with no lockbox is configured with them directly, because `heti.anchored.consume` does not resolve OOBIs. The signer's identifier names its witnesses in its key history, and their addresses usually come from the signer out of band, as [OOBIs](../concepts.md#oobi). If the verifying side keeps a lockbox, `Lockbox.add_other` resolves an OOBI and does the fetching for you, which is how the [tutorial](../tutorial.md#step-5-introduce-the-parties) does it.
 
 ## What the threshold means
 

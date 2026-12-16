@@ -124,7 +124,7 @@ except BakoboError as refusal:
 await facet.publish()
 ```
 
-If a facet's latest event is still short of receipts, the next act on that facet settles that event first and then stops, raising the same code, so retrying a call never performs the act twice.
+If a facet's latest event is still short of receipts, the next call that would add an event to that facet finishes the pending one instead and adds nothing new: it returns once the witnesses answer, and raises the same code if they still do not. So calling `rotate` again after a pending rotation finishes that rotation rather than rotating twice. If the next call was a different act, such as an `anchor` after a pending `rotate`, call it once more after it returns. You do not have to do any of this by hand: heti also collects owed receipts on its own whenever the lockbox is open with an event loop running, and `publish()` is how you wait for that to finish.
 
 When everything has been published, there is nothing pending:
 

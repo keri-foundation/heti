@@ -6,7 +6,7 @@ The [tutorial](../tutorial.md) follows one credential from issue to revocation. 
 
 It assumes you know what an [ACDC](../concepts.md#acdc), a [registry](../concepts.md#registry-and-tel), a [grant and an admit](../concepts.md#ipex-grant-and-admit) are. If not, [How heti works](../how-heti-works.md#credentials) introduces them in a few paragraphs.
 
-The code blocks are one script, in order, and the test suite runs it.
+The code blocks are one script, in order, and the test suite runs it from the root of a heti checkout, where it reads the example schema at `docs/examples/schemas/membership.json`. Without a checkout, copy the JSON from [Write a credential schema](schemas.md#the-example-schema) into a file and change `SCHEMA_FILE`.
 
 ## Setting up three parties
 

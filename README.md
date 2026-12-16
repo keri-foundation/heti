@@ -2,16 +2,16 @@
 
 [![CI](https://github.com/keri-foundation/heti/actions/workflows/ci.yml/badge.svg)](https://github.com/keri-foundation/heti/actions/workflows/ci.yml)
 
-heti is a Python library for applications that sign things and check signatures and credentials from others, using KERI identifiers and ACDC credentials. A KERI identifier is a string derived from a public key whose keys can later be replaced without the identifier changing; an ACDC is a credential that names its issuer by such an identifier. [How heti works](docs/how-heti-works.md) explains both. What a signature proves is control of an identifier's keys, not who is behind them: tying an identifier to a person or an organization is a step your application takes, and heti records it. It is built on [keripy](https://github.com/WebOfTrust/keripy), the reference implementation of those protocols, and turns keripy's primitives into a few calls each: make an identifier, rotate its keys, issue a credential, present it, verify it. Every verification either returns what it established or raises an error with a stable code saying what it could not.
+heti is a Python library for applications that sign things and check signatures and credentials from others, using KERI (Key Event Receipt Infrastructure) identifiers and ACDC (Authentic Chained Data Container) credentials. A KERI identifier is a string derived from a public key whose keys can later be replaced without the identifier changing; an ACDC is a credential that names its issuer by such an identifier. [How heti works](docs/how-heti-works.md) explains both. What a signature proves is control of an identifier's keys, not who is behind them: tying an identifier to a person or an organization is a step your application takes, and heti records it. It is built on [keripy](https://github.com/WebOfTrust/keripy), the reference implementation of those protocols, and turns keripy's primitives into a few calls each: make an identifier, rotate its keys, issue a credential, present it, verify it. Every verification either returns what it established or raises an error with a stable code saying what it could not.
 
-heti runs inside your own process, and there is no agent server to deploy beside it. Signing HTTP requests with a bare key needs nothing else at all. Identifiers whose keys can rotate are normally backed by witnesses, services that keep copies of each identifier's key history, and learning of revoked credentials without being told needs a registry service heti does not include.
+heti runs inside your own process, and there is no agent server to deploy beside it. Signing HTTP requests with a bare key needs nothing else at all. Identifiers whose keys can rotate are normally backed by witnesses, services that keep copies of each identifier's key history, and learning of revoked credentials without being told needs a Registrar, a service heti does not include and that no public implementation provides yet.
 
 ```python
 from heti.ephemeral import EphemeralKey, sign_request, verify_request
 
 key = EphemeralKey.generate()
-headers = sign_request(key=key, method="POST", path="/things")
-verdict = verify_request(method="POST", path="/things", headers=headers)
+headers = sign_request(key=key, method="GET", path="/things")
+verdict = verify_request(method="GET", path="/things", headers=headers)
 assert verdict.aid == key.aid
 ```
 
