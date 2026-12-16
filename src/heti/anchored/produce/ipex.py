@@ -473,7 +473,8 @@ def _demand_issued(credential, verdict, *, sender, issuee, aid) -> None:
     admitting. keripy's admit builder refuses to sign one in any other state, and heti builds its
     admit itself, so it makes the check itself. A presentation is left to the verdict, which
     surfaces whatever state the chain verifies to (@3pszqp), and a direct credential has no
-    registry to ask.
+    registry to ask. Upstream also checks every far node the issuer issued to the same holder;
+    heti checks the origin only, which leaves one case open (~2gkq).
     """
     if (verdict.registry is not None and sender == credential.sad["i"] and issuee == aid
             and verdict.state != ISSUED):
