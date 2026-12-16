@@ -102,6 +102,11 @@ dev = [
     # a vendored copy aging on its own (fiki @58dr3z98). Move the two together, always.
     "fiki-vectors @ git+https://github.com/bakobo/fiki@597645739be46b9fbd57172fca37bf4691ddea8c#subdirectory=py/fiki-vectors",
 ]
+# The documentation site's generator, kept out of dev so that the suite never needs it. Zensical is
+# pre-1.0, so it is pinned exactly; see zensical.toml.
+site = [
+    "zensical==0.1.6",
+]
 
 
 [tool.uv]

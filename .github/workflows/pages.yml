@@ -1,0 +1,64 @@
+name: Pages
+
+# Builds the documentation site from README.md and docs/ (zensical.toml says how) and, on main,
+# deploys it to GitHub Pages. Every pull request builds it too, strictly, so that a broken link or
+# a page left out of the navigation fails before it merges. The build job holds only a read-only
+# token; the deploy job, which holds the Pages and OIDC permissions, runs no repository code.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+# One deployment at a time, and a deployment in progress is allowed to finish.
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      # Only the site generator: assembling and building the site imports nothing from heti.
+      - name: Sync the site generator
+        run: uv sync --locked --only-group site
+      - name: Assemble the site source
+        run: uv run --no-sync python scripts/site-source
+      - name: Build the site
+        run: uv run --no-sync zensical build --clean --strict
+      - name: Upload the site
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site/html
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # Fails here, before deploying, if Pages is not enabled with GitHub Actions as its source.
+      - name: Check the Pages configuration
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
