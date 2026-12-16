@@ -137,3 +137,62 @@ def test_every_link_to_another_page_lands(page):
         elif anchor and landing.suffix == ".md" and anchor not in pages.anchors(landing):
             broken.append(target)
     assert not broken, f"{pages.name(page)} links to things that are not there: {broken}"
+
+
+ERROR_CODE = re.compile(r"(?<![\w.])[ew](?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+\.[fr](?![\w-])")
+
+# Every module that declares an ErrorCode. A new one is caught by the test below, which compares
+# this list with a scan of the source for `ErrorCode(`.
+ERROR_MODULES = (
+    "heti.anchored.errors",
+    "heti.anchored.produce.errors",
+    "heti.anchored.produce.facets",
+    "heti.anchored.interop.keri1",
+    "heti.ephemeral.errors",
+    "heti.offline.errors",
+    "heti.config",
+    "heti.tui.errors",
+)
+
+
+def _catalog() -> dict[str, object]:
+    from heti.errors import ErrorCode
+
+    found = {}
+    for module in ERROR_MODULES:
+        for value in vars(importlib.import_module(module)).values():
+            if isinstance(value, ErrorCode):
+                found[value.code] = value
+    return found
+
+
+CATALOG = _catalog()
+
+
+def test_the_error_modules_are_every_module_that_declares_a_code():
+    source = pages.REPO / "src"
+    declaring = {
+        ".".join(path.relative_to(source).with_suffix("").parts)
+        for path in source.rglob("*.py")
+        if re.search(r"\bErrorCode\(", path.read_text(encoding="utf-8"))
+    }
+    assert declaring == set(ERROR_MODULES)
+
+
+@pytest.mark.parametrize("page", pages.reader_pages(), ids=pages.name)
+def test_every_error_code_in_a_page_exists(page):
+    text = pages.text(page)
+    named = {span for span in CODE_SPAN.findall(text) if ERROR_CODE.fullmatch(span)}
+    for language in ("text", "python", "py"):
+        for fence in pages.fences(page, language):
+            named |= {code for code in ERROR_CODE.findall(fence) if "*" not in code}
+    missing = sorted(
+        code for code in named
+        if code not in CATALOG and not _is_a_pattern_in_use(code, text)
+    )
+    assert not missing, f"{pages.name(page)} names error codes heti does not have: {missing}"
+
+
+def _is_a_pattern_in_use(code: str, text: str) -> bool:
+    """A class or shape handed to is_a / is_like is not itself a leaf code."""
+    return f'is_a("{code}")' in text or f'is_like("{code}")' in text
