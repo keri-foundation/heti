@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Have a model that has never seen heti read its documentation cold, and report where it got lost.
+#
+#   tools/cold-read/run [<output-directory>]
+#
+# It copies README.md and docs/ (without docs/history) into the output directory, fills
+# tasks.md into prompt.md, and runs two readers from different labs: codex, which reads the files
+# itself, and an OpenRouter seat through `panel` (default kimi; set COLD_READ_SEAT to change it),
+# which is handed the pages inline without the three generated reference pages. Each writes its
+# report beside the copy. Read both and write down, for every finding, what you changed or why
+# you did not. Run it before a release and whenever a guide is added (AGENTS.md).
+set -euo pipefail
+
+repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+out=${1:-"$repo/.ignored/cold-read-$(date +%Y-%m-%d)"}
+seat=${COLD_READ_SEAT:-kimi}
+here="$repo/tools/cold-read"
+
+rm -rf "$out/copy"
+mkdir -p "$out/copy"
+cp "$repo/README.md" "$out/copy/"
+rsync -a --exclude history "$repo/docs/" "$out/copy/docs/"
+
+python3 - "$here" "$out" <<'PY'
+import pathlib, sys
+here, out = map(pathlib.Path, sys.argv[1:])
+prompt = (here / "prompt.md").read_text().replace("{TASKS}", (here / "tasks.md").read_text())
+(out / "prompt.md").write_text(prompt)
+copy = out / "copy"
+skip = {"docs/reference/api.md", "docs/reference/errors.md", "docs/reference/terminal-commands.md"}
+inline = prompt.replace(
+    "the markdown files in the current directory and below it",
+    "the markdown files reproduced below, each introduced by its path. Three generated reference "
+    "pages (the full API listing, the error-code table and the terminal command table) are "
+    "omitted for length; assume they exist where the other pages link to them",
+)
+names = ["README.md"] + sorted(
+    p.relative_to(copy).as_posix() for p in copy.rglob("*.md")
+    if p.relative_to(copy).as_posix() not in skip and p.relative_to(copy).as_posix() != "README.md"
+)
+pages = "".join(f"\n\n===== FILE: {name} =====\n\n{(copy / name).read_text()}" for name in names)
+(out / "prompt-inline.md").write_text(inline + "\n\n# The documentation\n" + pages)
+PY
+
+(cd "$out/copy" && nice -n 19 codex exec --skip-git-repo-check -s read-only -C "$PWD" \
+    "$(cat "$out/prompt.md")" > "$out/codex.txt" 2>&1) &
+nice -n 19 panel -m "$seat" < "$out/prompt-inline.md" > "$out/$seat.txt" 2>&1 &
+wait
+echo "reports: $out/codex.txt $out/$seat.txt"
