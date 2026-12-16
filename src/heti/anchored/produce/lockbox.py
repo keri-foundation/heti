@@ -53,7 +53,7 @@ from heti.anchored.consume.resolve import establishes, forked_at, genusify, read
 
 from . import archive as archiving
 from . import (algorithms, credentials, declaring, designation, errors, escrow, external, grouping,
-               keystate, notifying, pending, readthrough, schemas, sealing, witnessing)
+               keystate, notifying, pending, schemas, sealing, witnessing)
 from . import copies as copies_
 from . import mounts
 from .algorithms import Algorithm
@@ -865,7 +865,7 @@ class Lockbox:
         return vouches
 
     def _head(self, aid: str):
-        kever = readthrough.kever(self._hby.kevers, aid)
+        kever = self._hby.kevers.get(aid)
         return None if kever is None else (kever.sn, kever.serder.said)
 
     def _refuse_if_forked(self, aid: str, segment) -> None:
@@ -1122,7 +1122,7 @@ class Lockbox:
 
     def _held_head(self, aid: str) -> tuple[int, str]:
         """The sequence number and SAID of the latest event this lockbox holds for ``aid``."""
-        kever = readthrough.kever(self._hby.kevers, aid)
+        kever = self._hby.kevers.get(aid)
         return kever.sn, kever.serder.said
 
     def _cursor_for(self, aid: str, witness: str | None):
@@ -1136,7 +1136,7 @@ class Lockbox:
         cursor = self._cursors.get((aid, witness))
         if cursor is not None:
             return cursor
-        kever = readthrough.kever(self._hby.kevers, aid)
+        kever = self._hby.kevers.get(aid)
         return _Cursor(count=kever.sn + 1, sn=kever.sn, said=kever.serder.said)
 
     def _witness_at(self, aid: str, oobi: str) -> str | None:
@@ -1146,7 +1146,7 @@ class Lockbox:
         else is not evidence of that witness's first-seen order and may not place its cursor.
         """
         witness = _eid_in(oobi)
-        kever = readthrough.kever(self._hby.kevers, aid)
+        kever = self._hby.kevers.get(aid)
         if witness is None or kever is None or witness not in kever.wits:
             return None
         here = _host(oobi)
@@ -1720,7 +1720,7 @@ class Lockbox:
         # A DND delegator's seal approves nothing, including one recorded before accept refused
         # them, and a delegator whose key state cannot be read cannot be checked (@02wuqkny).
         # Asked only of a delegated identifier: ``approved`` answers a root one itself.
-        delegator = readthrough.kever(self._hby.kevers, hab.kever.delpre)
+        delegator = self._hby.kevers.get(hab.kever.delpre)
         if delegator is None or delegator.doNotDelegate:
             return False
         return self._hby.db.aess.get(keys=(aid.encode(), hab.kever.lastEst.d.encode())) is not None
@@ -1855,9 +1855,9 @@ class Lockbox:
         bootstrap = (self._contacts.get(aid) or {}).get(OOBI_FIELD)
         if bootstrap:
             found.append(bootstrap)
-        # Read through (see readthrough): `.get` collapsed this to the bootstrap URL alone for
-        # every contact in a freshly opened lockbox, measured 2026-08-16.
-        kever = readthrough.kever(self._hby.kevers, aid)
+        # keripy's `.get` reads through to the database since the ec5aa121 pin; before it, this
+        # collapsed to the bootstrap URL alone for every contact in a freshly opened lockbox.
+        kever = self._hby.kevers.get(aid)
         for witness_aid in (kever.wits if kever else ()):
             for url in _endpoints(self._hby.db, witness_aid):
                 found.append(f"{url.rstrip('/')}/oobi/{aid}/witness/{witness_aid}")

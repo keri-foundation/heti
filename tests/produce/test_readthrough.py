@@ -1,11 +1,13 @@
 """Remote key state read after a restart: what is on disk answers, not only what is in memory.
 
-keripy's ``basing.statedict`` reads through to the database on ``[]`` and on ``in`` and not on
-``.get``, so in a freshly opened lockbox ``kevers.get`` answers ``None`` for every identifier not
+keripy's ``basing.statedict`` read through to the database on ``[]`` and on ``in`` and not on
+``.get``, so in a freshly opened lockbox ``kevers.get`` answered ``None`` for every identifier not
 yet touched since the open — every remote one. A grant to a holder resolved before a restart went
 out without its sealed registry salt, and the holder's later presentations were refused for want
-of a blinder (imbu, ad3b07c). Each test here reopens a lockbox holding a remote identifier's KEL and
-asks one of the paths that used to read it through ``.get``.
+of a blinder (imbu, ad3b07c). heti read key state through a helper of its own until upstream fixed
+``.get`` (#1763), which the ec5aa121 pin carries, so heti now calls ``.get`` and the helper is gone.
+Each test here reopens a lockbox holding a remote identifier's KEL and asks one of the paths that
+used to miss. Iteration still sees memory alone, so the guard at the bottom still holds for it.
 """
 
 import ast
@@ -17,7 +19,7 @@ from keri.core import Blinder
 from keri.core.signing import Decrypter
 
 from heti.anchored import produce
-from heti.anchored.produce import grouping, ipex, keripatch, readthrough, registries, verifying
+from heti.anchored.produce import grouping, ipex, keripatch, registries, verifying
 
 from .test_registries import ATTRS, SCHEMA_RAW
 
@@ -37,8 +39,8 @@ async def holding(tmp_path, passcode, recovery):
 async def restarted(home, passcode, recovery, holding):
     """An issuer's lockbox that resolved the holder, issued to it, and was then closed and reopened.
 
-    The precondition is asserted, not assumed: if keripy's ``.get`` ever reads through, this
-    fixture fails and says the helper can go.
+    What it asserts is the fix heti now leans on: nothing remote is in memory, and keripy's ``.get``
+    still finds it.
     """
     _, holder = holding
     with produce.Lockbox.create(path=home, passcode=passcode, recovery=recovery) as box:
@@ -50,7 +52,7 @@ async def restarted(home, passcode, recovery, holding):
         issuance = await issuer.issue(schema=schema, attributes=ATTRS, issuee=holder.aid)
     with produce.Lockbox.open(path=home, passcode=passcode) as reopened:
         assert dict.get(reopened._hby.kevers, holder.aid) is None, "nothing remote in memory yet"
-        assert reopened._hby.kevers.get(holder.aid) is None, "keripy's .get still misses"
+        assert reopened._hby.kevers.get(holder.aid) is not None, "keripy's .get reads through"
         yield SimpleNamespace(box=reopened, issuer=reopened.facet(aid=issuer.aid),
                               holder=holder, issuance=issuance)
 
@@ -59,12 +61,11 @@ def _current(holder):
     return holder._lockbox._hby.kevers[holder.aid]
 
 
-async def test_the_helper_reads_a_remote_kever_through_and_answers_none_for_a_stranger(restarted):
+async def test_keripys_get_reads_a_remote_kever_through_and_answers_none_for_a_stranger(restarted):
     kevers = restarted.box._hby.kevers
-    kever = readthrough.kever(kevers, restarted.holder.aid)
-    assert kever.prefixer.qb64 == restarted.holder.aid
-    assert readthrough.kever(kevers, restarted.issuer.aid).prefixer.qb64 == restarted.issuer.aid
-    assert readthrough.kever(kevers, "E" + "A" * 43) is None
+    assert kevers.get(restarted.holder.aid).prefixer.qb64 == restarted.holder.aid
+    assert kevers.get(restarted.issuer.aid).prefixer.qb64 == restarted.issuer.aid
+    assert kevers.get("E" + "A" * 43) is None
 
 
 async def test_a_grant_after_a_restart_hands_the_holder_its_sealed_salt(restarted):
@@ -107,14 +108,15 @@ async def test_the_witness_list_shortcut_is_taken_after_a_restart(restarted, mon
 
 
 class _AfterRestart(dict):
-    """keripy's statedict as a reopened lockbox has it: ``[]`` and ``in`` answer, ``.get`` does not."""
+    """keripy's statedict as a reopened lockbox had it before #1763: ``[]`` and ``in`` answered,
+    ``.get`` did not."""
 
     def get(self, key, default=None):
         return default
 
 
 def test_the_delegation_climb_reads_key_state_through():
-    """DI2I's climb (keripy's ``relating.delegationRefusal``) reads only ``in`` and ``[]``, and
+    """DI2I's climb (keripy's ``eventing.delegationRefusal``) reads only ``in`` and ``[]``, and
     heti's set-aside view over it keeps to those, so a delegate resolved before a restart is
     still found; an identifier set aside raises rather than answering (@48sfwh2p)."""
     kevers = _AfterRestart(Edelegate=SimpleNamespace(delpre="Eboss"))
@@ -137,16 +139,16 @@ def _misreads(tree: ast.AST, methods):
                 yield node.lineno
 
 
-def test_no_source_reads_kevers_in_a_way_that_misses_after_a_restart():
-    """The guard. ``.get`` misses everywhere. Iteration misses in the produce half, whose stores
-    persist; the consume half replays into a scratch store, where everything is in memory."""
+def test_no_source_iterates_kevers_where_that_misses_after_a_restart():
+    """The guard. Iteration misses in the produce half, whose stores persist; the consume half
+    replays into a scratch store, where everything is in memory."""
     found = []
     for path in sorted(SRC.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        produce_half = "produce" in path.relative_to(SRC).parts
-        methods = {"get", "items", "values", "keys"} if produce_half else {"get"}
-        found += [f"{path.relative_to(SRC)}:{line}" for line in _misreads(tree, methods)]
-    assert found == [], f"read kevers through heti.anchored.produce.readthrough instead: {found}"
+        if "produce" in path.relative_to(SRC).parts:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            found += [f"{path.relative_to(SRC)}:{line}"
+                      for line in _misreads(tree, {"items", "values", "keys"})]
+    assert found == [], f"look identifiers up with `in`, `[]` or `.get` instead: {found}"
 
 
 def test_the_guard_sees_each_spelling():

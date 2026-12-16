@@ -6,7 +6,7 @@ The short answer is that heti's version is about half the length of keripy's, wh
 
 ## How the comparison was made
 
-The keripy version is written the way an experienced keripy developer would write it, and as short as its authors could make it. It uses keripy's v2 ACDC machinery (`keri.acdc`), the layer heti is built on, so both versions issue the same kind of credential under the same [schema](examples/schemas/membership.json). It uses keripy's own scheduler, OOBI resolver and receipt collector. It makes the checks a keripy developer would normally make, which are validating the credential against its schema, reading the registry's state and noticing whether a grant was accepted, and no others. Where keripy has no counterpart for something heti does, the step says so.
+The keripy version is written the way an experienced keripy developer would write it, and as short as its authors could make it. It uses keripy's v2 ACDC machinery (`keri.acdc`), the layer heti is built on, so both versions issue the same kind of credential under the same [schema](examples/schemas/membership.json). It uses keripy's own scheduler, OOBI resolver and receipt collector. It makes the checks a keripy developer would normally make, which are reading the registry's state and noticing whether a grant was accepted, and no others. keripy validates the credential against its schema itself, when its IPEX handler takes in a grant. Where keripy has no counterpart for something heti does, the step says so.
 
 Both versions stand up two witnesses with `heti.testing.TemporaryWitnesses`, which runs keripy's own witnesses in the same process. Witnesses are infrastructure on both sides, so that line is the same in each. Importing heti changes keripy, though: heti replaces five keripy functions when it loads ([`keripatch.py`](../src/heti/anchored/produce/keripatch.py)). So the suite runs the keripy version in a process of its own, with a stand-in for `TemporaryWitnesses` built from keripy alone ([`keripy_witnesses.py`](../tests/docs/keripy_witnesses.py)), and fails if any heti module was loaded. What the keripy version prints below is keripy's own behaviour.
 
@@ -16,7 +16,7 @@ A line is counted when it is neither blank nor a comment. Both versions are form
 
 | Section | heti | keripy |
 |---|---:|---:|
-| Setup | 9 | 59 |
+| Setup | 9 | 58 |
 | 1. Three stores | 7 | 3 |
 | 2. Two witnesses | 1 | 1 |
 | 3. Learn where the witnesses are | 3 | 3 |
@@ -28,9 +28,9 @@ A line is counted when it is neither blank nor a comment. Both versions are form
 | 9. Present it to the verifier | 6 | 9 |
 | 10. Revoke, and what everyone then sees | 15 | 12 |
 | 11. Clean up | 4 | 6 |
-| Total | 70 | 127 |
+| Total | 70 | 126 |
 
-Almost all of the keripy version's extra length is in its setup. Seven helper functions, 46 lines, pump keripy's scheduler from asyncio, resolve an OOBI, collect witness receipts, anchor registry events in the issuer's key event log, and build and take apart an IPEX grant. Once those exist, each act is within a few lines of heti's. Any application on keripy writes some version of those helpers, and getting several of them right meant reading keripy's own tests rather than its documentation. Those tests are where you learn which parser version takes a grant apart, how to rebuild a disclosure from what a grant carries, that a registry's inception must be anchored and receipted before an issuance can be staged on it, and that fetching an identifier's key history again means first deleting the record of having resolved its OOBI.
+Almost all of the keripy version's extra length is in its setup. Seven helper functions, 45 lines, pump keripy's scheduler from asyncio, resolve an OOBI, collect witness receipts, anchor registry events in the issuer's key event log, and build and take apart an IPEX grant. Once those exist, each act is within a few lines of heti's. Any application on keripy writes some version of those helpers, and getting several of them right meant reading keripy's own tests rather than its documentation. Those tests are where you learn which parser version takes a grant apart, how to rebuild a disclosure from what a grant carries, that a registry's inception must be anchored and receipted before an issuance can be staged on it, and that fetching an identifier's key history again means first deleting the record of having resolved its OOBI.
 
 ## Setup
 
@@ -52,7 +52,7 @@ SCHEMA_FILE = "docs/examples/schemas/membership.json"
 async def main():
 ```
 
-keripy needs its imports and the helpers. `run` drives a set of keripy Doers from asyncio until a condition holds, because keripy schedules its work with hio's Doist and the witnesses here share the event loop. `resolve` resolves an OOBI and waits for the result. `receipt` sends an identifier's latest event to its witnesses and waits for their receipts. `oobi` builds the address another party resolves to find an identifier. `anchor` seals registry events in the issuer's key event log, gets that event receipted and tells the registry. `grant` builds an IPEX grant and the TEL that travels beside it. `take` is the receiving side: it takes in the TEL, hands the grant to keripy's IPEX handler, takes the credential and its disclosure back out of the grant, validates the credential against its schema and reads the registry's state.
+keripy needs its imports and the helpers. `run` drives a set of keripy Doers from asyncio until a condition holds, because keripy schedules its work with hio's Doist and the witnesses here share the event loop. `resolve` resolves an OOBI and waits for the result. `receipt` sends an identifier's latest event to its witnesses and waits for their receipts. `oobi` builds the address another party resolves to find an identifier. `anchor` seals registry events in the issuer's key event log, gets that event receipted and tells the registry. `grant` builds an IPEX grant and the TEL that travels beside it. `take` is the receiving side: it takes in the TEL, hands the grant to keripy's IPEX handler, takes the credential and its disclosure back out of the grant and reads the registry's state.
 
 ```python keripy
 import asyncio
@@ -126,7 +126,6 @@ def take(hby, regery, granted, tel):
     exn, nest = message.serder, message.nests[0]
     acdc = nest.serder
     blinder = Blinder(clan=BlindState, qb64=b"".join(part.qb64b for part in nest.bsqs[0]))
-    hby.db.schema.get(keys=(acdc.sad["s"],)).verify(raw=acdc.raw)
     record = regeventing.vet(tel[0], tel[1:], db=hby.db, acdc=acdc, blinder=blinder)
     accepted = hby.db.exns.get(keys=(exn.said,)) is not None
     return exn, acdc, blinder, record, accepted
@@ -247,7 +246,7 @@ the holder knows the club as: club
 ```
 
 ```text both
-schema EIHgp7gMUSL27iS8bBEy-Q1V8du1gC7q0sXRt7QNSvqx
+schema EAzbJ_1APw_n2nik-WN65xNR389zWF6L7lEX6w1vNusf
 ```
 
 ## 7. Issue a credential
@@ -279,7 +278,7 @@ Both versions give the credential a [registry](concepts.md#registry-and-tel) of 
 
 ## 8. Grant it to the holder, who admits it
 
-heti's `admit` fetches the club's key history from its witnesses, verifies the credential, its schema, its TEL and the grant's signature, and only then signs an admit. keripy's IPEX handler verifies the grant's signature and the registry binding the grant discloses, then stores the grant whatever state that binding reports. The rest is the caller's. The keripy version fetches the key history again before handing over the grant, and `take` validates the schema, raising if the credential breaks it, and reads the registry state. It returns that state rather than acting on it, so the admit is signed whatever the state is.
+heti's `admit` fetches the club's key history from its witnesses, verifies the credential, its schema, its TEL and the grant's signature, and only then signs an admit. keripy's IPEX handler verifies the grant's signature, the credential's schema and the registry binding the grant discloses, then stores the grant whatever state that binding reports. keripy's `admit` signs only a grant its handler stored, and for a credential newly issued to the signer, only while the registry shows it issued. The rest is the caller's. The keripy version fetches the key history again before handing over the grant, and `take` reads the registry state.
 
 ```python heti
     grant = issuer.grant(issuance=issued, recipient=holder.aid)
@@ -409,9 +408,8 @@ asyncio.run(main())
 
 Step 10 shows the largest gap. These are the others the suite measures, in [`test_why_heti.py`](../tests/docs/test_why_heti.py), with keripy running alone as above.
 
-- A credential that breaks its schema. keripy's `Schemer.verify` refuses a credential whose `role` is not one the schema allows, but only when the caller calls it, as the keripy version's `take` does. keripy's IPEX handler stores a grant of that credential and sends a notification without checking the schema. heti checks the schema on every issue and every admit.
 - A next key anyone with the passcode can read. KERI's pre-rotation protects an identifier only if the key committed for its next rotation is somewhere a thief of the current key did not reach. A keripy Habery keeps that next private key in its keystore under the same passcode as the current one, so whoever holds the store and its passcode can rotate the identifier away from its controller. heti seals next keys under a [recovery code](guides/lockbox-and-identifiers.md#create-a-lockbox) kept apart from the lockbox.
-- A view of the issuer of any age. keripy's `regeventing.vet` "fetches nothing" and concludes from whatever the caller has loaded ([`regeventing.py`](https://github.com/bakobo/keripy/blob/a9ce456c495abe727f9670eeba270d876016fbf2/src/keri/acdc/regeventing.py#L14-L16)), and keripy records nothing about when the caller last looked. heti requires a [recency](concepts.md#recency) on every call that verifies a credential against its registry.
+- A view of the issuer of any age. keripy's `regeventing.vet` "fetches nothing" and concludes from whatever the caller has loaded ([`regeventing.py`](https://github.com/bakobo/keripy/blob/ec5aa1216bcf76604579327a0f9856509a5ece51/src/keri/acdc/regeventing.py#L14-L16)), and keripy records nothing about when the caller last looked. heti requires a [recency](concepts.md#recency) on every call that verifies a credential against its registry.
 - Failures that do not raise. keripy's `Parser` drops a message that fails verification, or records it in a `faults` list if the caller passes one, so the keripy version learns whether a grant was accepted by looking it up afterwards. Every heti verification that fails raises a `BakoboError` with a stable code.
 
 ## What this comparison does not show

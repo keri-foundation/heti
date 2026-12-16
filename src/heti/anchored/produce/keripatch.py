@@ -35,7 +35,6 @@ from keri.core.structing import SealEvent
 from keri.db import basing
 from keri.kering import Version
 
-from . import readthrough
 
 ORIGINAL = eventing.Kever.locallyContributedIndices
 """keripy's own method, kept so the guard test can ask whether it is still needed."""
@@ -72,7 +71,7 @@ def witness_state(self, pre, sn):
     whose stored witness list is the kever's current one, so the answer is read straight off it.
     Anything earlier, or a prefix with no kever, goes to keripy's own method unchanged.
     """
-    kever = readthrough.kever(self.kevers, pre)
+    kever = self.kevers.get(pre)
     if kever is not None and sn >= kever.lastEst.s:
         return [coring.Prefixer(qb64=witness) for witness in kever.wits]
     return ORIGINAL_WITNESS_STATE(self, pre, sn)
@@ -208,7 +207,7 @@ def sealing_event(self, pre, seal, sn=0):
         aid = preb.decode()
     except UnicodeDecodeError:
         return ORIGINAL_SEALING(self, pre, seal, sn)
-    kever = readthrough.kever(self.kevers, aid)
+    kever = self.kevers.get(aid)
     if kever is None:
         return ORIGINAL_SEALING(self, pre, seal, sn)
     with _LOCK:

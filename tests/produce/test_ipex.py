@@ -36,7 +36,7 @@ from keri.core.mapping import Aggor
 from keri.kering import Kinds
 
 from heti.anchored import produce
-from heti.anchored.produce import errors
+from heti.anchored.produce import errors, ipex
 
 from .test_registries import ATTRS, GENUS, SCHEMA_RAW, _acdc_raw, _events, _witnessed, pool
 from .test_verify_acdc import _aggregate_schema, _ael, _manual_issue
@@ -614,12 +614,43 @@ async def test_i4_a_grant_of_a_revoked_credential_refuses_and_signs_nothing(
     assert len(_events(revocation.chain)) == 3
     wire = issuer.grant(acdc=issuance.acdc, tel=revocation.chain, recipient=holder.aid)
 
-    def unsigned(**kwargs):
+    def unsigned(*args, **kwargs):
         raise AssertionError("nothing may be signed for a refused grant")
 
-    monkeypatch.setattr(ipex.ipexing, "admit", unsigned)
+    monkeypatch.setattr(ipex, "admit_body", unsigned)
     with raises_code(errors.ACDC_REVOKED):
         await holder.admit(grant=wire, recency=60)
+
+
+async def test_an_issuance_whose_registry_does_not_show_it_issued_is_not_admitted(
+        box, issuer, holder, verifier, schema, monkeypatch, raises_code):
+    """Upstream's admit refuses to acknowledge an issuance, the issuer granting to its own
+    issuee, unless the registry shows the credential issued. heti builds its admit itself now, so
+    it makes that check itself (@2m3mrq04): nothing is signed and nothing is kept. A presentation
+    of the same credential is not an issuance, so its state is surfaced as before (@3pszqp)."""
+    from heti.anchored.produce import ipex
+
+    rip = await issuing.raw_registry(issuer)
+    acdc = acdcmap(israid=issuer.aid, uuid=Noncer().qb64, regid=rip.said, schema=schema,
+                   iseaid=holder.aid, attribute=dict(ATTRS))
+    bup, blinder = await _manual_issue(issuer, rip, acdc, state="suspended")
+    tel = GENUS + rip.raw + bup.raw
+    wire = issuer.grant(acdc=GENUS + acdc.raw, tel=tel, recipient=holder.aid,
+                        blinders=blinder.qb64)
+
+    with monkeypatch.context() as patched:
+        def unsigned(*args, **kwargs):
+            raise AssertionError("nothing may be signed for a refused issuance")
+
+        patched.setattr(ipex, "admit_body", unsigned)
+        with raises_code(errors.ISSUANCE_NOT_ISSUED) as caught:
+            await holder.admit(grant=wire, recency=60)
+    assert acdc.said in caught.value.detail and "suspended" in caught.value.detail
+    assert holder.credentials(role="held") == ()
+
+    shown = holder.grant(acdc=GENUS + acdc.raw, tel=tel, recipient=verifier.aid,
+                         blinders=blinder.qb64)
+    assert (await verifier.admit(grant=shown, recency=60)).verdict.state == "suspended"
 
 
 # --- I5, I6: who may present what ---
@@ -796,10 +827,10 @@ async def test_i13_a_stranger_cannot_present_an_aggregate_whose_issuee_is_withhe
 
     from heti.anchored.produce import ipex
 
-    def unsigned(**kwargs):
+    def unsigned(*args, **kwargs):
         raise AssertionError("nothing may be signed for a refused grant")
 
-    monkeypatch.setattr(ipex.ipexing, "admit", unsigned)
+    monkeypatch.setattr(ipex, "admit_body", unsigned)
     with raises_code(errors.ISSUEE_UNDISCLOSED) as caught:
         await verifier.admit(grant=wire, recency=60)
     assert caught.value.code.startswith("e.input.missing."), "graded incomplete, never invalid"
@@ -1121,20 +1152,53 @@ async def test_a_grant_must_parse_before_anything_else(box, issuer, holder, issu
     unsigned = exchange(sender=issuer.aid, receiver=holder.aid, route="/ipex/grant",
                         attributes=dict(m=""), pvrsn=Vrsn_2_0,
                         gvrsn=Vrsn_2_0, kind=box._hab(issuer.aid).kever.serder.kind)
-    # The holder's hab, not the issuer's: upstream #1629 checks that an admit's sender is the
-    # prior grant's receiver, which this row had backwards from the start and got away with.
-    admit_exn, admit_atc = ipexing.admit(hab=box._hab(holder.aid), message="",
-                                         grant=_parsed(wire).serder)
+    # An admit built the way heti builds one, since keripy's builder now refuses a grant its own
+    # handler did not accept, and the holder's hab is the one that answers.
+    admit_body, _ = ipex.admit_body(box._hab(holder.aid), message="", grant=_parsed(wire).serder)
+    admit = ipexing._sign(hab=box._hab(holder.aid), serder=admit_body)
 
     for wrong in (b"not a grant at all",
                   wire[:len(wire) // 2],
                   GENUS + bytes(unsigned.raw),
                   issuer.kel(),
-                  GENUS + bytes(admit_exn.raw) + bytes(admit_atc)):
+                  GENUS + bytes(admit)):
         with raises_code(errors.MALFORMED_GRANT):
             await holder.admit(grant=wrong, recency=60)
         with raises_code(errors.MALFORMED_GRANT):
             holder.spurn(grant=wrong)
+
+
+async def test_a_stock_xip_grant_of_a_direct_credential_is_admitted_in_its_flow(
+        box, issuer, holder, direct_schema):
+    """Upstream opens an IPEX flow with an exchange inception (xip), and a direct credential
+    carries no chain, so a stock grant of one is everything heti needs (@7l4vz4t7). The admit
+    names the grant as its flow, which is upstream's recipe for answering a xip (@2m3mrq04)."""
+    direct = await issuer.issue_direct(schema=direct_schema, attributes=ATTRS, issuee=holder.aid)
+    exn, atc = ipexing.grant(hab=box._hab(issuer.aid), recp=holder.aid, message="",
+                             origin=_acdc_raw(direct))
+    assert exn.sad["t"] == "xip"
+    held = await holder.admit(grant=bytes(exn.raw) + bytes(atc), recency=60)
+    assert held.verdict.said == direct.said and held.verdict.state == "anchored"
+    admit = _parsed(held.admit).serder
+    assert (admit.sad["t"], admit.sad["x"], admit.sad["p"]) == ("exn", exn.said, exn.said)
+    assert admit.sad["ri"] == issuer.aid
+
+
+async def test_an_admit_asked_for_anchored_is_anchored_in_the_admitters_kel(box, issuer, holder):
+    """heti builds its admit itself now (@2m3mrq04), so honouring a.ax is heti's job rather than
+    keripy's builder's: the admit carries the request forward and the admitter's KEL seals the
+    admit in one new event, which is upstream's recipe. The grant is a stand-in because no grant
+    heti accepts asks for this; a stock one that does is itself anchored rather than signed."""
+    from types import SimpleNamespace
+
+    asking = {"t": "exn", "i": issuer.aid, "x": "", "a": {"m": "", "ax": [True]}}
+    grant = SimpleNamespace(said="E" + "G" * 43, sad=asking)
+    before = box._hab(holder.aid).kever.sner.num
+    admit = _parsed(await ipex._admit_exn(holder, message="", grant=grant)).serder
+    assert admit.sad["a"]["ax"] == [True] and admit.sad["p"] == grant.said
+    kever = box._hab(holder.aid).kever
+    assert kever.sner.num == before + 1
+    assert admit.said in str(kever.serder.sad["a"])
 
 
 async def test_a_fork_shaped_grant_names_the_missing_tel(box, issuer, holder, issuance,

@@ -138,10 +138,14 @@ async def admit_offline(*, facet, grant, kel, challenge, source, freshness, rece
     if issuee is not None and sender not in (issuee, issuer):
         raise errors.STRANGER_PRESENTER(presenter=sender, issuee=issuee, issuer=issuer)
 
+    ipex._demand_issued(credential, verdict, sender=sender, issuee=issuee, aid=facet.aid)
+
     facet._demand_approved()
-    exn, atc = ipexing.admit(hab=lockbox._hab(facet.aid), message=message, grant=dom.serder)
+    hab = lockbox._hab(facet.aid)
+    body, anchored = ipex.admit_body(hab, message=message, grant=dom.serder)
     return OfflineAdmitResult(
-        admit=ipex._GENUS + bytes(exn.raw) + bytes(atc), verdict=verdict,
+        admit=ipex._GENUS + bytes(ipexing._sign(hab=hab, serder=body, anchor=anchored)),
+        verdict=verdict,
         presenter=sender if issuee is not None else None, presenter_key_state=PRESENTED,
         registry_age=age, acdc=acdc,
         blinders=ipex._streamed(ipex._committed(blinders, observed.chain)),
