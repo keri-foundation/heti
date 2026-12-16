@@ -134,6 +134,27 @@ async def test_a_credential_presented_by_a_stranger_is_refused(party, raises_cod
         await party.admit(party.grant(presenter=stranger), kel=stranger.kel())
 
 
+async def test_an_issuance_the_observer_does_not_show_issued_is_refused(party, raises_code):
+    """The issuer handing its own credential to its issuee face to face is an issuance, and an
+    admit of one needs the registry to show it issued, offline as online (@2m3mrq04)."""
+    from keri.acdc.messaging import acdcmap
+    from keri.core import Noncer
+
+    from produce.test_registries import GENUS
+    from produce.test_verify_acdc import _manual_issue
+
+    rip = await issuing.raw_registry(party.issuer)
+    acdc = acdcmap(israid=party.issuer.aid, uuid=Noncer().qb64, regid=rip.said,
+                   schema=party.schema, iseaid=party.verifier.aid, attribute=dict(ATTRS))
+    bup, blinder = await _manual_issue(party.issuer, rip, acdc, state="suspended")
+    tel = GENUS + rip.raw + bup.raw
+    _serve(rip.said, tel)
+    grant = party.grant(presenter=party.issuer, acdc=GENUS + acdc.raw, tel=tel,
+                        blinders=blinder.qb64)
+    with raises_code(errors.ISSUANCE_NOT_ISSUED):
+        await party.admit(grant, kel=party.issuer.kel())
+
+
 async def test_a_credential_whose_issuee_is_concealed_is_refused(party, raises_code):
     """@2zj4n54h offline: a compacted attribute section hides whether the credential names an
     issuee, and the face-to-face path binds a presenter exactly as the online one does."""

@@ -57,6 +57,7 @@ from heti.anchored.consume.resolve import (meets_threshold, read_key_state,
                                            satisfied_by)
 
 from . import credentials, errors, escrow, external, verifying
+from .registries import ISSUED
 from . import lockbox as boxing
 
 __all__ = ["AdmitResult", "HeldGrant"]
@@ -379,6 +380,8 @@ async def admit(*, facet, grant, recency, timeout, message,
     if issuee is not None and sender not in (issuee, issuer):
         raise errors.STRANGER_PRESENTER(presenter=sender, issuee=issuee, issuer=issuer)
 
+    _demand_issued(credential, verdict, sender=sender, issuee=issuee, aid=facet.aid)
+
     if all(observation.aid != sender for observation in verdict.observed):
         verdict = dataclasses.replace(verdict, observed=verdict.observed + (observed,))
 
@@ -434,10 +437,11 @@ def admit_body(hab, *, message, grant):
 
     Built from the parts the fork's ``ipexing.admit`` is made of, the way :func:`grant` is built
     (@2m3mrq04), because that builder now refuses a grant keripy's own ``IpexHandler`` did not
-    accept, and a stock handler refuses every heti grant (I11). Everything that precondition
-    stands for, heti has already checked by the time this runs: the sender's signatures against
-    its current key state, the registry judgment, and presenter binding. What is left is the
-    builder's own recipe, copied exactly: the receiver is the grant's sender, the flow id is the
+    accept, and a stock handler refuses every heti grant (I11). heti's own verification stands
+    in for that acceptance, and it runs on the very grant this answers, in the same call: the
+    sender's signatures against its current key state, every nest matched to the SAIDs the grant
+    signs, the registry judgment, presenter binding, and the builder's rule that an issuance must
+    be issued (:func:`_demand_issued`). What is left is the builder's own recipe, copied exactly: the receiver is the grant's sender, the flow id is the
     grant's SAID when the grant opened its flow as a ``xip`` and the grant's ``x`` otherwise, the
     prior is the grant, and ``a.ax`` is carried forward when the grant asked for an anchor.
     """
@@ -460,6 +464,21 @@ def _anchor_requested(grant) -> bool:
     if not (isinstance(ax, list) and len(ax) == 1 and type(ax[0]) is bool):
         raise errors.MALFORMED_GRANT(cause="its anchor request a.ax is not one boolean in a list")
     return ax[0]
+
+
+def _demand_issued(credential, verdict, *, sender, issuee, aid) -> None:
+    """Refuse an issuance whose registry does not show the credential issued (@2m3mrq04).
+
+    An issuance is the issuer granting its own credential to its issuee, who is the one
+    admitting. keripy's admit builder refuses to sign one in any other state, and heti builds its
+    admit itself, so it makes the check itself. A presentation is left to the verdict, which
+    surfaces whatever state the chain verifies to (@3pszqp), and a direct credential has no
+    registry to ask.
+    """
+    if (verdict.registry is not None and sender == credential.sad["i"] and issuee == aid
+            and verdict.state != ISSUED):
+        raise errors.ISSUANCE_NOT_ISSUED(said=credential.said, regid=verdict.registry,
+                                         state=verdict.state)
 
 
 def bound_issuee(credential) -> str | None:

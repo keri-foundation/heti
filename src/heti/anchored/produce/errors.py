@@ -1249,6 +1249,17 @@ ACDC_REVOKED = ErrorCode(
     hint="More evidence cannot un-revoke a credential; only its issuer issuing again could.",
 )
 
+ISSUANCE_NOT_ISSUED = ErrorCode(
+    "e.state.conflict.acdc.unissued.f",
+    "That credential's registry does not show it issued, so I will not acknowledge it as an "
+    "issuance.",
+    detail="The issuer granted {said} to this identifier, its issuee, and the registry {regid} "
+           "records it as {state}. An admit of an issuance needs it issued; keripy's own admit "
+           "makes the same check (@2m3mrq04).",
+    args=("said", "regid", "state"),
+    hint="If the issuer issues it, admit a grant that carries the registry as it then stands.",
+)
+
 DIRECT_REGISTRY_CONFLICT = ErrorCode(
     "e.state.conflict.attestation.f",
     "That credential is attested two different ways at once, and I won't choose between them.",

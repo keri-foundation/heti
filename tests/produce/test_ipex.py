@@ -614,12 +614,43 @@ async def test_i4_a_grant_of_a_revoked_credential_refuses_and_signs_nothing(
     assert len(_events(revocation.chain)) == 3
     wire = issuer.grant(acdc=issuance.acdc, tel=revocation.chain, recipient=holder.aid)
 
-    def unsigned(**kwargs):
+    def unsigned(*args, **kwargs):
         raise AssertionError("nothing may be signed for a refused grant")
 
-    monkeypatch.setattr(ipex.ipexing, "admit", unsigned)
+    monkeypatch.setattr(ipex, "admit_body", unsigned)
     with raises_code(errors.ACDC_REVOKED):
         await holder.admit(grant=wire, recency=60)
+
+
+async def test_an_issuance_whose_registry_does_not_show_it_issued_is_not_admitted(
+        box, issuer, holder, verifier, schema, monkeypatch, raises_code):
+    """Upstream's admit refuses to acknowledge an issuance, the issuer granting to its own
+    issuee, unless the registry shows the credential issued. heti builds its admit itself now, so
+    it makes that check itself (@2m3mrq04): nothing is signed and nothing is kept. A presentation
+    of the same credential is not an issuance, so its state is surfaced as before (@3pszqp)."""
+    from heti.anchored.produce import ipex
+
+    rip = await issuing.raw_registry(issuer)
+    acdc = acdcmap(israid=issuer.aid, uuid=Noncer().qb64, regid=rip.said, schema=schema,
+                   iseaid=holder.aid, attribute=dict(ATTRS))
+    bup, blinder = await _manual_issue(issuer, rip, acdc, state="suspended")
+    tel = GENUS + rip.raw + bup.raw
+    wire = issuer.grant(acdc=GENUS + acdc.raw, tel=tel, recipient=holder.aid,
+                        blinders=blinder.qb64)
+
+    with monkeypatch.context() as patched:
+        def unsigned(*args, **kwargs):
+            raise AssertionError("nothing may be signed for a refused issuance")
+
+        patched.setattr(ipex, "admit_body", unsigned)
+        with raises_code(errors.ISSUANCE_NOT_ISSUED) as caught:
+            await holder.admit(grant=wire, recency=60)
+    assert acdc.said in caught.value.detail and "suspended" in caught.value.detail
+    assert holder.credentials(role="held") == ()
+
+    shown = holder.grant(acdc=GENUS + acdc.raw, tel=tel, recipient=verifier.aid,
+                         blinders=blinder.qb64)
+    assert (await verifier.admit(grant=shown, recency=60)).verdict.state == "suspended"
 
 
 # --- I5, I6: who may present what ---
@@ -796,10 +827,10 @@ async def test_i13_a_stranger_cannot_present_an_aggregate_whose_issuee_is_withhe
 
     from heti.anchored.produce import ipex
 
-    def unsigned(**kwargs):
+    def unsigned(*args, **kwargs):
         raise AssertionError("nothing may be signed for a refused grant")
 
-    monkeypatch.setattr(ipex.ipexing, "admit", unsigned)
+    monkeypatch.setattr(ipex, "admit_body", unsigned)
     with raises_code(errors.ISSUEE_UNDISCLOSED) as caught:
         await verifier.admit(grant=wire, recency=60)
     assert caught.value.code.startswith("e.input.missing."), "graded incomplete, never invalid"
