@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""Write heti's reference pages from the code: the API, the error codes and the terminal's commands.
+
+Usage, from the repository root:
+
+    uv run python scripts/docs-reference          # rewrite docs/reference/{api,errors,terminal-commands}.md
+    uv run python scripts/docs-reference --check  # exit 1 if any of them is out of date
+
+The pages are generated so that they cannot drift from the code: tests/docs/test_reference_pages.py
+runs the --check form, so a change to a public signature, a docstring's first paragraph, an error
+code or a terminal command fails the suite until this script has been run again. Do not edit the
+generated pages by hand; change the code, or the SUMMARIES below, and regenerate.
+
+A description is the first paragraph of the object's docstring, with the internal references heti's
+docstrings carry (decision-record ids, ledger ticks) removed. SUMMARIES supplies one where the
+docstring has none, or where its first paragraph is not written for someone meeting heti cold.
+"""
+
+from __future__ import annotations
+
+import importlib
+import inspect
+import re
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+REFERENCE = REPO / "docs" / "reference"
+
+MODULES = (
+    ("heti.ephemeral", "Signing and verifying with bare keys, which never change. No lockbox, no witnesses."),
+    ("heti.anchored.consume", "Verifying signatures from identifiers that can rotate, from key histories you gather. Holds no keys."),
+    ("heti.anchored.produce", "Lockboxes, your own identifiers, credentials, delegation, groups, and everything else that signs."),
+    ("heti.offline", "Face-to-face presentation with no network."),
+    ("heti.testing", "Key histories built to order and broken one step at a time, scripted sources, and in-process witnesses."),
+    ("heti.errors", "The error type every deliberate failure raises, and the functions that test its code."),
+    ("heti.config", "The configuration file the terminal reads, for applications that want to read it too."),
+)
+
+# Submodules re-exported for convenience, and error-code constants, are documented elsewhere.
+SKIP = {
+    "heti.ephemeral.errors", "heti.offline.errors", "heti.offline.qr",
+    "heti.config.CONFIG_MALFORMED", "heti.config.CONFIG_UNREADABLE",
+}
+
+SUMMARIES = {
+    "heti.ephemeral.DEFAULT_FIELDS": "The request components `sign_request` covers when you name none: the method, the path, the signer and the timestamp.",
+    "heti.ephemeral.REQUIRED_FIELDS": "The components every KERI-dialect signature must cover, whatever else it covers.",
+    "heti.ephemeral.Dialect": "What a verifying dialect provides: a `verify` method returning an `EphemeralVerdict`.",
+    "heti.ephemeral.KeriRfc9421Dialect": "The KERI flavor of RFC 9421 HTTP message signatures, as KERIA and signify-ts use it.",
+    "heti.ephemeral.VanillaRfc9421Dialect": "Plain RFC 9421 HTTP message signatures with Ed25519 keys, for verifying senders that do not speak KERI.",
+    "heti.anchored.consume.DEFAULT_TIMEOUT": "Seconds to wait for a source before recording it as silent.",
+    "heti.anchored.consume.Agreement": "How the sources of a verdict compared: which agreed, which lagged behind, and which said nothing.",
+    "heti.anchored.consume.AnchoredVerdict": "The result of an anchored verification: the key state it ran against, the evidence, and how the sources agreed.",
+    "heti.anchored.consume.Segment": "One source's contribution to the evidence: a self-contained key history stream, and who supplied it.",
+    "heti.anchored.consume.Source": "Who supplied a segment of evidence, and whether heti observed the delivery itself.",
+    "heti.anchored.produce.AT_ACT": "A link standing judged at the moment the credential was issued.",
+    "heti.anchored.produce.CURRENT": "A link standing judged as the registry stands now.",
+    "heti.anchored.produce.HEAD": "A link standing judged at the latest registry event heti was shown.",
+    "heti.anchored.produce.FAR_LIMIT": "The most linked credentials one verification will follow.",
+    "heti.anchored.produce.FAR_BYTES_LIMIT": "The most bytes of linked credentials one verification will read.",
+    "heti.anchored.produce.LinkStanding": "How one linked credential stood, judged at a recorded registry event.",
+    "heti.anchored.produce.DEFAULT_KEY_STATE": "The default plan for finding an issuer's key history: ask its witnesses, then use the copy held.",
+    "heti.anchored.produce.AcdcVerdict": "What verifying a credential established: its registry state, its schema, its claims, and how fresh heti's view of the issuer was.",
+    "heti.anchored.produce.AcdcVerdict.as_of": "The registry events at which each linked credential's standing was judged.",
+    "heti.anchored.produce.CONTACT": "The role of an identifier this lockbox knows as a contact.",
+    "heti.anchored.produce.WITNESS": "The role of an identifier this lockbox knows as a witness.",
+    "heti.anchored.produce.HELD": "Credentials this identifier holds, for `credentials(role=...)`.",
+    "heti.anchored.produce.ISSUED": "Credentials this identifier issued, for `credentials(role=...)`.",
+    "heti.anchored.produce.MULTISIG": "The courier topic for group ceremonies.",
+    "heti.anchored.produce.CREDENTIAL": "The courier topic for grants, admits and refusals.",
+    "heti.anchored.produce.DELEGATE": "The courier topic for delegation requests and approvals.",
+    "heti.anchored.produce.TESTNET": "The value a witness declares to say it is test infrastructure.",
+    "heti.anchored.produce.ONE_TIME": "A presentation copy meant to be used once.",
+    "heti.anchored.produce.Facet.inherited": "What this identifier's witnesses declare about it, such as being test infrastructure.",
+    "heti.anchored.produce.Lockbox.inherited": "What an identifier naming these witnesses would inherit from their declarations.",
+    "heti.anchored.produce.GroupFacet": "A group identifier, as any party sees it, whether or not it is a member.",
+    "heti.anchored.produce.HeldGrant": "A grant received with too few of its sender's signatures, waiting for the rest.",
+    "heti.anchored.produce.Observation": "When heti last observed an issuer's key history, by its own clock.",
+    "heti.anchored.produce.ExternalSigner": "The four operations heti awaits on a signer that holds keys outside the lockbox.",
+    "heti.anchored.produce.read_acdc": "The body of a credential, as a plain mapping.",
+    "heti.offline.pack": "Put a grant and the holder's key history into one presentation envelope.",
+}
+
+_ROLE = re.compile(r":(?:class|meth|func|attr|data|mod|exc):`~?([^`]+)`")
+_INTERNAL = (
+    re.compile(r"\s*\((?:`this\.i`\s*)?@[a-z0-9]+(?:,\s*@[a-z0-9]+)*\)"),
+    re.compile(r"\s*\((?:tick|ticks)\s+`?[2-7a-z]{4}`?\)"),
+    re.compile(r"\s*\(upstream-ledger\s+`?[2-7a-z]{4}`?\)"),
+)
+
+
+def summary(qualified: str, value) -> str:
+    if qualified in SUMMARIES:
+        return SUMMARIES[qualified]
+    doc = inspect.getdoc(value) if _documented(value) else None
+    if not doc:
+        return ""
+    text = " ".join(doc.split("\n\n")[0].split())
+    text = _ROLE.sub(lambda match: f"`{match.group(1).split('.')[-1]}`", text)
+    text = text.replace("``", "`")
+    for pattern in _INTERNAL:
+        text = pattern.sub("", text)
+    return text
+
+
+def _documented(value) -> bool:
+    return inspect.isclass(value) or inspect.isroutine(value) or isinstance(value, property) \
+        or inspect.ismodule(value)
+
+
+def signature(name: str, value) -> str:
+    try:
+        sig = inspect.signature(value)
+    except (TypeError, ValueError):
+        return ""
+    parameters = [_parameter(p) for p in sig.parameters.values() if p.name not in ("self", "cls")]
+    marker = []
+    for index, parameter in enumerate(sig.parameters.values()):
+        if parameter.kind is inspect.Parameter.KEYWORD_ONLY:
+            first = [p for p in sig.parameters.values() if p.name not in ("self", "cls")]
+            position = first.index(parameter)
+            if not any(p.kind is inspect.Parameter.VAR_POSITIONAL for p in first):
+                marker = [position]
+            break
+    if marker:
+        parameters.insert(marker[0], "*")
+    returns = ""
+    if sig.return_annotation is not inspect.Signature.empty:
+        returns = f" -> {_annotation(sig.return_annotation)}"
+    prefix = "async def " if inspect.iscoroutinefunction(value) else ""
+    line = f"{prefix}{name}({', '.join(parameters)}){returns}"
+    if len(line) <= 96:
+        return line
+    body = "".join(f"    {p},\n" for p in parameters)
+    return f"{prefix}{name}(\n{body}){returns}"
+
+
+def _parameter(parameter: inspect.Parameter) -> str:
+    text = parameter.name
+    if parameter.kind is inspect.Parameter.VAR_POSITIONAL:
+        text = "*" + text
+    elif parameter.kind is inspect.Parameter.VAR_KEYWORD:
+        text = "**" + text
+    if parameter.annotation is not inspect.Parameter.empty:
+        text += f": {_annotation(parameter.annotation)}"
+    if parameter.default is not inspect.Parameter.empty:
+        text += (" = " if parameter.annotation is not inspect.Parameter.empty else "=") \
+            + _value(parameter.default)
+    return text
+
+
+def _annotation(annotation) -> str:
+    if isinstance(annotation, str):
+        return annotation
+    return inspect.formatannotation(annotation)
+
+
+def _value(value) -> str:
+    if inspect.isroutine(value):
+        module = getattr(value, "__module__", None) or ""
+        return f"{module}.{value.__qualname__}" if module and module != "builtins" else value.__qualname__
+    text = repr(value)
+    text = re.sub(r" at 0x[0-9a-f]+", "", text)
+    return text
+
+
+def members(cls) -> list[tuple[str, object]]:
+    found = []
+    for name, raw in vars(cls).items():
+        if name.startswith("_"):
+            continue
+        if isinstance(raw, (staticmethod, classmethod)) or inspect.isfunction(raw) \
+                or isinstance(raw, property):
+            found.append((name, raw))
+    return found
+
+
+def api_page() -> str:
+    out = [
+        "# API reference",
+        "",
+        "Every public name in heti, by module, with its signature and a one-line description. This page is generated from the code by `scripts/docs-reference`, so it always matches the version it ships with. The [guides](../guides/http-signatures.md) explain how the pieces are used together.",
+        "",
+    ]
+    for module_name, blurb in MODULES:
+        module = importlib.import_module(module_name)
+        out += [f"## {module_name}", "", blurb, ""]
+        constants = []
+        for name in module.__all__:
+            qualified = f"{module_name}.{name}"
+            if qualified in SKIP:
+                continue
+            value = getattr(module, name)
+            if not (inspect.isclass(value) or inspect.isroutine(value)):
+                constants.append((name, qualified, value))
+                continue
+            out += [f"### `{name}`", ""]
+            shown = signature(name, value) if inspect.isroutine(value) else \
+                f"class {name}" + _class_signature(value)
+            out += ["```python", shown, "```", ""]
+            if text := summary(qualified, value):
+                out += [text, ""]
+            if inspect.isclass(value):
+                out += _members(name, qualified, value)
+        if constants:
+            out += ["### Constants", "", "| Name | Value | Meaning |", "|---|---|---|"]
+            for name, qualified, value in constants:
+                shown = _value(value)
+                if len(shown) > 60:
+                    shown = shown[:57] + "..."
+                shown = shown.replace("|", "\\|")
+                out.append(f"| `{name}` | `{shown}` | {SUMMARIES.get(qualified, '')} |")
+            out.append("")
+    return "\n".join(out).rstrip() + "\n"
+
+
+def _class_signature(cls) -> str:
+    if issubclass(cls, BaseException) or getattr(cls, "_is_protocol", False):
+        return ""
+    try:
+        sig = signature("", cls)
+    except Exception:
+        return ""
+    return sig
+
+
+def _members(class_name: str, qualified: str, cls) -> list[str]:
+    out = []
+    for name, raw in members(cls):
+        value = raw.__func__ if isinstance(raw, (staticmethod, classmethod)) else raw
+        target = f"{qualified}.{name}"
+        if isinstance(value, property):
+            shown = f"{class_name}.{name}  # property"
+            described = summary(target, value)
+        else:
+            shown = signature(f"{class_name}.{name}", value)
+            described = summary(target, value)
+        out += [f"#### `{class_name}.{name}`", "", "```python", shown, "```", ""]
+        if described:
+            out += [described, ""]
+    return out
+
+
+ERROR_MODULES = (
+    "heti.anchored.errors",
+    "heti.anchored.produce.errors",
+    "heti.anchored.produce.facets",
+    "heti.anchored.interop.keri1",
+    "heti.ephemeral.errors",
+    "heti.offline.errors",
+    "heti.config",
+    "heti.tui.errors",
+)
+
+CLASSES = (
+    ("input", "What you passed or were sent"),
+    ("proof", "Material that failed verification"),
+    ("state", "The condition of what you acted on"),
+    ("feature", "A capability heti does not offer"),
+    ("env", "A system heti depends on"),
+    ("id", "The identity of whoever is asking"),
+    ("party", "Another party's choice"),
+    ("rule", "A norm heti enforces"),
+    ("self", "heti itself"),
+)
+
+
+def catalog() -> dict:
+    from heti.errors import ErrorCode
+
+    found = {}
+    for module in ERROR_MODULES:
+        for value in vars(importlib.import_module(module)).values():
+            if isinstance(value, ErrorCode):
+                found[value.code] = value
+    return found
+
+
+def errors_page() -> str:
+    codes = catalog()
+    out = [
+        "# Error codes",
+        "",
+        "Every error code heti can raise, with the message it carries and, where heti has one, its suggested fix. [Handle errors](../guides/errors.md) explains how codes are built and how to test them. This page is generated from the code by `scripts/docs-reference`.",
+        "",
+        "Messages may contain placeholders, such as `{aid}`, which the error fills in when it is raised.",
+        "",
+    ]
+    for segment, heading in CLASSES:
+        group = sorted(code for code in codes if code.split(".")[1] == segment)
+        if not group:
+            continue
+        out += [f"## {heading}", "", f"Codes beginning `e.{segment}`.", "",
+                "| Code | Message | What to do |", "|---|---|---|"]
+        for code in group:
+            entry = codes[code]
+            out.append(f"| `{code}` | {_cell(entry.title)} | {_cell(entry.hint or '')} |")
+        out.append("")
+    other = sorted(code for code in codes if code.split(".")[1] not in dict(CLASSES))
+    assert not other, f"error codes in a class this page does not know: {other}"
+    return "\n".join(out).rstrip() + "\n"
+
+
+def _cell(text: str) -> str:
+    text = " ".join(text.split())
+    for pattern in _INTERNAL:
+        text = pattern.sub("", text)
+    return text.replace("|", "\\|")
+
+
+def terminal_page() -> str:
+    from heti.tui import commands
+
+    out = [
+        "# Terminal commands",
+        "",
+        "Every command the `heti` terminal accepts, as `help` lists them. [Use the terminal](../terminal.md) explains how to start it and what the names it shows mean. This page is generated from the code by `scripts/docs-reference`.",
+        "",
+        "| Command | What it does |",
+        "|---|---|",
+    ]
+    for usage, description in commands._SURFACE:
+        out.append(f"| `{usage.replace('|', '\\|')}` | {_cell(description)} |")
+    return "\n".join(out) + "\n"
+
+
+PAGES = {
+    "api.md": api_page,
+    "errors.md": errors_page,
+    "terminal-commands.md": terminal_page,
+}
+
+
+def main(argv: list[str]) -> int:
+    check = "--check" in argv
+    stale = []
+    for name, build in PAGES.items():
+        path = REFERENCE / name
+        text = build()
+        if check:
+            if not path.exists() or path.read_text(encoding="utf-8") != text:
+                stale.append(name)
+        else:
+            path.write_text(text, encoding="utf-8")
+    if stale:
+        print(f"out of date: {', '.join(stale)}; run scripts/docs-reference", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
