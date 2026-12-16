@@ -117,6 +117,15 @@ override-dependencies = [
     "winrt-Windows.Foundation>=3.1; sys_platform == 'win32'",
     "winrt-Windows.Foundation.Collections>=3.1; sys_platform == 'win32'",
     "winrt-Windows.Storage.Streams>=3.1; sys_platform == 'win32'",
+    # The keripy fork pins these four exactly, at versions Dependabot reports as vulnerable:
+    # msgpack 1.2.2 (GHSA-j586-36cw-2gc2), multidict 6.8.0 (GHSA-54p9-h82j-f925), semver 3.0.4
+    # (GHSA-3qgw-g8j9-rcg4) and setuptools 84.0.0 (GHSA-xmj3-9gf7-h52w). WebOfTrust/keripy main
+    # already pins each past its fix, so the lock takes upstream's versions until the fork pin
+    # moves. Like the winrt lines above, this changes only the lock, not what heti publishes.
+    "msgpack==1.2.4",
+    "multidict==7.2.1",
+    "semver==3.2.1",
+    "setuptools==84.2.1",
 ]
 
 [build-system]
