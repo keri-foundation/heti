@@ -56,7 +56,17 @@ heti generates passcodes and recovery codes, and its documentation asks you to u
 
 ## Changes to keripy
 
-heti installs a fork of keripy, pinned to one commit, because it relies on changes still under review upstream. [Install heti](../installing.md#which-keripy-heti-uses) lists them. Importing heti also replaces five keripy methods in the running process, in `heti/anchored/produce/keripatch.py`, each to fix or speed up a specific behavior heti depends on. The ones that speed keripy up are tested to give the same answers as keripy's own methods, and the ones that fix it carry a test that fails once keripy's own method is fixed, which is the signal to delete the replacement.
+heti installs a fork of keripy, pinned to one commit, because it relies on changes still under review upstream. [Install heti](../installing.md#which-keripy-heti-uses) lists them. Importing heti also replaces five keripy methods in the running process, in `heti/anchored/produce/keripatch.py`, each to fix or speed up a specific behavior heti depends on:
+
+| keripy method | What heti's replacement changes |
+|---|---|
+| `keri.core.eventing.Kever.locallyContributedIndices` | Answers for every key a group member has ever held, rather than raising when a member removed from a group processes the rotation that removed it. |
+| `keri.core.eventing.Kevery.fetchWitnessState` | Reads the witness list in force at an event from key state where it can, instead of walking the history. Same answers, faster. |
+| `keri.db.basing.Baser.fetchLastSealingEventByEventSeal` | Finds the event that sealed something through an index, instead of scanning the key history from the start. Same answers, faster. |
+| `keri.vdr.regeventing._scanKel` | The same index, for the scan that checks each registry event's anchor. Same answers, faster. |
+| `keri.app.indirecting.QueryEnd.on_get` | Lets a witness running in a process that imported heti answer a key history query from a given position, so a verifier fetches only what is new. A witness without it ignores the position and sends the whole history. |
+
+A keripy application running in the same process as heti gets these replacements too. The ones that speed keripy up are tested to give the same answers as keripy's own methods, and the ones that fix it carry a test that fails once keripy's own method is fixed, which is the signal to delete the replacement.
 
 ## Where the decisions are recorded
 

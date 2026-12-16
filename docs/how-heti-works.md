@@ -110,5 +110,5 @@ The passcode opens the lockbox. The recovery code is separate, and it is needed 
 
 - The [tutorial](tutorial.md) walks one credential through all of this in Python.
 - [Why heti](why-heti.md) does the same work in raw keripy, the KERI library heti is built on, and shows what each version checks.
-- The [guides](guides/http-signatures.md) take one task each.
+- The [guides](README.md#guides) take one task each.
 - [Concepts](concepts.md) defines every term on this page.

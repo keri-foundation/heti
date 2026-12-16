@@ -2,7 +2,7 @@
 
 This tutorial follows one credential through its whole life, entirely in Python. A club (the issuer) issues a membership credential to Ada (the holder), Ada shows it to a door (the verifier), and then the club revokes it. Along the way you create three lockboxes, stand up two witnesses, make an identifier for each party, introduce the parties to each other, and verify everything twice. Each step says what just happened in KERI terms and links to the [concepts page](concepts.md), which defines every term in a few sentences.
 
-It takes about ten seconds to run and needs nothing but heti installed (see [Install heti](installing.md)) and a heti checkout to run from, because it reads the example schema at `docs/examples/schemas/membership.json`. If you installed heti without cloning it, save [that file](examples/schemas/membership.json) somewhere and change the path in step 1.
+It takes about ten seconds to run and needs nothing but heti installed (see [Install heti](installing.md)) and the example schema at `docs/examples/schemas/membership.json`, which it reads from a heti checkout. If you installed heti without cloning it, copy the JSON from [Write a credential schema](guides/schemas.md#the-example-schema) into a file named `membership.json` and change the path in step 1.
 
 The code blocks below are one script, in order. Step 1 opens `async def main()`, every later block is the body of that function and is indented accordingly, and the last block runs it. Paste them one after another into `tutorial.py` and run `python tutorial.py`. The test suite runs exactly these blocks and compares what they print with the output shown here, so they work as written.
 
@@ -33,7 +33,7 @@ async def main():
                                recovery=new_recovery_code())
 ```
 
-heti generates every passcode, because a passcode is a secret nobody chose: 21 random base64 characters, the format keripy reads and `kli passcode generate` makes. A real application keeps it in its secret store, since nothing opens the lockbox without it. The [recovery code](guides/lockbox-and-identifiers.md#create-a-lockbox) seals the keys each identifier will rotate to, and a real application keeps it apart from the lockbox and its backups. This script throws all three lockboxes away, so it keeps neither.
+heti generates every passcode, because a passcode is a secret nobody chose: 21 random base64 characters, the format that keripy, the KERI library heti is built on, reads, and that keripy's `kli passcode generate` command makes. A real application keeps it in its secret store, since nothing opens the lockbox without it. The [recovery code](guides/lockbox-and-identifiers.md#create-a-lockbox) seals the keys each identifier will rotate to, and a real application keeps it apart from the lockbox and its backups. This script throws all three lockboxes away, so it keeps neither.
 
 ## Step 2: two witnesses
 
@@ -88,7 +88,7 @@ Each party needs the key history of whoever will send it something. `Facet.oobis
 the holder has confirmed who the club is: False
 ```
 
-`club` is an `OtherFacet`, and it starts unconfirmed. Resolving an OOBI proves that the key history is consistent, not who is behind it. Whether this identifier really is the club is something a person establishes outside heti, then records with `club.confirm(ground=...)`. Nothing in this tutorial depends on it.
+`club` is an `OtherFacet`, and it starts unconfirmed. Resolving an OOBI proves that the key history is consistent, not who is behind it. Whether this identifier really is the club is something a person establishes outside heti, for example by reading the identifier aloud with the club's secretary on a call, then records with `club.confirm(ground="read aloud with the club secretary on a call, 9 October")`. `ground` is a sentence saying what the confirmation rests on, for people reading the record later. Confirming changes `club.confirmed` and what the terminal shows, and nothing heti verifies depends on it. Nothing in this tutorial depends on it.
 
 ## Step 6: learn the schema
 
@@ -139,7 +139,7 @@ The club hands the credential over in an [IPEX grant](concepts.md#ipex-grant-and
 the holder sees issued and the presenter was the club: True
 ```
 
-Admitting is verifying. `admit` fetches the club's key event log from its witnesses, checks the credential, its schema and its TEL against it, checks the grant's signature against the club's current keys, and only then signs an admit receipt (`received.admit`, bytes to carry back to the club). The holder's lockbox keeps the credential; `holder.credentials()` lists it.
+Admitting is verifying. `admit` fetches the club's key event log from its witnesses, checks the credential, its schema and its TEL against it, checks the grant's signature against the club's current keys, and only then signs an admit receipt (`received.admit`, bytes the club can keep as evidence that Ada accepted the credential). heti has no call that reads an admit, and nothing requires you to send it back. The holder's lockbox keeps the credential; `holder.credentials()` lists it.
 
 `recency=60` is required and has no default. It is how old, in seconds, heti's own view of the issuer's key history may be. See [recency](concepts.md#recency).
 
@@ -213,6 +213,6 @@ The whole script runs under one `asyncio.run`. Lockboxes and witnesses also work
 
 - [Concepts](concepts.md) defines every term used here.
 - [How heti works](how-heti-works.md) explains why each step was needed.
-- [The guides](guides/credentials.md) go further into credentials, and into [rotating identifiers](guides/verify-rotating-identifiers.md), [delegation](guides/delegation.md), [groups](guides/multisig.md) and [errors](guides/errors.md).
+- [The guides](README.md#guides) go further: [credentials](guides/credentials.md), [keeping and rotating identifiers](guides/lockbox-and-identifiers.md), [verifying signatures from identifiers that rotate](guides/verify-rotating-identifiers.md), [delegation](guides/delegation.md), [groups](guides/multisig.md) and [errors](guides/errors.md).
 - [Write a credential schema](guides/schemas.md) explains how to write a schema of your own.
 - `heti demo` runs the same story at a terminal, with a third party, and `heti` gives you an interactive session over a lockbox (see [Use the terminal](terminal.md)).

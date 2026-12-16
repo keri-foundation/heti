@@ -112,3 +112,11 @@ def test_an_edited_schema_that_was_not_resaidified_is_refused(walked, tmp_path, 
         with raises_code(errors.MALFORMED_SCHEMA):
             other.learn_schema(raw=json.dumps(tampered).encode())
         assert other.schemas() == ()
+
+
+def test_the_schema_the_page_shows_is_the_file():
+    """The page reproduces membership.json so a reader without a checkout can see it; it must not
+    drift from the file the tutorial and the suite read."""
+    shown = re.findall(r"^```json\n(.*?)^```$", README.read_text(encoding="utf-8"), re.M | re.S)
+    assert len(shown) == 1
+    assert json.loads(shown[0]) == json.loads(EXAMPLE.read_text(encoding="utf-8"))

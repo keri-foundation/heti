@@ -48,6 +48,9 @@ INTERNAL = {
 # The decision record is named, once, by the pages for people working on heti itself.
 MAY_NAME_THIS_I = {pages.DOCS / "design" / "rationale.md", pages.DOCS / "README.md"}
 
+# The one page that explains where the fork and the error library come from, which needs the name.
+MAY_NAME_THE_FORMER_MAINTAINER = {pages.DOCS / "installing.md"}
+
 
 def _public() -> dict[str, object]:
     names = {}
@@ -90,6 +93,9 @@ def _without_urls(page: Path) -> str:
 @pytest.mark.parametrize("page", pages.reader_pages(), ids=pages.name)
 @pytest.mark.parametrize("what", sorted(INTERNAL))
 def test_a_reader_page_carries_no_internal_reference(page, what):
+    if what.startswith("the name of heti's former maintainer") and \
+            page in MAY_NAME_THE_FORMER_MAINTAINER:
+        return
     found = INTERNAL[what].findall(_without_urls(page))
     assert not found, f"{pages.name(page)} contains {what}: {found}"
 

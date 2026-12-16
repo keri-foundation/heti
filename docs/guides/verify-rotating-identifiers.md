@@ -6,7 +6,7 @@ This guide checks a signature made by an identifier whose keys can change. When 
 
 You need this whenever the signer is anything more than a bare key. [How heti works](../how-heti-works.md#two-strengths-of-proof) explains why: a signature from an identifier with a [key event log](../concepts.md#key-event-log-kel) can only be checked against that log, because the key that signed may since have been replaced. The verifying side on this page uses `heti.anchored.consume`, which holds no keys of its own and needs no lockbox.
 
-The code blocks are one script, in order, and the test suite runs them. The script plays both sides, so it first needs a signer.
+One limitation to know before you start: checking a signature against an earlier point in the history currently works only without a `threshold`, because of a bug described [below](#ask-about-an-earlier-point-in-the-history). The code blocks are one script, in order, and the test suite runs them. The script plays both sides, so it first needs a signer.
 
 ## A signer to verify
 

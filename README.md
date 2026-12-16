@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/keri-foundation/heti/actions/workflows/ci.yml/badge.svg)](https://github.com/keri-foundation/heti/actions/workflows/ci.yml)
 
-heti is a Python library for applications that need to prove who they are and check what others claim, using KERI identifiers and ACDC credentials. It is built on [keripy](https://github.com/WebOfTrust/keripy), the reference implementation of those protocols, and turns keripy's primitives into a few calls each: make an identifier, rotate its keys, issue a credential, present it, verify it. Every verification either returns what it established or raises an error with a stable code saying what it could not.
+heti is a Python library for applications that sign things and check signatures and credentials from others, using KERI identifiers and ACDC credentials. A KERI identifier is a string derived from a public key whose keys can later be replaced without the identifier changing; an ACDC is a credential that names its issuer by such an identifier. [How heti works](docs/how-heti-works.md) explains both. What a signature proves is control of an identifier's keys, not who is behind them: tying an identifier to a person or an organization is a step your application takes, and heti records it. It is built on [keripy](https://github.com/WebOfTrust/keripy), the reference implementation of those protocols, and turns keripy's primitives into a few calls each: make an identifier, rotate its keys, issue a credential, present it, verify it. Every verification either returns what it established or raises an error with a stable code saying what it could not.
 
-heti runs inside your own process. There is no server to deploy beside it, apart from the witnesses that every KERI identifier relies on.
+heti runs inside your own process, and there is no agent server to deploy beside it. Signing HTTP requests with a bare key needs nothing else at all. Identifiers whose keys can rotate are normally backed by witnesses, services that keep copies of each identifier's key history, and learning of revoked credentials without being told needs a registry service heti does not include.
 
 ```python
 from heti.ephemeral import EphemeralKey, sign_request, verify_request
@@ -14,6 +14,8 @@ headers = sign_request(key=key, method="POST", path="/things")
 verdict = verify_request(method="POST", path="/things", headers=headers)
 assert verdict.aid == key.aid
 ```
+
+That signature covers the method, the path and a timestamp, not the body or the query string, and heti does not reject an old or replayed request; [Sign and verify HTTP requests](docs/guides/http-signatures.md) shows how to cover a body and where freshness checks go. `verdict.aid` names the key that signed, and deciding which keys may do what is up to your application. `EphemeralKey.generate()` makes a key that lasts as long as the process. A service that should keep its identity across restarts stores a seed and uses `EphemeralKey.from_seed(seed)` instead, as [Sign and verify HTTP requests](docs/guides/http-signatures.md) shows.
 
 heti is pre-release, and its interfaces may still change. It is published under the Apache-2.0 license.
 

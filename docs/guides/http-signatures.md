@@ -63,7 +63,7 @@ covering: ('signify-resource', '@method', '@path', 'signify-timestamp')
 
 Getting a verdict back means the signature is good. When it is not, `verify_request` raises; it never returns a verdict that says no. That is true of every check heti makes, and [Handle errors](errors.md) explains how to tell the failures apart.
 
-`verdict.aid` is the signer and `verdict.covered` lists what the signature covers, in the order the signer chose. Nothing in the verdict says the signer may place orders. Deciding that is your application's job, and so is deciding what to do about a valid signature over the wrong request:
+`verdict.aid` identifies the key that signed, and `verdict.covered` lists what the signature covers, in the order the signer chose. An `aid` names a key, not a party, so the usual pattern is an allowlist: when a client is set up, your service records its `aid` against the account it belongs to, and on each request it looks `verdict.aid` up there. Nothing in the verdict says the signer may place orders. Deciding that is your application's job, and so is deciding what to do about a valid signature over the wrong request:
 
 ```python
 try:

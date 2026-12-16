@@ -2,6 +2,50 @@
 
 [`membership.json`](../examples/schemas/membership.json) is the smallest realistic schema heti will issue a credential under: a club saying that one person is a member, and in what role. Copy it to start your own. This page explains what each part of it is for, then walks it from the file to a credential, one step per code block. The blocks are meant to be pasted in order into one Python session started at the root of a heti checkout, and the test suite runs exactly these blocks, so they work as written.
 
+## The example schema
+
+This is the whole file:
+
+```json
+{
+  "$id": "",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Club Membership",
+  "description": "A club's statement that one person is a member, and in what role.",
+  "type": "object",
+  "properties": {
+    "v": {"description": "Version string", "type": "string"},
+    "t": {"description": "Message type", "type": "string"},
+    "d": {"description": "SAID of the credential", "type": "string"},
+    "u": {"description": "A salty nonce", "type": "string"},
+    "i": {"description": "AID of the issuer", "type": "string"},
+    "rd": {"description": "SAID of the issuer's registry, when the credential is issued from one", "type": "string"},
+    "s": {"description": "SAID of this schema", "type": "string"},
+    "a": {
+      "oneOf": [
+        {"description": "SAID of the attribute block", "type": "string"},
+        {
+          "description": "Attribute block",
+          "type": "object",
+          "properties": {
+            "d": {"description": "SAID of the attribute block", "type": "string"},
+            "u": {"description": "A salty nonce", "type": "string"},
+            "i": {"description": "AID of the member (the issuee)", "type": "string"},
+            "dt": {"description": "When the credential was issued", "type": "string", "format": "date-time"},
+            "memberName": {"description": "The member's name as the club records it", "type": "string"},
+            "role": {"description": "What the member does in the club", "type": "string", "enum": ["member", "secretary", "treasurer"]}
+          },
+          "required": ["d", "i", "dt", "memberName", "role"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": ["v", "d", "i", "s", "a"],
+  "additionalProperties": false
+}
+```
+
 ## What each part of the schema is for
 
 `$id` is the schema's name, and it is empty in the file on purpose. A schema is named by its SAID, a digest computed over the schema with `$id` empty and then written into `$id`. Anyone holding the bytes can recompute it, so the name proves the content.
@@ -55,6 +99,8 @@ box = Lockbox.create(path=tempfile.mkdtemp() + "/club", passcode=new_passcode(),
 learned = box.learn_schema(raw=json.dumps(schema).encode())
 assert learned == said
 ```
+
+A lockbox can also fetch a schema rather than be handed it. `await box.resolve_schema(oobi=url)` fetches the schema from an address someone gave you and learns it if its `$id` matches its content, and `await box.resolve_schema(said=...)` fetches one that a credential or another schema names, and refuses an answer whose SAID is not the one asked for. Either way the schema is learned once and never updated.
 
 ## Step 4: issue a credential under it
 
