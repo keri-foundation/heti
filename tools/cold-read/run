@@ -12,7 +12,7 @@
 set -euo pipefail
 
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
-out=${1:-"$repo/.ignored/cold-read-$(date +%Y-%m-%d)"}
+out=$(realpath -m "${1:-"$repo/.ignored/cold-read-$(date +%Y-%m-%d)"}")
 seat=${COLD_READ_SEAT:-kimi}
 here="$repo/tools/cold-read"
 
