@@ -5,7 +5,7 @@ library's own reader is a programmer, so its prose stays developer-facing and un
 says a lockbox holds no *facet* like that, and rewording the source to spare a distant surface
 would only make the message worse for the audience actually reading it. What a person sees
 instead is re-rendered here, in the words the interface already uses: *identifier*, *contact*,
-*alias* (docs/tui-design.md §5).
+*alias* (docs/history/tui-design.md §5).
 
 **The symbolic code is the join.** A refusal is looked up by its code and re-rendered from the
 *named values* the code declares, never by editing or patching the sentence the library already

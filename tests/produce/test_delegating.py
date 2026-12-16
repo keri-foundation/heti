@@ -128,7 +128,7 @@ async def test_the_approved_delegatee_verifies_through_the_consume_half(boss, st
     """K6. **[D]** The row that proves the two halves meet over a delegation chain.
 
     S2 did this for a root identifier. This is the same claim for a delegated one, and it is the
-    wire proof `docs/delegation-tdd.md` owed from T3: a delegated AID standing up in front of real
+    wire proof `docs/history/delegation-tdd.md` owed from T3: a delegated AID standing up in front of real
     witnesses, gathered over the OOBI route and verified by the keystore-free consume half.
     """
     from heti.anchored.consume import WitnessWatcher, gather, resolve_key_state, verify

@@ -32,7 +32,7 @@ come out reading ``un confirmed``.
 **Non-ASCII is kept.** A schema title in Chinese is an ordinary schema title, and stripping what
 is merely unfamiliar would mangle honest content while stopping nothing: a homoglyph is a
 letter, and no filter can make an alias unmistakable — the confirm ceremony compares whole
-values for exactly that reason (docs/tui-design.md §4). What is dropped among the non-ASCII is
+values for exactly that reason (docs/history/tui-design.md §4). What is dropped among the non-ASCII is
 only what a person cannot see: the zero-width characters, which make two different aliases
 render identically on a surface whose whole job is recognition, and the bidi overrides, which
 reorder a line so that what is read is not what is stored. That costs the joiners a few scripts
@@ -81,7 +81,7 @@ rather than by what any one of them says."""
 def safe(value) -> str:
     """One field, as a screen may show it: one line, bounded, and drawn rather than obeyed.
 
-    Normalized first, which is what "normalize before echo" asks for (docs/tui-design.md §4):
+    Normalized first, which is what "normalize before echo" asks for (docs/history/tui-design.md §4):
     NFC composes what can be composed, so the characters counted against the bound are the ones
     a terminal will draw, and two spellings of one word do not render as two words. Canonical
     composition only — NFKC would rewrite ﬁ as fi and ½ as 1⁄2, which is editing somebody's text

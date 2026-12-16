@@ -21,7 +21,7 @@ What is heti's, and lives here:
 The pill affords *recognition* — "have I seen this one, is this the one I meant?" — and
 never verification (terminal-pill.md §1). The screens keep that sound: the full value is
 always one command away, and the ceremony that clears a contact's doubt compares whole
-values over an out-of-band channel (docs/tui-design.md §4).
+values over an out-of-band channel (docs/history/tui-design.md §4).
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def _terminal():
 
     Never at module scope: ``heti.tui.commands`` is imported by the console script, which is
     registered unconditionally and must answer ``heti --help`` from a base install, where
-    the ``tui`` extra — entviz included — is not there at all (docs/tui-design.md §2). A
+    the ``tui`` extra — entviz included — is not there at all (docs/history/tui-design.md §2). A
     base install that somehow reaches a pill gets the missing-extra refusal every other
     interactive obstacle leaves through, rather than a bare ``ImportError``.
     """

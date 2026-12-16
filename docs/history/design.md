@@ -1,3 +1,5 @@
+> This is a working paper from heti's development, kept for its history. It is not maintained, it may describe things that have since changed, and it cites the project's internal records freely. The current documentation starts at the [README](../../README.md).
+
 # heti — design
 
 *Derived narrative of `this.i` (the source of truth). Where this doc and `this.i` disagree, `this.i`

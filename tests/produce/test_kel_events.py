@@ -1,4 +1,4 @@
-"""The V1 core read API: KEL event listing (docs/tui-design.md §6, vertical V1).
+"""The V1 core read API: KEL event listing (docs/history/tui-design.md §6, vertical V1).
 
 ``Facet.events()`` is a read model over the same bytes ``kel()`` returns — one
 ``KelEvent`` per event, each field read off the serder and none of them judged. The tests

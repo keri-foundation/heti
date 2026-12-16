@@ -1,4 +1,4 @@
-"""The heti TUI: a flow-mode REPL over the heti library (docs/tui-design.md).
+"""The heti TUI: a flow-mode REPL over the heti library (docs/history/tui-design.md).
 
 This package is display and dispatch only — evidence never flows upward from it, so nothing
 under ``heti.anchored`` or ``heti.ephemeral`` may import anything here (the quarantine

@@ -9,7 +9,7 @@ whether the command answered (0) or could not (2).
 
 Aliases are matched with COIA query normalization (``heti.coia.normalize_query``), so
 ``use Marta Founder Acme`` finds ``marta-founder-acme,6``; a party is named
-by its alias or by its full identifier, never by a truncated one (docs/tui-design.md §4).
+by its alias or by its full identifier, never by a truncated one (docs/history/tui-design.md §4).
 
 Every field a screen shows that somebody outside this lockbox wrote — a schema's title and
 description, an ACDC's attributes, an address, an alias — is read through ``safe``
@@ -479,11 +479,11 @@ def contacts_command(arguments: list[str], session: Session) -> int:
 #
 # rename, resolve, confirm and refresh are acts of the LOCKBOX — edits to its
 # contacts — not exercises of a facet capacity, so none of them echoes an acting facet:
-# there is no capacity in play to keep on screen (docs/tui-design.md §3).
+# there is no capacity in play to keep on screen (docs/history/tui-design.md §3).
 
 
 def whois_command(arguments: list[str], session: Session) -> int:
-    """The single expand affordance (docs/tui-design.md §4): the full value, on demand."""
+    """The single expand affordance (docs/history/tui-design.md §4): the full value, on demand."""
     query = _query(arguments, "whois <alias-or-identifier-prefix>")
     box = _open_lockbox(session)
     facet = _locate(box, query)
@@ -560,7 +560,7 @@ def status_command(arguments: list[str], session: Session) -> int:
         lines.append("Delegator: none.")
     else:
         # A delegator is a party, so its identifier is never truncated and gets its own
-        # line, the same rule the whois screen follows (docs/tui-design.md §4).
+        # line, the same rule the whois screen follows (docs/history/tui-design.md §4).
         lines.append(style.label("Delegator, in full:"))
         lines.append(state.delegator)
     lines.append(f"Abandoned: {'yes' if state.abandoned else 'no'}.")
@@ -573,7 +573,7 @@ def status_command(arguments: list[str], session: Session) -> int:
 _SAID_FRONT = 12
 """How much of an event's SAID the kel listing keeps. Event SAIDs are digests naming
 events, never parties, so narrowing them for legibility is permitted where an AID's never
-would be (utina's @clsaid rule; docs/tui-design.md §4) — and `--full` prints them whole."""
+would be (utina's @clsaid rule; docs/history/tui-design.md §4) — and `--full` prints them whole."""
 
 
 def kel_command(arguments: list[str], session: Session) -> int:
@@ -740,7 +740,7 @@ def remember_command(arguments: list[str], session: Session) -> int:
 
 
 def confirm_command(arguments: list[str], session: Session) -> int:
-    """The ceremony that clears COIA's `0-` doubt (docs/tui-design.md §4, condition 2).
+    """The ceremony that clears COIA's `0-` doubt (docs/history/tui-design.md §4, condition 2).
 
     A full-value comparison over an out-of-band channel, closed by typing the word
     `confirmed` — deliberate friction, because y/n is what people answer without reading.
@@ -1081,7 +1081,7 @@ def refresh_command(arguments: list[str], session: Session) -> int:
 # The register here is the user's: a schema's identifier is a SAID, which is a legitimate
 # word on a screen because it names an artifact rather than a party. It is printed whole,
 # for the same reason an identifier is: a truncated name of a thing the store distinguishes
-# byte-exactly would invite a judgment the eye cannot make (docs/tui-design.md §4).
+# byte-exactly would invite a judgment the eye cannot make (docs/history/tui-design.md §4).
 
 
 _FOUND_NONE = {
@@ -1208,7 +1208,7 @@ def _registry_name(registry) -> str:
 def issue_command(arguments: list[str], session: Session) -> int:
     """Issue a credential under a schema this lockbox holds, asking for what it declares.
 
-    Performed *as* the acting identifier, so the capacity is echoed (docs/tui-design.md §3),
+    Performed *as* the acting identifier, so the capacity is echoed (docs/history/tui-design.md §3),
     and retained under the issued role on the way out — a TEL carries the SAID and not the
     attributes, so an issuer that kept nothing could not say what it issued (@368skmjs).
 
@@ -1880,7 +1880,7 @@ def rotate_command(arguments: list[str], session: Session) -> int:
 
     Performed **as the identifier it names**, which is the capacity echoed — `use` sets
     which identifier the commands that take no target act as, and this one takes a target
-    (docs/tui-design.md §3).
+    (docs/history/tui-design.md §3).
 
     Silence means "as before": with no witness flag the set and its threshold carry
     forward, and never become anything heti would have chosen (@0wrjurj0). The screen says
@@ -2031,7 +2031,7 @@ def _delegation_approve(arguments: list[str], session: Session) -> int:
     The approver is the active facet and not an argument, because approving is exactly the
     act a capacity performs: it writes a claim into that identifier's own key history,
     permanently. So the capacity is echoed, and an unset one is asked for rather than
-    guessed at (docs/tui-design.md §3).
+    guessed at (docs/history/tui-design.md §3).
     """
     words, flags = _flagged(arguments, "delegation approve", switches=("force",))
     if len(words) != 2:
@@ -3958,7 +3958,7 @@ def _measured(cell) -> int:
 
 def _shown(cell, style: Style) -> str:
     """One cell's characters, painted if it is a pill — heti paints nothing else in a
-    listing, and never paints a pill itself (docs/tui-design.md §4)."""
+    listing, and never paints a pill itself (docs/history/tui-design.md §4)."""
     return cell if isinstance(cell, str) else paint(cell, style)
 
 
@@ -4041,7 +4041,7 @@ def _finish(coroutine):
     """The library's network verbs are async; the REPL is a synchronous flow. Each such
     command runs its one coroutine to completion on a fresh loop — the calling thread
     holds none, and holding one open between commands would be state the session model
-    does not grant this layer (docs/tui-design.md §3).
+    does not grant this layer (docs/history/tui-design.md §3).
 
     A witnessed verb returns at toad and leaves its stragglers to the lockbox's lanes, which
     live on this loop and die with it, so the command waits a bounded few seconds for them to
@@ -4437,7 +4437,7 @@ def _language_of(session: Session) -> str:
 
 def _name(facet) -> str:
     """Alias first; an un-aliased facet is named by its identifier in full, because
-    inventing a name would be a worse lie than showing the bytes (docs/tui-design.md §4).
+    inventing a name would be a worse lie than showing the bytes (docs/history/tui-design.md §4).
     Acting for a multisig is named by the multisig, whose act it is."""
     if isinstance(facet, produce.Membership):
         facet = facet.group
@@ -4449,7 +4449,7 @@ def _schema_name(entry) -> str:
 
     The same rule an identifier follows: a name the artifact gives itself is shown, and
     where there is none the value stands for itself in full rather than being invented
-    (docs/tui-design.md §4). A title is not unique and is never a key — it is the schema's
+    (docs/history/tui-design.md §4). A title is not unique and is never a key — it is the schema's
     own word about itself, and the SAID is what names it.
     """
     return safe(entry.title or entry.said)
@@ -4681,7 +4681,7 @@ def _open_lockbox(session: Session):
 def _adopt(session: Session, box) -> None:
     """The new lockbox replaces the old, which closes only after the new one is safely open.
 
-    One lockbox at a time is the session model (docs/tui-design.md §3); the capacity is
+    One lockbox at a time is the session model (docs/history/tui-design.md §3); the capacity is
     cleared with it, because a facet of a closed lockbox is not a capacity anyone holds.
     """
     prior, session.lockbox, session.active = session.lockbox, box, None

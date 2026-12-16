@@ -23,7 +23,7 @@ nothing downstream can notice. Correlation is not a validity failure; it is a di
 passes validation.
 
 The surface conventions the anchored bundle inherits from `heti.ephemeral` — keyword-only
-everywhere, and plain data crossing the boundary (`docs/anchored-api.md` §1, @9ezdh7cn) — are
+everywhere, and plain data crossing the boundary (`docs/history/anchored-api.md` §1, @9ezdh7cn) — are
 enforced structurally in X8 and X9 rather than left to review.
 
 Row X6 (`heti.ephemeral` imports nothing inside heti but `heti.errors`) is **not** here.
@@ -625,7 +625,7 @@ def test_every_public_method_on_the_produce_surface_is_keyword_only():
     """X8. Structural over the signature set: nothing but ``self`` or ``cls`` may be positional.
 
     The first convention `heti.ephemeral` established and the anchored bundle inherits
-    (`docs/anchored-api.md` §1). It is checked here rather than reviewed because the cost of losing
+    (`docs/history/anchored-api.md` §1). It is checked here rather than reviewed because the cost of losing
     it is asymmetric: a positional parameter added once is a compatibility promise heti then has to
     keep forever, and reordering keyword-only parameters stays free.
     """
@@ -684,7 +684,7 @@ async def test_only_plain_data_and_heti_types_come_back_from_a_live_lockbox(part
     """X9. Checked against the real returned values, because annotations lie and values cannot.
 
     Recursively: a mutable list inside a tuple, or an unfrozen dataclass in a field, has crossed
-    the boundary as surely as one returned outright (`docs/anchored-api.md` §1, @9ezdh7cn).
+    the boundary as surely as one returned outright (`docs/history/anchored-api.md` §1, @9ezdh7cn).
     """
     box, facets = party
     published = _published(_produce_modules(), _PRODUCE)

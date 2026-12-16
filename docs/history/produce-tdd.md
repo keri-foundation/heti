@@ -1,3 +1,5 @@
+> This is a working paper from heti's development, kept for its history. It is not maintained, it may describe things that have since changed, and it cites the project's internal records freely. The current documentation starts at the [README](../../README.md).
+
 # Test strategy for the anchored bundle's produce half
 
 *Approval gate: `dev/methodology.md` §5 step 6 requires this be approved before implementation.

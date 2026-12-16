@@ -11,7 +11,7 @@ and of the one place a threshold travels by itself: a rotation that says nothing
 threshold carries forward what the facet already had, and is refused rather than quietly lowered
 when the new set can no longer meet it.
 
-Hypothesis appears here and in no other produce test, on the terms `docs/produce-tdd.md` §4 sets.
+Hypothesis appears here and in no other produce test, on the terms `docs/history/produce-tdd.md` §4 sets.
 Witness-set arithmetic is where an off-by-one hides and is the only part of this half a generator
 can reach without duplicating a signer. The AIDs it draws are real ones made with keripy, so the
 generator cannot drift from what a witness's identifier actually looks like.
@@ -246,7 +246,7 @@ def test_the_first_witness_of_a_witnessless_facet_needs_a_threshold_stated(raise
         designation.redesignate(current=(), current_toad=0, adds=[witness()])
 
 
-# --- docs/produce-tdd.md §4: the arithmetic, over generated sets ---
+# --- docs/history/produce-tdd.md §4: the arithmetic, over generated sets ---
 
 POOL = tuple(witness() for _ in range(8))
 """Real witness AIDs to draw from. Minting one costs microseconds, but a strategy that made them

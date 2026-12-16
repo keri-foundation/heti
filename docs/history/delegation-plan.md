@@ -1,3 +1,5 @@
+> This is a working paper from heti's development, kept for its history. It is not maintained, it may describe things that have since changed, and it cites the project's internal records freely. The current documentation starts at the [README](../../README.md).
+
 # Delegated AIDs — the tranche plan
 
 *Approved 2026-08-13. This is the tranche's shape and the research behind it; it is **not** a

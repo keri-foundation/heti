@@ -4,7 +4,7 @@
 The party verifies from bytes it was handed plus KELs it gathered itself; every registry
 judgment routes through ``keri.acdc.regeventing.vet()`` — the T2 core — so these rows test
 heti's wrap: gathering, recency, verdict honesty, and the error taxonomy, never a second
-implementation of the V rows (docs/acdc-tdd.md §4).
+implementation of the V rows (docs/history/acdc-tdd.md §4).
 
 Two parties are real wherever gathering matters: one lockbox issues behind real witnesses,
 a second lockbox resolves the issuer's OOBI and verifies. Where a row is about refusal

@@ -141,7 +141,7 @@ def test_no_ceremony_runs_without_a_lockbox(line, console_factory):
 def test_no_ceremony_runs_without_a_capacity(line, parties, session):
     """An act with no active identifier refuses rather than guessing or prompting: a prompt
     at that moment asks a person to pick a capacity while they are thinking about something
-    else (docs/tui-design.md §3). Reading refuses too, because who *you* are is half of what
+    else (docs/history/tui-design.md §3). Reading refuses too, because who *you* are is half of what
     a review answers."""
     status, _, err = _run(line, session())
     assert status == 2
@@ -679,7 +679,7 @@ def test_assemble_reads_every_file_it_was_given(parties, session, tmp_path):
 def test_no_screen_here_speaks_the_theory_register(parties, session, tmp_path):
     """The UI says identifier, contact, alias — and multisig, which Daniel settled as a term
     a person is expected to learn. It never says facet, and it never says AID
-    (docs/tui-design.md §5). The register's own test covers the rewording table; these are
+    (docs/history/tui-design.md §5). The register's own test covers the rewording table; these are
     the screens beside it."""
     import re
 

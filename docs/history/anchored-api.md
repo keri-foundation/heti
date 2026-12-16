@@ -1,3 +1,5 @@
+> This is a working paper from heti's development, kept for its history. It is not maintained, it may describe things that have since changed, and it cites the project's internal records freely. The current documentation starts at the [README](../../README.md).
+
 # API surfaces — the ephemeral bundle as it stands, and the anchored one proposed
 
 *Derived from `this.i`, which wins wherever the two disagree. Revised 2026-08-06 against the

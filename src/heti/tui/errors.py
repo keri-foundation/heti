@@ -177,7 +177,7 @@ NEEDS_THE_CEREMONY = ErrorCode(
     # `others` arrives already worded ("1 other person", "3 other people") rather than as a
     # bare count. A template cannot pluralize, and the count is not decoration: every screen
     # that says multisig also says how many others hold it, so the word is never left to be
-    # read as shared key material (docs/tui-design.md §5).
+    # read as shared key material (docs/history/tui-design.md §5).
     detail="{alias} is a multisig held with {others}, and {verb} commits the identifier, so "
            "it takes a signature from enough of them. The act that starts that is "
            "`{ceremony}`.",

@@ -3,7 +3,7 @@
 The seam is the injected ``Console``: every screen is a pure function of (command, lockbox
 state), captured over ``StringIO`` without any subprocess. ``assert_plain_parity`` is the
 one property every golden screen carries, and it is what "color never carries a meaning
-alone" promises (docs/tui-design.md §4): the uncolored rendering says everything the
+alone" promises (docs/history/tui-design.md §4): the uncolored rendering says everything the
 colored one does.
 
 Until entviz 0.18.3 that could be asserted as *stripping the escapes yields the uncolored

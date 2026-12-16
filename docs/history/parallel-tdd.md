@@ -1,3 +1,5 @@
+> This is a working paper from heti's development, kept for its history. It is not maintained, it may describe things that have since changed, and it cites the project's internal records freely. The current documentation starts at the [README](../../README.md).
+
 # Test plan: heti-parallel
 
 *Approved by Daniel Hardman 2026-10-15 in keri-adoption's concurrency-design interview. Derived from `this.i` @69ln7vtw, @887nwptd and @5y3q6g25. Approval gate: `../dev/methodology.md` §5 step 6. Coverage target unchanged: 100% branch coverage of new code, CI-enforced. Derived from the concurrency-design interview of 2026-10-15 (`../keri-adoption/design/concurrency-design/interview.md`) and the measurements in `probe/RESULTS.md` beside it, in the keri-adoption repo. It extends heti's existing groups in `../heti/docs/produce-tdd.md` (L for locking, W for witnessing) rather than starting new ones. All tests use the real in-process witness harness (`tests/produce/witnesses.py`), never a mock.*

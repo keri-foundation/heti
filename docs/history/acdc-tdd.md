@@ -1,3 +1,5 @@
+> This is a working paper from heti's development, kept for its history. It is not maintained, it may describe things that have since changed, and it cites the project's internal records freely. The current documentation starts at the [README](../../README.md).
+
 # Test strategy for the ACDC tranche
 
 > **Superseded in part (2026-10-14).** heti no longer issues or accepts `upd`, and there is no person-created registry: every credential gets a registry of its own with blinded state, ingested through keripy's issuer engine (`this.i` @7dcltme4, @7xcwp495, @52nmpc23, @8phxpyt7). The rows below that name `upd`, `create_registry` or `Registry.issue`/`revoke` record the tranche as it was built, not heti as it is.
