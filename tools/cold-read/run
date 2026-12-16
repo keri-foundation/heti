@@ -43,7 +43,7 @@ pages = "".join(f"\n\n===== FILE: {name} =====\n\n{(copy / name).read_text()}" f
 PY
 
 (cd "$out/copy" && nice -n 19 codex exec --skip-git-repo-check -s read-only -C "$PWD" \
-    "$(cat "$out/prompt.md")" > "$out/codex.txt" 2>&1) &
+    "$(cat "$out/prompt.md")" < /dev/null > "$out/codex.txt" 2>&1) &
 nice -n 19 panel -m "$seat" < "$out/prompt-inline.md" > "$out/$seat.txt" 2>&1 &
 wait
 echo "reports: $out/codex.txt $out/$seat.txt"
