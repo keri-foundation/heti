@@ -29,8 +29,8 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 
 from keri import kering
-from keri.acdc import chaining, edging, regeventing, relating
-from keri.core import Blinder, Counter, Diger, Noncer, Parser, Prefixer, serdering
+from keri.acdc import chaining, edging, regeventing
+from keri.core import Blinder, Counter, Diger, Noncer, Parser, Prefixer, eventing, serdering
 from keri.core.mapping import Aggor, Compactor, Mapper
 from keri.kering import Ilks, Version, Vrsn_2_0
 
@@ -931,7 +931,7 @@ def _delegation(database, kevers):
     anchored climb over ``kevers``: the delegator's anchoring seal and DND at every hop, never
     the delegate's own ``di`` claim, which keripy accepts unanchored for a locally owned
     inception (@9l888c39). Returns the edging contract: "" for, a reason against, None pending."""
-    return lambda pre, delpre: relating.delegationRefusal(kevers, database, pre, delpre)
+    return lambda pre, delpre: eventing.delegationRefusal(kevers, database, pre, delpre)
 
 
 def _reject_unneeded_as_of(entries, near, prepared):

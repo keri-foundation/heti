@@ -3,6 +3,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Club Membership",
   "description": "A club's statement that one person is a member, and in what role.",
+  "version": "1.0.0",
   "type": "object",
   "properties": {
     "v": {"description": "Version string", "type": "string"},

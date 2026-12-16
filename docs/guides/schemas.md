@@ -12,6 +12,7 @@ This is the whole file:
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Club Membership",
   "description": "A club's statement that one person is a member, and in what role.",
+  "version": "1.0.0",
   "type": "object",
   "properties": {
     "v": {"description": "Version string", "type": "string"},
@@ -52,6 +53,8 @@ This is the whole file:
 
 `$schema`, `title`, `description` and `type` are ordinary JSON Schema. The title and description are for people; nothing checks them, but they are part of the bytes, so they are part of the SAID.
 
+`version` is the schema's own version, three numbers such as `1.0.0` with nothing after them. keripy's registry and its IPEX handler refuse a schema that has none, so leave it in, and give a changed schema a new version as well as the new SAID it gets anyway.
+
 The top-level `properties` describe the credential envelope, and heti writes every one of them for you. `v` is the version string, `t` the message type, `d` the credential's own SAID, `i` the issuer, and `s` the schema's SAID. `rd` names the registry heti records the credential's standing in, which is where a revocation goes. heti issues every credential from a registry of its own and fills `rd` for you. A credential issued straight from an identifier, with no registry and so no way to revoke it, needs a schema that forbids `rd` altogether, so that nobody can put a revocable credential beyond revocation by leaving its registry out; this schema is for revocable credentials. `u` is a salty nonce. When a schema declares a `u`, heti fills it with a fresh random value, and that stops anybody who can guess what a credential says from confirming the guess against its published SAID. Leave it declared.
 
 `a` is the attribute block, which holds what the credential says. It is a `oneOf` with two arms because a holder may present the block either in full, as an object, or compacted to its SAID, a string, and the schema has to accept both. Inside the object arm, `d` is the block's own SAID and `u` is another nonce, and heti fills both. `i` is the member, the issuee, and heti fills it from the `issuee=` you pass when you issue. `dt` is when the credential was issued, and you supply it. `memberName` and `role` are the club's own fields, and this is where your fields go.
@@ -75,7 +78,7 @@ said = schema["$id"]
 print(said)
 ```
 
-For this file, `said` is `EIHgp7gMUSL27iS8bBEy-Q1V8du1gC7q0sXRt7QNSvqx`. Change one character anywhere in the file and it becomes a different SAID.
+For this file, `said` is `EAzbJ_1APw_n2nik-WN65xNR389zWF6L7lEX6w1vNusf`. Change one character anywhere in the file and it becomes a different SAID.
 
 ## Step 2: check that the SAID reproduces
 

@@ -50,14 +50,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from keri.acdc import ipexing
-from keri.core import Counter, Diger, Noncer, Parser, Siger, exchange
-from keri.core.indexing import IdrDex
+from keri.core import Counter, Diger, Noncer, Parser, exchange
 from keri.kering import Ilks, Version, Vrsn_2_0
 
 from heti.anchored.consume.resolve import (meets_threshold, read_key_state,
                                            satisfied_by)
 
-from . import credentials, errors, escrow, external, readthrough, verifying
+from . import credentials, errors, escrow, external, verifying
 from . import lockbox as boxing
 
 __all__ = ["AdmitResult", "HeldGrant"]
@@ -415,40 +414,52 @@ async def admit(*, facet, grant, recency, timeout, message,
 async def _admit_exn(facet, *, message, grant) -> bytes:
     """The signed admit exn, from the keystore or awaited from an external signer (@57vqcqh6).
 
-    keripy's builder stamps the time, so it cannot be run twice to the same bytes; for an external
-    signer it builds against a stand-in that signs nothing, and the body it built is what the
-    signer signs. A grant asking for an anchored admit is refused there, because the builder would
-    write that anchor through the keystore, synchronously; heti's own grants never ask for one.
+    The body is built once, by :func:`admit_body`, and the keystore or the external signer signs
+    those bytes. A grant asking for an anchored admit is refused for an external signer, because
+    the anchor would be written through the keystore, synchronously; heti's own grants never ask
+    for one.
     """
-    # keripy's builder reads a.ax[0] unchecked; a peer's malformed one is refused by name here.
+    hab = facet._lockbox._hab(facet.aid)
+    external_signer = external.is_external(hab)
+    if external_signer and _anchor_requested(grant):
+        raise errors.EXTERNAL_SIGNER_UNSUPPORTED(aid=facet.aid, act="an anchored admit")
+    body, anchored = admit_body(hab, message=message, grant=grant)
+    if not external_signer:
+        return _GENUS + bytes(ipexing._sign(hab=hab, serder=body, anchor=anchored))
+    return _GENUS + await external.signed_exn(facet._lockbox, facet.aid, body)
+
+
+def admit_body(hab, *, message, grant):
+    """The unsigned admit answering ``grant``, and whether the grant asked for it anchored.
+
+    Built from the parts the fork's ``ipexing.admit`` is made of, the way :func:`grant` is built
+    (@2m3mrq04), because that builder now refuses a grant keripy's own ``IpexHandler`` did not
+    accept, and a stock handler refuses every heti grant (I11). Everything that precondition
+    stands for, heti has already checked by the time this runs: the sender's signatures against
+    its current key state, the registry judgment, and presenter binding. What is left is the
+    builder's own recipe, copied exactly: the receiver is the grant's sender, the flow id is the
+    grant's SAID when the grant opened its flow as a ``xip`` and the grant's ``x`` otherwise, the
+    prior is the grant, and ``a.ax`` is carried forward when the grant asked for an anchor.
+    """
+    anchored = _anchor_requested(grant)
+    data = dict(m=message)
+    if anchored:
+        data["ax"] = [True]
+    xid = grant.said if grant.sad.get("t") == Ilks.xip else grant.sad.get("x", "")
+    body = exchange(sender=hab.pre, receiver=grant.sad["i"], xid=xid, prior=grant.said,
+                    route="/ipex/admit", attributes=data, pvrsn=Vrsn_2_0, gvrsn=Vrsn_2_0,
+                    kind=hab.kever.serder.kind)
+    return body, anchored
+
+
+def _anchor_requested(grant) -> bool:
+    """Whether the grant's ``a.ax`` asks for an anchored admit, or the refusal naming why it is
+    malformed: keripy's builder reads ``a.ax[0]`` unchecked."""
     attributes = grant.sad.get("a", {})
     ax = attributes.get("ax", [False]) if isinstance(attributes, Mapping) else None
     if not (isinstance(ax, list) and len(ax) == 1 and type(ax[0]) is bool):
         raise errors.MALFORMED_GRANT(cause="its anchor request a.ax is not one boolean in a list")
-    hab = facet._lockbox._hab(facet.aid)
-    if not external.is_external(hab):
-        exn, atc = ipexing.admit(hab=hab, message=message, grant=grant)
-        return _GENUS + bytes(exn.raw) + bytes(atc)
-    if ax[0] is True:
-        raise errors.EXTERNAL_SIGNER_UNSUPPORTED(aid=facet.aid, act="an anchored admit")
-    exn, _ = ipexing.admit(hab=_Unsigned(hab), message=message, grant=grant)
-    return _GENUS + await external.signed_exn(facet._lockbox, facet.aid, exn)
-
-
-class _Unsigned:
-    """A hab that builds through keripy and signs nothing, for a body an external signer signs.
-
-    Its placeholder signature is discarded with the attachments it went into.
-    """
-
-    def __init__(self, hab):
-        self._hab = hab
-
-    def __getattr__(self, name):
-        return getattr(self._hab, name)
-
-    def sign(self, ser, **_):
-        return [Siger(raw=bytes(64), code=IdrDex.Ed25519_Sig, index=0)]
+    return ax[0]
 
 
 def bound_issuee(credential) -> str | None:
@@ -489,7 +500,7 @@ def _handoff(facet, *, serder, recipient, tel) -> tuple[str, ...]:
     salt = blinding.held(lockbox=lockbox, aid=facet.aid, regid=serder.sad["rd"])
     if salt is None:
         return ()
-    kever = readthrough.kever(lockbox._hby.kevers, recipient)
+    kever = lockbox._hby.kevers.get(recipient)
     if kever is None:
         # An issuee this lockbox holds no key history for, whether a contact or a party it has
         # never met, has no current keys to seal to (@24n8tv37). The grant still carries the
@@ -577,7 +588,10 @@ def _exn(wire: bytes):
             cause="the bytes do not parse as one signed exchange message",
         )
     dom = doms[0]
-    if dom.serder.sad.get("t") != Ilks.exn:
+    # Either ilk, because upstream now opens an IPEX flow with an exchange inception (xip) and
+    # continues it with exchanges (exn); which one a message is says where it sits in a flow, not
+    # whether it is an IPEX message, and the route check below is what decides that (@7l4vz4t7).
+    if dom.serder.sad.get("t") not in (Ilks.exn, Ilks.xip):
         raise errors.MALFORMED_GRANT(
             cause=f"the message is a {dom.serder.sad.get('t')}, not an exchange",
         )

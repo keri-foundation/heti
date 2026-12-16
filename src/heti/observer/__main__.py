@@ -20,7 +20,7 @@ import sys
 import time
 
 from heti.anchored import produce
-from heti.anchored.produce import errors, readthrough
+from heti.anchored.produce import errors
 from heti.anchored.produce.lockbox import _aid_in
 from heti.errors import BakoboError
 
@@ -80,7 +80,7 @@ def _held(box, oobi: str) -> bool:
         aid = _aid_in(oobi)
     except (BakoboError, TypeError):
         return False
-    return aid not in box._hby.habs and readthrough.kever(box._hby.kevers, aid) is not None
+    return aid not in box._hby.habs and box._hby.kevers.get(aid) is not None
 
 
 async def _refresh(box, oobis) -> list:

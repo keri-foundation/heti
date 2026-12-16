@@ -104,7 +104,7 @@ A credential is issued under a [schema](concepts.md#schema), and every party mus
 ```
 
 ```text
-schema EIHgp7gMUSL27iS8bBEy-Q1V8du1gC7q0sXRt7QNSvqx
+schema EAzbJ_1APw_n2nik-WN65xNR389zWF6L7lEX6w1vNusf
 ```
 
 The schema's name is a digest of its content, so every party that learns these bytes arrives at the same SAID, and a party handed different bytes would not.

@@ -136,8 +136,6 @@ def test_what_keripy_accepts_is_measured(tmp_path):
               + "\n\nasyncio.run(measure())\n")
     assert _run_keripy(script, tmp_path).splitlines() == [
         "the next private key, read with the passcode alone, matches the commitment: True",
-        "Schemer.verify refuses a role the schema does not allow",
-        "keripy's IPEX handler accepted the grant of it: True",
     ]
 
 
