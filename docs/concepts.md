@@ -68,7 +68,7 @@ A self-addressing identifier: a digest of a piece of content, written into a fie
 
 ## Schema
 
-A JSON Schema that says what an ACDC of one kind must contain, named by its own SAID in its `$id` field. Because the name is a digest, a schema can never be edited, only replaced by a new one. A heti lockbox must learn a schema, with `learn_schema` or `resolve_schema`, before it can issue or verify a credential under it. [`examples/schemas/`](examples/schemas/README.md) walks one through.
+A JSON Schema that says what an ACDC of one kind must contain, named by its own SAID in its `$id` field. Because the name is a digest, a schema can never be edited, only replaced by a new one. A heti lockbox must learn a schema, with `learn_schema` or `resolve_schema`, before it can issue or verify a credential under it. [Write a credential schema](guides/schemas.md) walks through one.
 
 ## Registry and TEL
 

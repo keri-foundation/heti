@@ -92,7 +92,7 @@ the holder has confirmed who the club is: False
 
 ## Step 6: learn the schema
 
-A credential is issued under a [schema](concepts.md#schema), and every party must learn it before issuing or verifying under it. The example file has an empty `$id`, so the script computes its [SAID](concepts.md#said) first. [`examples/schemas/`](examples/schemas/README.md) explains each part of the schema.
+A credential is issued under a [schema](concepts.md#schema), and every party must learn it before issuing or verifying under it. The example file has an empty `$id`, so the script computes its [SAID](concepts.md#said) first. [Write a credential schema](guides/schemas.md) explains each part of the schema.
 
 ```python
     with open(SCHEMA_FILE, encoding="utf-8") as file:
@@ -213,5 +213,5 @@ The whole script runs under one `asyncio.run`. Lockboxes and witnesses also work
 
 - [Concepts](concepts.md) defines every term used here.
 - The [guide](guide.md) covers signing and verifying HTTP requests, error codes and how to branch on them, and verifying a transferable identifier's signatures without a lockbox.
-- [`examples/schemas/`](examples/schemas/README.md) explains how to write a schema of your own.
+- [Write a credential schema](guides/schemas.md) explains how to write a schema of your own.
 - `heti demo` runs the same story at a terminal, with a third party, and `heti` gives you an interactive session over a lockbox (see the [README](../README.md#as-a-person-at-a-terminal)).

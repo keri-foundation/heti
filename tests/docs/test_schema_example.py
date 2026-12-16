@@ -1,6 +1,6 @@
 """The schema how-to runs exactly as written (`this.i` @547d7v4e).
 
-``docs/examples/schemas/README.md`` teaches a newcomer the shape of an ACDC schema and the path
+``docs/guides/schemas.md`` teaches a newcomer the shape of an ACDC schema and the path
 from its unsaidified form to a credential issued under it. A document like that rots silently,
 so this test does not restate its steps: it pulls the ``python`` fences out of the README and runs
 them in order, in one namespace, from the repository root — the way a reader would paste them.
@@ -23,7 +23,7 @@ from heti.anchored.consume import saidify
 from heti.anchored.produce import Lockbox, errors, new_passcode, new_recovery_code
 
 REPO = Path(__file__).resolve().parents[2]
-README = REPO / "docs" / "examples" / "schemas" / "README.md"
+README = REPO / "docs" / "guides" / "schemas.md"
 EXAMPLE = REPO / "docs" / "examples" / "schemas" / "membership.json"
 
 GENUS = bytes(Counter.makeGVC(version=Version))
