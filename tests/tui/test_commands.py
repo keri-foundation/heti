@@ -471,7 +471,7 @@ async def test_a_colored_listing_carries_entvizs_own_painted_pill(home, passcode
                                                                   console_factory):
     """The console decides whether this stream takes color; entviz decides what color a
     pill is. So a colored screen holds entviz's own 256-color rendering byte for byte, and
-    heti's ``Style`` never touches it (docs/tui-design.md §4)."""
+    heti's ``Style`` never touches it (docs/history/tui-design.md §4)."""
     with produce.Lockbox.create(recovery=RECOVERY, path=home, passcode=passcode) as box:
         mine = await box.mint(alias="9-me-as-buyer", **NONE)
         session = _session(console_factory, color=True)

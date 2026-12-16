@@ -5,7 +5,7 @@ install: everything it needs directly is the standard library plus heti's own er
 machinery, and the REPL — the one module that imports ``prompt_toolkit`` — is imported
 lazily, at the moment the interactive session is actually wanted. When that import fails,
 heti fails closed with one complete sentence naming the install command
-(docs/tui-design.md §2), through the same renderer every other failure uses.
+(docs/history/tui-design.md §2), through the same renderer every other failure uses.
 """
 
 from __future__ import annotations

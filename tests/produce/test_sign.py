@@ -7,7 +7,7 @@ actually consume.
 
 It is deliberately **not** the external oracle the consume half is still owed. Produce and the
 verifier are both heti, so a bug shared between them hides in both; the oracle has to be keripy's
-own fixtures or a captured keria KEL (`docs/produce-tdd.md` §6).
+own fixtures or a captured keria KEL (`docs/history/produce-tdd.md` §6).
 """
 
 import pytest

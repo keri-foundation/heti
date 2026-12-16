@@ -3,7 +3,7 @@
 Every semantic on a screen is a word first — an ``ERROR`` banner, a type word, an alias —
 and a color second. So the plain form is the whole form, which is what lets the TUI suite
 assert that stripping the escape sequences from the colored output yields the uncolored
-output exactly (docs/tui-design.md §4, ported from utina's print doctrine).
+output exactly (docs/history/tui-design.md §4, ported from utina's print doctrine).
 
 Padding happens before painting, never after: an escape sequence has width in bytes and
 none on the screen, so a field padded around its own color codes would be aligned in

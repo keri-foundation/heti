@@ -102,6 +102,33 @@ Node.js 20 (both deprecated by GitHub). In 2026, this meant to prefer Node.js
 24-compatible versions, but the standard may evolve over time. Check the GitHub
 Marketplace for each action's current release.
 
+## Reader documentation
+
+`README.md` and everything under `docs/` except `docs/history/` are written for a developer who has
+never met heti, KERI or this project (`this.i` @587u3nkp). They are derived from `this.i` and from
+the code, and they never cite either: no decision ids, tick marks, section numbers of other files,
+internal project names, or paths to private material. Say what was decided, in plain words, and
+link to the page that explains it. `docs/design/rationale.md` is the one page that points at
+`this.i`, and it does so once. `docs/history/` keeps the old plans and working papers; it is not
+maintained and is not published.
+
+The checks in `tests/docs/` hold the pages to that and to the code:
+
+- `test_reader_pages.py` refuses internal references, API names that do not exist, error codes heti
+  does not have, and links that do not land.
+- `test_runnable_pages.py` runs every page carrying `<!-- runs: tests/docs/test_runnable_pages.py -->`
+  as one script and compares what it prints with the page's `text` blocks. A guide that shows code
+  should be runnable unless it needs something a test cannot provide.
+- `test_reference_pages.py` fails when `docs/reference/api.md`, `errors.md` or
+  `terminal-commands.md` no longer match the code. Regenerate them with
+  `uv run python scripts/docs-reference`; never edit them by hand.
+- `test_site.py` fails when a reader page is missing from `docs/README.md` or from the site
+  navigation in `zensical.toml`.
+
+**A change to the public surface updates its guide in the same pull request.** A new verb, argument,
+error code or terminal command is not done until a reader page says how to use it. Before a release,
+and whenever a guide is added, run the cold-reader review in `tools/cold-read/`.
+
 <!-- >>> tick stanza >>> (managed by `tick init`) -->
 
 ## Task tracking: `tick`

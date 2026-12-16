@@ -100,7 +100,7 @@ def test_registries_takes_no_arguments(acting):
 
 def test_an_identifier_that_owns_no_registries_says_so_and_names_itself(acting):
     """The empty listing names the acting identifier, because these screens are one
-    identifier's own and the capacity in play is always on screen (docs/tui-design.md §3).
+    identifier's own and the capacity in play is always on screen (docs/history/tui-design.md §3).
     It also says where a registry would come from, since there is no command that makes one
     and a person looking for it should not have to go hunting."""
     status, out, _ = _run("registries", acting)
@@ -112,7 +112,7 @@ def test_an_identifier_that_owns_no_registries_says_so_and_names_itself(acting):
 
 def test_issuing_a_credential_lists_the_registry_it_made(acting):
     """Listed by its whole SAID, because nobody named it — inventing a name is a worse lie
-    than showing the bytes (docs/tui-design.md §4)."""
+    than showing the bytes (docs/history/tui-design.md §4)."""
     regid = _issued(acting)
     status, out, _ = _run("registries", acting)
     assert status == 0

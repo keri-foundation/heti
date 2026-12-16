@@ -1,4 +1,4 @@
-"""Concurrent anchoring, return at toad, and what a lockbox costs over its life (docs/parallel-tdd.md).
+"""Concurrent anchoring, return at toad, and what a lockbox costs over its life (docs/history/parallel-tdd.md).
 
 Three decisions in `this.i` are under test here. @69ln7vtw: concurrent anchors on one AID coalesce
 into the next event, so no caller's seals are lost. @887nwptd: a witnessed verb returns at toad,

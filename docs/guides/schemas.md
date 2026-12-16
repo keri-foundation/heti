@@ -1,6 +1,50 @@
-# A first credential schema
+# Write a credential schema
 
-[`membership.json`](membership.json) is the smallest realistic schema heti will issue a credential under: a club saying that one person is a member, and in what role. Copy it to start your own. This page explains what each part of it is for, then walks it from the file to a credential, one step per code block. The blocks are meant to be pasted in order into one Python session started at the root of a heti checkout, and the test suite runs exactly these blocks, so they work as written.
+[`membership.json`](../examples/schemas/membership.json) is the smallest realistic schema heti will issue a credential under: a club saying that one person is a member, and in what role. Copy it to start your own. This page explains what each part of it is for, then walks it from the file to a credential, one step per code block. The blocks are meant to be pasted in order into one Python session started at the root of a heti checkout, and the test suite runs exactly these blocks, so they work as written.
+
+## The example schema
+
+This is the whole file:
+
+```json
+{
+  "$id": "",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Club Membership",
+  "description": "A club's statement that one person is a member, and in what role.",
+  "type": "object",
+  "properties": {
+    "v": {"description": "Version string", "type": "string"},
+    "t": {"description": "Message type", "type": "string"},
+    "d": {"description": "SAID of the credential", "type": "string"},
+    "u": {"description": "A salty nonce", "type": "string"},
+    "i": {"description": "AID of the issuer", "type": "string"},
+    "rd": {"description": "SAID of the issuer's registry, when the credential is issued from one", "type": "string"},
+    "s": {"description": "SAID of this schema", "type": "string"},
+    "a": {
+      "oneOf": [
+        {"description": "SAID of the attribute block", "type": "string"},
+        {
+          "description": "Attribute block",
+          "type": "object",
+          "properties": {
+            "d": {"description": "SAID of the attribute block", "type": "string"},
+            "u": {"description": "A salty nonce", "type": "string"},
+            "i": {"description": "AID of the member (the issuee)", "type": "string"},
+            "dt": {"description": "When the credential was issued", "type": "string", "format": "date-time"},
+            "memberName": {"description": "The member's name as the club records it", "type": "string"},
+            "role": {"description": "What the member does in the club", "type": "string", "enum": ["member", "secretary", "treasurer"]}
+          },
+          "required": ["d", "i", "dt", "memberName", "role"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": ["v", "d", "i", "s", "a"],
+  "additionalProperties": false
+}
+```
 
 ## What each part of the schema is for
 
@@ -56,6 +100,8 @@ learned = box.learn_schema(raw=json.dumps(schema).encode())
 assert learned == said
 ```
 
+A lockbox can also fetch a schema rather than be handed it. `await box.resolve_schema(oobi=url)` fetches the schema from an address someone gave you and learns it if its `$id` matches its content, and `await box.resolve_schema(said=...)` fetches one that a credential or another schema names, and refuses an answer whose SAID is not the one asked for. Either way the schema is learned once and never updated.
+
 ## Step 4: issue a credential under it
 
 Mint an identifier for the club and one for the member, then issue. Minting and issuing are `async`, so a plain script runs each through `asyncio.run`. These identifiers have no witnesses, which is fine for trying things out and wrong for anything real, because nobody else could confirm their key history.
@@ -86,3 +132,8 @@ box.close()
 ## The rule that makes a mistake permanent
 
 A schema's SAID becomes part of every credential issued under it, in that credential's `s` field, and the credential's own SAID is computed over that. So a schema can never be edited. Change anything in it, even a description or the spelling of a title, and it is a different schema with a different SAID, which credentials already issued do not name. If you edit a SAIDified schema and forget to SAIDify it again, `learn_schema` refuses it with `e.input.format.schema.f`, because its `$id` no longer matches its content. If you SAIDify it again, you have made a new schema, and everyone who verifies your credentials needs to learn that one too. Get the fields right before you issue the first credential, and when they must change, publish the new schema alongside the old one rather than in place of it.
+
+## Where to go next
+
+- [Issue, present and revoke credentials](credentials.md) uses this schema throughout.
+- The [JSON Schema](https://json-schema.org/) documentation covers the parts of a schema that are not specific to credentials.

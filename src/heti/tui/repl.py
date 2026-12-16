@@ -3,7 +3,7 @@
 This is the one module that imports the ``heti[tui]`` extra's dependencies, which is what
 lets ``heti.tui.app`` import it lazily and fail closed when they are absent. Flow-mode on
 purpose — never an alternate screen — so terminal-native selection and copy work and the
-scrollback is the audit trail (docs/tui-design.md §1). History and command completion come
+scrollback is the audit trail (docs/history/tui-design.md §1). History and command completion come
 from prompt_toolkit; the dispatching itself lives in ``heti.tui.commands`` where it is a
 pure function of (line, session).
 """
@@ -64,7 +64,7 @@ def loop(
     if session.lockbox is not None:
         # What waits is said on the way in, because a queue nobody looks at is the `kli`
         # failure this replaces (@3k0l2kdk). A session arrives holding a lockbox when one was
-        # opened by passcode at startup (docs/tui-design.md §3); a person who types `open`
+        # opened by passcode at startup (docs/history/tui-design.md §3); a person who types `open`
         # inside the session reads the same line from that command instead.
         _in_flight(session)
     if input is None and not sys.stdin.isatty():

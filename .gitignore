@@ -21,3 +21,6 @@ coverage.xml
 # mutmut's working copy, should anyone run mutmut here directly (bakobo-mutate runs it in
 # .worktrees/mutation instead)
 mutants/
+
+# The documentation site, assembled and built locally (zensical.toml)
+_site/

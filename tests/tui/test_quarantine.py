@@ -2,7 +2,7 @@
 
 Nothing under ``heti.anchored`` or ``heti.ephemeral`` may import anything under
 ``heti.tui`` — or the TUI's third-party dependencies — enforced by AST inspection, the
-same pattern ``tests/test_coia.py`` uses for the alias layer (docs/tui-design.md §2).
+same pattern ``tests/test_coia.py`` uses for the alias layer (docs/history/tui-design.md §2).
 
 The pill's own two boundaries are enforced here for the same reason: entviz is reached
 from exactly one module, so the day that package renames its import the change costs one

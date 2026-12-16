@@ -1,23 +1,6 @@
-# Offline face-to-face presentation
+# Offline presentation wire format
 
-A holder presents a credential to a verifier in person, and the verifier decides with no network. This answers why-acdc gap G18 (tick `6u32`) and Utah's SEDI-SDI-06, which says an offline presentation must not depend on any other network service. The decisions are in `this.i`: @8wvrnmd3 (what is presented), @4y3slxc2 (where freshness comes from) and @0d2clccd (how it is framed and carried). This document describes the wire formats, so another implementation can interoperate with heti's. It is a prototype: the formats are versioned so that they can change.
-
-## What the verifier must hold before it goes offline
-
-The verifier trusts nothing the holder says about currency. Before it goes offline it must have:
-
-- the issuer's KEL, gathered within its `recency` bound (`Lockbox.add_other`, then `Facet.refresh`);
-- the credential's schema (`Lockbox.learn_schema`);
-- its own Observer, subscribed to the issuer's Registrar, holding the registry's state within its `freshness` bound.
-
-The Observer runs on the verifier's own device and is reached over loopback, so reading it is not a network dependency. A verifier that never synced an issuer refuses that issuer's credentials offline, just as an mDL reader refuses a licence from an authority whose certificate it lacks.
-
-## The flow
-
-1. The verifier creates an engagement and shows it as one QR code.
-2. The holder scans it, builds a grant that signs the engagement's challenge, and seals the grant and its own KEL to the engagement's one-time key.
-3. The holder sends the sealed presentation back, either as an animated QR or over BLE.
-4. The verifier opens it, replays the holder's KEL, checks the challenge and the grant's signature, reads the registry state from its own Observer, and verifies the credential against the issuer KEL it already holds.
+This page specifies the bytes heti exchanges when a holder presents a credential face to face with no network, so that another implementation can interoperate with heti's. [Present a credential offline](../guides/offline-presentation.md) explains what the exchange is for and how to drive it from Python. The format is a prototype, and it is versioned so that it can change.
 
 ## Engagement
 
@@ -36,7 +19,7 @@ No other fields are allowed, no field may appear twice, `v` must be the integer 
 
 ## Presentation
 
-The holder builds an IPEX grant addressed to `i`. It is heti's grant: the fork's grant shape, widened by `a.tel` and `a.far` as described in `src/heti/anchored/produce/ipex.py`, and widened once more by `a.challenge`, which carries `n` unchanged. The grant is signed by the holder's current keys.
+The holder builds an IPEX grant addressed to `i`. It is keripy's IPEX grant, with three fields added to its `a` section: `a.tel`, the credential's registry history; `a.far`, any credentials it links to; and `a.challenge`, which carries `n` unchanged. The grant is signed by the holder's current keys.
 
 The envelope is binary:
 
@@ -53,14 +36,14 @@ The envelope is sealed with a libsodium sealed box (`crypto_box_seal`) to `k`. T
 
 ## What the verifier checks
 
-In this order, refusing by name at the first failure (`OwnFacet.admit_offline`):
+In this order, refusing with a named error at the first failure:
 
 1. The sealed box opens with the engagement's secret key, and the envelope is well formed.
 2. The grant parses, and every nested artifact matches the SAIDs its `a` section signed.
 3. The grant is addressed to this verifier, and `a.challenge` equals this engagement's `n`.
 4. Every event in the presented KEL belongs to the grant's sender, and none is a delegated inception or rotation; the KEL replays and establishes the sender.
 5. The grant's signatures satisfy the sender's current key state as that KEL shows it, meeting its threshold in full. A partial group endorsement is refused, because face to face there is no later delivery.
-6. The credential names a registry, the verifier's Observer holds it, is not in a gap, and heard from the Registrar within `freshness` seconds. Otherwise the refusal says how old the state is. An Observer instant that is not a finite number, or that lies in the future, is refused rather than read as fresh.
+6. The credential names a registry, and the verifier's Observer holds that registry's history with no gap in it, last updated within `freshness` seconds. Otherwise the refusal says how old the state is. An Observer instant that is not a finite number, or that lies in the future, is refused rather than read as fresh.
 7. The credential verifies as `verify_acdc` verifies it, with the TEL taken from the Observer and never from the holder, and the issuer's KEL taken from the verifier's last gather within `recency`.
 8. A targeted credential is presented by its issuee or its issuer.
 
@@ -82,6 +65,6 @@ The verifier is the GATT server and advertises the service UUID from the engagem
 
 Each message travels as chunks of at most `MTU − 3` bytes. Each chunk begins with one flag byte, `0x01` when more chunks follow and `0x00` on the last, and an empty message is the single chunk `0x00`. A start (`0x01` on the state characteristic) discards any partial transfer. The verifier bounds the presentation it reassembles by the same limit it applies to a sealed presentation, and the holder bounds the reply at 64 KiB.
 
-The reply is `0x00` followed by the signed admit receipt, or `0x01` followed by the refusal's error code in ASCII, for example `e.state.pending.freshness.r`. The reply is unauthenticated. Any device advertising the engagement's service could send `0x00` with any bytes, so the holder's copy of the outcome is a courtesy and gates nothing. Authenticating the verifier to the holder is tick `5czd`. A refusal carries only the code. Anyone in radio range may be listening, and the code says what kind of failure it was without saying what the verifier holds.
+The reply is `0x00` followed by the signed admit receipt, or `0x01` followed by the refusal's error code in ASCII, for example `e.state.pending.freshness.r`. The reply is unauthenticated. Any device advertising the engagement's service could send `0x00` with any bytes, so the holder's copy of the outcome is a courtesy and gates nothing. Authenticating the verifier to the holder is not yet supported. A refusal carries only the code. Anyone in radio range may be listening, and the code says what kind of failure it was without saying what the verifier holds.
 
 `heti.offline.ble` implements both sides with bleak (central) and bless (GATT server), installed through the `heti[ble]` extra. CI exercises it against an in-memory GATT pair. A real radio run is a manual step, because no CI machine has a radio, and it has not been done yet. bless reaches BlueZ through `dbus_next`, which uses a `typing` decorator that Python 3.15 removes, so the BLE leg may need a different GATT-server library before then.

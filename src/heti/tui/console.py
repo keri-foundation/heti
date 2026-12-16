@@ -4,7 +4,7 @@ The seam that makes every screen testable: a ``Console`` is injected everywhere 
 input happens, so a test captures whole screens over ``StringIO`` and scripts the answers
 to prompts without a subprocess or a terminal. ``Console.over`` builds the real one, with
 color decided by ``NO_COLOR`` over ``FORCE_COLOR`` over the stream itself — there is no
-``--color`` flag, deliberately (docs/tui-design.md §4).
+``--color`` flag, deliberately (docs/history/tui-design.md §4).
 
 Two prompt seams rather than one, because a passcode must never echo: ``ask`` reads a line
 in the open, ``ask_secret`` reads one the terminal keeps to itself.

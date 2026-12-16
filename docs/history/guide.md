@@ -1,3 +1,5 @@
+> This is a working paper from heti's development, kept for its history. It is not maintained, it may describe things that have since changed, and it cites the project's internal records freely. The current documentation starts at the [README](../../README.md).
+
 # Using heti
 
 If you are new to heti, start with the [tutorial](tutorial.md), which takes one credential from issue to revocation between three parties in Python, and keep [concepts](concepts.md) open beside it for the KERI and ACDC terms. This guide is the reference that follows.

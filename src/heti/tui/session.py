@@ -1,6 +1,6 @@
 """The REPL's state: one lockbox, one acting facet, and one held recovery code.
 
-The design is emphatic that this is all the state there is (docs/tui-design.md §3): the
+The design is emphatic that this is all the state there is (docs/history/tui-design.md §3): the
 open lockbox, one at a time, and the active facet — the capacity in which acts are
 performed. heti the library must never default facet selection; the TUI may hold one
 because the user set it, and every act-performing command echoes the acting facet's alias
@@ -93,11 +93,11 @@ class Session:
 
         An un-aliased facet is named by its identifier in full — inventing a name would be
         a worse lie than showing the bytes, and a truncated identifier is never printed
-        (docs/tui-design.md §4).
+        (docs/history/tui-design.md §4).
 
         An alias is one's own here, and it still passes ``safe``: a person's own lockbox is
         where a counterparty's suggested alias is adopted, so an alias is attacker-influenced
-        text whoever last typed it (docs/tui-design.md §4).
+        text whoever last typed it (docs/history/tui-design.md §4).
         """
         if self.active is None:
             raise errors.NO_ACTIVE_FACET()

@@ -47,12 +47,12 @@ dependencies = [
     # A backup is one AES-256 zip (@0sp4ygs0), and the stdlib's zipfile can read AES but never
     # write it. In the BASE dependencies rather than the `tui` extra: backing up is library
     # surface, and a headless embedder driving `Lockbox.back_up` must not have to install a
-    # terminal interface to reach it (docs/tui-design.md §1).
+    # terminal interface to reach it (docs/history/tui-design.md §1).
     "pyzipper>=0.4",
 ]
 
 [project.optional-dependencies]
-# The interactive surface only: the base install stays library-only (docs/tui-design.md §2).
+# The interactive surface only: the base install stays library-only (docs/history/tui-design.md §2).
 # entviz.terminal (the pill) first exists in 0.18.1 — the module is absent from 0.18.0. The
 # floor then moved to 0.18.3, where the uncolored rung stopped being the painted rung's text
 # with the escapes removed: it now substitutes braille glyphs that carry what color would
@@ -82,7 +82,7 @@ dev = [
     "pytest>=8",
     "pytest-asyncio>=1",
     "pytest-cov>=5",
-    # Earns its place on witness-set arithmetic only (docs/produce-tdd.md §4): the relation
+    # Earns its place on witness-set arithmetic only (docs/history/produce-tdd.md §4): the relation
     # between the witness list, toad, cuts and adds, where an off-by-one hides.
     "hypothesis>=6",
     # The suite is bound by elapsed time, not by the CPU: the pool's scheduler advances through
@@ -101,6 +101,11 @@ dev = [
     # tests/ephemeral/test_fiki_vectors.py runs are the ones that fiki commit satisfies rather than
     # a vendored copy aging on its own (fiki @58dr3z98). Move the two together, always.
     "fiki-vectors @ git+https://github.com/bakobo/fiki@597645739be46b9fbd57172fca37bf4691ddea8c#subdirectory=py/fiki-vectors",
+]
+# The documentation site's generator, kept out of dev so that the suite never needs it. Zensical is
+# pre-1.0, so it is pinned exactly; see zensical.toml.
+site = [
+    "zensical==0.1.6",
 ]
 
 

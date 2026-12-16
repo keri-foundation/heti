@@ -79,7 +79,7 @@ def resolve_key_state(*, aid: str, evidence: Evidence, as_of: int | str | None =
             if unreconciled := found & reversed_forks.get(forked_aid, frozenset()):
                 raise _duplicity(forked_aid, evidence, min(unreconciled), threshold)
 
-    agreement = _agreement(aid, evidence, key_state, threshold)
+    agreement = _agreement(aid, evidence, key_state, threshold)  # ~4vvc: wrong for an as_of below the head
     return AnchoredVerdict(
         aid=aid, key_state=key_state, evidence=evidence, agreement=agreement,
         delegation=chain,

@@ -4,7 +4,7 @@ The library's prose is developer-facing and stays that way (``dev/standards/erro
 §"Two audiences"); what a person reads is re-rendered from the same symbolic code and the same
 named values. So these tests hold the table to three things: it **covers** every library code a
 typed command can actually reach, it **speaks the user register** (never "facet", never "AID" —
-docs/tui-design.md §5), and it re-renders from named values rather than editing a rendered
+docs/history/tui-design.md §5), and it re-renders from named values rather than editing a rendered
 sentence, which is what makes the table the shape a localization catalog would have.
 
 The person-reachable set below is the enumeration the coverage test asserts against. It is
@@ -27,7 +27,7 @@ from heti.tui import register
 #   * codes only a *programmer* error raises — the library answers those with `TypeError`, not
 #     `BakoboError`, so they never leave through the REPL's error door at all;
 #   * codes belonging to verticals the command surface does not reach yet — issuing, revoking
-#     and the IPEX ceremony (docs/tui-design.md §6, V4–V5). No typed line calls
+#     and the IPEX ceremony (docs/history/tui-design.md §6, V4–V5). No typed line calls
 #     `issue`, `revoke`, `grant`, `admit` or `spurn`, so none of their
 #     refusals can appear on a screen. Two tiers are no longer among them: V2's `schemas`,
 #     `schema` and `learn` reach the schema tier, and V3's `credential` re-verifies a retained
@@ -183,7 +183,7 @@ _THEORY = (
     # Uppercase and whole-word only. "said", "paid" and "afraid" are ordinary words, and SAID
     # is a term the interface is allowed: it names an artifact — a schema, a credential — and
     # not a party, so it carries none of the theory register's weight about who somebody is
-    # (docs/tui-design.md §5). A screen still never says AID.
+    # (docs/history/tui-design.md §5). A screen still never says AID.
     (r"\bAIDs?\b", 0),
 )
 
@@ -235,7 +235,7 @@ def test_no_reworded_string_speaks_the_theory_register():
             for word, flags in _THEORY:
                 assert not re.search(word, text, flags), (
                     f"{code} says {word!r}, which belongs to the API and never to a screen "
-                    f"(docs/tui-design.md §5)"
+                    f"(docs/history/tui-design.md §5)"
                 )
 
 

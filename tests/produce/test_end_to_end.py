@@ -1,4 +1,4 @@
-"""The end-to-end composition proof (plan group `Z`, docs/acdc-tdd.md §6).
+"""The end-to-end composition proof (plan group `Z`, docs/history/acdc-tdd.md §6).
 
 The whole credential life over the real GCD schema: three real lockboxes — issuer, holder,
 verifier — the first two behind real witnesses, every artifact conveyed as bytes by the test

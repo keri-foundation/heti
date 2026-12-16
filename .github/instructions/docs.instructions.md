@@ -45,6 +45,14 @@ Review only:
 - Lists with inconsistent marker style within one list (mixing `-`, `*`, `+`).
 - Headers skipping levels (`#` then `###` with no `##`).
 
+## heti reader pages
+
+`README.md` and `docs/` outside `docs/history/` are written for a developer with no project context. Flag, in those files only:
+
+- Decision ids such as `@587u3nkp`, tick marks such as `~4vvc`, section signs pointing into another file, or names of internal projects. The suite catches most of these, but not every phrasing.
+- A changed public function, argument, error code or terminal command in `src/` with no matching change to a page under `docs/guides/`, `docs/concepts.md` or `docs/how-heti-works.md`.
+- A hand edit to `docs/reference/api.md`, `errors.md` or `terminal-commands.md` that did not come from `scripts/docs-reference`.
+
 ## What NOT to do
 
 - Do not suggest rewordings, sentence restructuring, or "better" phrasings.
