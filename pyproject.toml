@@ -110,7 +110,7 @@ dev = [
 # The documentation site's generator, kept out of dev so that the suite never needs it. Zensical is
 # pre-1.0, so it is pinned exactly; see zensical.toml.
 site = [
-    "zensical==0.1.6",
+    "zensical==0.1.7",
 ]
 
 
